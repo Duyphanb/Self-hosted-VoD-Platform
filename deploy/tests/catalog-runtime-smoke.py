@@ -227,7 +227,13 @@ def main():
         assert status == 200
         return [item["id"] for item in page["items"]], {item["status"] for item in page["items"]}
 
-    assert call(f"{VIEWER_TITLES}/{published_id}", token=viewer) == (200, published)
+    def as_viewer_sees(admin_detail):
+        """The admin detail without the episode status, which only admin responses carry (ADR-013 D11)."""
+        episode = dict(admin_detail["episode"])
+        assert episode.pop("status") == "PUBLISHED", "The admin detail must carry the film episode's status"
+        return dict(admin_detail, episode=episode)
+
+    assert call(f"{VIEWER_TITLES}/{published_id}", token=viewer) == (200, as_viewer_sees(published))
     assert all(hidden_like_missing(draft_id, token) for token in (viewer, admin))
     assert call(f"{ADMIN_TITLES}/{draft_id}", token=admin) == (200, draft)
     for token in (viewer, admin):
@@ -248,7 +254,7 @@ def main():
 
     status, restored = call(f"{ADMIN_TITLES}/{published_id}", movie("smoke-published", genres=["Hài"]), admin, "PUT")
     assert status == 200 and restored["status"] == "PUBLISHED" and restored["genres"] == ["Hài"]
-    assert call(f"{VIEWER_TITLES}/{published_id}", token=viewer) == (200, restored)
+    assert call(f"{VIEWER_TITLES}/{published_id}", token=viewer) == (200, as_viewer_sees(restored))
     status, archived_by_put = call(f"{ADMIN_TITLES}/{draft_id}", movie("smoke-draft", status="ARCHIVED"), admin, "PUT")
     assert status == 200 and archived_by_put["status"] == "ARCHIVED" and hidden_like_missing(draft_id, viewer)
     missing = call(f"{ADMIN_TITLES}/{missing_id}", movie("smoke-missing"), admin, "PUT")
