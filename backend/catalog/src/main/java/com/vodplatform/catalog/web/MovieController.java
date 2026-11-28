@@ -1,8 +1,11 @@
 package com.vodplatform.catalog.web;
 
 import com.vodplatform.catalog.dto.MovieDetailResponse;
+import com.vodplatform.catalog.dto.EpisodeSummary;
 import com.vodplatform.catalog.dto.MoviePageResponse;
 import com.vodplatform.catalog.dto.UpsertMovieRequest;
+import com.vodplatform.catalog.exception.EpisodeNotFoundException;
+import com.vodplatform.catalog.exception.MovieNotFoundException;
 import com.vodplatform.catalog.persistence.MovieSort;
 import com.vodplatform.catalog.service.CatalogPaging;
 import com.vodplatform.catalog.service.EpisodeProgressLookup;
@@ -77,8 +80,15 @@ public class MovieController {
     public MovieDetailResponse get(@PathVariable UUID titleId, Authentication authentication) {
         var title = movieService.getMovie(titleId, MovieVisibility.PUBLISHED_ONLY);
         var episode = title.episode();
-        return MovieDetailResponse.of(title, episode == null ? null
-                : progress.find(UUID.fromString(authentication.getName()), episode.id()));
+        if (episode == null) {
+            return MovieDetailResponse.of(title, (EpisodeSummary.Progress) null);
+        }
+        try {
+            return MovieDetailResponse.of(title, progress.find(UUID.fromString(authentication.getName()), episode.id()));
+        } catch (EpisodeNotFoundException hiddenMeanwhile) {
+            // The title was hidden after it was read: answer as the title endpoint does.
+            throw new MovieNotFoundException();
+        }
     }
 
     @GetMapping("/api/v1/admin/titles/{titleId}")

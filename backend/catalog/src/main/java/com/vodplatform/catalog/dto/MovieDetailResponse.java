@@ -56,14 +56,20 @@ public record MovieDetailResponse(
      * set to null, or false for {@code inWatchlist}.
      */
     public static MovieDetailResponse of(MovieDetail detail) {
-        return of(detail, null);
+        Objects.requireNonNull(detail, "detail");
+        return of(detail, detail.episode());
     }
 
+    /** The viewer response: the film episode carries the caller's progress and no admin-only status. */
     public static MovieDetailResponse of(MovieDetail detail, EpisodeSummary.Progress progress) {
         Objects.requireNonNull(detail, "detail");
         var stored = detail.episode();
         var episode = stored == null ? null : new EpisodeSummary(stored.id(), stored.titleId(), stored.ordinal(),
                 stored.displayLabel(), stored.name(), stored.videoStatus(), progress);
+        return of(detail, episode);
+    }
+
+    private static MovieDetailResponse of(MovieDetail detail, EpisodeSummary episode) {
         var availability = detail.availability();
         return new MovieDetailResponse(
                 detail.id(),

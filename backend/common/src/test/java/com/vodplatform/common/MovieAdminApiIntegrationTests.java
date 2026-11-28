@@ -258,7 +258,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                   "playableEpisodeCount": 0, "availability": "UNAVAILABLE",
                   "episode": {
                     "id": "%s", "titleId": "%s", "ordinal": 1, "displayLabel": "1",
-                    "name": null, "videoStatus": null, "progress": null
+                    "name": null, "videoStatus": null, "progress": null, "status": "PUBLISHED"
                   },
                   "people": [
                     {"personId": "%s", "name": "Victor Vũ", "role": "DIRECTOR"},
@@ -274,9 +274,11 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         perform(get(MOVIES + "/" + movieId), admin)
                 .andExpect(status().isOk())
                 .andExpect(content().json(expected, JsonCompareMode.STRICT));
+        // The viewer detail is the same, except that the episode's status is admin-only (ADR-013 D11).
+        String viewerExpected = expected.replace("\"progress\": null, \"status\": \"PUBLISHED\"", "\"progress\": null");
         perform(get(VIEWER_TITLES + "/" + movieId), bearerToken("ROLE_USER"))
                 .andExpect(status().isOk())
-                .andExpect(content().json(expected, JsonCompareMode.STRICT));
+                .andExpect(content().json(viewerExpected, JsonCompareMode.STRICT));
         assertThat(genreRepository.findAll()).extracting(Genre::getSlug).containsExactlyInAnyOrder("hanh-dong", "tinh-cam");
         assertThat(personRepository.findById(newPerson)).get().extracting(Person::getName, Person::getSlug)
                 .containsExactly("Trúc Anh", "truc-anh");
@@ -304,7 +306,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                   "playableEpisodeCount": 0, "availability": "UNAVAILABLE",
                   "episode": {
                     "id": "%s", "titleId": "%s", "ordinal": 1, "displayLabel": "1",
-                    "name": null, "videoStatus": null, "progress": null
+                    "name": null, "videoStatus": null, "progress": null, "status": "PUBLISHED"
                   },
                   "userRating": null, "inWatchlist": false
                 }
@@ -350,7 +352,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                   "playableEpisodeCount": 0, "availability": "UNAVAILABLE",
                   "episode": {
                     "id": "%s", "titleId": "%s", "ordinal": 1, "displayLabel": "1",
-                    "name": null, "videoStatus": null, "progress": null
+                    "name": null, "videoStatus": null, "progress": null, "status": "PUBLISHED"
                   },
                   "people": [
                     {"personId": "%s", "name": "Trúc Anh", "role": "DIRECTOR"},
