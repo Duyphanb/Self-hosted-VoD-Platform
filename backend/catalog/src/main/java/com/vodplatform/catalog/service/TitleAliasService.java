@@ -103,23 +103,36 @@ public class TitleAliasService {
         } catch (IllformedLocaleException exception) {
             return false;
         }
-        // The builder accepts a repeated extension singleton (en-a-foo-a-bar) and drops the second one, but
-        // BCP 47 forbids it.
-        return !repeatsExtensionSingleton(locale);
+        // The builder accepts a repeated variant (sl-rozaj-ROZAJ) or extension singleton (en-a-foo-a-bar), which
+        // BCP 47 forbids (RFC 5646 section 2.2.5 and 2.2.6).
+        return !repeatsVariantOrSingleton(locale);
     }
 
-    private static boolean repeatsExtensionSingleton(String locale) {
+    private static boolean repeatsVariantOrSingleton(String locale) {
+        Set<String> variants = new HashSet<>();
         Set<String> singletons = new HashSet<>();
+        boolean inExtension = false;
         for (String subtag : locale.toLowerCase(Locale.ROOT).split("-")) {
             if (subtag.equals("x")) {
                 // Everything after the private-use singleton is free-form.
                 return false;
             }
-            if (subtag.length() == 1 && !singletons.add(subtag)) {
+            if (subtag.length() == 1) {
+                inExtension = true;
+                if (!singletons.add(subtag)) {
+                    return true;
+                }
+            } else if (!inExtension && isVariant(subtag) && !variants.add(subtag)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean isVariant(String subtag) {
+        boolean longVariant = subtag.length() >= 5 && subtag.length() <= 8;
+        boolean digitVariant = subtag.length() == 4 && Character.isDigit(subtag.charAt(0));
+        return longVariant || digitVariant;
     }
 
     private static boolean containsUnpairedSurrogate(String value) {

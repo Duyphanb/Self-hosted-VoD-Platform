@@ -175,14 +175,12 @@ Indexes:
 | `status` | varchar(20) | not null, check | `DRAFT`, `PUBLISHED`, `ARCHIVED` |
 | `content_type` | varchar(20) | not null, check | `MOVIE`, `TV_SEASON`, `OVA`, `ONA`, `SPECIAL`; V8 backfilled `MOVIE`, no default. Until S3 the API creates only `MOVIE` |
 | `part_label` | varchar(100) | null | Optional label for a franchise strip, such as "Season 2" |
-| `search_vector` | tsvector | null | PostgreSQL FTS vector |
 | `created_at` | timestamptz | not null | Creation timestamp |
 | `updated_at` | timestamptz | not null | Last update timestamp |
 
 Indexes:
 
 - unique `ux_titles_slug` on `slug`
-- GIN `ix_titles_search_vector` on `search_vector`
 - `ix_titles_status` on `status`
 - `ix_titles_release_year` on `release_year`
 
@@ -380,17 +378,7 @@ Constraints and indexes:
 
 ## Search Design
 
-MVP uses PostgreSQL full-text search. The `titles.search_vector` column includes normalized text from:
-
-- movie title
-- description
-- genre names
-- actor names
-- director names
-
-The `search_vector` is rebuilt by application code on any metadata change that affects searchable fields. Database triggers are deferred to avoid hidden logic during the first implementation pass. Renaming a genre or person rebuilds the vectors of the movies that reference it. Movies created before the rebuild logic exists keep `search_vector` null and must be backfilled when it is introduced.
-
-Planned ([ADR-015](adr/ADR-015.md), #128): this design is replaced before any code writes it. SR-1 drops `search_vector` and its index and adds search-owned name and document tables, rebuilt in each catalog write transaction and backfilled by a startup reconciler; see [Planned (ADR-015): search and aliases](#planned-adr-015-search-and-aliases).
+Search follows [ADR-015](adr/ADR-015.md). Flyway V9 (SR-1) dropped `titles.search_vector`, which no code ever wrote, and its GIN index; catalog tables carry no search column. Search owns `title_search_names` and `title_search_documents`, which application code rebuilds from the catalog sources in each catalog write transaction under the catalog-write lock, and which a startup reconciler repairs before the backend serves requests. There are no database triggers. See [search and aliases](#planned-adr-015-search-and-aliases).
 
 ## Deletion Rules
 

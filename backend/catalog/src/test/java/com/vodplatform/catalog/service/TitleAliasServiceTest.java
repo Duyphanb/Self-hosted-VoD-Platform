@@ -44,8 +44,18 @@ class TitleAliasServiceTest {
     }
 
     @Test
-    void acceptsDistinctSingletonsAndRepeatedLettersAfterPrivateUse() {
-        service.replace(UUID.randomUUID(), request(alias("Distinct", "en-a-foo-b-bar"), alias("Private", "en-x-a-a")));
+    void rejectsARepeatedVariantInAnyCase() {
+        List<ApiFieldError> errors = rejected(alias("Resian", "sl-rozaj-ROZAJ"));
+
+        assertThat(errors).extracting(ApiFieldError::field).containsExactly("aliases[0].locale");
+    }
+
+    @Test
+    void acceptsDistinctVariantsSingletonsAndRepeatedLettersAfterPrivateUse() {
+        var request = request(alias("Variants", "sl-rozaj-biske-1994"), alias("Distinct", "en-a-foo-b-bar"),
+                alias("Private", "en-x-a-a"));
+
+        service.replace(UUID.randomUUID(), request);
 
         verify(writes).execute(any(Function.class));
     }
