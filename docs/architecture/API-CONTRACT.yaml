@@ -24,9 +24,8 @@ info:
     /api/v1/admin/video-assets/{videoAssetId}/preview and
     /hls/admin/video-assets/{videoAssetId}/... . ADR-013 D11 lists every
     planned path, schema and error code; info.version stays 1.0.0-frozen.
-    Planned, not yet implemented (ADR-015, #128): search and discovery on
-    titles. Each slice changes the operations it serves in its own pull
-    request. SR-1 adds GET and PUT /api/v1/admin/titles/{titleId}/aliases.
+    ADR-015 SR-1 serves GET and PUT /api/v1/admin/titles/{titleId}/aliases.
+    The following search and discovery operations are planned.
     SR-2 replaces GET /api/v1/search with POST /api/v1/search, whose JSON
     body carries q and the filters, so the search text never travels in a
     URL; it bounds q to 1-100 code points after trimming
@@ -461,6 +460,53 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/admin/titles/{titleId}/aliases:
+    parameters:
+      - $ref: "#/components/parameters/TitleId"
+    get:
+      tags: [Movies, Admin]
+      summary: List the aliases of a title in any status
+      description: Requires ROLE_ADMIN. Aliases are ordered by name (ICU vi), then id.
+      responses:
+        "200":
+          $ref: "#/components/responses/TitleAliases"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/TitleNotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    put:
+      tags: [Movies, Admin]
+      summary: Replace the aliases of a title in any status
+      description: >
+        Requires ROLE_ADMIN. An empty aliases array removes all aliases.
+        Duplicate names after trimming and collapsing whitespace return VALIDATION_ERROR.
+        A retained name keeps its alias id. Omitted locale becomes null and omitted kind becomes OTHER.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceTitleAliasesRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/TitleAliases"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/TitleNotFound"
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
 
@@ -1367,6 +1413,21 @@ components:
         default: 20
 
   responses:
+    TitleAliases:
+      description: Aliases ordered by name, then id
+      content:
+        application/json:
+          schema:
+            type: array
+            maxItems: 20
+            items:
+              $ref: "#/components/schemas/TitleAlias"
+    TitleNotFound:
+      description: TITLE_NOT_FOUND
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
     Unauthorized:
       description: Authentication required or invalid token
       content:
@@ -1686,6 +1747,58 @@ components:
         role:
           type: string
           enum: [ACTOR, DIRECTOR]
+
+    TitleAliasKind:
+      type: string
+      enum: [ORIGINAL, LOCALIZED, ROMAJI, NATIVE, ENGLISH, SYNONYM, OTHER]
+
+    TitleAlias:
+      type: object
+      required: [id, name, locale, kind]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        locale:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 35
+          description: BCP 47 language tag.
+        kind:
+          $ref: "#/components/schemas/TitleAliasKind"
+
+    ReplaceTitleAliasesRequest:
+      type: object
+      required: [aliases]
+      properties:
+        aliases:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [name]
+            properties:
+              name:
+                type: string
+                minLength: 1
+                maxLength: 255
+                description: Control characters are rejected. Whitespace is trimmed and collapsed.
+              locale:
+                type: string
+                nullable: true
+                minLength: 1
+                maxLength: 35
+                description: Optional BCP 47 language tag.
+              kind:
+                type: string
+                nullable: true
+                default: OTHER
+                enum: [ORIGINAL, LOCALIZED, ROMAJI, NATIVE, ENGLISH, SYNONYM, OTHER, null]
 
     UpsertTitleRequest:
       description: >

@@ -121,6 +121,17 @@ CREATE SEQUENCE public.roles_id_seq
 
 ALTER SEQUENCE public.roles_id_seq OWNED BY public.roles.id;
 
+CREATE TABLE public.title_aliases (
+    id uuid NOT NULL,
+    title_id uuid NOT NULL,
+    name character varying(255) NOT NULL,
+    locale character varying(35),
+    kind character varying(20) DEFAULT 'OTHER'::character varying NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    CONSTRAINT title_aliases_kind_check CHECK (((kind)::text = ANY ((ARRAY['ORIGINAL'::character varying, 'LOCALIZED'::character varying, 'ROMAJI'::character varying, 'NATIVE'::character varying, 'ENGLISH'::character varying, 'SYNONYM'::character varying, 'OTHER'::character varying])::text[]))),
+    CONSTRAINT title_aliases_name_check CHECK (((char_length((name)::text) >= 1) AND (char_length((name)::text) <= 255)))
+);
+
 CREATE TABLE public.title_credits (
     title_id uuid NOT NULL,
     person_id uuid NOT NULL,
@@ -134,6 +145,26 @@ CREATE TABLE public.title_genres (
     genre_id uuid NOT NULL
 );
 
+CREATE TABLE public.title_search_documents (
+    title_id uuid NOT NULL,
+    document tsvector NOT NULL,
+    index_version integer NOT NULL,
+    rebuilt_at timestamp with time zone NOT NULL
+);
+
+CREATE TABLE public.title_search_names (
+    id uuid NOT NULL,
+    title_id uuid NOT NULL,
+    source character varying(20) NOT NULL,
+    alias_id uuid,
+    name character varying(255) NOT NULL,
+    exact_key text NOT NULL COLLATE pg_catalog."C",
+    folded_key text NOT NULL COLLATE pg_catalog."C",
+    compact_key text NOT NULL COLLATE pg_catalog."C",
+    index_version integer NOT NULL,
+    CONSTRAINT ck_title_search_names_source CHECK (((((source)::text = 'DISPLAY_TITLE'::text) AND (alias_id IS NULL)) OR (((source)::text = 'ALIAS'::text) AND (alias_id IS NOT NULL))))
+);
+
 CREATE TABLE public.titles (
     id uuid NOT NULL,
     title character varying(255) NOT NULL,
@@ -143,7 +174,6 @@ CREATE TABLE public.titles (
     maturity_rating character varying(20),
     poster_object_key character varying(512),
     status character varying(20) NOT NULL,
-    search_vector tsvector,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     content_type character varying(20) NOT NULL,
@@ -214,11 +244,20 @@ ALTER TABLE ONLY public.refresh_tokens
 ALTER TABLE ONLY public.roles
     ADD CONSTRAINT roles_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.title_aliases
+    ADD CONSTRAINT title_aliases_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.title_credits
     ADD CONSTRAINT title_credits_pkey PRIMARY KEY (title_id, person_id, credit_role);
 
 ALTER TABLE ONLY public.title_genres
     ADD CONSTRAINT title_genres_pkey PRIMARY KEY (title_id, genre_id);
+
+ALTER TABLE ONLY public.title_search_documents
+    ADD CONSTRAINT title_search_documents_pkey PRIMARY KEY (title_id);
+
+ALTER TABLE ONLY public.title_search_names
+    ADD CONSTRAINT title_search_names_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.titles
     ADD CONSTRAINT titles_pkey PRIMARY KEY (id);
@@ -252,6 +291,9 @@ ALTER TABLE ONLY public.refresh_tokens
 
 ALTER TABLE ONLY public.roles
     ADD CONSTRAINT ux_roles_name UNIQUE (name);
+
+ALTER TABLE ONLY public.title_aliases
+    ADD CONSTRAINT ux_title_aliases_title_name UNIQUE (title_id, name);
 
 ALTER TABLE ONLY public.titles
     ADD CONSTRAINT ux_titles_slug UNIQUE (slug);
@@ -301,9 +343,19 @@ CREATE INDEX ix_title_credits_person_id ON public.title_credits USING btree (per
 
 CREATE INDEX ix_title_credits_role ON public.title_credits USING btree (credit_role);
 
-CREATE INDEX ix_titles_release_year ON public.titles USING btree (release_year);
+CREATE INDEX ix_title_search_documents_document ON public.title_search_documents USING gin (document);
 
-CREATE INDEX ix_titles_search_vector ON public.titles USING gin (search_vector);
+CREATE INDEX ix_title_search_names_alias_id ON public.title_search_names USING btree (alias_id);
+
+CREATE INDEX ix_title_search_names_compact_key ON public.title_search_names USING btree (compact_key);
+
+CREATE INDEX ix_title_search_names_exact_key ON public.title_search_names USING btree (exact_key);
+
+CREATE INDEX ix_title_search_names_folded_key ON public.title_search_names USING btree (folded_key);
+
+CREATE INDEX ix_title_search_names_title_id ON public.title_search_names USING btree (title_id);
+
+CREATE INDEX ix_titles_release_year ON public.titles USING btree (release_year);
 
 CREATE INDEX ix_titles_status ON public.titles USING btree (status);
 
@@ -352,6 +404,9 @@ ALTER TABLE ONLY public.refresh_tokens
 ALTER TABLE ONLY public.refresh_tokens
     ADD CONSTRAINT refresh_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY public.title_aliases
+    ADD CONSTRAINT title_aliases_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY public.title_credits
     ADD CONSTRAINT title_credits_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.people(id) ON DELETE RESTRICT;
 
@@ -363,6 +418,15 @@ ALTER TABLE ONLY public.title_genres
 
 ALTER TABLE ONLY public.title_genres
     ADD CONSTRAINT title_genres_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.title_search_documents
+    ADD CONSTRAINT title_search_documents_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.title_search_names
+    ADD CONSTRAINT title_search_names_alias_id_fkey FOREIGN KEY (alias_id) REFERENCES public.title_aliases(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.title_search_names
+    ADD CONSTRAINT title_search_names_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.user_roles
     ADD CONSTRAINT user_roles_role_id_fkey FOREIGN KEY (role_id) REFERENCES public.roles(id) ON DELETE RESTRICT;

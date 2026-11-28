@@ -106,6 +106,12 @@ Title and episode visibility is the catalog access rule referenced by playback, 
 - The catalog module owns one visibility check that other modules reuse; modules must not re-implement the status rule.
 - S3 adds franchises, whose status gates only their own page, strip, references in title responses and name in search, never their titles.
 
+### Search foundation (ADR-015)
+
+`GET` and `PUT /api/v1/admin/titles/{titleId}/aliases` require `ROLE_ADMIN` for titles in every status.
+The indexing transaction uses local catalog data and makes no provider calls. Provider-origin alias eligibility is applied
+when ADR-014 introduces provenance.
+
 ### Planned: search and discovery (ADR-015)
 
 [ADR-015](adr/ADR-015.md) (#128) adds search on titles, title suggestions, similar titles and one personal Home row. Each rule takes effect with the slice that ships the feature:

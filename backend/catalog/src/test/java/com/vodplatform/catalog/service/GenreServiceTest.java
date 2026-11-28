@@ -42,6 +42,9 @@ import org.springframework.test.context.ContextConfiguration;
 @ContextConfiguration(classes = {CatalogConfiguration.class, GenreService.class, CatalogWriteRetry.class})
 class GenreServiceTest {
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private TitleSearchIndex searchIndex;
+
     @Autowired
     private GenreService genreService;
 

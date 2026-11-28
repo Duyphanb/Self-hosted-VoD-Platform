@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rehearse V8 on a populated V7 PostgreSQL and compare every retained column."""
+"""Rehearse populated V7→V8→V9 upgrades as the restricted Flyway owner."""
 from pathlib import Path
 import subprocess
 import time
@@ -54,6 +54,8 @@ def main():
             CREATE ROLE fixture_owner LOGIN PASSWORD 'owner-fixture-only';
             CREATE ROLE fixture_backend;
             CREATE ROLE fixture_worker;
+            REVOKE ALL ON DATABASE fixture FROM PUBLIC;
+            GRANT CONNECT ON DATABASE fixture TO fixture_owner, fixture_backend, fixture_worker;
             ALTER SCHEMA public OWNER TO fixture_owner;
             REVOKE ALL ON SCHEMA public FROM PUBLIC;
             GRANT USAGE ON SCHEMA public TO fixture_backend, fixture_worker;
@@ -96,9 +98,47 @@ def main():
         assert sql("SELECT has_table_privilege('fixture_backend','public.current_episode_assets','SELECT') "
                    "AND NOT has_table_privilege('fixture_worker','public.current_episode_assets','SELECT');") == "t"
         print("V8 bidirectional EXCEPT ALL, current READY UUID tie, history and grants passed", flush=True)
+        verify_search_upgrade(sql, migrate)
     finally:
         docker("rm", "-f", "-v", container)
         assert docker("inspect", container, check=False).returncode != 0
+
+
+def verify_search_upgrade(sql, migrate):
+    assert sql("""
+        SELECT NOT rolsuper AND NOT has_database_privilege(rolname, current_database(), 'CREATE')
+        FROM pg_roles WHERE rolname = 'fixture_owner';
+        """) == "t"
+    extensions = sql("SELECT extname FROM pg_extension ORDER BY extname;")
+    sql("""
+        CREATE TABLE before_v8.v8_titles AS
+        SELECT to_jsonb(entry) - 'search_vector' AS data FROM public.titles entry;
+        """)
+    migrate(9)
+    assert sql("SELECT count(*) FROM flyway_schema_history WHERE version = '9' AND success;") == "1"
+    assert sql("SELECT extname FROM pg_extension ORDER BY extname;") == extensions
+    assert sql("""
+        SELECT to_regclass('public.ix_titles_search_vector') IS NULL AND NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'titles' AND column_name = 'search_vector'
+        );
+        """) == "t"
+    assert sql("""
+        WITH after_v9 AS (SELECT to_jsonb(entry) AS data FROM public.titles entry)
+        SELECT count(*) FROM (
+            (TABLE before_v8.v8_titles EXCEPT ALL TABLE after_v9)
+            UNION ALL
+            (TABLE after_v9 EXCEPT ALL TABLE before_v8.v8_titles)
+        ) differences;
+        """) == "0"
+    assert sql("""
+        SELECT count(*)
+        FROM (VALUES ('title_aliases'), ('title_search_names'), ('title_search_documents')) relation(name)
+        CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) privilege(name)
+        WHERE has_table_privilege('fixture_backend', relation.name, privilege.name)
+          AND NOT has_table_privilege('fixture_worker', relation.name, privilege.name);
+        """) == "12"
+    print("V9 populated upgrade as the restricted owner, title parity, grants and unchanged extensions passed")
 
 
 def compare_rows(sql, name):

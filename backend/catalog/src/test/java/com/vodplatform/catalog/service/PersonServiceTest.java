@@ -47,6 +47,9 @@ import org.springframework.test.context.ContextConfiguration;
 @ContextConfiguration(classes = {CatalogConfiguration.class, PersonService.class, CatalogWriteRetry.class})
 class PersonServiceTest {
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private TitleSearchIndex searchIndex;
+
     @Autowired
     private PersonService personService;
 

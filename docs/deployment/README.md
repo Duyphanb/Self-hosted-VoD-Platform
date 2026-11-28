@@ -178,6 +178,21 @@ Use the [fenced procedure above](#catalog-rename-upgrade-flyway-v7) with these r
    `$C up -d --no-build --no-deps --wait backend worker frontend` followed by
    `$C up -d --no-build --no-deps --wait nginx`. Check the recorded outbox job IDs after the V8 relay starts.
 
+## Search Foundation (Flyway V9)
+
+Follow the [fenced procedure](#episode-cutover-flyway-v8) with V8 as the restore version and V9 as the new release.
+Fence the existing episode upload path, stop the edge and writers, drain the worker and verify the V8 backup.
+Run `$C run --rm --no-deps flyway` as the existing Compose Flyway owner. Verify V9 history, schema and runtime
+grants at the restore checkpoint. The migration creates title aliases and two projection tables with no extension or
+bootstrap privilege changes. After the roll-forward decision, start the V9 backend with the edge still stopped.
+Startup reconciles missing or differently versioned rows in transactions of at most 100 titles under the catalog write
+lock. Reopen the edge after the backend passes startup and readiness.
+
+After the V9 backend starts, keep catalog writes on backends that have the indexer. If an earlier backend wrote to the
+catalog after that point, stop catalog writers. In a transaction, delete the derived `title_search_documents` rows as the
+schema owner, then start the indexing backend. The startup reconciler rebuilds both search tables from catalog sources.
+Title aliases remain in `title_aliases` throughout. [ADR-015 D16](../architecture/adr/ADR-015.md#d16-extensions-and-deployment)
+
 ## First Administrator
 
 Registration always assigns `ROLE_USER`, and no administrator account or

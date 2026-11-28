@@ -85,10 +85,12 @@ public class PersonService {
     public PersonResponse rename(UUID personId, UpsertPersonRequest request) {
         Objects.requireNonNull(personId, "personId");
         String name = NameRequestValidator.personName(request);
-        return writeRetry.execute(() -> {
+        return writeRetry.execute(index -> {
             Person person = personRepository.findForUpdateById(personId)
                     .orElseThrow(PersonNotFoundException::new);
             personWriter.rename(person, name);
+            personRepository.flush();
+            index.personRenamed(personId);
             return toResponse(person);
         });
     }

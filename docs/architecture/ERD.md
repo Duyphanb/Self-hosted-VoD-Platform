@@ -460,7 +460,7 @@ foreign keys keep `ON DELETE CASCADE`.
 
 ## Planned (ADR-015): search and aliases
 
-Planned schema of [ADR-015](adr/ADR-015.md) (#128). Nothing in this section exists yet. It builds on the renamed tables of the ADR-013 section above; each migration comes after ADR-013 S1, never edits a committed migration and regenerates the schema snapshot in its pull request.
+Search schema follows [ADR-015](adr/ADR-015.md). Flyway V9 adds the SR-1 tables after the ADR-013 title and episode cutover.
 
 **SR-1, aliases and search tables.**
 
@@ -490,12 +490,12 @@ Planned schema of [ADR-015](adr/ADR-015.md) (#128). Nothing in this section exis
   | `compact_key` | text collate `"C"` | not null | Folded key without spaces |
   | `index_version` | int | not null | Version of the normalizer and builder that wrote the row |
 
-  B-tree indexes on `exact_key`, `folded_key`, `compact_key` and `title_id`.
+  B-tree indexes on `exact_key`, `folded_key`, `compact_key`, `title_id` and `alias_id`. The alias index also supports cascading deletes.
 - New `title_search_documents` (search, derived): `title_id` uuid PK (FK -> `titles.id` on delete cascade), `document` tsvector not null, `index_version` int not null, `rebuilt_at` timestamptz not null; GIN index on `document`. Built with `pg_catalog.simple` from folded text: display title, part label (from ADR-013 S2) and aliases (weight A), genres and credited people (B), release year (C), the admin's own description (D); only the admin's own values and AniList-origin aliases are included (ADR-015 D11); provider descriptions never are.
 - `titles.search_vector` and its GIN index are dropped.
 - Every title has its rows whatever its status; visibility applies at query time. No extension is required.
 
-**S3, franchise names.** `title_search_names` gains `franchise_id uuid` (FK -> `franchises.id` on delete cascade) and the source `FRANCHISE_NAME`; `title_id` becomes nullable, with a check that exactly one of `title_id` and `franchise_id` is set. One row per franchise, joined to its titles at query time while the franchise is `PUBLISHED`.
+**S3, franchise names (planned).** `title_search_names` gains `franchise_id uuid` (FK -> `franchises.id` on delete cascade) and the source `FRANCHISE_NAME`; `title_id` becomes nullable, with a check that exactly one of `title_id` and `franchise_id` is set. One row per franchise, joined to its titles at query time while the franchise is `PUBLISHED`.
 
 **ME-1 (ADR-014, planned).** `title_aliases` gains the provenance columns that ADR-014 defines.
 
