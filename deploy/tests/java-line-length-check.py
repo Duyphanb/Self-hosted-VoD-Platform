@@ -13,6 +13,7 @@ import sys
 MAX_LENGTH = 120
 SHA = re.compile(r"^[0-9a-f]{40}$")
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+UNICODE_ESCAPE = re.compile(r"(\\+)u+([0-9a-fA-F]{4})")
 TEXT_BLOCK_DELIMITER = '"""'
 
 
@@ -45,7 +46,8 @@ def added_line_numbers(base, head, cwd=None):
     Header lines are read only between 'diff --git' and the first hunk, so added text such as '++ x' (shown as
     '+++ x') can never be taken for a file header.
     """
-    diff = run_git(["diff", "--unified=0", "--diff-filter=AMR", base, head, "--", "*.java"], cwd=cwd)
+    # --text: a NUL byte would otherwise turn the file into a binary summary with no hunks.
+    diff = run_git(["diff", "--text", "--unified=0", "--diff-filter=AMR", base, head, "--", "*.java"], cwd=cwd)
     added = {}
     path = None
     in_header = False
@@ -68,6 +70,24 @@ def added_line_numbers(base, head, cwd=None):
         count = int(hunk.group(2) or "1")
         added[path].update(range(start, start + count))
     return added
+
+
+def translate_unicode_escapes(content):
+    """Translate Java Unicode escapes, which the compiler does before it finds comments and literals (JLS 3.3).
+
+    A backslash starts an escape only when an odd-length run of backslashes ends in it. A translated line
+    terminator becomes a space, so the lines keep Git's numbering.
+    """
+    def translate(match):
+        backslashes = match.group(1)
+        if len(backslashes) % 2 == 0:
+            return match.group(0)
+        character = chr(int(match.group(2), 16))
+        if character in "\r\n":
+            character = " "
+        return backslashes[:-1] + character
+
+    return UNICODE_ESCAPE.sub(translate, content)
 
 
 def literal_lines(content):
@@ -142,7 +162,7 @@ def literal_lines(content):
 
 def long_lines(content, line_numbers):
     """Return (line number, length) for checked lines over the limit that are not exempt."""
-    exempt_lines = literal_lines(content)
+    exempt_lines = literal_lines(translate_unicode_escapes(content))
     violations = []
     for number, line in enumerate(content.split("\n"), start=1):
         line = line.rstrip("\r")

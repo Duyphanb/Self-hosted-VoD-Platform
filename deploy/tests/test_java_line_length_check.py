@@ -128,6 +128,19 @@ class JavaLineLengthCheckTests(unittest.TestCase):
         self.commit()
         self.assertEqual([f"src/Feed.java:3: {len(LONG_CODE)} characters"], self.violations())
 
+    def test_unicode_escapes_are_translated_before_lexing(self):
+        escaped_string = "        String message = \\u0022" + "x" * 120 + "\\u0022;"
+        escaped_comment = '        int total = 1; \\u002f\\u002f "' + "x" * 120 + '"'
+        self.write("src/Escapes.java", ["class Escapes {", escaped_string, escaped_comment, "}"])
+        self.commit()
+        self.assertEqual([f"src/Escapes.java:3: {len(escaped_comment)} characters"], self.violations())
+
+    def test_a_nul_byte_does_not_hide_added_lines(self):
+        # Not "Nul.java": NUL is a reserved device name on Windows.
+        self.write("src/ZeroByte.java", ["class ZeroByte {", "    // marker\x00byte", LONG_CODE, "}"])
+        self.commit()
+        self.assertEqual([f"src/ZeroByte.java:3: {len(LONG_CODE)} characters"], self.violations())
+
     def test_ignores_long_lines_in_other_languages(self):
         self.write("scripts/tool.py", ["value = 1  # " + "x" * 130])
         self.commit()
