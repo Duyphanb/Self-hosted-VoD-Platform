@@ -1,0 +1,104 @@
+import importlib.util
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+SPEC = importlib.util.spec_from_file_location("java_line_length_check", HERE / "java-line-length-check.py")
+CHECK = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(CHECK)
+GIT_ENV = {**os.environ, "GIT_AUTHOR_NAME": "fixture", "GIT_AUTHOR_EMAIL": "fixture@example.test",
+           "GIT_COMMITTER_NAME": "fixture", "GIT_COMMITTER_EMAIL": "fixture@example.test"}
+
+LONG_CODE = "        int total = " + " + ".join(["firstValue"] * 12) + ";"
+LONG_STRING = '        String message = "' + "x" * 120 + '";'
+LONG_URL = "        // See https://example.test/" + "path/" * 25
+TEXT_BLOCK = ['        String sql = """', "            SELECT " + "column_name, " * 12 + "last", '            """;']
+
+
+class JavaLineLengthCheckTests(unittest.TestCase):
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.temp.name)
+        self.git("init", "-q")
+        self.write("src/Existing.java", ["class Existing {", LONG_CODE, "}"])
+        self.base = self.commit()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def git(self, *args):
+        result = subprocess.run(["git", "-c", "core.autocrlf=false", *args], cwd=self.repo, env=GIT_ENV,
+                                check=True, capture_output=True, text=True)
+        return result.stdout.strip()
+
+    def write(self, path, lines):
+        target = self.repo / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "fixture")
+        return self.git("rev-parse", "HEAD")
+
+    def violations(self):
+        return CHECK.find_violations(self.base, "HEAD", cwd=self.repo)
+
+    def test_reports_an_added_long_code_line(self):
+        self.write("src/Added.java", ["class Added {", LONG_CODE, "}"])
+        self.commit()
+        self.assertEqual([f"src/Added.java:2: {len(LONG_CODE)} characters"], self.violations())
+
+    def test_reports_a_long_line_added_to_an_existing_file(self):
+        self.write("src/Existing.java", ["class Existing {", LONG_CODE, LONG_CODE + " ", "}"])
+        self.commit()
+        self.assertEqual([f"src/Existing.java:3: {len(LONG_CODE) + 1} characters"], self.violations())
+
+    def test_ignores_an_unchanged_long_line(self):
+        self.write("src/Existing.java", ["class Existing {", LONG_CODE, "    void run() {}", "}"])
+        self.commit()
+        self.assertEqual([], self.violations())
+
+    def test_exempts_string_url_and_text_block_lines(self):
+        self.write("src/Exempt.java", ["class Exempt {", LONG_STRING, LONG_URL, *TEXT_BLOCK, "}"])
+        self.commit()
+        self.assertEqual([], self.violations())
+
+    def test_text_block_opened_before_the_change_still_exempts_its_lines(self):
+        self.write("src/Block.java", ["class Block {", *TEXT_BLOCK[:1], "            SELECT 1", *TEXT_BLOCK[2:], "}"])
+        self.base = self.commit()
+        self.write("src/Block.java", ["class Block {", *TEXT_BLOCK, "}"])
+        self.commit()
+        self.assertEqual([], self.violations())
+
+    def test_ignores_long_lines_in_other_languages(self):
+        self.write("scripts/tool.py", ["value = 1  # " + "x" * 130])
+        self.commit()
+        self.assertEqual([], self.violations())
+
+    def test_main_exits_one_on_a_violation(self):
+        self.write("src/Added.java", ["class Added {", LONG_CODE, "}"])
+        self.commit()
+        working_directory = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            exit_code = CHECK.main(["--base", self.base])
+        finally:
+            os.chdir(working_directory)
+        self.assertEqual(1, exit_code)
+
+    def test_rejects_a_missing_or_unknown_base(self):
+        with self.assertRaises(ValueError):
+            CHECK.resolve_base("", cwd=self.repo)
+        with self.assertRaises(ValueError):
+            CHECK.resolve_base("0" * 40, cwd=self.repo)
+        with self.assertRaises(ValueError):
+            CHECK.resolve_base("a" * 40, cwd=self.repo)
+
+
+if __name__ == "__main__":
+    unittest.main()
