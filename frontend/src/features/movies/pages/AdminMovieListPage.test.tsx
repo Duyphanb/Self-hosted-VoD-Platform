@@ -371,7 +371,21 @@ function deferredResponse() {
   return { promise, release: (response: Response) => act(() => resolveResponse(response)) };
 }
 function movie(index: number, overrides: Partial<MovieSummary> = {}): MovieSummary {
-  return { id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`, title: `Movie ${index}`, slug: `movie-${index}`, description: `Description ${index}`, releaseYear: 2020, posterUrl: null, genres: ['Drama'], averageRating: null, status: 'DRAFT', contentType: 'MOVIE', partLabel: null, videoStatus: null, ...overrides };
+  return {
+    id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+    title: `Movie ${index}`,
+    slug: `movie-${index}`,
+    description: `Description ${index}`,
+    releaseYear: 2020,
+    posterUrl: null,
+    genres: ['Drama'],
+    averageRating: null,
+    status: 'DRAFT',
+    contentType: 'MOVIE',
+    partLabel: null,
+    videoStatus: null,
+    ...overrides
+  };
 }
 function moviePage(items: MovieSummary[], page: Partial<PageMeta> = {}) {
   return new Response(JSON.stringify({ items: items.map(titlePayloadFixture), page: { page: 0, size: 20, totalElements: items.length, totalPages: items.length ? 1 : 0, ...page } }), { status: 200, headers: { 'Content-Type': 'application/json' } });

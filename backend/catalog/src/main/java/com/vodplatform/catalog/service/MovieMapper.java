@@ -67,7 +67,7 @@ final class MovieMapper {
                 videoStatus,
                 movie.getContentType(),
                 movie.getPartLabel(),
-                episode == null ? null : EpisodeSummary.of(episode, videoStatus, null),
+                episode == null ? null : EpisodeSummary.forAdmin(episode, videoStatus),
                 availability
         );
     }

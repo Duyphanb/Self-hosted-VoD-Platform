@@ -2039,6 +2039,10 @@ components:
       type: object
       required: [id, titleId, ordinal, displayLabel, name, videoStatus, progress]
       properties:
+        status:
+          description: Admin responses only (ADR-013 D11); viewer responses omit it.
+          allOf:
+            - $ref: "#/components/schemas/MovieStatus"
         id:
           type: string
           format: uuid
