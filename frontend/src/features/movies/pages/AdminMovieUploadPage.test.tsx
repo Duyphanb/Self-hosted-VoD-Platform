@@ -106,6 +106,8 @@ describe('AdminMovieUploadPage through the data router', () => {
   it.each(['QUEUED', 'PROCESSING', 'READY', 'FAILED', null] as const)('never gates upload on videoStatus %s', async (videoStatus) => {
     serve(() => json(detail({ videoStatus })));
     renderUpload();
+    // Draft and archived titles have no viewer page, so this is where an admin sees a FAILED encode.
+    expect(await screen.findByText(`Current video status: ${videoStatus ?? 'None'}`)).toBeInTheDocument();
     await start();
     expect(FakeXhr.instances.length).toBe(1);
   });
