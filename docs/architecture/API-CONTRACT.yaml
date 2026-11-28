@@ -1787,7 +1787,7 @@ components:
                 type: string
                 minLength: 1
                 maxLength: 255
-                description: Control characters are rejected. Whitespace is trimmed and collapsed.
+                description: Control characters and unpaired surrogates are rejected. Whitespace is trimmed and collapsed.
               locale:
                 type: string
                 nullable: true

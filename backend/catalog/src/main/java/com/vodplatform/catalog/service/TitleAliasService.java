@@ -24,6 +24,7 @@ public class TitleAliasService {
     private static final int MAX_ALIASES = 20;
     private static final int MAX_NAME_LENGTH = 255;
     private static final int MAX_LOCALE_LENGTH = 35;
+    private static final String UNPAIRED_SURROGATE = "must not contain an unpaired surrogate";
 
     private final MovieRepository titles;
     private final TitleAliasRepository aliases;
@@ -71,6 +72,12 @@ public class TitleAliasService {
                 errors.add(new ApiFieldError(field, TextFields.NOT_NULL));
                 continue;
             }
+            if (alias.name() != null && containsUnpairedSurrogate(alias.name())) {
+                // The JDBC driver would store an unpaired surrogate as '?', so two distinct names could meet in
+                // the ON CONFLICT upsert and one alias would silently overwrite the other.
+                errors.add(new ApiFieldError(field + ".name", UNPAIRED_SURROGATE));
+                continue;
+            }
             String name = TextFields.required(errors, field + ".name", alias.name(),
                     MAX_NAME_LENGTH, TextNormalizer::normalizeName);
             if (name != null && !names.add(name)) {
@@ -93,9 +100,29 @@ public class TitleAliasService {
         }
         try {
             new Locale.Builder().setLanguageTag(locale);
-            return true;
         } catch (IllformedLocaleException exception) {
             return false;
         }
+        // The builder accepts a repeated extension singleton (en-a-foo-a-bar) and drops the second one, but
+        // BCP 47 forbids it.
+        return !repeatsExtensionSingleton(locale);
+    }
+
+    private static boolean repeatsExtensionSingleton(String locale) {
+        Set<String> singletons = new HashSet<>();
+        for (String subtag : locale.toLowerCase(Locale.ROOT).split("-")) {
+            if (subtag.equals("x")) {
+                // Everything after the private-use singleton is free-form.
+                return false;
+            }
+            if (subtag.length() == 1 && !singletons.add(subtag)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsUnpairedSurrogate(String value) {
+        return value.codePoints().anyMatch(codePoint -> Character.getType(codePoint) == Character.SURROGATE);
     }
 }
