@@ -5,8 +5,9 @@ Only lines the change adds are checked, so existing long lines are left alone. A
 literal or text block, or a URL, is exempt: the rule allows long strings, URLs and test data. A small Java lexer
 finds the literals, so quotes inside comments and character literals exempt nothing.
 
-This is a style guard, not a Java parser. A line that contains a Unicode escape (backslash-u plus four hex digits)
-is exempt as test data, and escapes are not translated; in this code base they only appear in literals.
+This is a style guard, not a Java parser. Java translates Unicode escapes before it finds comments and literals, so
+a file that spells a quote, slash, star, backslash or line break as a Unicode escape is skipped with a notice
+instead of being lexed wrongly. Other escapes do not change the structure and are read as they are.
 """
 import argparse
 import re
@@ -16,13 +17,15 @@ import sys
 MAX_LENGTH = 120
 SHA = re.compile(r"^[0-9a-f]{40}$")
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
-UNICODE_ESCAPE = re.compile(r"\\u+[0-9a-fA-F]{4}")
+STRUCTURAL_ESCAPE = re.compile(r"\\u+00(?:22|27|2[fFaA]|5[cC]|0[aAdD])")
 URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S")
 TEXT_BLOCK_DELIMITER = '"""'
 
 
 def run_git(args, cwd=None):
-    command = ["git", "-c", "core.quotePath=false", *args]
+    # The user's diff settings must not change the output: no context between hunks and no bare blank lines.
+    overrides = ["-c", "core.quotePath=false", "-c", "diff.interHunkContext=0", "-c", "diff.suppressBlankEmpty=false"]
+    command = ["git", *overrides, *args]
     result = subprocess.run(command, cwd=cwd, check=True, capture_output=True)
     return result.stdout.decode("utf-8", errors="replace")
 
@@ -175,18 +178,23 @@ def long_lines(content, line_numbers):
         line = line.rstrip("\r")
         if number not in line_numbers or len(line) <= MAX_LENGTH:
             continue
-        if number in exempt_lines or URL.search(line) or UNICODE_ESCAPE.search(line):
+        if number in exempt_lines or URL.search(line):
             continue
         violations.append((number, len(line)))
     return violations
 
 
-def find_violations(base, head="HEAD", cwd=None):
+def find_violations(base, head="HEAD", cwd=None, skipped=None):
+    """Return 'path:line: N characters' entries; paths skipped for escaped delimiters go to the skipped list."""
     violations = []
     for path, line_numbers in sorted(added_line_numbers(base, head, cwd).items()):
         if not line_numbers:
             continue
         content = run_git(["show", f"{head}:{path}"], cwd=cwd)
+        if STRUCTURAL_ESCAPE.search(content):
+            if skipped is not None:
+                skipped.append(path)
+            continue
         for number, length in long_lines(content, line_numbers):
             violations.append(f"{path}:{number}: {length} characters")
     return violations
@@ -202,7 +210,10 @@ def main(argv=None):
     except ValueError as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 2
-    violations = find_violations(base, args.head)
+    skipped = []
+    violations = find_violations(base, args.head, skipped=skipped)
+    for path in skipped:
+        print(f"NOTICE: {path} spells a delimiter as a Unicode escape; its lines were not checked.")
     if violations:
         print(f"FAIL: added Java lines must be at most {MAX_LENGTH} characters (Codex_Usage_Notes.md):",
               file=sys.stderr)

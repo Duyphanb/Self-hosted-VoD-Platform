@@ -128,13 +128,29 @@ class JavaLineLengthCheckTests(unittest.TestCase):
         self.commit()
         self.assertEqual([f"src/Feed.java:3: {len(LONG_CODE)} characters"], self.violations())
 
-    def test_a_line_with_a_unicode_escape_is_exempt_and_leaks_no_state(self):
-        escaped_string = "        String message = \\u0022" + "x" * 120 + "\\u0022;"
-        escaped_comment = '        int total = 1; \\u002f\\u002f "' + "x" * 120
-        lines = ["class Escapes {", escaped_string, escaped_comment, LONG_CODE, "}"]
+    def test_a_file_that_escapes_a_delimiter_is_skipped_with_a_notice(self):
+        escaped_delimiter = "        String sql = \\u0022\\u0022\\u0022"
+        lines = ["class Escapes {", escaped_delimiter, "            SELECT 1", '            """;', LONG_CODE, "}"]
         self.write("src/Escapes.java", lines)
         self.commit()
-        self.assertEqual([f"src/Escapes.java:4: {len(LONG_CODE)} characters"], self.violations())
+        skipped = []
+        self.assertEqual([], CHECK.find_violations(self.base, "HEAD", cwd=self.repo, skipped=skipped))
+        self.assertEqual(["src/Escapes.java"], skipped)
+
+    def test_other_unicode_escapes_are_read_as_code(self):
+        accented = LONG_CODE + " char letter = '\\u00e9';"
+        self.write("src/Accent.java", ["class Accent {", accented, "}"])
+        self.commit()
+        self.assertEqual([f"src/Accent.java:2: {len(accented)} characters"], self.violations())
+
+    def test_blank_context_lines_do_not_shift_line_numbers(self):
+        self.git("config", "diff.interHunkContext", "8")
+        self.git("config", "diff.suppressBlankEmpty", "true")
+        self.write("src/Blank.java", ["class Blank {", "    void a() {}", "", "    void b() {}", "}"])
+        self.base = self.commit()
+        self.write("src/Blank.java", ["class Blank {", "    void a2() {}", "", "    void b2() {}", LONG_CODE, "}"])
+        self.commit()
+        self.assertEqual([f"src/Blank.java:5: {len(LONG_CODE)} characters"], self.violations())
 
     def test_user_diff_settings_change_nothing(self):
         self.git("config", "diff.noprefix", "true")
