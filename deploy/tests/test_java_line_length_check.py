@@ -38,7 +38,8 @@ class JavaLineLengthCheckTests(unittest.TestCase):
     def write(self, path, lines):
         target = self.repo / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        # LF on every platform, so Windows runs see the same bytes as CI.
+        target.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
     def commit(self):
         self.git("add", "-A")
@@ -74,6 +75,58 @@ class JavaLineLengthCheckTests(unittest.TestCase):
         self.write("src/Block.java", ["class Block {", *TEXT_BLOCK, "}"])
         self.commit()
         self.assertEqual([], self.violations())
+
+    def test_quotes_in_comments_and_char_literals_exempt_nothing(self):
+        comment_quote = LONG_CODE + ' // the "total"'
+        char_quote = "        char quote = '\"'; " + LONG_CODE.strip()
+        self.write("src/Quotes.java", ["class Quotes {", comment_quote, char_quote, "}"])
+        self.commit()
+        expected = [
+            f"src/Quotes.java:2: {len(comment_quote)} characters",
+            f"src/Quotes.java:3: {len(char_quote)} characters",
+        ]
+        self.assertEqual(expected, self.violations())
+
+    def test_text_block_delimiter_in_a_comment_opens_no_block(self):
+        self.write("src/Comment.java", ["class Comment {", '    // a """ sample', LONG_CODE, "}"])
+        self.commit()
+        self.assertEqual([f"src/Comment.java:3: {len(LONG_CODE)} characters"], self.violations())
+
+    def test_escaped_delimiter_keeps_the_text_block_open(self):
+        escaped = '            say \\""" here'
+        lines = ["class Escaped {", *TEXT_BLOCK[:1], escaped, TEXT_BLOCK[1], *TEXT_BLOCK[2:], "}"]
+        self.write("src/Escaped.java", lines)
+        self.commit()
+        self.assertEqual([], self.violations())
+
+    def test_line_continuation_in_a_text_block_keeps_line_numbers(self):
+        continued = '            first part \\'
+        long_closing_line = "            " + "word " * 25 + '""";'
+        lines = ["class Continued {", *TEXT_BLOCK[:1], continued, long_closing_line, LONG_CODE, "}"]
+        self.write("src/Continued.java", lines)
+        self.commit()
+        self.assertEqual([f"src/Continued.java:5: {len(LONG_CODE)} characters"], self.violations())
+
+    def test_added_text_that_looks_like_a_file_header_is_not_one(self):
+        lines = ["class Header {", *TEXT_BLOCK[:1], "            SELECT 1", *TEXT_BLOCK[2:]]
+        lines += ["    void a() {}"] * 5 + ["}"]
+        self.write("src/Header.java", lines)
+        self.base = self.commit()
+        changed = ["class Header {", *TEXT_BLOCK[:1], "++ marker", *TEXT_BLOCK[2:]]
+        changed += ["    void a() {}"] * 4 + [LONG_CODE, "}"]
+        self.write("src/Header.java", changed)
+        self.commit()
+        self.assertEqual([f"src/Header.java:9: {len(LONG_CODE)} characters"], self.violations())
+
+    def test_handles_a_path_with_a_space(self):
+        self.write("src/with space/Spaced.java", ["class Spaced {", LONG_CODE, "}"])
+        self.commit()
+        self.assertEqual([f"src/with space/Spaced.java:2: {len(LONG_CODE)} characters"], self.violations())
+
+    def test_form_feed_in_a_comment_does_not_shift_lines(self):
+        self.write("src/Feed.java", ["class Feed {", "    // page\fbreak", LONG_CODE, "}"])
+        self.commit()
+        self.assertEqual([f"src/Feed.java:3: {len(LONG_CODE)} characters"], self.violations())
 
     def test_ignores_long_lines_in_other_languages(self):
         self.write("scripts/tool.py", ["value = 1  # " + "x" * 130])

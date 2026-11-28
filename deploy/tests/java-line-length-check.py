@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Fail when a change adds a Java line over 120 characters (Codex_Usage_Notes.md, #275).
 
-Only lines the change adds are checked, so existing long lines are left alone. Lines that contain a string
-literal or a URL, and lines inside a text block, are exempt: the rule allows long strings, URLs and test data.
+Only lines the change adds are checked, so existing long lines are left alone. A line that holds part of a string
+literal or text block, or a URL, is exempt: the rule allows long strings, URLs and test data. A small Java lexer
+finds the literals, so quotes inside comments and character literals exempt nothing.
 """
 import argparse
 import re
@@ -16,7 +17,8 @@ TEXT_BLOCK_DELIMITER = '"""'
 
 
 def run_git(args, cwd=None):
-    result = subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+    command = ["git", "-c", "core.quotePath=false", *args]
+    result = subprocess.run(command, cwd=cwd, check=True, capture_output=True)
     return result.stdout.decode("utf-8", errors="replace")
 
 
@@ -29,18 +31,38 @@ def resolve_base(base, cwd=None):
     return base
 
 
+def header_path(line):
+    """Return the new path of a '+++ b/<path>' header; Git appends a tab when the path has a space."""
+    path = line[len("+++ "):].rstrip("\t")
+    if path.startswith('"') and path.endswith('"'):
+        path = path[1:-1].encode("latin-1", errors="backslashreplace").decode("unicode_escape")
+    return path[len("b/"):]
+
+
 def added_line_numbers(base, head, cwd=None):
-    """Return {path: set of line numbers in head} for Java lines the change adds or modifies."""
+    """Return {path: set of line numbers in head} for Java lines the change adds or modifies.
+
+    Header lines are read only between 'diff --git' and the first hunk, so added text such as '++ x' (shown as
+    '+++ x') can never be taken for a file header.
+    """
     diff = run_git(["diff", "--unified=0", "--diff-filter=AMR", base, head, "--", "*.java"], cwd=cwd)
     added = {}
     path = None
-    for line in diff.splitlines():
-        if line.startswith("+++ "):
-            path = line[len("+++ b/"):]
+    in_header = False
+    for line in diff.split("\n"):
+        if line.startswith("diff --git "):
+            in_header = True
+            path = None
+            continue
+        if in_header and line.startswith("+++ "):
+            path = header_path(line)
             added[path] = set()
             continue
         hunk = HUNK.match(line)
-        if hunk is None or path is None:
+        if hunk is None:
+            continue
+        in_header = False
+        if path is None:
             continue
         start = int(hunk.group(1))
         count = int(hunk.group(2) or "1")
@@ -48,23 +70,87 @@ def added_line_numbers(base, head, cwd=None):
     return added
 
 
-def is_exempt(line, inside_text_block):
-    if inside_text_block:
-        return True
-    return '"' in line or "://" in line
+def literal_lines(content):
+    """Return the 1-based numbers of lines that hold part of a string literal or text block.
+
+    Lines are split on newline only, as Git counts them. Comments and character literals are skipped, and a
+    backslash escapes the next character inside every literal, so an escaped delimiter does not close a text block.
+    """
+    lines_with_literals = set()
+    state = "code"
+    line_number = 1
+    position = 0
+    length = len(content)
+    while position < length:
+        character = content[position]
+        following = content[position:position + 3]
+        if character == "\n":
+            line_number += 1
+            if state == "line_comment":
+                state = "code"
+            if state == "text_block":
+                lines_with_literals.add(line_number)
+            position += 1
+            continue
+        if state == "code":
+            if following.startswith("//"):
+                state = "line_comment"
+                position += 2
+                continue
+            if following.startswith("/*"):
+                state = "block_comment"
+                position += 2
+                continue
+            if following == TEXT_BLOCK_DELIMITER:
+                state = "text_block"
+                lines_with_literals.add(line_number)
+                position += 3
+                continue
+            if character == '"':
+                state = "string"
+                lines_with_literals.add(line_number)
+            elif character == "'":
+                state = "char"
+            position += 1
+            continue
+        if state == "block_comment":
+            if following.startswith("*/"):
+                state = "code"
+                position += 2
+                continue
+            position += 1
+            continue
+        if state == "line_comment":
+            position += 1
+            continue
+        if character == "\\":
+            # A text block may end a line with '\' (line continuation); the newline must still be counted.
+            escaped = content[position + 1:position + 2]
+            position += 1 if escaped == "\n" else 2
+            continue
+        if state == "text_block" and following == TEXT_BLOCK_DELIMITER:
+            state = "code"
+            position += 3
+            continue
+        if state == "string" and character == '"':
+            state = "code"
+        elif state == "char" and character == "'":
+            state = "code"
+        position += 1
+    return lines_with_literals
 
 
 def long_lines(content, line_numbers):
-    """Return (line number, length) for checked lines over the limit; text-block state spans the whole file."""
+    """Return (line number, length) for checked lines over the limit that are not exempt."""
+    exempt_lines = literal_lines(content)
     violations = []
-    inside_text_block = False
-    for number, line in enumerate(content.splitlines(), start=1):
+    for number, line in enumerate(content.split("\n"), start=1):
         line = line.rstrip("\r")
-        exempt = is_exempt(line, inside_text_block)
-        if line.count(TEXT_BLOCK_DELIMITER) % 2 == 1:
-            inside_text_block = not inside_text_block
-        if number in line_numbers and not exempt and len(line) > MAX_LENGTH:
-            violations.append((number, len(line)))
+        if number not in line_numbers or len(line) <= MAX_LENGTH:
+            continue
+        if number in exempt_lines or "://" in line:
+            continue
+        violations.append((number, len(line)))
     return violations
 
 
