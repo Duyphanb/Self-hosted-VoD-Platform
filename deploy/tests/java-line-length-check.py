@@ -4,6 +4,9 @@
 Only lines the change adds are checked, so existing long lines are left alone. A line that holds part of a string
 literal or text block, or a URL, is exempt: the rule allows long strings, URLs and test data. A small Java lexer
 finds the literals, so quotes inside comments and character literals exempt nothing.
+
+This is a style guard, not a Java parser. A line that contains a Unicode escape (backslash-u plus four hex digits)
+is exempt as test data, and escapes are not translated; in this code base they only appear in literals.
 """
 import argparse
 import re
@@ -13,7 +16,8 @@ import sys
 MAX_LENGTH = 120
 SHA = re.compile(r"^[0-9a-f]{40}$")
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
-UNICODE_ESCAPE = re.compile(r"(\\+)u+([0-9a-fA-F]{4})")
+UNICODE_ESCAPE = re.compile(r"\\u+[0-9a-fA-F]{4}")
+URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S")
 TEXT_BLOCK_DELIMITER = '"""'
 
 
@@ -44,50 +48,52 @@ def added_line_numbers(base, head, cwd=None):
     """Return {path: set of line numbers in head} for Java lines the change adds or modifies.
 
     Header lines are read only between 'diff --git' and the first hunk, so added text such as '++ x' (shown as
-    '+++ x') can never be taken for a file header.
+    '+++ x') can never be taken for a file header. Inside a hunk only '+' lines count, so context that a user's
+    diff.interHunkContext setting adds is never reported.
     """
-    # --text: a NUL byte would otherwise turn the file into a binary summary with no hunks.
-    diff = run_git(["diff", "--text", "--unified=0", "--diff-filter=AMR", base, head, "--", "*.java"], cwd=cwd)
+    options = [
+        "--text",  # a NUL byte would otherwise turn the file into a binary summary with no hunks
+        "--unified=0",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--src-prefix=a/",  # explicit prefixes override diff.noprefix and diff.mnemonicPrefix
+        "--dst-prefix=b/",
+        "--diff-filter=AMR",
+    ]
+    diff = run_git(["diff", *options, base, head, "--", "*.java"], cwd=cwd)
     added = {}
     path = None
     in_header = False
+    new_line = 0
     for line in diff.split("\n"):
         if line.startswith("diff --git "):
             in_header = True
             path = None
             continue
-        if in_header and line.startswith("+++ "):
-            path = header_path(line)
-            added[path] = set()
+        if in_header:
+            if line.startswith("+++ "):
+                path = header_path(line)
+                added[path] = set()
+                continue
+            hunk = HUNK.match(line)
+            if hunk is None:
+                continue
+            in_header = False
+            new_line = int(hunk.group(1))
             continue
         hunk = HUNK.match(line)
-        if hunk is None:
+        if hunk is not None:
+            new_line = int(hunk.group(1))
             continue
-        in_header = False
         if path is None:
             continue
-        start = int(hunk.group(1))
-        count = int(hunk.group(2) or "1")
-        added[path].update(range(start, start + count))
+        if line.startswith("+"):
+            added[path].add(new_line)
+            new_line += 1
+        elif line.startswith(" "):
+            new_line += 1
     return added
-
-
-def translate_unicode_escapes(content):
-    """Translate Java Unicode escapes, which the compiler does before it finds comments and literals (JLS 3.3).
-
-    A backslash starts an escape only when an odd-length run of backslashes ends in it. A translated line
-    terminator becomes a space, so the lines keep Git's numbering.
-    """
-    def translate(match):
-        backslashes = match.group(1)
-        if len(backslashes) % 2 == 0:
-            return match.group(0)
-        character = chr(int(match.group(2), 16))
-        if character in "\r\n":
-            character = " "
-        return backslashes[:-1] + character
-
-    return UNICODE_ESCAPE.sub(translate, content)
 
 
 def literal_lines(content):
@@ -106,7 +112,8 @@ def literal_lines(content):
         following = content[position:position + 3]
         if character == "\n":
             line_number += 1
-            if state == "line_comment":
+            # Java strings, character literals and line comments end at the line; a mis-read quote cannot leak.
+            if state in ("line_comment", "string", "char"):
                 state = "code"
             if state == "text_block":
                 lines_with_literals.add(line_number)
@@ -162,13 +169,13 @@ def literal_lines(content):
 
 def long_lines(content, line_numbers):
     """Return (line number, length) for checked lines over the limit that are not exempt."""
-    exempt_lines = literal_lines(translate_unicode_escapes(content))
+    exempt_lines = literal_lines(content)
     violations = []
     for number, line in enumerate(content.split("\n"), start=1):
         line = line.rstrip("\r")
         if number not in line_numbers or len(line) <= MAX_LENGTH:
             continue
-        if number in exempt_lines or "://" in line:
+        if number in exempt_lines or URL.search(line) or UNICODE_ESCAPE.search(line):
             continue
         violations.append((number, len(line)))
     return violations

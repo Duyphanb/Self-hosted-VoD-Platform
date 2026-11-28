@@ -128,12 +128,28 @@ class JavaLineLengthCheckTests(unittest.TestCase):
         self.commit()
         self.assertEqual([f"src/Feed.java:3: {len(LONG_CODE)} characters"], self.violations())
 
-    def test_unicode_escapes_are_translated_before_lexing(self):
+    def test_a_line_with_a_unicode_escape_is_exempt_and_leaks_no_state(self):
         escaped_string = "        String message = \\u0022" + "x" * 120 + "\\u0022;"
-        escaped_comment = '        int total = 1; \\u002f\\u002f "' + "x" * 120 + '"'
-        self.write("src/Escapes.java", ["class Escapes {", escaped_string, escaped_comment, "}"])
+        escaped_comment = '        int total = 1; \\u002f\\u002f "' + "x" * 120
+        lines = ["class Escapes {", escaped_string, escaped_comment, LONG_CODE, "}"]
+        self.write("src/Escapes.java", lines)
         self.commit()
-        self.assertEqual([f"src/Escapes.java:3: {len(escaped_comment)} characters"], self.violations())
+        self.assertEqual([f"src/Escapes.java:4: {len(LONG_CODE)} characters"], self.violations())
+
+    def test_user_diff_settings_change_nothing(self):
+        self.git("config", "diff.noprefix", "true")
+        self.git("config", "diff.interHunkContext", "8")
+        self.write("src/Settings.java", ["class Settings {", "    void a() {}", LONG_CODE, "    void b() {}", "}"])
+        self.base = self.commit()
+        self.write("src/Settings.java", ["class Settings {", "    void a2() {}", LONG_CODE, "    void b2() {}", "}"])
+        self.commit()
+        self.assertEqual([], self.violations())
+
+    def test_a_bare_scheme_separator_is_not_a_url(self):
+        divided = LONG_CODE + " // divider :// end"
+        self.write("src/Divider.java", ["class Divider {", divided, "}"])
+        self.commit()
+        self.assertEqual([f"src/Divider.java:2: {len(divided)} characters"], self.violations())
 
     def test_a_nul_byte_does_not_hide_added_lines(self):
         # Not "Nul.java": NUL is a reserved device name on Windows.
