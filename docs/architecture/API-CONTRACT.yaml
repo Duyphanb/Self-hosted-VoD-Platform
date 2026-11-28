@@ -710,8 +710,9 @@ paths:
         a new QUEUED asset and attempt-1 job together before publishing. 202 means
         storage and DB commit succeeded; RabbitMQ publication may still be pending
         for the durable relay. UPLOADED is reserved and is not committed by upload.
-        At most one UPLOADED/QUEUED/PROCESSING asset per movie; a conflict returns
-        409 VIDEO_UPLOAD_IN_PROGRESS, including the concurrent-insert loser.
+        At most one UPLOADED/QUEUED/PROCESSING asset per episode (ADR-013 D6); a
+        conflict returns 409 VIDEO_UPLOAD_IN_PROGRESS, including the
+        concurrent-insert loser. Two episodes of one title may upload at the same time.
         File and total multipart request limits both use MAX_UPLOAD_SIZE_MB
         (default 2048 MiB); the request ceiling includes multipart overhead.
         Invalid MIME/signature family returns 400 UNSUPPORTED_VIDEO_TYPE.
@@ -726,15 +727,13 @@ paths:
         500 UPLOAD_OUTCOME_UNKNOWN means the commit could not be confirmed and the
         raw object is retained. Once the body was fully sent, treat any other 5xx
         (including INTERNAL_ERROR and edge 502/503/504) or a network error as an
-        unknown result; TitleDetail.videoStatus cannot establish whether a
+        unknown result; TitleDetail.episode.videoStatus cannot establish whether a
         replacement landed. Multipart bodies sent to any other operation are
         rejected with 400 MALFORMED_REQUEST before authentication.
         Never automatically resubmit. A deliberate re-upload returns 409 while
         in-flight, or creates a newer asset with extra storage cost if the first
         finished. A direct newest-asset view follows in #168; no new endpoint here.
-        One in-flight asset per episode (ADR-013 D6); two episodes of one title may
-        upload at the same time. Planned (ADR-013 S5): a READY asset is a candidate
-        until an admin activates it.
+        Planned (ADR-013 S5): a READY asset is a candidate until an admin activates it.
       requestBody:
         required: true
         content:
@@ -763,7 +762,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: VIDEO_UPLOAD_IN_PROGRESS - the movie already has an in-flight video asset
+          description: VIDEO_UPLOAD_IN_PROGRESS - the episode already has an in-flight video asset
           content:
             application/json:
               schema:
@@ -1430,7 +1429,7 @@ components:
     UpstreamTimeout:
       description: >
         UPSTREAM_TIMEOUT - edge timed out (504). Upload may already have committed;
-        report an unknown result, never infer acceptance from TitleDetail.videoStatus
+        report an unknown result, never infer acceptance from TitleDetail.episode.videoStatus
         or automatically resubmit. Deliberate re-upload is safe: 409 while in-flight,
         otherwise a newer asset with extra storage cost after completion.
       content:
@@ -1702,8 +1701,10 @@ components:
       required: [title, slug, description, genres, people, status]
       properties:
         contentType:
+          description: Omitted or null means MOVIE, the only type a title can have until ADR-013 S3.
           type: string
-          enum: [MOVIE]
+          nullable: true
+          enum: [MOVIE, null]
           default: MOVIE
         partLabel:
           type: string
