@@ -1,6 +1,6 @@
 import type { PropsWithChildren, ReactNode } from 'react';
 import { errorDetails } from '../lib/api/errorDetails';
-import { secondaryButtonClass } from './buttonStyles';
+import { Button } from './Button';
 
 interface LoadingStateProps {
   label: string;
@@ -13,10 +13,10 @@ export function LoadingState({ label, children }: LoadingStateProps) {
   if (!children) {
     return (
       <div className="flex min-h-48 items-center justify-center" role="status">
-        <span className="inline-flex items-center gap-3 text-sm text-slate-300">
+        <span className="inline-flex items-center gap-3 text-sm text-text-muted">
           <span
             aria-hidden="true"
-            className="h-4 w-4 animate-spin rounded-full border-2 border-slate-600 border-t-sky-400 motion-reduce:animate-none"
+            className="h-4 w-4 rounded-full border-2 border-slate-600 border-t-accent"
           />
           {label}
         </span>
@@ -46,9 +46,9 @@ interface EmptyStateProps extends PropsWithChildren {
 /** Message for a result with nothing to show; `children` holds the follow-up actions. */
 export function EmptyState({ title, description, headingLevel = 2, children }: EmptyStateProps) {
   return (
-    <div className="rounded-lg border border-dashed border-slate-700 bg-slate-900/60 px-6 py-12 text-center">
-      <StateHeading className="text-lg font-semibold text-white" level={headingLevel}>{title}</StateHeading>
-      {description ? <p className="mt-2 text-sm text-slate-300">{description}</p> : null}
+    <div className="rounded-panel border border-dashed border-line bg-surface px-6 py-12 text-center">
+      <StateHeading className="text-lg font-semibold text-text" level={headingLevel}>{title}</StateHeading>
+      {description ? <p className="mt-2 text-sm text-text-muted">{description}</p> : null}
       {children ? <div className="mt-6 flex flex-wrap justify-center gap-3">{children}</div> : null}
     </div>
   );
@@ -66,23 +66,24 @@ interface ErrorStateProps {
 export function ErrorState({ title, error, onRetry, isRetrying = false, headingLevel = 2 }: ErrorStateProps) {
   const { message, requestId } = errorDetails(error);
   return (
-    <div className="rounded-lg border border-rose-500/50 bg-rose-500/10 p-6" role="alert">
-      <StateHeading className="text-lg font-semibold text-rose-100" level={headingLevel}>{title}</StateHeading>
-      <p className="mt-2 text-sm text-rose-200">{message}</p>
+    <div className="rounded-panel border border-danger bg-raised p-6" role="alert">
+      <StateHeading className="text-lg font-semibold text-danger" level={headingLevel}>{title}</StateHeading>
+      <p className="mt-2 text-sm text-text">{message}</p>
       {requestId ? (
-        <p className="mt-2 text-xs text-rose-200">
+        <p className="mt-2 text-xs text-text">
           Request ID: <span className="break-all font-mono">{requestId}</span>
         </p>
       ) : null}
       {onRetry ? (
-        <button
-          className={`${secondaryButtonClass} mt-4`}
+        <Button
+          variant="secondary"
+          className="mt-4"
           disabled={isRetrying}
           onClick={onRetry}
           type="button"
         >
           {isRetrying ? 'Retrying…' : 'Retry'}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

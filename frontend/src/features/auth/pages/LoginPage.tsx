@@ -63,7 +63,7 @@ export function LoginPage() {
   return (
     <AuthFormCard
       alternateLinkText="Create an account"
-      alternateText="New to VoD Platform?"
+      alternateText="New to Yuumé?"
       alternateTo="/register"
       description="Use your account credentials to continue."
       title="Sign in"

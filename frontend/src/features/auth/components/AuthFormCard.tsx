@@ -1,3 +1,5 @@
+import { Button } from '../../../components/Button';
+import { Field, TextInput } from '../../../components/Primitives';
 import type { InputHTMLAttributes, PropsWithChildren } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -18,13 +20,14 @@ export function AuthFormCard({
   children
 }: AuthFormCardProps) {
   return (
-    <section className="mx-auto w-full max-w-md rounded-lg border border-slate-800 bg-slate-900 p-6 shadow-xl shadow-black/20 sm:p-8">
-      <h1 className="text-2xl font-semibold text-white">{title}</h1>
-      <p className="mt-2 text-sm leading-6 text-slate-300">{description}</p>
+    <section className="mx-auto w-full max-w-md rounded-panel border border-line bg-surface p-6 sm:p-8">
+      <p className="mb-2 text-metadata font-bold text-accent">Yuumé</p>
+      <h1 className="text-page font-semibold text-text">{title}</h1>
+      <p className="mt-2 text-sm leading-6 text-text-muted">{description}</p>
       <div className="mt-6">{children}</div>
-      <p className="mt-6 text-center text-sm text-slate-400">
+      <p className="mt-6 text-center text-sm text-text-muted">
         {alternateText}{' '}
-        <Link className="font-medium text-sky-400 hover:text-sky-300" to={alternateTo}>
+        <Link className="inline-flex min-h-6 items-center font-medium text-accent underline" to={alternateTo}>
           {alternateLinkText}
         </Link>
       </p>
@@ -39,31 +42,10 @@ interface AuthFieldProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 export function AuthField({ label, name, error, className, ...inputProps }: AuthFieldProps) {
-  const inputId = `auth-${name}`;
-  const errorId = `${inputId}-error`;
   return (
-    <div>
-      <label className="block text-sm font-medium text-slate-200" htmlFor={inputId}>
-        {label}
-      </label>
-      <input
-        {...inputProps}
-        aria-describedby={error ? errorId : undefined}
-        aria-invalid={error ? 'true' : 'false'}
-        className={`mt-2 block w-full rounded-md border bg-slate-950 px-3 py-2 text-sm text-white outline-none transition placeholder:text-slate-600 focus:ring-2 ${
-          error
-            ? 'border-rose-500 focus:border-rose-400 focus:ring-rose-500/30'
-            : 'border-slate-700 focus:border-sky-500 focus:ring-sky-500/30'
-        } ${className ?? ''}`}
-        id={inputId}
-        name={name}
-      />
-      {error ? (
-        <p className="mt-2 text-sm text-rose-300" id={errorId} role="alert">
-          {error}
-        </p>
-      ) : null}
-    </div>
+    <Field error={error} id={`auth-${name}`} label={label}>
+      {attributes => <TextInput {...inputProps} {...attributes} className={className} name={name} />}
+    </Field>
   );
 }
 
@@ -82,16 +64,14 @@ export function SubmitButton({
 }: SubmitButtonProps) {
   return (
     <>
-      <button
-        className="flex w-full items-center justify-center gap-2 rounded-md bg-sky-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:bg-sky-800 disabled:text-slate-300"
-        disabled={loading}
+      <Button className="w-full gap-2" loading={loading}
         type="submit"
       >
         {loading ? (
           <>
             <svg
               aria-hidden="true"
-              className="h-4 w-4 animate-spin"
+              className="h-4 w-4"
               fill="none"
               viewBox="0 0 24 24"
             >
@@ -101,7 +81,7 @@ export function SubmitButton({
             {loadingLabel}
           </>
         ) : idleLabel}
-      </button>
+      </Button>
       <span aria-live="polite" className="sr-only" role="status">
         {loading ? loadingStatusLabel : ''}
       </span>

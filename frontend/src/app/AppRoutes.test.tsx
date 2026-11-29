@@ -165,7 +165,8 @@ describe('AppRoutes guard wiring', () => {
     renderProductionRoutes('/account');
 
     expect(await screen.findByRole('heading', { name: 'Account' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
 
     await waitFor(() => expect(screen.getByTestId('current-location')).toHaveTextContent('/login'));
     expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();

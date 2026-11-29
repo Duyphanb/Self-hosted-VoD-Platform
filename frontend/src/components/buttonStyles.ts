@@ -1,14 +1,18 @@
-/**
- * Filled sky action, the colours of the auth forms' submit button; also used on links. The transparent
- * border gives it the height of the outlined button beside it.
- */
-export const primaryButtonClass = 'inline-flex items-center justify-center rounded-md border border-transparent '
-  + 'bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-sky-400';
+export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
 
-/**
- * Outlined action button used beside the primary sky button; also used on links, so it sets its own
- * display like the primary button and keeps its padding and margins outside flex and grid layouts.
- */
-export const secondaryButtonClass = 'inline-flex items-center justify-center rounded-md border border-slate-600 '
-  + 'bg-slate-900 px-4 py-2 text-sm font-medium text-slate-100 transition hover:border-slate-400 hover:text-white '
-  + 'disabled:cursor-not-allowed disabled:border-slate-800 disabled:text-slate-400 disabled:hover:border-slate-800';
+const variants: Record<ButtonVariant, string> = {
+  primary: 'border-transparent bg-accent text-on-accent hover:bg-accent-hover',
+  secondary: 'border-control-boundary bg-surface text-text hover:bg-raised',
+  danger: 'border-transparent bg-danger-solid text-on-solid hover:underline',
+  ghost: 'border-transparent text-text hover:bg-raised'
+};
+
+export function buttonClass(variant: ButtonVariant) {
+  return 'inline-flex min-h-9 min-w-6 items-center justify-center rounded-control border px-4 py-2 text-metadata '
+    + 'font-semibold disabled:cursor-not-allowed disabled:border-line disabled:bg-raised disabled:text-disabled-text '
+    + variants[variant];
+}
+
+// Existing consumers migrate as their screens adopt the button primitives.
+export const primaryButtonClass = buttonClass('primary');
+export const secondaryButtonClass = buttonClass('secondary');

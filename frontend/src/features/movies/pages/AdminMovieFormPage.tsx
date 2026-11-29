@@ -1,3 +1,4 @@
+import { Select, TextArea } from '../../../components/Primitives';
 import { useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -182,16 +183,16 @@ function MovieForm({ initialValues, movieId }: { initialValues: MovieFormValues;
           <legend className="mb-4 text-xl font-semibold">Basics</legend>
           {field('title', 'Title')}
           {field('slug', 'Slug')}
-          {field('description', 'Description', <textarea aria-describedby={errors.description ? 'movie-description-error movie-description-count' : 'movie-description-count'} aria-invalid={Boolean(errors.description)} className={inputClass} id="movie-description" name="description" onBlur={() => validateField('description')} onChange={(event) => update({ description: event.target.value })} rows={6} value={values.description} />)}
+          {field('description', 'Description', <TextArea aria-describedby={errors.description ? 'movie-description-error movie-description-count' : 'movie-description-count'} aria-invalid={Boolean(errors.description)} id="movie-description" name="description" onBlur={() => validateField('description')} onChange={(event) => update({ description: event.target.value })} rows={6} value={values.description} />)}
           <p className="-mt-4 text-sm text-slate-400" id="movie-description-count">{[...trimCatalogText(values.description)].length} / 5000 characters</p>
           {field('releaseYear', 'Release year (optional)')}
         </fieldset>
         <fieldset className="grid gap-6 disabled:opacity-60" disabled={pending}>
           <legend className="mb-4 text-xl font-semibold">Classification</legend>
-          {field('maturityRating', 'Maturity rating', <select aria-describedby={errors.maturityRating ? 'movie-maturityRating-error' : undefined} aria-invalid={Boolean(errors.maturityRating)} className={inputClass} id="movie-maturityRating" name="maturityRating" onBlur={() => validateField('maturityRating')} onChange={(event) => update({ maturityRating: event.target.value })} value={values.maturityRating}>
+          {field('maturityRating', 'Maturity rating', <Select aria-describedby={errors.maturityRating ? 'movie-maturityRating-error' : undefined} aria-invalid={Boolean(errors.maturityRating)} id="movie-maturityRating" name="maturityRating" onBlur={() => validateField('maturityRating')} onChange={(event) => update({ maturityRating: event.target.value })} value={values.maturityRating}>
             <option value="">Not classified</option>{MATURITY_RATINGS.map((rating) => <option key={rating} value={rating}>{rating}</option>)}
             {values.maturityRating === 'UNKNOWN' ? <option value="UNKNOWN">Unknown — choose a classification</option> : null}
-          </select>)}
+          </Select>)}
           <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('genres'); }}><GenreEditor disabled={pending} errors={errors} onChange={(genres) => update({ genres })} onDraftChange={setGenreDraft} onForbidden={() => setForbidden(true)} value={values.genres} /></div>
         </fieldset>
         <fieldset className="grid gap-6 disabled:opacity-60" disabled={pending}>
@@ -201,11 +202,11 @@ function MovieForm({ initialValues, movieId }: { initialValues: MovieFormValues;
         <fieldset className="grid gap-4 disabled:opacity-60" disabled={pending}>
           <legend className="mb-4 text-xl font-semibold">Publishing</legend>
           {initialStatus === 'ARCHIVED' ? <p>This movie is archived. Choose Draft or Published to restore it.</p> : null}
-          {field('status', 'Status', <select aria-describedby={errors.status ? 'movie-status-error' : undefined} aria-invalid={Boolean(errors.status)} className={inputClass} id="movie-status" name="status" onBlur={() => validateField('status')} onChange={(event) => update({ status: event.target.value })} value={values.status}>
+          {field('status', 'Status', <Select aria-describedby={errors.status ? 'movie-status-error' : undefined} aria-invalid={Boolean(errors.status)} id="movie-status" name="status" onBlur={() => validateField('status')} onChange={(event) => update({ status: event.target.value })} value={values.status}>
             <option value="DRAFT">Draft</option><option value="PUBLISHED">Published</option>
             {initialStatus === 'ARCHIVED' ? <option value="ARCHIVED">Archived (current)</option> : null}
             {values.status === 'UNKNOWN' ? <option value="UNKNOWN">Unknown — choose a status</option> : null}
-          </select>)}
+          </Select>)}
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
           <button className={`${primaryButtonClass} disabled:cursor-wait disabled:opacity-60`} disabled={pending} type="submit">{pending ? 'Saving…' : movieId ? 'Save changes' : 'Create movie'}</button>

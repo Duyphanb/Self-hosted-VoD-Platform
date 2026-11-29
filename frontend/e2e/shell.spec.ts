@@ -1,0 +1,218 @@
+import { expect, test, type Page } from '@playwright/test';
+import axe from 'axe-core';
+
+test.use({ extraHTTPHeaders: { 'X-Fixture-App': '1' } });
+
+const titleId = '6f1c0f55-2d4a-4b64-9a43-1d0f3c7b8e21';
+const episodeId = '5f1e2d3c-4b5a-4968-8776-655443322110';
+const title = {
+  id: titleId, title: 'The Night Train', slug: 'night-train',
+  description: 'A passenger wakes up on a train travelling through the mountains.',
+  releaseYear: 2025, posterUrl: null, genres: ['Drama'], averageRating: null,
+  status: 'PUBLISHED', contentType: 'MOVIE', partLabel: null, episodeCount: 1,
+  playableEpisodeCount: 0, availability: 'UNAVAILABLE'
+};
+const episode = {
+  id: episodeId, titleId, ordinal: 1, displayLabel: '1', name: null, videoStatus: null, progress: null
+};
+const detail = { ...title, episode, maturityRating: null, people: [], userRating: null, inWatchlist: false };
+const listing = { items: [title], page: { page: 0, size: 20, totalElements: 1, totalPages: 1 } };
+
+async function fixtures(page: Page) {
+  await page.route('**/api/v1/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/auth/login' || path === '/api/v1/auth/refresh') {
+      await route.fulfill({ json: {
+        accessToken: 'fixture-synthetic-token', expiresInSeconds: 900,
+        user: { id: titleId, email: 'admin@example.test', displayName: 'Fixture Admin', roles: ['ROLE_ADMIN'] }
+      } });
+      return;
+    }
+    const responses: Record<string, unknown> = {
+      '/api/v1/titles': listing,
+      '/api/v1/me/continue-watching': [],
+      '/api/v1/admin/titles': listing,
+      '/api/v1/admin/genres': [],
+      [`/api/v1/titles/${titleId}`]: detail,
+      [`/api/v1/admin/titles/${titleId}`]: detail,
+      [`/api/v1/episodes/${episodeId}`]: { title, episode, synopsis: null }
+    };
+    if (path === `/api/v1/episodes/${episodeId}/playback`) {
+      await route.fulfill({ status: 409, json: {
+        status: 409, code: 'VIDEO_NOT_READY', message: 'Video is not ready', timestamp: '2026-01-01T00:00:00Z'
+      } });
+    } else if (responses[path] !== undefined) {
+      await route.fulfill({ json: responses[path] });
+    } else {
+      await route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Fixture route not found' } });
+    }
+  });
+}
+
+async function signIn(page: Page) {
+  await fixtures(page);
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('admin@example.test');
+  await page.getByLabel('Password').fill('Fixture-password!');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+}
+
+async function scan(page: Page) {
+  await page.addScriptTag({ content: axe.source });
+  const issues = await page.evaluate(async () => {
+    const scanner = (window as Window & { axe?: typeof axe }).axe;
+    if (!scanner) throw new Error('axe was not loaded');
+    const result = await scanner.run({
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'] },
+      rules: { 'target-size': { enabled: true } }
+    });
+    return result.violations.map(rule => ({ rule: rule.id, targets: rule.nodes.map(node => node.target) }));
+  });
+  expect(issues).toEqual([]);
+}
+
+test('cold login redirect and the retry banner keep Skip to content first', async ({ page }) => {
+  await page.route('**/api/v1/auth/logout', route => route.fulfill({ status: 503 }));
+  await page.addInitScript(() => {
+    localStorage.setItem('vod.auth.marker.v2', JSON.stringify({
+      version: 2, generation: 1, userId: null, logoutPending: true
+    }));
+  });
+  await page.goto('/account');
+  await expect(page).toHaveTitle('Sign in · Yuumé');
+  await expect(page.getByRole('alert')).toContainText('Sign-out is not confirmed.');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+  await scan(page);
+});
+
+test('guest pages supply titles and clean accessibility scans', async ({ page }) => {
+  for (const [path, title, heading] of [
+    ['/', 'Home', 'Your self-hosted video library'],
+    ['/login', 'Sign in', 'Sign in'],
+    ['/register', 'Register', 'Create account'],
+    ['/forbidden', 'Access forbidden', 'Access forbidden'],
+    ['/missing-fixture', 'Page not found', 'Page not found']
+  ]) {
+    await page.goto(path);
+    await expect(page).toHaveTitle(`${title} · Yuumé`);
+    await expect(page.getByRole('link', { name: 'Yuumé', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
+    await scan(page);
+  }
+});
+
+test('keyboard menu and dialogs preserve focus across viewer and admin shells', async ({ page }) => {
+  await signIn(page);
+  const trigger = page.getByRole('button', { name: 'Account menu' });
+  await page.getByRole('link', { name: 'Movies', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Continue watching', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Account' })).toBeFocused();
+  await scan(page);
+  await page.keyboard.press('End');
+  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Admin' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveTitle('Manage movies · Yuumé');
+  await expect(page.getByRole('heading', { name: 'Movies', level: 1 })).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Content', exact: true })).toHaveAttribute('aria-current', 'page');
+  await scan(page);
+  const archive = page.getByRole('button', { name: `Archive ${title.title}`, exact: true });
+  await archive.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: /Archive/ });
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByRole('button', { name: 'Archive' })).toBeFocused();
+  await scan(page);
+  await page.keyboard.press('Escape');
+  await expect(archive).toBeFocused();
+
+  let logoutRequests = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/v1/auth/logout') logoutRequests += 1;
+  });
+  await page.getByRole('link', { name: `Edit ${title.title}`, exact: true }).click();
+  await page.getByLabel('Title', { exact: true }).fill('Edited fixture');
+  await trigger.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const guard = page.getByRole('dialog', { name: 'Discard changes?' });
+  await expect(guard.getByRole('button', { name: 'Keep editing' })).toBeFocused();
+  await scan(page);
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  expect(logoutRequests).toBe(0);
+});
+
+test('viewer routes and admin form and upload shells render through fixture APIs', async ({ page }) => {
+  await signIn(page);
+  for (const [path, documentTitle, heading] of [
+    ['/titles', 'Movies', 'Movies'],
+    [`/titles/${titleId}`, 'Movie details', title.title],
+    [`/watch/${episodeId}`, 'Watch', title.title],
+    ['/continue-watching', 'Continue watching', 'Continue watching'],
+    ['/account', 'Account', 'Account'],
+    ['/admin/titles/new', 'New movie', 'New movie'],
+    [`/admin/titles/${titleId}/edit`, 'Edit movie', 'Edit movie'],
+    [`/admin/titles/${titleId}/video`, 'Upload video', 'Upload video']
+  ]) {
+    await page.goto(path);
+    await expect(page).toHaveTitle(`${documentTitle} · Yuumé`);
+    await expect(page.getByRole('heading', { name: heading, level: 1, exact: true })).toBeVisible();
+    await scan(page);
+  }
+});
+
+test('shell reflows, keeps focus and selected indicators, and captures desktop fixtures', async ({ page }, info) => {
+  await signIn(page);
+  await page.goto('/admin/titles');
+  await expect(page.getByText(title.title)).toBeVisible();
+  for (const [width, height] of [[1280, 800], [1440, 900], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    if (info.project.name === 'chromium') {
+      await page.screenshot({ path: info.outputPath(`admin-shell-${width}x${height}.png`), fullPage: true });
+    }
+  }
+  await page.setViewportSize({ width: 320, height: 840 });
+  await assertReflow(page);
+  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const resizeStyle = await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  await assertReflow(page);
+  await resizeStyle.evaluate(element => element.parentNode?.removeChild(element));
+  await page.addStyleTag({
+    content: '* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; }'
+  });
+  await assertReflow(page);
+  await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' });
+  const selected = page.getByRole('link', { name: 'Content', exact: true });
+  await page.keyboard.press('Tab');
+  await selected.focus();
+  await expect(selected).toHaveCSS('outline-style', 'solid');
+  await expect(selected).toHaveCSS('text-decoration-line', 'underline');
+  expect(await page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running')))
+    .toHaveLength(0);
+});
+
+async function assertReflow(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const controls = page.locator('header a, header button, nav[aria-label="Administration"] a, tbody a, tbody button');
+  for (const control of await controls.all()) {
+    const size = await control.boundingBox();
+    expect(size?.width ?? 0).toBeGreaterThanOrEqual(24);
+    expect(size?.height ?? 0).toBeGreaterThanOrEqual(24);
+  }
+}

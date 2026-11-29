@@ -87,7 +87,15 @@ export function AdminMovieListPage() {
           <tbody className="grid gap-4 md:table-row-group">
             {query.data.items.map((movie) => (
               <tr className="grid gap-3 rounded-lg border border-slate-700 bg-slate-900 p-4 md:table-row" key={movie.id}>
-                <td className="min-w-0 break-words md:p-3"><Link className="font-semibold text-sky-300 underline" state={{ returnTo }} to={`/admin/titles/${movie.id}/edit`}>{movie.title}</Link></td>
+                <td className="min-w-0 break-words md:p-3">
+                  <Link
+                    className="inline-flex min-h-6 min-w-6 items-center font-semibold text-sky-300 underline"
+                    state={{ returnTo }}
+                    to={`/admin/titles/${movie.id}/edit`}
+                  >
+                    {movie.title}
+                  </Link>
+                </td>
                 <td className="md:p-3"><span className="text-slate-400 md:hidden">Year: </span>{movie.releaseYear ?? 'Not specified'}</td>
                 <td className="break-words md:p-3"><span className="text-slate-400 md:hidden">Genres: </span>{movie.genres.join(' · ') || 'No genres listed'}</td>
                 <td className="md:p-3"><span className="text-slate-400 md:hidden">Status: </span><MovieStatusBadge status={movie.status} /></td>
@@ -96,16 +104,16 @@ export function AdminMovieListPage() {
                   <div className="flex flex-wrap items-center gap-3">
                     {movie.status === 'PUBLISHED' ? (
                       // The viewer page is published-only for every role (ADR-013 D3).
-                      <Link aria-label={`View ${movie.title}`} className="text-sky-300 underline" to={`/titles/${movie.id}`}>
+                      <Link aria-label={`View ${movie.title}`} className="inline-flex min-h-6 min-w-6 items-center text-sky-300 underline" to={`/titles/${movie.id}`}>
                         View
                       </Link>
                     ) : null}
-                    <Link aria-label={`Edit ${movie.title}`} className="text-sky-300 underline" state={{ returnTo }} to={`/admin/titles/${movie.id}/edit`}>Edit</Link>
-                    <Link aria-label={`Upload video for ${movie.title}`} className="text-sky-300 underline" state={{ returnTo }} to={`/admin/titles/${movie.id}/video`}>Upload video</Link>
+                    <Link aria-label={`Edit ${movie.title}`} className="inline-flex min-h-6 min-w-6 items-center text-sky-300 underline" state={{ returnTo }} to={`/admin/titles/${movie.id}/edit`}>Edit</Link>
+                    <Link aria-label={`Upload video for ${movie.title}`} className="inline-flex min-h-6 min-w-6 items-center text-sky-300 underline" state={{ returnTo }} to={`/admin/titles/${movie.id}/video`}>Upload video</Link>
                     {movie.status !== 'ARCHIVED' ? (
                       <button
                         aria-label={`Archive ${movie.title}`}
-                        className="text-rose-300 underline disabled:opacity-50"
+                        className="inline-flex min-h-6 min-w-6 items-center text-rose-300 underline disabled:text-disabled-text"
                         disabled={query.isPlaceholderData}
                         onClick={(event) => {
                           const trigger = event.currentTarget;

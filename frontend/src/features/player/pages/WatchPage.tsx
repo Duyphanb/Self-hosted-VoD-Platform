@@ -84,11 +84,6 @@ export function WatchPage() {
     return fetchPlaybackInfo(apiClient, episodeId, undefined, playerIdentity);
   }, [apiClient, episodeId, playerIdentity]);
 
-  // Route change: focus moves from the link that opened this page to the page itself.
-  useEffect(() => {
-    pageRef.current?.focus({ preventScroll: true });
-  }, [episodeId]);
-
   // A new visit, also a return to a movie opened earlier, gets its own recheck. This effect runs before
   // the recheck effect below, in the same commit.
   useEffect(() => {
@@ -193,7 +188,7 @@ export function WatchPage() {
     <div
       aria-label="Watch movie"
       className="grid min-w-0 grid-cols-1 gap-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-      ref={pageRef}
+      data-route-focus ref={pageRef}
       role="region"
       tabIndex={-1}
     >
