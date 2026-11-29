@@ -16,7 +16,7 @@ import java.util.Objects;
  * filter against the API contract, without database access, with the same rules and messages as
  * the genre and credit names of a movie request.
  */
-final class NameRequestValidator {
+public final class NameRequestValidator {
 
     static final int SEARCH_TERM_MAX_LENGTH = 100;
 
@@ -96,7 +96,7 @@ final class NameRequestValidator {
      *                                    {@value #GENRE_FILTER_MAX_LENGTH} characters, or has an
      *                                    empty slug
      */
-    static String genreFilterSlug(String genre) {
+    public static String genreFilterSlug(String genre) {
         if (genre == null) {
             return null;
         }

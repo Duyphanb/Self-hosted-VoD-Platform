@@ -232,6 +232,24 @@ catalog after that point, stop catalog writers. In a transaction, delete the der
 schema owner, then start the indexing backend. The startup reconciler rebuilds both search tables from catalog sources.
 Title aliases remain in `title_aliases` throughout. [ADR-015 D16](../architecture/adr/ADR-015.md#d16-extensions-and-deployment)
 
+## Search API Upgrade (Flyway V10)
+
+For an existing V9 database, use the [fenced cutover](#episode-cutover-upgrade-flyway-v8) with V9 as the restore point.
+Its step 1 names the V7 upload location; on V9, close `location ~ ^/api/v1/admin/episodes/[^/]+/video$` instead, and
+stop the edge only after a new upload `POST` to `/api/v1/admin/episodes/{id}/video` gets 503.
+Before running Flyway, run `$C run --rm postgres-init` on the application database. It installs and verifies
+`pg_trgm` 1.6 in schema `public` with the bootstrap superuser, including on existing volumes. If the check fails, stop before
+starting Flyway and inspect the installed schema and version. V10 verifies the same extension as the restricted
+Flyway owner. The owner retains `CONNECT` as its only database-level grant.
+
+In step 5 of that procedure, run these checks instead of the V8 ones: `flyway_schema_history` shows version 10 as
+successful, the schema matches the snapshot of the V10 checkout (`schema-snapshot.py`), the row counts recorded in
+step 4 are unchanged (V10 only verifies the extension and changes no rows), and the runtime roles keep their grants.
+The V8 check that every title is a `MOVIE` with one episode does not apply: a V9 catalog may hold other content types.
+Check that both Nginx services use the D15 log configuration before reopening the edge. The edge access log keeps the
+request ID and upstream fields for diagnosing failed proxies.
+Use the [D15 smoke](../../deploy/tests/search-log-privacy-smoke.py) on a separate disposable stack.
+
 ## First Administrator
 
 Registration always assigns `ROLE_USER`, and no administrator account or
