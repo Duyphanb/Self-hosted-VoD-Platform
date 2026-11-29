@@ -340,6 +340,12 @@ jobs:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: python3 deploy/tests/migration-immutability-check.py --base "$BASE_SHA"
 
+      # #275: Java lines the change adds stay within 120 characters (Codex_Usage_Notes.md).
+      - name: Reject new Java lines over 120 characters
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: python3 deploy/tests/java-line-length-check.py --base "$BASE_SHA"
+
       - name: Apply Flyway migration
         run: >-
           docker run --rm --network host
