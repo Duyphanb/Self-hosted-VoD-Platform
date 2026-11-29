@@ -1,0 +1,69 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AdminEpisodesPage, AdminFranchisePage } from './AdminContentPages';
+
+const { request } = vi.hoisted(() => ({ request: vi.fn() }));
+vi.mock('../../auth/AuthContext', () => ({ useApiClient: () => ({ request }) }));
+vi.mock('../adminMovieQueries', () => ({
+  useAdminMovieDetail: () => ({ data: { title: 'Mùa phim mẫu', contentType: 'TV_SEASON' } })
+}));
+
+const franchiseId = '72e16f10-b677-4ce4-a1a0-bcfb1d255f82';
+const titleId = '68375101-ddcd-44f4-8f8a-1fa286015857';
+const secondTitleId = '70c76ea7-d948-4c5b-9a28-a2bbce7ba6ef';
+const episodeId = '76232a44-744d-4bdf-b79f-550ac6b91bf5';
+const page = { page: 0, size: 100, totalElements: 2, totalPages: 1 };
+
+function renderPage(path: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}>
+    <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <Routes>
+        <Route path="/admin/franchises/:franchiseId" element={<AdminFranchisePage />} />
+        <Route path="/admin/titles/:movieId/episodes" element={<AdminEpisodesPage />} />
+      </Routes>
+    </MemoryRouter>
+  </QueryClientProvider>);
+}
+
+describe('Franchise and episode administration', () => {
+  beforeEach(() => request.mockReset());
+
+  it('reorders a complete franchise, including a draft title', async () => {
+    const franchise = { id: franchiseId, name: 'Loạt mẫu', slug: 'loat-mau', status: 'PUBLISHED' };
+    const first = { id: titleId, title: 'Phần A', status: 'PUBLISHED' };
+    const second = { id: secondTitleId, title: 'Phần B', status: 'DRAFT' };
+    const path = `/admin/franchises/${franchiseId}`;
+    request.mockResolvedValueOnce({ franchise, items: [first, second], page })
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ franchise, items: [second, first], page });
+    renderPage(path);
+    fireEvent.click(await screen.findByRole('button', { name: 'Lên · Phần B' }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith(`${path}/titles/order`, {
+      method: 'PUT', authenticated: true, json: { ids: [secondTitleId, titleId] }
+    }));
+    await waitFor(() => expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Phần B'));
+  });
+
+  it('publishes an individual episode and links to upload for that episode', async () => {
+    const item = { id: episodeId, titleId, ordinal: 1, name: 'Tập A', status: 'DRAFT', videoStatus: null };
+    request.mockResolvedValueOnce({ items: [item], page })
+      .mockResolvedValueOnce({ ...item, status: 'PUBLISHED' })
+      .mockResolvedValueOnce({ items: [{ ...item, status: 'PUBLISHED' }], page });
+    renderPage(`/admin/titles/${titleId}/episodes`);
+    const row = await screen.findByRole('listitem');
+    expect(within(row).getByRole('link', { name: 'Tải video lên' })).toHaveAttribute(
+      'href', `/admin/titles/${titleId}/episodes/${episodeId}/video`
+    );
+    fireEvent.click(within(row).getByRole('button', { name: 'Sửa' }));
+    fireEvent.change(screen.getByLabelText('Trạng thái'), { target: { value: 'PUBLISHED' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith(`/admin/episodes/${episodeId}`, {
+      method: 'PUT', authenticated: true,
+      json: { displayLabel: null, name: 'Tập A', synopsis: null, status: 'PUBLISHED' }
+    }));
+    expect(await screen.findByText('Đã xuất bản')).toBeInTheDocument();
+  });
+});

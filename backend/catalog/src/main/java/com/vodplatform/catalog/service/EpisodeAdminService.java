@@ -1,0 +1,168 @@
+package com.vodplatform.catalog.service;
+
+import com.vodplatform.catalog.dto.PageMeta;
+import com.vodplatform.catalog.exception.CatalogValidationException;
+import com.vodplatform.catalog.exception.EpisodeNotFoundException;
+import com.vodplatform.catalog.exception.MovieNotFoundException;
+import com.vodplatform.catalog.persistence.ContentType;
+import com.vodplatform.catalog.persistence.Episode;
+import com.vodplatform.catalog.persistence.EpisodeRepository;
+import com.vodplatform.catalog.persistence.Movie;
+import com.vodplatform.catalog.persistence.MovieRepository;
+import com.vodplatform.catalog.persistence.MovieStatus;
+import com.vodplatform.catalog.text.TextNormalizer;
+import com.vodplatform.shared.error.ApiException;
+import com.vodplatform.shared.error.ApiFieldError;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class EpisodeAdminService {
+    private final EpisodeRepository episodes;
+    private final MovieRepository titles;
+    private final VideoStatusLookup videos;
+    private final JdbcClient jdbc;
+    private final Clock clock;
+
+    EpisodeAdminService(EpisodeRepository episodes, MovieRepository titles, VideoStatusLookup videos,
+                        JdbcClient jdbc, Clock clock) {
+        this.episodes = episodes;
+        this.titles = titles;
+        this.videos = videos;
+        this.jdbc = jdbc;
+        this.clock = clock;
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public EpisodePage list(UUID titleId, int page, int size) {
+        if (!titles.existsById(titleId)) {
+            throw new MovieNotFoundException();
+        }
+        var selected = episodes.findByTitleIdOrderByOrdinal(titleId,
+                CatalogPaging.pageRequest(page, size, Sort.unsorted()));
+        var statuses = videos.episodeVideoStatuses(selected.map(Episode::getId).getContent());
+        return new EpisodePage(selected.map(episode -> EpisodeData.of(episode, statuses.get(episode.getId())))
+                .getContent(), PageMeta.of(selected));
+    }
+
+    @Transactional(readOnly = true)
+    public EpisodeData get(UUID episodeId) {
+        return withVideo(episodes.findById(episodeId).orElseThrow(EpisodeNotFoundException::new));
+    }
+
+    @Transactional
+    public EpisodeData create(UUID titleId, Upsert request) {
+        var input = validate(request);
+        Movie title = lockTitle(titleId);
+        if (title.getContentType() == ContentType.MOVIE) {
+            throw filmConflict();
+        }
+        int highest = episodes.maxOrdinal(titleId).orElse(0);
+        if (highest == Integer.MAX_VALUE) {
+            throw orderConflict();
+        }
+        var episode = new Episode(title, highest + 1, input.displayLabel(), input.name(), input.synopsis(),
+                input.status(), clock.instant());
+        return EpisodeData.of(episodes.save(episode), null);
+    }
+
+    @Transactional
+    public EpisodeData update(UUID episodeId, Upsert request) {
+        var input = validate(request);
+        var episode = lockEpisode(episodeId);
+        if (episode.getTitle().getContentType() == ContentType.MOVIE && input.status() != MovieStatus.PUBLISHED) {
+            throw filmConflict();
+        }
+        episode.update(input.displayLabel(), input.name(), input.synopsis(), input.status(), clock.instant());
+        return withVideo(episode);
+    }
+
+    @Transactional
+    public void archive(UUID episodeId) {
+        var episode = lockEpisode(episodeId);
+        if (episode.getTitle().getContentType() == ContentType.MOVIE) {
+            throw filmConflict();
+        }
+        episode.archive(clock.instant());
+    }
+
+    @Transactional
+    public void reorder(UUID titleId, List<UUID> order) {
+        Movie title = lockTitle(titleId);
+        var members = episodes.findByTitleIdOrderByOrdinal(titleId);
+        var byId = CatalogOrder.index(members, Episode::getId, order, EpisodeAdminService::orderConflict);
+        if (title.getContentType() == ContentType.MOVIE) {
+            return;
+        }
+        jdbc.sql("SET CONSTRAINTS ux_episodes_title_ordinal DEFERRED").update();
+        var now = clock.instant();
+        for (int position = 0; position < order.size(); position++) {
+            byId.get(order.get(position)).reorder(position + 1, now);
+        }
+        episodes.flush();
+    }
+
+    private Movie lockTitle(UUID titleId) {
+        return titles.findForUpdateById(titleId).orElseThrow(MovieNotFoundException::new);
+    }
+
+    private Episode lockEpisode(UUID id) {
+        UUID titleId = episodes.findTitleId(id).orElseThrow(EpisodeNotFoundException::new);
+        lockTitle(titleId);
+        return episodes.findForUpdateById(id).orElseThrow(EpisodeNotFoundException::new);
+    }
+
+    private EpisodeData withVideo(Episode episode) {
+        return EpisodeData.of(episode, videos.episodeVideoStatuses(List.of(episode.getId())).get(episode.getId()));
+    }
+
+    private static ApiException filmConflict() {
+        return new ApiException(HttpStatus.CONFLICT, "TITLE_CONTENT_TYPE_CONFLICT",
+                "A movie must keep its single published episode at ordinal 1.");
+    }
+
+    private static ApiException orderConflict() {
+        return new ApiException(HttpStatus.CONFLICT, "EPISODE_ORDER_CONFLICT",
+                "The order must contain each episode of this title exactly once.");
+    }
+
+    private static Upsert validate(Upsert input) {
+        List<ApiFieldError> errors = new ArrayList<>();
+        String label = input.displayLabel() == null ? null : TextFields.required(errors, "displayLabel",
+                input.displayLabel(), 50, TextNormalizer::normalizeSingleLine);
+        String name = input.name() == null ? null : TextFields.required(errors, "name", input.name(),
+                255, TextNormalizer::normalizeSingleLine);
+        String synopsis = input.synopsis() == null ? null : TextFields.required(errors, "synopsis", input.synopsis(),
+                5000, TextNormalizer::normalizeMultiLine);
+        if (input.status() == null) {
+            errors.add(new ApiFieldError("status", TextFields.NOT_NULL));
+        }
+        if (!errors.isEmpty()) {
+            throw new CatalogValidationException(errors);
+        }
+        return new Upsert(label, name, synopsis, input.status());
+    }
+
+    public record Upsert(String displayLabel, String name, String synopsis, MovieStatus status) {
+    }
+
+    public record EpisodeData(UUID id, UUID titleId, int ordinal, String displayLabel, String name, String synopsis,
+                              String videoStatus, MovieStatus status) {
+        static EpisodeData of(Episode episode, String videoStatus) {
+            return new EpisodeData(episode.getId(), episode.getTitle().getId(), episode.getOrdinal(),
+                    episode.getStoredDisplayLabel(), episode.getName(), episode.getSynopsis(), videoStatus,
+                    episode.getStatus());
+        }
+    }
+
+    public record EpisodePage(List<EpisodeData> items, PageMeta page) {
+    }
+}

@@ -250,6 +250,28 @@ Check that both Nginx services use the D15 log configuration before reopening th
 request ID and upstream fields for diagnosing failed proxies.
 Use the [D15 smoke](../../deploy/tests/search-log-privacy-smoke.py) on a separate disposable stack.
 
+## Franchise and Series Administration Upgrade (Flyway V11)
+
+Use V10 as the restore point and V11 as the release. Follow the
+[fenced cutover](#episode-cutover-upgrade-flyway-v8) with both images prepared and tagged before the maintenance window.
+
+1. Fence `POST /api/v1/admin/episodes/{episodeId}/video` at the running edge and wait for accepted uploads to finish.
+2. Stop the edge and backend, including the outbox relay. Leave the worker connected while it drains.
+3. Verify zero ready and unacknowledged encoding messages and zero `PROCESSING` jobs, then stop the worker. Preserve
+   queued database jobs that the relay has yet to publish.
+4. Dump PostgreSQL. Restore that dump once into a disposable PostgreSQL container with matching roles and extensions.
+   Verify migration history through V10 and compare title, episode, media, job, progress, history and projection rows.
+5. With every runtime writer still stopped, run the V11 Flyway service under the schema owner role. Check that V11
+   succeeded, the [schema snapshot](../../deploy/tests/schema-snapshot.sql) matches, carried row counts are unchanged,
+   and existing titles have null franchise membership. Confirm the backend's DML grants on `franchises` and that
+   the worker still has only its existing grants. Check both ordinal constraints are deferrable and initially immediate.
+6. Decide while still fenced. On a failed migration or check, restore the verified V10 backup and restart the previous
+   images. On success, start the new backend and worker, check their health, then start the edge. Once either new
+   writer starts, fix forward to keep PostgreSQL, the broker and object storage consistent.
+
+`python deploy/tests/episode-cutover-migration-smoke.py` rehearses the populated V10 dump, restore and restricted-owner
+V11 migration in an isolated PostgreSQL fixture. The maintenance window still requires the live drain and decision.
+
 ## First Administrator
 
 Registration always assigns `ROLE_USER`, and no administrator account or

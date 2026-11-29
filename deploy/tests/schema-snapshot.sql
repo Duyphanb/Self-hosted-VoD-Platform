@@ -65,6 +65,18 @@ CREATE TABLE public.episodes (
     CONSTRAINT episodes_status_check CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'PUBLISHED'::character varying, 'ARCHIVED'::character varying])::text[])))
 );
 
+CREATE TABLE public.franchises (
+    id uuid NOT NULL,
+    name character varying(255) NOT NULL,
+    slug character varying(255) NOT NULL,
+    description text,
+    poster_object_key character varying(512),
+    status character varying(20) NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    CONSTRAINT franchises_status_check CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'PUBLISHED'::character varying, 'ARCHIVED'::character varying])::text[])))
+);
+
 CREATE TABLE public.genres (
     id uuid NOT NULL,
     name character varying(100) NOT NULL,
@@ -158,7 +170,7 @@ CREATE TABLE public.title_search_documents (
 
 CREATE TABLE public.title_search_names (
     id uuid NOT NULL,
-    title_id uuid NOT NULL,
+    title_id uuid,
     source character varying(20) NOT NULL,
     alias_id uuid,
     name character varying(255) NOT NULL,
@@ -166,7 +178,8 @@ CREATE TABLE public.title_search_names (
     folded_key text NOT NULL COLLATE pg_catalog."C",
     compact_key text NOT NULL COLLATE pg_catalog."C",
     index_version integer NOT NULL,
-    CONSTRAINT ck_title_search_names_source CHECK (((((source)::text = 'DISPLAY_TITLE'::text) AND (alias_id IS NULL)) OR (((source)::text = 'ALIAS'::text) AND (alias_id IS NOT NULL))))
+    franchise_id uuid,
+    CONSTRAINT ck_title_search_names_source CHECK ((((title_id IS NOT NULL) AND (franchise_id IS NULL) AND ((((source)::text = 'DISPLAY_TITLE'::text) AND (alias_id IS NULL)) OR (((source)::text = 'ALIAS'::text) AND (alias_id IS NOT NULL)))) OR ((title_id IS NULL) AND (franchise_id IS NOT NULL) AND ((source)::text = 'FRANCHISE_NAME'::text) AND (alias_id IS NULL))))
 );
 
 CREATE TABLE public.titles (
@@ -182,7 +195,10 @@ CREATE TABLE public.titles (
     updated_at timestamp with time zone NOT NULL,
     content_type character varying(20) NOT NULL,
     part_label character varying(100),
+    franchise_id uuid,
+    franchise_order integer,
     CONSTRAINT ck_titles_content_type CHECK (((content_type)::text = ANY ((ARRAY['MOVIE'::character varying, 'TV_SEASON'::character varying, 'OVA'::character varying, 'ONA'::character varying, 'SPECIAL'::character varying])::text[]))),
+    CONSTRAINT ck_titles_franchise_membership CHECK ((((franchise_id IS NULL) AND (franchise_order IS NULL)) OR ((franchise_id IS NOT NULL) AND (franchise_order IS NOT NULL) AND (franchise_order > 0)))),
     CONSTRAINT titles_status_check CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'PUBLISHED'::character varying, 'ARCHIVED'::character varying])::text[])))
 );
 
@@ -229,6 +245,9 @@ ALTER TABLE ONLY public.encoding_jobs
 
 ALTER TABLE ONLY public.episodes
     ADD CONSTRAINT episodes_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.franchises
+    ADD CONSTRAINT franchises_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.genres
     ADD CONSTRAINT genres_pkey PRIMARY KEY (id);
@@ -278,6 +297,9 @@ ALTER TABLE ONLY public.encoding_jobs
 ALTER TABLE ONLY public.episodes
     ADD CONSTRAINT ux_episodes_title_ordinal UNIQUE (title_id, ordinal) DEFERRABLE;
 
+ALTER TABLE ONLY public.franchises
+    ADD CONSTRAINT ux_franchises_slug UNIQUE (slug);
+
 ALTER TABLE ONLY public.genres
     ADD CONSTRAINT ux_genres_name UNIQUE (name);
 
@@ -298,6 +320,12 @@ ALTER TABLE ONLY public.roles
 
 ALTER TABLE ONLY public.title_aliases
     ADD CONSTRAINT ux_title_aliases_title_name UNIQUE (title_id, name);
+
+ALTER TABLE ONLY public.title_search_names
+    ADD CONSTRAINT ux_title_search_names_franchise UNIQUE (franchise_id);
+
+ALTER TABLE ONLY public.titles
+    ADD CONSTRAINT ux_titles_franchise_order UNIQUE (franchise_id, franchise_order) DEFERRABLE;
 
 ALTER TABLE ONLY public.titles
     ADD CONSTRAINT ux_titles_slug UNIQUE (slug);
@@ -430,7 +458,13 @@ ALTER TABLE ONLY public.title_search_names
     ADD CONSTRAINT title_search_names_alias_id_fkey FOREIGN KEY (alias_id) REFERENCES public.title_aliases(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.title_search_names
+    ADD CONSTRAINT title_search_names_franchise_id_fkey FOREIGN KEY (franchise_id) REFERENCES public.franchises(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.title_search_names
     ADD CONSTRAINT title_search_names_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.titles
+    ADD CONSTRAINT titles_franchise_id_fkey FOREIGN KEY (franchise_id) REFERENCES public.franchises(id);
 
 ALTER TABLE ONLY public.user_roles
     ADD CONSTRAINT user_roles_role_id_fkey FOREIGN KEY (role_id) REFERENCES public.roles(id) ON DELETE RESTRICT;

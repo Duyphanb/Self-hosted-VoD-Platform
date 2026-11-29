@@ -29,8 +29,17 @@ public class EncodingVideoStatusLookup implements VideoStatusLookup {
         if (movieIds.isEmpty()) {
             return Map.of();
         }
+        return toStatuses(assets.findVideoStatusRows(movieIds));
+    }
+
+    @Override
+    public Map<UUID, String> episodeVideoStatuses(Collection<UUID> episodeIds) {
+        return episodeIds.isEmpty() ? Map.of() : toStatuses(assets.findEpisodeVideoRows(episodeIds));
+    }
+
+    private static Map<UUID, String> toStatuses(Collection<Object[]> rows) {
         Map<UUID, String> statuses = new HashMap<>();
-        for (Object[] row : assets.findVideoStatusRows(movieIds)) {
+        for (Object[] row : rows) {
             UUID movieId = row[0] instanceof UUID uuid ? uuid : UUID.fromString(row[0].toString());
             if (row[1] != null) {
                 statuses.put(movieId, VideoAssetStatus.valueOf(row[1].toString()).name());

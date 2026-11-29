@@ -1,6 +1,6 @@
-import { Select, TextArea } from '../../../components/Primitives';
+import { Field, Select, TextArea, TextInput } from '../../../components/Primitives';
 import { useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { primaryButtonClass, secondaryButtonClass } from '../../../components/buttonStyles';
 import { ErrorState, LoadingState } from '../../../components/StateViews';
@@ -17,7 +17,9 @@ import { GenreEditor } from '../components/GenreEditor';
 import { UnsavedMovieChanges } from '../components/UnsavedMovieChanges';
 import { createEmptyMovieForm, mapMovieFormError, movieDetailToForm, toMoviePayload, trimCatalogText, validateMovieForm,
   type MovieFormErrors, type MovieFormValues } from '../movieFormModel';
-import { MATURITY_RATINGS, movieKeys, type MovieDetail } from '../moviesApi';
+import { CONTENT_TYPES, MATURITY_RATINGS, movieKeys, type MovieDetail } from '../moviesApi';
+import { franchiseKey, listFranchises } from '../catalogAdminApi';
+import { catalogAdminCopy as catalog, contentTypeLabels } from '../catalogAdminCopy';
 import { useAdminMovieDetail } from '../adminMovieQueries';
 
 export function AdminMovieFormPage() {
@@ -43,7 +45,7 @@ function EditMovieRequest({ movieId }: { movieId: string }) {
   return (
     <div className="grid gap-6">
       {failed ? <ErrorState error={error} isRetrying={isFetching} onRetry={() => void refetch()} title="Movie could not be refreshed; your changes are kept" /> : null}
-      <MovieForm initialValues={movieDetailToForm(initialMovie)} movieId={movieId} />
+      <MovieForm initialValues={movieDetailToForm(initialMovie)} movieId={movieId} initialFranchise={initialMovie.franchise?.name} />
     </div>
   );
 }
@@ -56,7 +58,11 @@ function formReducer(state: FormState, patch: Partial<MovieFormValues>): FormSta
   return { values, slugEdited };
 }
 
-function MovieForm({ initialValues, movieId }: { initialValues: MovieFormValues; movieId?: string }) {
+function MovieForm({ initialValues, movieId, initialFranchise }: {
+  initialValues: MovieFormValues;
+  movieId?: string;
+  initialFranchise?: string;
+}) {
   const [initialSnapshot] = useState(() => formSnapshot(initialValues));
   const [initialStatus] = useState(initialValues.status);
   const [formState, change] = useReducer(formReducer, { values: initialValues, slugEdited: movieId !== undefined });
@@ -77,6 +83,13 @@ function MovieForm({ initialValues, movieId }: { initialValues: MovieFormValues;
   const mounted = useRef(false);
   const apiClient = useApiClient();
   const queryClient = useQueryClient();
+  const [loadFranchises, setLoadFranchises] = useState(false);
+  const franchises = useQuery({
+    queryKey: franchiseKey,
+    queryFn: ({ signal }) => listFranchises(apiClient, signal),
+    enabled: loadFranchises
+  });
+  const film = !values.contentType || values.contentType === 'MOVIE';
   const navigate = useNavigate();
   const returnTo = getAdminMoviesReturnTo(useLocation().state);
   const dirty = formSnapshot(values) !== initialSnapshot || genreDraft;
@@ -87,6 +100,7 @@ function MovieForm({ initialValues, movieId }: { initialValues: MovieFormValues;
       await queryClient.cancelQueries({ queryKey: movieKeys.adminDetail(saved.id), exact: true });
       queryClient.setQueryData(movieKeys.adminDetail(saved.id), saved);
       void queryClient.invalidateQueries({ queryKey: movieKeys.all });
+      void queryClient.invalidateQueries({ queryKey: franchiseKey });
       return saved;
     }
   });
@@ -169,6 +183,9 @@ function MovieForm({ initialValues, movieId }: { initialValues: MovieFormValues;
     <section className="max-w-3xl">
       <UnsavedMovieChanges allowNavigation={allowNavigation} dirty={dirty} pending={pending} />
       <h1 className="text-3xl font-semibold text-white">{movieId ? 'Edit movie' : 'New movie'}</h1>
+      {movieId && <Link className={secondaryButtonClass} to={`/admin/titles/${movieId}/episodes`}>
+        {catalog.episodes}
+      </Link>}
       <form className="mt-6 grid gap-6" noValidate onSubmit={(event) => void submit(event)}>
         {hasSubmitted && (Object.keys(errors).length || generalErrors.length) ? (
           <div className="rounded-lg border border-rose-500 bg-rose-950/40 p-4" ref={summaryRef} role="alert" tabIndex={-1}>
@@ -199,6 +216,36 @@ function MovieForm({ initialValues, movieId }: { initialValues: MovieFormValues;
           ))}
           <p className="-mt-4 text-sm text-slate-400" id="movie-description-count">{[...trimCatalogText(values.description)].length} / 5000 characters</p>
           {field('releaseYear', 'Release year (optional)')}
+          <Field id="movie-contentType" label={catalog.titleType} error={errors.contentType}>{props =>
+            <Select {...props} value={values.contentType ?? 'MOVIE'} onChange={event => {
+              const contentType = event.target.value;
+              update({ contentType,
+                ...(contentType !== 'MOVIE' && values.status === 'PUBLISHED' ? { status: 'DRAFT' } : {}) });
+            }}>
+              {CONTENT_TYPES.map(type => <option key={type} value={type}>{contentTypeLabels[type]}</option>)}
+              {values.contentType === 'UNKNOWN' && <option value="UNKNOWN">Không xác định</option>}
+            </Select>}
+          </Field>
+          <Field id="movie-partLabel" label={catalog.partLabel} error={errors.partLabel}>{props =>
+            <TextInput {...props} maxLength={100} value={values.partLabel ?? ''}
+              onChange={event => update({ partLabel: event.target.value || null })} />}
+          </Field>
+          <Field id="movie-franchiseId" label={catalog.franchises} error={errors.franchiseId}>{props =>
+            <Select {...props} value={values.franchiseId ?? ''} onFocus={() => setLoadFranchises(true)}
+              onChange={event => update({ franchiseId: event.target.value, franchiseOrder: '' })}>
+              <option value="">{catalog.noFranchise}</option>
+              {initialValues.franchiseId && !franchises.data?.items.some(item => item.id === initialValues.franchiseId)
+                && <option value={initialValues.franchiseId}>{initialFranchise}</option>}
+              {franchises.data?.items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </Select>}
+          </Field>
+          {loadFranchises && franchises.isFetching && <LoadingState label={catalog.loading} />}
+          {loadFranchises && franchises.isError && <ErrorState error={franchises.error} title={catalog.loadError}
+            onRetry={() => void franchises.refetch()} />}
+          {values.franchiseId && <Field id="movie-franchiseOrder" label={catalog.partOrder}
+            error={errors.franchiseOrder}>{props => <TextInput {...props} inputMode="numeric"
+              value={values.franchiseOrder ?? ''} onChange={event => update({ franchiseOrder: event.target.value })} />}
+          </Field>}
         </fieldset>
         <fieldset className="grid gap-6" disabled={pending}>
           <legend className="mb-4 text-xl font-semibold">Classification</legend>
@@ -232,10 +279,11 @@ function MovieForm({ initialValues, movieId }: { initialValues: MovieFormValues;
             onChange={(event) => update({ status: event.target.value })}
             value={values.status}
           >
-            <option value="DRAFT">Draft</option><option value="PUBLISHED">Published</option>
+            <option value="DRAFT">Draft</option><option value="PUBLISHED" disabled={!film}>Published</option>
             {initialStatus === 'ARCHIVED' ? <option value="ARCHIVED">Archived (current)</option> : null}
             {values.status === 'UNKNOWN' ? <option value="UNKNOWN">Unknown — choose a status</option> : null}
           </Select>)}
+          {!film && <p className="text-metadata text-text-muted">{catalog.publishGuard}</p>}
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
           {/* The disabled tokens keep the pending label readable; opacity would dim it below 3:1. */}

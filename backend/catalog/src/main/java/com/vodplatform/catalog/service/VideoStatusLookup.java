@@ -18,6 +18,8 @@ public interface VideoStatusLookup {
 
     Map<UUID, Availability> titleAvailability(Collection<UUID> titleIds, Collection<MovieStatus> statuses);
 
+    Map<UUID, String> episodeVideoStatuses(Collection<UUID> episodeIds);
+
     record Availability(int episodes, int playableEpisodes, boolean processing) {
         public static final Availability EMPTY = new Availability(0, 0, false);
 

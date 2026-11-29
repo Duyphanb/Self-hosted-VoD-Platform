@@ -18,7 +18,7 @@ info:
     /api/v1/admin/titles and episode upload under
     /api/v1/admin/episodes/{episodeId}/video. Continue Watching returns at
     most one RESUME or NEXT_EPISODE item per title.
-    Slice S3 adds franchises and episode administration. Slice S5 adds asset
+    Slice S3 serves franchises and episode administration. Slice S5 adds asset
     activation, timelineId and activationGeneration in PlaybackInfo,
     activationGeneration in ProgressRequest, and the admin-only Admin Preview routes
     /api/v1/admin/video-assets/{videoAssetId}/preview and
@@ -350,7 +350,7 @@ paths:
           $ref: "#/components/responses/AuthStateUnavailable"
     post:
       tags: [Movies, Admin]
-      summary: Create movie metadata
+      summary: Create title metadata
       description: Requires ROLE_ADMIN.
       requestBody:
         required: true
@@ -360,7 +360,7 @@ paths:
               $ref: "#/components/schemas/UpsertTitleRequest"
       responses:
         "201":
-          description: Created movie
+          description: Created title
           content:
             application/json:
               schema:
@@ -371,8 +371,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "409":
-          description: TITLE_SLUG_CONFLICT when the slug is already used by another movie
+          description: >
+            TITLE_SLUG_CONFLICT for a taken slug, FRANCHISE_ORDER_CONFLICT for an occupied franchise
+            position, or TITLE_PUBLISH_NOT_AVAILABLE when publishing a non-MOVIE.
           content:
             application/json:
               schema:
@@ -434,7 +438,10 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: TITLE_SLUG_CONFLICT when the slug is already used by another movie
+          description: >
+            TITLE_SLUG_CONFLICT for a taken slug, FRANCHISE_ORDER_CONFLICT for an occupied franchise
+            position, TITLE_PUBLISH_NOT_AVAILABLE when publishing a non-MOVIE, or TITLE_CONTENT_TYPE_CONFLICT
+            when converting to MOVIE without exactly one published episode at ordinal 1.
           content:
             application/json:
               schema:
@@ -742,6 +749,317 @@ paths:
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
 
+  /api/v1/franchises/{franchiseId}:
+    parameters:
+      - $ref: "#/components/parameters/FranchiseId"
+    get:
+      operationId: getFranchise
+      summary: Get a published franchise and its visible titles in part order
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: Get a published franchise and its visible titles in part order
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FranchiseDetail" }
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/admin/franchises:
+    get:
+      operationId: listFranchisesForAdmin
+      summary: List franchises in all statuses
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: List franchises in all statuses
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FranchisePage" }
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    post:
+      operationId: createFranchise
+      summary: Create a franchise
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpsertFranchiseRequest" }
+      responses:
+        "201":
+          description: Create a franchise
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FranchiseData" }
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+  /api/v1/admin/franchises/{franchiseId}:
+    parameters:
+      - $ref: "#/components/parameters/FranchiseId"
+    get:
+      operationId: getFranchiseForAdmin
+      summary: Get a franchise and its titles in all statuses
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: Get a franchise and its titles in all statuses
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FranchiseDetail" }
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    put:
+      operationId: updateFranchise
+      summary: Replace franchise metadata
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpsertFranchiseRequest" }
+      responses:
+        "200":
+          description: Replace franchise metadata
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FranchiseData" }
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    delete:
+      operationId: archiveFranchise
+      summary: Archive a franchise and retain its titles
+      responses:
+        "204":
+          description: Archive a franchise and retain its titles
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+  /api/v1/admin/franchises/{franchiseId}/titles/order:
+    parameters:
+      - $ref: "#/components/parameters/FranchiseId"
+    put:
+      operationId: reorderFranchiseTitles
+      summary: Reorder all titles in a franchise
+      description: The list contains every current member exactly once, including hidden titles. Otherwise returns FRANCHISE_ORDER_CONFLICT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CatalogOrderRequest" }
+      responses:
+        "204":
+          description: Reorder all titles in a franchise
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+  /api/v1/admin/titles/{titleId}/episodes:
+    parameters:
+      - $ref: "#/components/parameters/TitleId"
+    get:
+      operationId: listEpisodesForAdmin
+      summary: List all episodes of a title by ordinal
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: List all episodes of a title by ordinal
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminEpisodePage" }
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    post:
+      operationId: createEpisode
+      summary: Append an episode to a non-MOVIE title
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpsertEpisodeRequest" }
+      responses:
+        "201":
+          description: Append an episode to a non-MOVIE title
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminEpisode" }
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+  /api/v1/admin/titles/{titleId}/episodes/order:
+    parameters:
+      - $ref: "#/components/parameters/TitleId"
+    put:
+      operationId: reorderEpisodes
+      summary: Reorder all episodes of a title
+      description: The list contains every episode exactly once, including hidden episodes. Otherwise returns EPISODE_ORDER_CONFLICT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CatalogOrderRequest" }
+      responses:
+        "204":
+          description: Reorder all episodes of a title
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+  /api/v1/admin/episodes/{episodeId}:
+    parameters:
+      - $ref: "#/components/parameters/EpisodeId"
+    get:
+      operationId: getEpisodeForAdmin
+      summary: Get an episode in any status
+      responses:
+        "200":
+          description: Get an episode in any status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminEpisode" }
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    put:
+      operationId: updateEpisode
+      summary: Replace episode metadata and status
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpsertEpisodeRequest" }
+      responses:
+        "200":
+          description: Replace episode metadata and status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminEpisode" }
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    delete:
+      operationId: archiveEpisode
+      summary: Archive an episode and retain its assets
+      responses:
+        "204":
+          description: Archive an episode and retain its assets
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
   /api/v1/admin/episodes/{episodeId}/video:
     parameters:
       - $ref: "#/components/parameters/EpisodeId"
@@ -1087,11 +1405,13 @@ paths:
         longer, containing a control character, or longer than 300 code
         points after Unicode NFKC normalization); a q without any letter or
         digit returns an empty page. Matching tiers: exact, accent-folded,
-        prefix and substring matches on the display title and aliases, then full text.
+        prefix and substring matches on the display title and aliases, then name matches from a
+        published franchise (tier 7), then full text.
         When none match under the same filters, a whole-name typo fallback for queries with at
         least four letters or digits returns at most 20 titles and marks the result approximate.
-        Total order: tier ascending, score descending, display title in Vietnamese ICU order,
-        title id (ADR-015 D7 before S3). genre, year and type filters apply before count and paging.
+        Total order: tier ascending, score descending, visible franchise name or display title in
+        Vietnamese ICU order, visible franchise order (null first), display title in Vietnamese ICU order,
+        then title id. Genre, year and type filters apply before count and paging.
         Missing or malformed JSON returns 400 MALFORMED_REQUEST.
       parameters:
         - $ref: "#/components/parameters/Page"
@@ -1360,6 +1680,11 @@ components:
       schema:
         type: string
         format: uuid
+    FranchiseId:
+      name: franchiseId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     EpisodeId:
       name: episodeId
       in: path
@@ -1632,6 +1957,87 @@ components:
       type: string
       enum: [UPLOADED, QUEUED, PROCESSING, READY, FAILED]
 
+    FranchiseReference:
+      type: object
+      required: [id, name, order]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        order: { type: integer, minimum: 1 }
+    UpsertFranchiseRequest:
+      type: object
+      required: [name, slug, status]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 255 }
+        slug: { type: string, maxLength: 255, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$' }
+        description: { type: string, nullable: true, maxLength: 5000 }
+        status: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED] }
+    FranchiseData:
+      type: object
+      required: [id, name, slug, description, status, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+        description: { type: string, nullable: true }
+        status: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    FranchisePage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/FranchiseData" }
+        page: { $ref: "#/components/schemas/PageMeta" }
+    FranchiseDetail:
+      type: object
+      required: [franchise, items, page]
+      properties:
+        franchise: { $ref: "#/components/schemas/FranchiseData" }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/TitleSummary" }
+        page: { $ref: "#/components/schemas/PageMeta" }
+    CatalogOrderRequest:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          items: { type: string, format: uuid }
+    UpsertEpisodeRequest:
+      type: object
+      required: [status]
+      properties:
+        displayLabel: { type: string, nullable: true, maxLength: 50 }
+        name: { type: string, nullable: true, maxLength: 255 }
+        synopsis: { type: string, nullable: true, maxLength: 5000 }
+        status: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED] }
+    AdminEpisode:
+      type: object
+      required: [id, titleId, ordinal, displayLabel, name, synopsis, videoStatus, status]
+      properties:
+        id: { type: string, format: uuid }
+        titleId: { type: string, format: uuid }
+        ordinal: { type: integer, minimum: 1 }
+        displayLabel: { type: string, nullable: true }
+        name: { type: string, nullable: true }
+        synopsis: { type: string, nullable: true }
+        videoStatus:
+          type: string
+          nullable: true
+          enum: [UPLOADED, QUEUED, PROCESSING, READY, FAILED, null]
+        status: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED] }
+    AdminEpisodePage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AdminEpisode" }
+        page: { $ref: "#/components/schemas/PageMeta" }
     TitleSummary:
       type: object
       required: [id, title, slug, description, releaseYear, posterUrl, genres, averageRating, status,
@@ -1668,6 +2074,8 @@ components:
           $ref: "#/components/schemas/MovieStatus"
         contentType:
           $ref: "#/components/schemas/ContentType"
+        franchise:
+          $ref: "#/components/schemas/FranchiseReference"
         partLabel:
           type: string
           nullable: true
@@ -1821,11 +2229,20 @@ components:
       required: [title, slug, description, genres, people, status]
       properties:
         contentType:
-          description: Omitted or null means MOVIE, the only type a title can have until ADR-013 S3.
+          description: Omitted or null means MOVIE. Publishing another type returns TITLE_PUBLISH_NOT_AVAILABLE until S4.
           type: string
           nullable: true
-          enum: [MOVIE, null]
+          enum: [MOVIE, TV_SEASON, OVA, ONA, SPECIAL, null]
           default: MOVIE
+        franchiseId:
+          description: Set together with franchiseOrder. Omit both or set both to null to remove membership.
+          type: string
+          format: uuid
+          nullable: true
+        franchiseOrder:
+          type: integer
+          minimum: 1
+          nullable: true
         partLabel:
           type: string
           maxLength: 100

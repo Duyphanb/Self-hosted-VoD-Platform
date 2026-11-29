@@ -8,6 +8,8 @@ public interface TitleSearchIndex {
 
     void titleChanged(UUID titleId);
 
+    void franchiseChanged(UUID franchiseId);
+
     void genreRenamed(UUID genreId);
 
     void personRenamed(UUID personId);

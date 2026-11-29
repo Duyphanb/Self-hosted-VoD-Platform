@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rehearse populated V7→V8→V9 upgrades as the restricted Flyway owner."""
+"""Rehearse populated V7 through V11 upgrades as the restricted Flyway owner."""
 from pathlib import Path
 import subprocess
 import time
@@ -100,6 +100,7 @@ def main():
         print("V8 bidirectional EXCEPT ALL, current READY UUID tie, history and grants passed", flush=True)
         verify_search_upgrade(sql, migrate)
         verify_typo_extension_guard(sql, migrate)
+        verify_franchise_upgrade(container, sql, migrate)
     finally:
         docker("rm", "-f", "-v", container)
         assert docker("inspect", container, check=False).returncode != 0
@@ -165,6 +166,54 @@ def verify_typo_extension_guard(sql, migrate):
         ) differences;
         """) == "0"
     print("V10 rejected missing and misplaced pg_trgm, then upgraded populated V9 as the restricted owner")
+
+
+def verify_franchise_upgrade(container, sql, migrate):
+    # The isolated cluster has no runtime writers and retains the source roles for the restore.
+    sql("""
+        INSERT INTO title_search_names (id, title_id, source, name, exact_key, folded_key, compact_key, index_version)
+        SELECT gen_random_uuid(), id, 'DISPLAY_TITLE', title, lower(title), lower(title), lower(title), 1
+        FROM titles;
+        """)
+    tables = sql("""
+        SELECT tablename FROM pg_tables
+        WHERE schemaname = 'public' AND tablename <> 'flyway_schema_history' ORDER BY tablename;
+        """).splitlines()
+
+    def capture(run):
+        projection = "(to_jsonb(t) - 'franchise_id' - 'franchise_order')"
+        return {table: run(f"SELECT {projection} FROM public.{table} t ORDER BY 1;") for table in tables}
+
+    before = capture(sql)
+    dump = docker("exec", container, "pg_dump", "-U", "fixture", "-d", "fixture", "--encoding=UTF8").stdout
+    sql("CREATE DATABASE fixture_restore;")
+    docker("exec", "-i", container, "psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-U", "fixture",
+           "-d", "fixture_restore", data=dump)
+
+    def restored(statement):
+        return docker("exec", "-i", container, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "fixture",
+                      "-d", "fixture_restore", data=statement).stdout.strip()
+
+    assert capture(restored) == before
+    assert restored("SELECT count(*) FROM flyway_schema_history WHERE version = '10' AND success;") == "1"
+    print("Restored and compared the populated V10 dump with runtime writers absent", flush=True)
+
+    migrate(11)
+    assert capture(sql) == before
+    assert sql("SELECT count(*) FROM flyway_schema_history WHERE version = '11' AND success "
+               "AND installed_by = 'fixture_owner';") == "1"
+    assert sql("SELECT NOT EXISTS (SELECT 1 FROM franchises) AND NOT EXISTS "
+               "(SELECT 1 FROM titles WHERE franchise_id IS NOT NULL OR franchise_order IS NOT NULL);") == "t"
+    assert sql("SELECT count(*) FROM pg_constraint WHERE conname IN "
+               "('ux_titles_franchise_order', 'ux_episodes_title_ordinal') "
+               "AND condeferrable AND NOT condeferred;") == "2"
+    assert sql("""
+        SELECT bool_and(has_table_privilege('fixture_backend', 'public.franchises', privilege.name)
+                        AND NOT has_table_privilege('fixture_worker', 'public.franchises', privilege.name))
+        FROM (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) privilege(name);
+        """) == "t"
+    print("V11 row parity, default membership, deferrable constraints and grants passed before starting writers",
+          flush=True)
 
 
 def compare_rows(sql, name):

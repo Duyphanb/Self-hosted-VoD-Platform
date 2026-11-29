@@ -41,6 +41,7 @@ export interface MovieSummary {
   contentType: typeof CONTENT_TYPES[number] | UnknownEnumValue;
   /** The admin's optional label for a part, such as "Season 2"; null when none. */
   partLabel: string | null;
+  franchise?: { id: string; name: string; order: number };
   /** Playback availability; READY can remain while a replacement upload is processed. Null when no asset exists. */
   videoStatus: VideoAssetStatus | UnknownEnumValue | null;
 }
@@ -207,6 +208,10 @@ export function decodeMovieSummary(value: unknown): MovieSummary | null {
     status: knownOrUnknown(MOVIE_STATUSES, value.status),
     contentType: knownOrUnknown(CONTENT_TYPES, value.contentType),
     partLabel: value.partLabel as string | null,
+    ...(isRecord(value.franchise) && isCanonicalUuid(value.franchise.id) && typeof value.franchise.name === 'string'
+      && typeof value.franchise.order === 'number' && Number.isInteger(value.franchise.order)
+      && value.franchise.order > 0
+      ? { franchise: { id: value.franchise.id, name: value.franchise.name, order: value.franchise.order } } : {}),
     videoStatus: statusFromAvailability(value.availability)
   };
 }

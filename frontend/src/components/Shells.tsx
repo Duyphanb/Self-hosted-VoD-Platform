@@ -1,3 +1,4 @@
+import { catalogAdminCopy } from '../features/movies/catalogAdminCopy';
 import { useEffect, useRef, type PropsWithChildren, type RefObject } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { AccountMenu } from './AccountMenu';
@@ -94,6 +95,12 @@ export function AdminShell({ mainRef, children }: ShellProps) {
           to="/admin/titles"
         >
           Content
+        </NavLink>
+        <NavLink
+          className="yuume-nav-link min-h-9 rounded-control px-3 py-2 text-metadata aria-[current=page]:bg-selected-bg"
+          to="/admin/franchises"
+        >
+          {catalogAdminCopy.franchises}
         </NavLink>
       </nav>
       <MainRegion className="min-w-0" mainRef={mainRef}>{children}</MainRegion>

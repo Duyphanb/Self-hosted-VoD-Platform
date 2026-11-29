@@ -1,0 +1,58 @@
+import type { ApiClient } from '../../lib/api/client';
+import type { PageMeta } from '../../lib/api/types';
+import type { MovieStatus } from './moviesApi';
+
+export type FranchiseInput = {
+  name: string;
+  slug: string;
+  description: string | null;
+  status: MovieStatus;
+};
+export type Franchise = FranchiseInput & { id: string };
+export type EpisodeInput = {
+  displayLabel: string | null;
+  name: string | null;
+  synopsis: string | null;
+  status: MovieStatus;
+};
+export type AdminEpisode = EpisodeInput & {
+  id: string;
+  titleId: string;
+  ordinal: number;
+  videoStatus: string | null;
+};
+export type FranchisePart = { id: string; title: string; status: MovieStatus };
+type Page<T> = { items: T[]; page: PageMeta };
+type FranchiseDetail = Page<FranchisePart> & { franchise: Franchise };
+
+export const franchisesPath = '/admin/franchises';
+export const episodesPath = (id: string) => `/admin/titles/${id}/episodes`;
+export const episodePath = (id: string) => `/admin/episodes/${id}`;
+export const franchiseKey = ['catalog-admin', 'franchises'] as const;
+export const episodeKey = ['catalog-admin', 'episodes'] as const;
+
+export async function loadAll<T, P extends Page<T> = Page<T>>(
+  client: ApiClient, path: string, signal: AbortSignal
+): Promise<P> {
+  const load = (page: number) => client.request<P>(`${path}?page=${page}&size=100`, { authenticated: true, signal });
+  const first = await load(0);
+  if (first.page.totalPages < 2) return first;
+  const items = [...first.items];
+  for (let page = 1; page < first.page.totalPages; page += 1) {
+    items.push(...(await load(page)).items);
+  }
+  return { ...first, items };
+}
+
+export const listFranchises = (client: ApiClient, signal: AbortSignal) =>
+  loadAll<Franchise>(client, franchisesPath, signal);
+
+export const getFranchise = (client: ApiClient, id: string, signal: AbortSignal) =>
+  loadAll<FranchisePart, FranchiseDetail>(client, `${franchisesPath}/${id}`, signal);
+
+export const getAdminEpisode = (client: ApiClient, id: string, signal?: AbortSignal) =>
+  client.request<AdminEpisode>(episodePath(id), { authenticated: true, signal });
+
+export function writeCatalog(client: ApiClient, method: 'POST' | 'PUT' | 'DELETE', path: string, json?: unknown) {
+  return client.request<unknown>(path, { method, authenticated: true, json });
+}

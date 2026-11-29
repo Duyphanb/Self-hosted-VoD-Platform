@@ -4,7 +4,7 @@ import { isCanonicalUuid } from '../../lib/uuid';
 import {
   decodeMovieDetail, decodeMoviePage, InvalidMovieResponseError,
   UNKNOWN_ENUM_VALUE, VIDEO_ASSET_STATUSES,
-  type CreditRole, type MaturityRating, type MovieDetail, type MoviePage, type MovieSort, type MovieStatus,
+  type CONTENT_TYPES, type CreditRole, type MaturityRating, type MovieDetail, type MoviePage, type MovieSort, type MovieStatus,
   type UnknownEnumValue, type VideoAssetStatus
 } from './moviesApi';
 
@@ -30,6 +30,9 @@ export interface UpsertMovieRequest {
   people: { personId: string; role: CreditRole }[];
   status: MovieStatus;
   partLabel: string | null;
+  contentType?: typeof CONTENT_TYPES[number];
+  franchiseId?: string;
+  franchiseOrder?: number;
 }
 
 export interface VideoAssetStatusResponse {
@@ -77,7 +80,7 @@ export async function listAdminMovies(client: ApiClient, query: AdminMovieListQu
 
 export async function createMovie(client: ApiClient, payload: UpsertMovieRequest, signal?: AbortSignal): Promise<MovieDetail> {
   return requireMovie(await client.request<unknown>('/admin/titles', {
-    authenticated: true, method: 'POST', json: { ...payload, contentType: 'MOVIE' }, signal
+    authenticated: true, method: 'POST', json: { contentType: 'MOVIE', ...payload }, signal
   }));
 }
 

@@ -65,8 +65,11 @@ final class MovieRequestValidator {
         if (request.status() == null) {
             errors.add(new ApiFieldError("status", NOT_NULL));
         }
-        if (request.contentType() != null && request.contentType() != ContentType.MOVIE) {
-            errors.add(new ApiFieldError("contentType", "must be MOVIE"));
+        if ((request.franchiseId() == null) != (request.franchiseOrder() == null)) {
+            errors.add(new ApiFieldError("franchiseOrder", "franchiseId and franchiseOrder must be provided together"));
+        }
+        if (request.franchiseOrder() != null && request.franchiseOrder() < 1) {
+            errors.add(new ApiFieldError("franchiseOrder", "must be positive"));
         }
         String partLabel = request.partLabel() == null ? null : text(errors, "partLabel", request.partLabel(),
                 100, TextNormalizer::normalizeSingleLine);
@@ -78,7 +81,8 @@ final class MovieRequestValidator {
         }
         return new ValidatedMovie(
                 title, slug, description, releaseYear, request.maturityRating(), request.status(), genres, people,
-                partLabel);
+                partLabel, Objects.requireNonNullElse(request.contentType(), ContentType.MOVIE),
+                request.franchiseId(), request.franchiseOrder());
     }
 
     private static String slug(List<ApiFieldError> errors, String slug) {

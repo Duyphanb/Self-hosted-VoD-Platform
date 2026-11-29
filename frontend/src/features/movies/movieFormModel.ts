@@ -2,7 +2,7 @@ import { ApiRequestError } from '../../lib/api/client';
 import { slugify } from '../../lib/slug';
 import { isCanonicalUuid } from '../../lib/uuid';
 import type { UpsertMovieRequest } from './adminMoviesApi';
-import { CREDIT_ROLES, MATURITY_RATINGS, MOVIE_STATUSES, type CreditRole, type MaturityRating, type MovieDetail, type MovieStatus } from './moviesApi';
+import { CONTENT_TYPES, CREDIT_ROLES, MATURITY_RATINGS, MOVIE_STATUSES, type CreditRole, type MaturityRating, type MovieDetail, type MovieStatus } from './moviesApi';
 
 export interface MovieFormCredit { key: string; personId: string; name: string; role: string }
 export interface MovieFormValues {
@@ -14,8 +14,10 @@ export interface MovieFormValues {
   genres: string[];
   people: MovieFormCredit[];
   status: string;
-  /** Not edited by this form; carried so the full replacement keeps it. */
   partLabel: string | null;
+  contentType?: string;
+  franchiseId?: string;
+  franchiseOrder?: string;
 }
 export type MovieFormErrors = Record<string, string>;
 export interface MovieFormFailure { fields: MovieFormErrors; general: string[] }
@@ -31,6 +33,9 @@ export function movieDetailToForm(movie: MovieDetail): MovieFormValues {
     releaseYear: movie.releaseYear === null ? '' : String(movie.releaseYear),
     maturityRating: movie.maturityRating ?? '', genres: [...movie.genres], status: movie.status,
     partLabel: movie.partLabel,
+    contentType: movie.contentType,
+    franchiseId: movie.franchise?.id,
+    franchiseOrder: movie.franchise ? String(movie.franchise.order) : undefined,
     people: movie.people.map((credit, index) => ({ ...credit, key: `${credit.personId}-${credit.role}-${index}` }))
   };
 }
@@ -44,7 +49,10 @@ export function toMoviePayload(values: MovieFormValues): UpsertMovieRequest {
     genres: values.genres.map(normalizeCatalogName),
     people: values.people.map((credit) => ({ personId: credit.personId.toLowerCase(), role: credit.role as CreditRole })),
     status: values.status as MovieStatus,
-    partLabel: values.partLabel
+    partLabel: values.partLabel || null,
+    ...(values.contentType && values.contentType !== 'MOVIE'
+      ? { contentType: values.contentType as typeof CONTENT_TYPES[number] } : {}),
+    ...(values.franchiseId ? { franchiseId: values.franchiseId, franchiseOrder: Number(values.franchiseOrder) } : {})
   };
 }
 
@@ -64,6 +72,13 @@ export function validateMovieForm(values: MovieFormValues): MovieFormErrors {
   if (values.maturityRating !== '' && !MATURITY_RATINGS.some((rating) => rating === values.maturityRating)) {
     errors.maturityRating = 'Choose a supported maturity rating.';
   }
+  if (values.contentType && !CONTENT_TYPES.some(type => type === values.contentType)) {
+    errors.contentType = 'Chọn loại nội dung được hỗ trợ.';
+  }
+  if ([...(values.partLabel ?? '')].length > 100) errors.partLabel = 'Nhãn phần có tối đa 100 ký tự.';
+  if (values.franchiseId && !isCanonicalUuid(values.franchiseId)) errors.franchiseId = 'Chọn một loạt phim.';
+  if (values.franchiseId && (!/^\d+$/.test(values.franchiseOrder ?? '') || Number(values.franchiseOrder) < 1
+    || Number(values.franchiseOrder) > 2147483647)) errors.franchiseOrder = 'Nhập thứ tự nguyên dương.';
   if (!MOVIE_STATUSES.some((status) => status === values.status)) errors.status = 'Choose a supported movie status.';
   if (values.genres.length < 1 || values.genres.length > 10) errors.genres = 'Choose 1–10 genres.';
   const genreSlugs = new Set<string>();
@@ -127,7 +142,8 @@ export function mapMovieFormError(error: unknown, values?: Pick<MovieFormValues,
 }
 
 function knownField(field: string, values?: Pick<MovieFormValues, 'genres' | 'people'>): boolean {
-  if (['title', 'slug', 'description', 'releaseYear', 'maturityRating', 'genres', 'people', 'status'].includes(field)) return true;
+  if (['title', 'slug', 'description', 'releaseYear', 'maturityRating', 'genres', 'people', 'status',
+    'contentType', 'partLabel', 'franchiseId', 'franchiseOrder'].includes(field)) return true;
   const genre = /^genres\[(0|[1-9]\d*)\]$/.exec(field);
   if (genre) return Number(genre[1]) < (values?.genres.length ?? 10);
   const person = /^people\[(0|[1-9]\d*)\](?:\.(?:personId|name|role))?$/.exec(field);

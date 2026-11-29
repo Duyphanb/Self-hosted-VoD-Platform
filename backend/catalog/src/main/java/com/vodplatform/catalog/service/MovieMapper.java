@@ -2,6 +2,7 @@ package com.vodplatform.catalog.service;
 
 import com.vodplatform.catalog.dto.CreditedPerson;
 import com.vodplatform.catalog.dto.EpisodeSummary;
+import com.vodplatform.catalog.dto.FranchiseReference;
 import com.vodplatform.catalog.dto.MovieDetail;
 import com.vodplatform.catalog.dto.MovieSummary;
 import com.vodplatform.catalog.persistence.Genre;
@@ -26,7 +27,8 @@ final class MovieMapper {
     /**
      * @param genres the genres assigned to the movie, in any order
      */
-    static MovieSummary toSummary(Movie movie, Collection<Genre> genres, VideoStatusLookup.Availability availability) {
+    static MovieSummary toSummary(Movie movie, Collection<Genre> genres,
+                                  VideoStatusLookup.Availability availability, FranchiseReference franchise) {
         return new MovieSummary(
                 movie.getId(),
                 movie.getTitle(),
@@ -37,15 +39,13 @@ final class MovieMapper {
                 movie.getStatus(),
                 movie.getContentType(),
                 movie.getPartLabel(),
-                availability
+                availability,
+                franchise
         );
     }
 
-    static MovieDetail toDetail(Movie movie, String videoStatus) {
-        return toDetail(movie, videoStatus, VideoStatusLookup.Availability.singleEpisode(videoStatus));
-    }
-
-    static MovieDetail toDetail(Movie movie, String videoStatus, VideoStatusLookup.Availability availability) {
+    static MovieDetail toDetail(Movie movie, String videoStatus, VideoStatusLookup.Availability availability,
+                                FranchiseReference franchise) {
         List<CreditedPerson> people = movie.getCredits().stream()
                 .map(credit -> new CreditedPerson(
                         credit.getPerson().getId(),
@@ -68,7 +68,8 @@ final class MovieMapper {
                 movie.getContentType(),
                 movie.getPartLabel(),
                 episode == null ? null : EpisodeSummary.forAdmin(episode, videoStatus),
-                availability
+                availability,
+                franchise
         );
     }
 

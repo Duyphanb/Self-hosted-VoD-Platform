@@ -61,6 +61,14 @@ public class TitleSearchReconciler implements SmartInitializingSingleton {
                 """).param("version", SearchText.INDEX_VERSION)
                 .param("size", PostgresTitleSearchIndex.CHUNK_SIZE).query(UUID.class).list();
         index.rebuild(missing);
-        return !missing.isEmpty();
+        List<UUID> missingFranchises = jdbc.sql("""
+                SELECT franchise.id FROM franchises franchise
+                LEFT JOIN title_search_names name ON name.franchise_id = franchise.id
+                WHERE name.index_version IS DISTINCT FROM :version
+                ORDER BY franchise.id LIMIT :size
+                """).param("version", SearchText.INDEX_VERSION)
+                .param("size", PostgresTitleSearchIndex.CHUNK_SIZE).query(UUID.class).list();
+        index.rebuildFranchises(missingFranchises);
+        return !missing.isEmpty() || !missingFranchises.isEmpty();
     }
 }

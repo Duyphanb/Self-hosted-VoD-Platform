@@ -15,6 +15,11 @@ final class RecordingVideoStatusLookup implements VideoStatusLookup {
     final Map<UUID, String> statuses = new HashMap<>();
 
     @Override
+    public Map<UUID, String> episodeVideoStatuses(Collection<UUID> episodeIds) {
+        return videoStatuses(episodeIds);
+    }
+
+    @Override
     public Map<UUID, String> videoStatuses(Collection<UUID> movieIds) {
         calls.add(List.copyOf(movieIds));
         Map<UUID, String> result = new HashMap<>();

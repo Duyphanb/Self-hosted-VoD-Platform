@@ -43,7 +43,8 @@ public record MovieDetailResponse(
         MaturityRating maturityRating,
         List<CreditedPerson> people,
         Integer userRating,
-        boolean inWatchlist
+        boolean inWatchlist,
+        @JsonInclude(JsonInclude.Include.NON_NULL) FranchiseReference franchise
 ) {
 
     public MovieDetailResponse {
@@ -90,7 +91,8 @@ public record MovieDetailResponse(
                 detail.maturityRating(),
                 detail.people(),
                 null,
-                false
+                false,
+                detail.franchise()
         );
     }
 }

@@ -41,6 +41,34 @@ public class PostgresTitleSearchIndex implements TitleSearchIndex {
     }
 
     @Override
+    public void franchiseChanged(UUID franchiseId) {
+        rebuildFranchises(List.of(franchiseId));
+    }
+
+    void rebuildFranchises(List<UUID> ids) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        var rows = jdbc.sql("SELECT id, name FROM franchises WHERE id IN (:ids)").param("ids", ids)
+                .query((row, index) -> {
+                    var name = row.getString("name");
+                    var keys = SearchText.normalize(name).storedKeys();
+                    return new MapSqlParameterSource().addValue("id", UUID.randomUUID())
+                            .addValue("franchiseId", row.getObject("id", UUID.class)).addValue("name", name)
+                            .addValue("exact", keys.exactKey()).addValue("folded", keys.foldedKey())
+                            .addValue("compact", keys.compactKey()).addValue("version", SearchText.INDEX_VERSION);
+                }).list();
+        batch.batchUpdate("""
+                INSERT INTO title_search_names
+                    (id, franchise_id, source, name, exact_key, folded_key, compact_key, index_version)
+                VALUES (:id, :franchiseId, 'FRANCHISE_NAME', :name, :exact, :folded, :compact, :version)
+                ON CONFLICT (franchise_id) DO UPDATE SET name = EXCLUDED.name, exact_key = EXCLUDED.exact_key,
+                    folded_key = EXCLUDED.folded_key, compact_key = EXCLUDED.compact_key,
+                    index_version = EXCLUDED.index_version
+                """, rows.toArray(MapSqlParameterSource[]::new));
+    }
+
+    @Override
     public void genreRenamed(UUID genreId) {
         rebuild(jdbc.sql("SELECT title_id FROM title_genres WHERE genre_id = :genreId")
                 .param("genreId", genreId).query(UUID.class).list());
