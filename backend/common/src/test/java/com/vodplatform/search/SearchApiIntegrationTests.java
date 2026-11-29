@@ -1,0 +1,499 @@
+package com.vodplatform.search;
+
+import static com.vodplatform.common.contract.ContractValidation.offContract;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.doAnswer;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.vodplatform.catalog.dto.MovieCreditInput;
+import com.vodplatform.catalog.dto.ReplaceTitleAliasesRequest;
+import com.vodplatform.catalog.dto.ReplaceTitleAliasesRequest.Alias;
+import com.vodplatform.catalog.dto.UpsertMovieRequest;
+import com.vodplatform.catalog.persistence.ContentType;
+import com.vodplatform.catalog.persistence.CreditRole;
+import com.vodplatform.catalog.persistence.MovieStatus;
+import com.vodplatform.catalog.service.MovieVisibility;
+import com.vodplatform.common.VodBackendApplication;
+import com.vodplatform.common.support.BearerSessionFixture;
+import com.vodplatform.common.support.EpisodeFixtures;
+import com.vodplatform.common.support.PostgresTestDatabase;
+import java.sql.DriverManager;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterUtils;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest(classes = VodBackendApplication.class,
+        properties = "auth.tokens.secret=test-only-secret-with-at-least-32-bytes")
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
+class SearchApiIntegrationTests implements PostgresTestDatabase {
+    private static final Logger log = LoggerFactory.getLogger(SearchApiIntegrationTests.class);
+    private static final String PATH = "/api/v1/search";
+    private static final String ADMIN_TITLES = "/api/v1/admin/titles";
+    private static final MovieVisibility PUBLISHED = MovieVisibility.PUBLISHED_ONLY;
+    private static final String GENRE = "Phim Hài Fixture";
+    private static final String ACTOR = "Fixture Performer";
+    private static final String DIRECTOR = "Fixture Director";
+
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper mapper;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired NamedParameterJdbcTemplate namedJdbc;
+    @MockitoSpyBean TitleSearchReader reader;
+    @RegisterExtension
+    final BearerSessionFixture bearerSessions = new BearerSessionFixture();
+
+    private final List<UUID> titles = new ArrayList<>();
+    private String viewer;
+    private String admin;
+
+    @BeforeEach
+    void authenticate() {
+        viewer = "Bearer " + bearerSessions.token("ROLE_USER");
+        admin = "Bearer " + bearerSessions.token("ROLE_ADMIN");
+    }
+
+    @AfterEach
+    void cleanup() {
+        for (UUID id : titles) {
+            EpisodeFixtures.removeTitle(jdbc, id);
+        }
+        jdbc.update("DELETE FROM genres WHERE name IN (?, ?, ?)", GENRE, "Fixture Hidden Genre", "Fixture Neutral");
+        jdbc.update("DELETE FROM genres WHERE name = ?", "Search Fallback Genre");
+        jdbc.update("DELETE FROM people WHERE name IN (?, ?, ?)", ACTOR, DIRECTOR, "Fixture Hidden Actor");
+    }
+
+    @Test
+    void requiresBearerAndJsonPostWithBoundedInput() throws Exception {
+        mvc.perform(post(PATH).contentType("application/json").content("{\"q\":\"hai\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(PATH).header("Authorization", "Bearer invalid")
+                        .contentType("application/json").content("{\"q\":\"hai\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get(PATH).header("Authorization", viewer)
+                        .with(offContract("GET search is no longer a contract operation")))
+                .andExpect(status().isMethodNotAllowed());
+        mvc.perform(post(PATH).header("Authorization", viewer).contentType("text/plain").content("text")
+                        .with(offContract("the search operation only consumes application/json")))
+                .andExpect(status().isUnsupportedMediaType());
+        for (String invalid : List.of("", "{\"q\":", "[]", "{\"q\":[]}", "{\"q\":12}", "{\"q\":true}")) {
+            mvc.perform(post(PATH).header("Authorization", viewer).contentType("application/json").content(invalid))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        }
+        for (String invalid : List.of("{}", "{\"q\":null}", "{\"q\":\"   \"}", "{\"q\":\"term\\t\"}")) {
+            validationError(invalid);
+        }
+        validationError(mapper.writeValueAsString(new SearchRequest("字".repeat(101), null, null, null)));
+        validationError(mapper.writeValueAsString(new SearchRequest("\uFDFA".repeat(17), null, null, null)));
+        validationError("{\"q\":\"title\",\"year\":1800}");
+        mvc.perform(post(PATH).header("Authorization", viewer)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        String bound = "𠮷".repeat(100);
+        assertThat(search("\u202F" + bound + " \u00A0").path("query").asString()).isEqualTo(bound);
+        assertThat(search("!!!").path("page").path("totalElements").asLong()).isZero();
+        assertThat(search("%").path("items")).isEmpty();
+    }
+
+    @Test
+    void ranksOwnNamesAndReadsCatalogAvailabilityAndLocalFilters() throws Exception {
+        UUID exact = title("Đất Rừng", "Vegetation", List.of(GENRE), List.of(), MovieStatus.PUBLISHED,
+                ContentType.MOVIE);
+        aliases(exact, "dat-rung");
+        UUID alternative = title("Đất Rừng Phương Nam");
+        aliases(alternative, "Đất Rừng");
+        UUID compact = title("Spider-Man");
+        UUID spaced = title("One Piece");
+        UUID fields = title("Fixture Film", "Zoology ".repeat(40) + "longdetailtoken", List.of(GENRE),
+                List.of(new MovieCreditInput(null, ACTOR, CreditRole.ACTOR),
+                        new MovieCreditInput(null, DIRECTOR, CreditRole.DIRECTOR)),
+                MovieStatus.PUBLISHED, ContentType.MOVIE);
+        assertIds(search("Đất Rừng"), exact, alternative);
+        assertIds(search("dat rung"), exact, alternative);
+        assertIds(search("spiderman"), compact);
+        assertIds(search("onepiece"), spaced);
+        for (String query : List.of("phim hai", "phim hài")) {
+            assertThat(ids(search(query))).containsExactlyInAnyOrder(exact, fields);
+        }
+        for (String query : List.of("longdetailtoken", "performer", "director")) {
+            JsonNode result = search(query);
+            assertIds(result, fields);
+            assertThat(result.path("items").get(0).path("matchedName").isNull()).isTrue();
+        }
+        var filtered = new SearchRequest("longdetailtoken", "Phim Hài Fixture", 2026, ContentType.MOVIE);
+        JsonNode hit = search(filtered, viewer, 0, 20).path("items").get(0);
+        assertThat(hit.path("title").path("id").asString()).isEqualTo(fields.toString());
+        assertThat(hit.path("title").path("availability").asString()).isEqualTo("UNAVAILABLE");
+        UUID asset = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO video_assets (id, episode_id, raw_bucket, raw_object_key, status, created_at, updated_at)
+                VALUES (?, ?, 'fixture', ?, 'QUEUED', now(), now())
+                """, asset, EpisodeFixtures.episode(jdbc, fields), asset.toString());
+        JsonNode processing = search(filtered, viewer, 0, 20).path("items").get(0).path("title");
+        assertThat(processing.path("availability").asString()).isEqualTo("PROCESSING");
+        assertIds(search(new SearchRequest("phim hai", "absent-genre", 2026, null), viewer, 0, 20));
+        assertIds(search(new SearchRequest("phim hai", null, 2025, null), viewer, 0, 20));
+        assertIds(search(new SearchRequest("phim hai", null, null, ContentType.OVA), viewer, 0, 20));
+        assertThat(search("Đất Rừng").path("items").get(0).path("matchedName").isNull()).isTrue();
+    }
+
+    @Test
+    void resolvesJapaneseRomajiPunctuationAndTiedParts() throws Exception {
+        UUID original = title("進撃の巨人");
+        aliases(original, "Shingeki no Kyōjin", "AOT");
+        UUID sequel = title("進撃の巨人 Season 2");
+        aliases(sequel, "AOT");
+        UUID frieren = title("葬送のフリーレン");
+        UUID person = title("O'Brien");
+        UUID percent = title("100%");
+        UUID underscore = title("x_y");
+        UUID words = title("Star Wars");
+        UUID operators = title("A & | !");
+        title("10 Percent");
+        title("xzy");
+        assertIds(search("進撃の巨人"), original, sequel);
+        assertIds(search("巨人"), original, sequel);
+        assertIds(search("葬送"), frieren);
+        JsonNode romaji = search("Shingeki no Kyojin");
+        assertIds(romaji, original);
+        assertThat(romaji.path("items").get(0).path("matchedName").asString()).isEqualTo("Shingeki no Kyōjin");
+        JsonNode parts = search("AOT");
+        assertIds(parts, original, sequel);
+        assertThat(parts.path("items").get(0).path("title").path("partLabel").asString()).isEqualTo("Fixture part");
+        assertThat(parts.path("items").get(1).path("matchedName").asString()).isEqualTo("AOT");
+        assertIds(search("O'Brien"), person);
+        assertThat(ids(search("a & | !"))).startsWith(operators);
+        assertIds(search("100%"), percent);
+        assertIds(search("x_y"), underscore);
+        assertIds(search("star wars"), words);
+    }
+
+    @Test
+    void excludesAllHiddenHitsBeforePagingForViewerAndAdmin() throws Exception {
+        UUID visible = title("Fixture visible selection");
+        aliases(visible, "Fixture marker");
+        UUID draft = title("Fixture marker", "Fixture hidden description", List.of("Fixture Hidden Genre"),
+                List.of(new MovieCreditInput(null, "Fixture Hidden Actor", CreditRole.ACTOR)),
+                MovieStatus.DRAFT, ContentType.MOVIE);
+        aliases(draft, "Fixture hidden alias");
+        UUID archived = title("Fixture archived selection");
+        aliases(archived, "Fixture marker", "Fixture archived alias");
+        archive(archived);
+        for (String bearer : List.of(viewer, admin)) {
+            JsonNode result = search(new SearchRequest("fixture marker", null, null, null), bearer, 0, 1);
+            assertIds(result, visible);
+            assertThat(result.path("items").get(0).path("matchedName").asString()).isEqualTo("Fixture marker");
+            for (String query : List.of("hidden alias", "archived alias", "hidden genre", "hidden actor")) {
+                assertIds(search(new SearchRequest(query, null, null, null), bearer, 0, 1));
+            }
+        }
+    }
+
+    @Test
+    void breaksTiesByVietnameseOrderThenUuidAndPreservesTheTotalPastTheEnd() throws Exception {
+        UUID accented = title("Đồng");
+        UUID plain = title("Dân");
+        UUID duplicate = title("Dân");
+        aliases(accented, "Shared fixture");
+        aliases(plain, "Shared fixture");
+        aliases(duplicate, "Shared fixture");
+        List<UUID> duplicates = List.of(plain, duplicate).stream().sorted(
+                java.util.Comparator.comparing(UUID::toString)).toList();
+        var query = new SearchRequest("Shared fixture", null, null, null);
+        for (int page = 0; page < 3; page++) {
+            JsonNode result = search(query, viewer, page, 1);
+            assertThat(ids(result)).containsExactly(page < 2 ? duplicates.get(page) : accented);
+            assertThat(result.path("page").path("totalElements").asLong()).isEqualTo(3);
+        }
+        JsonNode empty = search(query, viewer, 99, 1);
+        assertThat(ids(empty)).isEmpty();
+        assertThat(empty.path("page").path("totalElements").asLong()).isEqualTo(3);
+        assertThat(empty.path("page").path("totalPages").asInt()).isEqualTo(3);
+    }
+
+    @Test
+    void aCommittedArchiveAfterSelectionCannotRemoveCardFromItsSnapshot() throws Exception {
+        UUID title = title("Snapshot fixture");
+        try (var peer = Executors.newSingleThreadExecutor()) {
+            doAnswer(invocation -> {
+                Object selection = invocation.callRealMethod();
+                peer.submit(() -> {
+                    archive(title);
+                    return null;
+                }).get(10, TimeUnit.SECONDS);
+                return selection;
+            }).doCallRealMethod().when(reader).find(any(), isNull(), isNull(), isNull(), eq(PUBLISHED),
+                    eq(0), eq(20));
+            assertIds(search("Snapshot fixture"), title);
+            assertIds(search("Snapshot fixture"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"star wars", "phim hai"})
+    void recordsExecutablePlanThroughJdbc(String query) throws Exception {
+        title("Star Wars", "Fixture description", List.of(GENRE), List.of(),
+                MovieStatus.PUBLISHED, ContentType.MOVIE);
+        title("Star Wars Returns");
+        var params = TitleSearchReader.parameters(SearchQuery.parse(query), null, null, null, PUBLISHED, 0, 20);
+        var plan = namedJdbc.queryForList("EXPLAIN (ANALYZE, BUFFERS) " + TitleSearchReader.SELECT,
+                params, String.class);
+        log.info("SR-2 bound plan for synthetic fixture:\n{}", String.join("\n", plan));
+        assertThat(plan).anyMatch(line -> line.contains("Execution Time:"))
+                .anyMatch(line -> line.contains("Buffers:"));
+        String jdbcSql = NamedParameterUtils.substituteNamedParameters(
+                NamedParameterUtils.parseSqlStatement(TitleSearchReader.SELECT), params);
+        var parameterIndex = new AtomicInteger();
+        String genericSql = Pattern.compile("\\?").matcher(jdbcSql)
+                .replaceAll(parameter -> "\\$" + parameterIndex.incrementAndGet());
+        List<String> genericPlan = new ArrayList<>();
+        // This plan has no values. Simple mode sends PostgreSQL's $n placeholders without a JDBC Bind message.
+        String endpoint = POSTGRES.getJdbcUrl();
+        String connectionUrl = endpoint + (endpoint.contains("?") ? "&" : "?") + "preferQueryMode=simple";
+        try (var connection = DriverManager.getConnection(connectionUrl, POSTGRES.getUsername(),
+                POSTGRES.getPassword());
+             var statement = connection.createStatement();
+             var rows = statement.executeQuery("EXPLAIN (GENERIC_PLAN) " + genericSql)) {
+            while (rows.next()) {
+                genericPlan.add(rows.getString(1));
+            }
+        }
+        log.info("SR-2 generic plan for the same statement:\n{}", String.join("\n", genericPlan));
+        assertThat(genericPlan).anyMatch(line -> line.contains("$"));
+    }
+
+    @Test
+    void fullTextRankingKeepsMetadataWeightEvenOnLongDocuments() throws Exception {
+        UUID heavyweight = title("Lagoon Adventurer", "Context ".repeat(400), List.of(GENRE), List.of(),
+                MovieStatus.PUBLISHED, ContentType.MOVIE);
+        UUID description = title("Fixture documentary", "Lagoon adventurer", List.of(GENRE), List.of(),
+                MovieStatus.PUBLISHED, ContentType.MOVIE);
+        assertIds(search("adventurer lagoon"), heavyweight, description);
+        List<UUID> byLengthNormalizedRank = jdbc.queryForList("""
+                SELECT title_id FROM title_search_documents
+                WHERE title_id IN (?, ?)
+                ORDER BY ts_rank(document, plainto_tsquery('pg_catalog.simple', ?), 2) DESC
+                """, UUID.class, heavyweight, description, "adventurer lagoon");
+        assertThat(byLengthNormalizedRank).containsExactly(description, heavyweight);
+    }
+
+    @Test
+    void measuresTypoRecallAndUnrelatedHitsOnTheSameAdminFixture() throws Exception {
+        Map<String, UUID> typos = new LinkedHashMap<>();
+        typos.put("Atack on Titan", title("Attack on Titan"));
+        typos.put("Freiren", title("Frieren"));
+        typos.put("Dac Rung Phuong Nam", title("Đất Rừng Phương Nam"));
+        typos.put("Spidre Man", title("Spider-Man"));
+        typos.put("Oen Piece", title("One Piece"));
+        typos.put("Star Wras", title("Star Wars"));
+        typos.put("Spirted Away", title("Spirited Away"));
+        typos.put("Fulmetal Alchemist", title("Fullmetal Alchemist"));
+        typos.put("Cowby Bebop", title("Cowboy Bebop"));
+        typos.put("The Drak Crystal", title("The Dark Crystal"));
+        title("The Legend of Zelda");
+        List<String> controls = List.of("The Dark Tower", "Star Trek", "The Legend of Korra", "Cowboy Carter",
+                "One Punch Man", "Spirits Within", "Crystal Lake", "Titanfall", "Freeman", "The Last Alchemist");
+        log.info("D8 synthetic typo labels fixed before tuning: {}", typos);
+        for (String query : typos.keySet()) {
+            assertThat(reader.find(SearchQuery.parse(query), null, null, null, PUBLISHED, 0, 20).total()).isZero();
+        }
+        for (String query : controls) {
+            assertThat(reader.find(SearchQuery.parse(query), null, null, null, PUBLISHED, 0, 20).total()).isZero();
+        }
+        log.info("D8 strict: 0/10 typo targets, 10/10 controls empty");
+        for (TypoMetric metric : TypoMetric.values()) {
+            Map<UUID, Float> recovered = new LinkedHashMap<>();
+            typos.forEach((query, intended) -> scores(query, metric).stream().limit(3)
+                    .filter(hit -> hit.id().equals(intended)).findFirst()
+                    .ifPresent(hit -> recovered.put(intended, hit.score())));
+            List<Float> strongestWrong = controls.stream().map(query -> scores(query, metric).getFirst().score())
+                    .toList();
+            var passingThresholds = new ArrayList<Integer>();
+            for (int point = 1; point <= 100; point++) {
+                float threshold = point / 100.0f;
+                long topThree = recovered.values().stream().filter(score -> score >= threshold).count();
+                long empty = strongestWrong.stream().filter(score -> score < threshold).count();
+                if (topThree >= 8 && empty >= 9) {
+                    passingThresholds.add(point);
+                }
+            }
+            log.info("D8 {} top-three scores: {}; control maxima: {}; passing hundredths: {}",
+                    metric, recovered.values(), strongestWrong, passingThresholds);
+            if (metric == TypoMetric.WHOLE_NAME) {
+                assertThat(passingThresholds).contains(Math.round(100 * TitleSearchReader.TYPO_THRESHOLD));
+            }
+        }
+        int recovered = 0;
+        for (var example : typos.entrySet()) {
+            JsonNode response = search(example.getKey());
+            if (ids(response).stream().limit(3).anyMatch(example.getValue()::equals)) {
+                assertThat(response.path("approximate").asBoolean()).isTrue();
+                recovered++;
+            }
+        }
+        int rejected = 0;
+        for (String control : controls) {
+            if (ids(search(control)).isEmpty()) {
+                rejected++;
+            }
+        }
+        log.info("D8 endpoint at adopted threshold: {}/10 typo targets in top 3, {}/10 controls empty",
+                recovered, rejected);
+        assertThat(recovered).isGreaterThanOrEqualTo(8);
+        assertThat(rejected).isGreaterThanOrEqualTo(9);
+    }
+
+    @Test
+    void typoFallbackUsesVisibleFilteredTitlesAndOneCappedSetAcrossPages() throws Exception {
+        String typo = "North Star Expedtion";
+        String similarAlias = "North Star Expedition";
+        UUID strict = title(typo);
+        UUID hidden = title("AAA Hidden match", "Fixture description", List.of("Search Fallback Genre"),
+                List.of(), MovieStatus.DRAFT, ContentType.MOVIE);
+        aliases(hidden, similarAlias);
+        UUID archived = title("AAA Archived match", "Fixture description", List.of("Search Fallback Genre"),
+                List.of(), MovieStatus.PUBLISHED, ContentType.MOVIE);
+        aliases(archived, similarAlias);
+        archive(archived);
+        List<UUID> visible = new ArrayList<>();
+        for (int index = 1; index <= 22; index++) {
+            UUID id = title("Expedition Part %02d".formatted(index), "Fixture description",
+                    List.of("Search Fallback Genre"), List.of(), MovieStatus.PUBLISHED, ContentType.MOVIE);
+            visible.add(id);
+            aliases(id, similarAlias);
+        }
+        JsonNode strictPage = search(typo);
+        assertThat(ids(strictPage).getFirst()).isEqualTo(strict);
+        assertThat(strictPage.path("approximate").asBoolean()).isFalse();
+        var unfiltered = new SearchRequest(typo, null, null, null);
+        JsonNode pastStrictEnd = search(unfiltered, viewer, 8, 7);
+        assertThat(ids(pastStrictEnd)).isEmpty();
+        assertThat(pastStrictEnd.path("page").path("totalElements").asLong()).isEqualTo(1);
+        assertThat(pastStrictEnd.path("approximate").asBoolean()).isFalse();
+        var filtered = new SearchRequest(typo, "Search Fallback Genre", 2026, ContentType.MOVIE);
+        for (int page = 0; page < 4; page++) {
+            JsonNode response = search(filtered, admin, page, 7);
+            int start = Math.min(page * 7, 20);
+            int end = Math.min(start + 7, 20);
+            assertThat(ids(response)).containsExactlyElementsOf(visible.subList(start, end));
+            assertThat(response.path("page").path("totalElements").asLong()).isEqualTo(20);
+            assertThat(response.path("page").path("totalPages").asInt()).isEqualTo(3);
+            assertThat(response.path("approximate").asBoolean()).isTrue();
+            for (JsonNode hit : response.path("items")) {
+                assertThat(hit.path("matchedName").asString()).isEqualTo(similarAlias);
+            }
+        }
+        var wrongYear = new SearchRequest(typo, "Search Fallback Genre", 2025, ContentType.MOVIE);
+        assertIds(search(wrongYear, admin, 0, 7));
+    }
+
+    private List<ScoredTitle> scores(String query, TypoMetric metric) {
+        return jdbc.query("""
+                SELECT names.title_id, max(public.%s(?, names.folded_key)) AS score
+                FROM title_search_names names
+                JOIN titles ON titles.id = names.title_id
+                WHERE titles.status = ?
+                GROUP BY names.title_id, titles.title
+                ORDER BY score DESC, titles.title COLLATE "vi-x-icu", names.title_id
+                """.formatted(metric.function), (row, index) -> new ScoredTitle(row.getObject(1, UUID.class),
+                row.getFloat(2)), SearchText.normalize(query).foldedKey(), PUBLISHED.statuses().getFirst().name());
+    }
+
+    private record ScoredTitle(UUID id, float score) {
+    }
+
+    private enum TypoMetric {
+        WHOLE_NAME("similarity"), WORD("word_similarity");
+
+        private final String function;
+
+        TypoMetric(String function) {
+            this.function = function;
+        }
+    }
+
+    private UUID title(String name) throws Exception {
+        return title(name, "Fixture description", List.of("Fixture Neutral"), List.of(),
+                MovieStatus.PUBLISHED, ContentType.MOVIE);
+    }
+
+    private UUID title(String name, String description, List<String> genres, List<MovieCreditInput> people,
+                       MovieStatus state, ContentType type) throws Exception {
+        var request = new UpsertMovieRequest(name, "fixture-" + UUID.randomUUID(), description, 2026,
+                null, genres, people, state, type, "Fixture part");
+        var result = mvc.perform(post(ADMIN_TITLES).header("Authorization", admin)
+                        .contentType("application/json").content(mapper.writeValueAsString(request)))
+                .andExpect(status().isCreated()).andReturn();
+        UUID id = UUID.fromString(mapper.readTree(result.getResponse().getContentAsByteArray()).path("id").asString());
+        titles.add(id);
+        return id;
+    }
+
+    private void aliases(UUID id, String... names) throws Exception {
+        var request = new ReplaceTitleAliasesRequest(List.of(names).stream()
+                .map(name -> new Alias(name, null, null)).toList());
+        mvc.perform(put(ADMIN_TITLES + "/{id}/aliases", id).header("Authorization", admin)
+                        .contentType("application/json").content(mapper.writeValueAsString(request)))
+                .andExpect(status().isOk());
+    }
+
+    private void archive(UUID id) throws Exception {
+        mvc.perform(delete(ADMIN_TITLES + "/{id}", id).header("Authorization", admin))
+                .andExpect(status().isNoContent());
+    }
+
+    private JsonNode search(String query) throws Exception {
+        return search(new SearchRequest(query, null, null, null), viewer, 0, 20);
+    }
+
+    private JsonNode search(SearchRequest request, String bearer, int page, int size) throws Exception {
+        var result = mvc.perform(post(PATH).header("Authorization", bearer).contentType("application/json")
+                        .param("page", Integer.toString(page)).param("size", Integer.toString(size))
+                        .content(mapper.writeValueAsString(request)))
+                .andExpect(status().isOk()).andReturn();
+        return mapper.readTree(result.getResponse().getContentAsByteArray());
+    }
+
+    private void validationError(String body) throws Exception {
+        mvc.perform(post(PATH).header("Authorization", viewer).contentType("application/json").content(body))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    private static List<UUID> ids(JsonNode response) {
+        List<UUID> ids = new ArrayList<>();
+        for (JsonNode item : response.path("items")) {
+            ids.add(UUID.fromString(item.path("title").path("id").asString()));
+        }
+        return ids;
+    }
+
+    private static void assertIds(JsonNode response, UUID... expected) {
+        assertThat(ids(response)).containsExactly(expected);
+        assertThat(response.path("page").path("totalElements").asLong()).isEqualTo(expected.length);
+    }
+}

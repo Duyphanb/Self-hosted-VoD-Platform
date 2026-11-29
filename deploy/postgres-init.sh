@@ -99,6 +99,18 @@ SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC, %I, %I, %I', datname, :'ow
 REVOKE ALL ON SCHEMA public FROM PUBLIC, :"owner_user", :"backend_user", :"worker_user";
 GRANT USAGE, CREATE ON SCHEMA public TO :"owner_user";
 GRANT USAGE ON SCHEMA public TO :"backend_user", :"worker_user";
+\echo VOD_STEP:pg_trgm extension provision
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT FROM pg_extension extension
+        JOIN pg_namespace namespace ON namespace.oid = extension.extnamespace
+        WHERE extension.extname = 'pg_trgm' AND extension.extversion = '1.6' AND namespace.nspname = 'public'
+    ) THEN
+        RAISE EXCEPTION 'pg_trgm 1.6 must be installed in public';
+    END IF;
+END $$;
 \echo VOD_STEP:ownership transfer
 -- Relations created before #106 belong to the bootstrap user. Linked sequences and
 -- indexes follow their table; extension members are left alone.

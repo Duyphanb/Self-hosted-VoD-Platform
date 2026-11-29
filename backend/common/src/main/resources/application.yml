@@ -96,5 +96,10 @@ management:
         include: health
 
 logging:
+  level:
+    # Tomcat includes the raw request target when logging request-line parsing errors.
+    org.apache.coyote.http11.Http11Processor: "OFF"
+    org.springframework.jdbc.core.StatementCreatorUtils: "OFF"
+    org.hibernate.orm.jdbc.bind: "OFF"
   pattern:
     console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] %logger{36} - %msg%n"

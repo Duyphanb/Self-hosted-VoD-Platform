@@ -243,6 +243,8 @@ jobs:
           # Issue 5.8: the hardened worker container (non-root, read-only root, no capabilities, pids limit,
           # disk-backed /tmp volume) encodes a generated clip uploaded through Nginx to READY HLS.
           python3 deploy/tests/worker-stack-smoke.py --project "$COMPOSE_PROJECT_NAME" --base-url http://127.0.0.1:18087
+          # D15 checks refused upstream requests too, so this is the last smoke before teardown.
+          python3 deploy/tests/search-log-privacy-smoke.py --project "$COMPOSE_PROJECT_NAME" --base-url http://127.0.0.1:18087
 
       - name: Preserve redacted storage SDK diagnostics
         if: ${{ failure() }}

@@ -25,13 +25,12 @@ info:
     /hls/admin/video-assets/{videoAssetId}/... . ADR-013 D11 lists every
     planned path, schema and error code; info.version stays 1.0.0-frozen.
     ADR-015 SR-1 serves GET and PUT /api/v1/admin/titles/{titleId}/aliases.
-    The following search and discovery operations are planned.
-    SR-2 replaces GET /api/v1/search with POST /api/v1/search, whose JSON
+    SR-2 serves POST /api/v1/search, whose JSON
     body carries q and the filters, so the search text never travels in a
     URL; it bounds q to 1-100 code points after trimming
     (400 VALIDATION_ERROR otherwise), adds the genre, year and type filters,
     and returns SearchHit items (a TitleSummary and matchedName) with an
-    approximate flag. SR-3 replaces GET /api/v1/search/suggestions with
+    approximate flag. SR-3 plans to replace GET /api/v1/search/suggestions with
     POST /api/v1/search/suggestions ({q} body) returning at most five typed
     title suggestions.
     RC-1 adds GET /api/v1/titles/{titleId}/similar and RC-2 adds
@@ -1078,33 +1077,31 @@ paths:
           $ref: "#/components/responses/AuthStateUnavailable"
 
   /api/v1/search:
-    get:
+    post:
       tags: [Search]
-      summary: Search movie catalog
+      summary: Search published titles
       description: >
-        Planned (ADR-015 SR-2, not yet implemented): this GET is replaced by
-        POST /api/v1/search, with q, genre, year and type in a JSON body and
-        page and size as query parameters. It returns one SearchHit per PUBLISHED
+        Returns one SearchHit per PUBLISHED
         title, for every role, including titles with nothing playable yet. q is
         trimmed and holds 1-100 code points (400 VALIDATION_ERROR when blank,
         longer, containing a control character, or longer than 300 code
         points after Unicode NFKC normalization); a q without any letter or
         digit returns an empty page. Matching tiers: exact, accent-folded,
-        prefix and substring matches on the display title and aliases, then the
-        visible franchise name, then full text; a typo fallback, only if the
-        SR-2 fixture adopts it, runs when nothing else matches and sets
-        approximate. Total order: tier, score within the tier, group name,
-        franchise order, display title, title id (ADR-015 D7). genre, year and
-        type filters apply before count and paging.
+        prefix and substring matches on the display title and aliases, then full text.
+        When none match under the same filters, a whole-name typo fallback for queries with at
+        least four letters or digits returns at most 20 titles and marks the result approximate.
+        Total order: tier ascending, score descending, display title in Vietnamese ICU order,
+        title id (ADR-015 D7 before S3). genre, year and type filters apply before count and paging.
+        Missing or malformed JSON returns 400 MALFORMED_REQUEST.
       parameters:
-        - name: q
-          in: query
-          required: true
-          schema:
-            type: string
-            minLength: 1
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SearchRequest"
       responses:
         "200":
           description: Search results
@@ -1112,6 +1109,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SearchResponse"
+        "400":
+          description: MALFORMED_REQUEST for missing or malformed JSON, or VALIDATION_ERROR for invalid values.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":
@@ -2060,16 +2063,53 @@ components:
           format: float
           nullable: true
 
+    SearchRequest:
+      type: object
+      required: [q]
+      properties:
+        q:
+          type: string
+          description: Search text, 1 to 100 Unicode code points after trimming.
+        genre:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 120
+          description: Genre name or slug, normalized with the catalog slug rule.
+        year:
+          type: integer
+          nullable: true
+          minimum: 1888
+          maximum: 2100
+        type:
+          description: Content type filter; null means no filter, like an absent field.
+          anyOf:
+            - $ref: "#/components/schemas/ContentType"
+            - $ref: "#/components/schemas/NoContentType"
+
+    SearchHit:
+      type: object
+      required: [title, matchedName]
+      properties:
+        title:
+          $ref: "#/components/schemas/TitleSummary"
+        matchedName:
+          type: string
+          nullable: true
+          description: Original alias text when the winning match is an alias.
+
     SearchResponse:
       type: object
-      required: [query, items, page]
+      required: [query, approximate, items, page]
       properties:
         query:
           type: string
+        approximate:
+          type: boolean
         items:
           type: array
           items:
-            $ref: "#/components/schemas/TitleSummary"
+            $ref: "#/components/schemas/SearchHit"
         page:
           $ref: "#/components/schemas/PageMeta"
 
@@ -2150,6 +2190,12 @@ components:
         Only null. OpenAPI 3.0 applies nullable only beside an explicit type, so a nullable
         ProgressResponse is written as anyOf ProgressResponse or this schema.
       type: object
+      nullable: true
+      enum: [null]
+
+    NoContentType:
+      description: Only null. A nullable ContentType is written as anyOf ContentType or this schema, as for NoProgress.
+      type: string
       nullable: true
       enum: [null]
 
