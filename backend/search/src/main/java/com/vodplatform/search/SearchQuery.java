@@ -22,6 +22,10 @@ record SearchQuery(String text, SearchText keys) {
         if (trimmed.codePointCount(0, trimmed.length()) > 100) {
             throw invalid("must contain at most 100 code points after trimming");
         }
+        // The JDBC driver would send an unpaired surrogate as '?', which could match another title's exact key.
+        if (trimmed.codePoints().anyMatch(point -> Character.getType(point) == Character.SURROGATE)) {
+            throw invalid("must not contain an unpaired surrogate");
+        }
         SearchText keys = SearchText.normalize(trimmed);
         if (keys.exactKey().codePointCount(0, keys.exactKey().length()) > 300) {
             throw invalid("must contain at most 300 code points after normalization");
