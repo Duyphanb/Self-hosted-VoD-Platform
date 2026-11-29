@@ -101,7 +101,18 @@ describe('movie form model', () => {
       people: [{ key: 'ui-only', personId: personId.toUpperCase(), name: 'Display only', role: 'ACTOR' }]
     }))).toEqual({
       title: 'Two  spaces', slug: 'movie', description: 'Description\ntext', releaseYear: null, maturityRating: null,
-      genres: ['Đất Rừng'], people: [{ personId, role: 'ACTOR' }], status: 'DRAFT', partLabel: null
+      genres: ['Đất Rừng'], people: [{ personId, role: 'ACTOR' }], status: 'DRAFT', partLabel: null,
+      contentType: 'MOVIE', franchiseId: null, franchiseOrder: null
+    });
+  });
+
+  it('always names the content type and states the franchise membership, including none', () => {
+    expect(toMoviePayload(valid({ contentType: 'TV_SEASON' }))).toMatchObject({
+      contentType: 'TV_SEASON', franchiseId: null, franchiseOrder: null
+    });
+    const franchiseId = '7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d';
+    expect(toMoviePayload(valid({ franchiseId, franchiseOrder: '3' }))).toMatchObject({
+      contentType: 'MOVIE', franchiseId, franchiseOrder: 3
     });
   });
 

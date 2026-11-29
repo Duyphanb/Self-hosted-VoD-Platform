@@ -88,7 +88,7 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(JSON.parse(String(init?.body))).toEqual({
       title: 'Đất Rừng Phương Nam', slug: 'dat-rung-phuong-nam', description: 'A story.\nThe next line.',
       releaseYear: null, maturityRating: null, genres: ['Drama'], people: [], status: 'DRAFT', partLabel: null,
-      contentType: 'MOVIE'
+      contentType: 'MOVIE', franchiseId: null, franchiseOrder: null
     });
     expect(queryClient.getQueryState(movieKeys.adminDetail(movieId))?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(movieKeys.detail(movieId))).toBeUndefined();
@@ -199,7 +199,7 @@ describe('AdminMovieFormPage through the data router', () => {
       title: 'Retitled movie', slug: 'existing-movie', description: 'An existing description.', releaseYear: null,
       maturityRating: 'T16', genres: ['Drama', 'Mystery'],
       people: [{ personId: directorId, role: 'DIRECTOR' }, { personId: actorId, role: 'ACTOR' }], status,
-      partLabel: null
+      partLabel: null, contentType: 'MOVIE', franchiseId: null, franchiseOrder: null
     });
   });
 

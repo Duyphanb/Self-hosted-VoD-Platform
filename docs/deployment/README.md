@@ -272,6 +272,9 @@ Use V10 as the restore point and V11 as the release. Follow the
 `python deploy/tests/episode-cutover-migration-smoke.py` rehearses the populated V10 dump, restore and restricted-owner
 V11 migration in an isolated PostgreSQL fixture. The maintenance window still requires the live drain and decision.
 
+An admin page loaded before V11 sends no `contentType` when it saves a title. V11 requires it on that `PUT`, so the
+save gets 400 `VALIDATION_ERROR` and changes nothing; reload open admin pages after the edge reopens.
+
 ## First Administrator
 
 Registration always assigns `ROLE_USER`, and no administrator account or

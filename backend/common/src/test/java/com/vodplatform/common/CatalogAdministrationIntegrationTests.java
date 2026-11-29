@@ -20,6 +20,7 @@ import com.vodplatform.common.support.PostgresTestDatabase;
 import com.vodplatform.search.TitleSearchReconciler;
 import jakarta.persistence.EntityManagerFactory;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -216,6 +217,30 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
         assertThat(jdbc.queryForObject("SELECT name FROM title_search_names WHERE franchise_id = ?",
                 String.class, franchise)).isEqualTo(hiddenName);
         assertThat(searchIds(hiddenName)).isEmpty();
+    }
+
+    @Test
+    void aReplacementWithoutTheContentTypeIsRejectedAndKeepsTheMembership() throws Exception {
+        UUID franchise = franchise("Kept Membership Fixture", "DRAFT");
+        UUID title = createTitle(titleInput("Grouped Part", ContentType.MOVIE, MovieStatus.DRAFT, franchise, 1));
+        // The payload of an admin page built before S3: it knows neither the content type nor the membership.
+        Map<String, Object> legacy = new LinkedHashMap<>();
+        legacy.put("title", "Grouped Part");
+        legacy.put("slug", "legacy-" + title);
+        legacy.put("description", "An ordinary edit from an old page");
+        legacy.put("genres", List.of("Catalog admin 262 fixture"));
+        legacy.put("people", List.of());
+        legacy.put("status", "DRAFT");
+
+        mvc.perform(put(TITLES + "/{id}", title).header("Authorization", admin)
+                        .contentType("application/json").content(json(legacy)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("contentType"));
+        mvc.perform(get(TITLES + "/{id}", title).header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.franchise.id").value(franchise.toString()))
+                .andExpect(jsonPath("$.franchise.order").value(1))
+                .andExpect(jsonPath("$.description").value("Fixture synopsis"));
     }
 
     @Test

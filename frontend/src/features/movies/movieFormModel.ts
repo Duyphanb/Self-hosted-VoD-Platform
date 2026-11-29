@@ -53,9 +53,10 @@ export function toMoviePayload(values: MovieFormValues): UpsertMovieRequest {
     people: values.people.map((credit) => ({ personId: credit.personId.toLowerCase(), role: credit.role as CreditRole })),
     status: values.status as MovieStatus,
     partLabel: values.partLabel || null,
-    ...(values.contentType && values.contentType !== 'MOVIE'
-      ? { contentType: values.contentType as typeof CONTENT_TYPES[number] } : {}),
-    ...(values.franchiseId ? { franchiseId: values.franchiseId, franchiseOrder: Number(values.franchiseOrder) } : {})
+    // The server requires the type on PUT, and a payload that names it also states the membership (ADR-013 D13).
+    contentType: (values.contentType || 'MOVIE') as typeof CONTENT_TYPES[number],
+    franchiseId: values.franchiseId || null,
+    franchiseOrder: values.franchiseId ? Number(values.franchiseOrder) : null
   };
 }
 

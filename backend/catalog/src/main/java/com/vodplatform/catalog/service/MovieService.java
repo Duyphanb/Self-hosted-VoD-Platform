@@ -161,7 +161,7 @@ public class MovieService {
      */
     public MovieDetail update(UUID movieId, UpsertMovieRequest request) {
         Objects.requireNonNull(movieId, "movieId");
-        ValidatedMovie input = MovieRequestValidator.validate(request);
+        ValidatedMovie input = MovieRequestValidator.validateReplacement(request);
         return writeRetry.execute(index -> updateMovie(movieId, input, index));
     }
 

@@ -48,9 +48,26 @@ final class MovieRequestValidator {
     }
 
     /**
+     * Validates a create request; an omitted content type means {@code MOVIE}.
+     *
      * @throws CatalogValidationException if any value breaks a contract rule
      */
     static ValidatedMovie validate(UpsertMovieRequest request) {
+        return validate(request, false);
+    }
+
+    /**
+     * Validates a full replacement, which must name its content type. A client that names it also states the
+     * franchise membership (ADR-013 S3), so a page built before S3, which sends neither, is rejected instead of
+     * clearing the membership or turning a title into a {@code MOVIE}.
+     *
+     * @throws CatalogValidationException if any value breaks a contract rule
+     */
+    static ValidatedMovie validateReplacement(UpsertMovieRequest request) {
+        return validate(request, true);
+    }
+
+    private static ValidatedMovie validate(UpsertMovieRequest request, boolean replacement) {
         Objects.requireNonNull(request, "request");
         List<ApiFieldError> errors = new ArrayList<>();
 
@@ -64,6 +81,9 @@ final class MovieRequestValidator {
         }
         if (request.status() == null) {
             errors.add(new ApiFieldError("status", NOT_NULL));
+        }
+        if (replacement && request.contentType() == null) {
+            errors.add(new ApiFieldError("contentType", NOT_NULL));
         }
         if ((request.franchiseId() == null) != (request.franchiseOrder() == null)) {
             errors.add(new ApiFieldError("franchiseOrder", "franchiseId and franchiseOrder must be provided together"));

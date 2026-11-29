@@ -83,6 +83,19 @@ class MovieRequestValidatorTest {
     }
 
     @Test
+    void aCreateMayOmitTheContentTypeButAReplacementMustNameIt() {
+        var request = new UpsertMovieRequest("A film", "a-film", "Synopsis", null, null,
+                List.of("Drama"), List.of(), MovieStatus.DRAFT, null, null);
+
+        assertThat(MovieRequestValidator.validate(request).contentType()).isEqualTo(ContentType.MOVIE);
+        CatalogValidationException exception = catchThrowableOfType(
+                CatalogValidationException.class, () -> MovieRequestValidator.validateReplacement(request));
+        assertThat(exception).as("validation failure").isNotNull();
+        assertThat(exception.getFieldErrors()).extracting("field", "message")
+                .containsExactly(tuple("contentType", "must not be null"));
+    }
+
+    @Test
     void reportsEveryMissingRequiredValueInFieldOrder() {
         UpsertMovieRequest request = new UpsertMovieRequest(null, null, null, null, null, null, null, null);
 

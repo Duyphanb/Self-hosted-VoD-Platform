@@ -2226,12 +2226,15 @@ components:
         slug exists (keeping its stored name); otherwise a genre is created. A genre
         name whose slug is empty, or two genres with the same slug in one request,
         return 400 VALIDATION_ERROR. The order of people
-        defines credit display order.
+        defines credit display order. PUT also requires contentType (ADR-013 D13, S3), so a client
+        built before franchise membership existed is refused instead of clearing it.
       type: object
       required: [title, slug, description, genres, people, status]
       properties:
         contentType:
-          description: Omitted or null means MOVIE. Publishing another type returns TITLE_PUBLISH_NOT_AVAILABLE until S4.
+          description: >
+            On POST, omitted or null means MOVIE. On PUT it is required, and omitted or null returns
+            400 VALIDATION_ERROR. Publishing another type returns TITLE_PUBLISH_NOT_AVAILABLE until S4.
           type: string
           nullable: true
           enum: [MOVIE, TV_SEASON, OVA, ONA, SPECIAL, null]
