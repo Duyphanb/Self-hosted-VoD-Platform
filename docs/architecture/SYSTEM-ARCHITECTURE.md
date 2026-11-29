@@ -111,10 +111,10 @@ Exactly one worker replica may run, with no overlap on recreation. Listener star
 
 ### Upload And Queue
 
-1. Admin submits a video upload to `/api/v1/admin/movies/{movieId}/video`.
+1. Admin submits a video upload to `/api/v1/admin/episodes/{episodeId}/video` (the movie path until ADR-013 S2).
 2. Nginx streams only this route unbuffered; backend authorizes headers before parsing, spools to dedicated temp disk and validates size, non-empty file, declared MIME and signature family.
-3. Backend generates a new asset ID and stores `{movieId}/{videoAssetId}.{ext}` in private `vod-raw`, streaming with known length.
-4. In one transaction serialized per movie, insert the new asset and attempt-1 job as `QUEUED`, with `published_at NULL`. The partial unique in-flight index rejects a concurrent loser with 409 `VIDEO_UPLOAD_IN_PROGRESS`; an uncommitted failure compensates only this request's raw key.
+3. Backend generates a new asset ID and stores `{titleId}/{videoAssetId}.{ext}` in private `vod-raw`, streaming with known length.
+4. In one transaction serialized per episode (episode row lock), insert the new asset and attempt-1 job as `QUEUED`, with `published_at NULL`. The partial unique in-flight index rejects a concurrent loser with 409 `VIDEO_UPLOAD_IN_PROGRESS`; an uncommitted failure compensates only this request's raw key.
 5. Commit before publishing the version-1 IDs-only persistent message with mandatory/returns and correlated confirms; set `published_at` on confirm without rewriting status.
 6. Return `202 Accepted` even if publication fails; the backend relay republishes unpublished QUEUED jobs after the grace window. UPLOADED is reserved; QUEUED has no age timeout.
 
@@ -130,12 +130,12 @@ Exactly one worker replica may run, with no overlap on recreation. Listener star
 
 ### Playback And Progress
 
-1. User requests `/api/v1/movies/{movieId}/playback`.
+1. User requests `/api/v1/episodes/{episodeId}/playback`.
 2. Backend verifies JWT and movie visibility first (404), then queries current: greatest `(created_at, id)` READY asset. No current returns 409 `VIDEO_NOT_READY`.
 3. Backend returns playback metadata, resume position, and canonical HLS manifest path under `/hls/*`.
 4. Frontend player requests the manifest and segments through Nginx, sending the bearer token.
 5. Backend authorizes each HLS request against the visible movie and current READY asset, returning 404 for non-current IDs, and derives storage keys from the stored attempt master key. A replacement may interrupt an old stream.
-6. Frontend sends progress to `/api/v1/movies/{movieId}/progress` every 10 seconds while playing, and on pause, seek, end and page hide.
+6. Frontend sends progress to `/api/v1/episodes/{episodeId}/progress` every 10 seconds while playing, and on pause, seek, end and page hide.
 7. Backend commits each update to PostgreSQL before responding: a forward-only upsert of `playback_progress` plus the `watch_history` write, with the position clamped to the current asset and `finished` derived by the server ([ADR-011 D9-D12](adr/ADR-011.md#playback-progress-d9-d14)).
 
 ## Consistency Model
