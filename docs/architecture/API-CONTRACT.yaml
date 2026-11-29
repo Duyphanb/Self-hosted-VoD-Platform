@@ -979,8 +979,9 @@ paths:
       tags: [Progress]
       summary: Get current user's playback progress for an episode
       description: >
-        Apply movie visibility first (404 for missing or non-PUBLISHED, for every
-        caller). Returns the stored progress, normalized against the current asset
+        Apply episode visibility first: the episode and its title must both be
+        PUBLISHED, and a missing or hidden episode returns 404 EPISODE_NOT_FOUND for
+        every caller. Returns the stored progress, normalized against the current asset
         when one exists (position clamped to its duration, durationSeconds set to
         it; ADR-011 D11); without any stored progress returns currentSeconds 0,
         finished false and null durationSeconds and lastPlayedAt. A current asset

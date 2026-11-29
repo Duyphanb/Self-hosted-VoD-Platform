@@ -189,7 +189,7 @@ Owner-approved 2026-10-29 in #100/#103/#116 ([ADR-010](adr/ADR-010.md)):
   pre-acceptance exceptions. These are `AUTH_STATE_UNAVAILABLE` (503 before multipart parsing),
   `UPLOAD_STORAGE_UNAVAILABLE` (503), and `UPLOAD_DATABASE_ERROR` (500). Show a failure and allow manual retry
   for those responses. Edge 502/503/504, `UPLOAD_OUTCOME_UNKNOWN` (raw retained), `INTERNAL_ERROR` and unmapped
-  500s stay unknown; never infer the result from MovieDetail.videoStatus. Upload error bodies carry a safe
+  500s stay unknown; never infer the result from TitleDetail.episode.videoStatus. Upload error bodies carry a safe
   `requestId` and no keys, URLs, bucket names or SDK text. Deliberate re-upload is safe: in-flight returns 409
   VIDEO_UPLOAD_IN_PROGRESS; after completion it creates a newer asset with extra storage for manual purge. Never
   auto-resubmit; a direct newest-asset view arrives with #168, not a new endpoint here.
