@@ -827,7 +827,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: VIDEO_NOT_READY - visible movie has no current READY asset
+          description: VIDEO_NOT_READY - the visible episode has no current READY asset
           content:
             application/json:
               schema:
@@ -843,8 +843,9 @@ paths:
       summary: Authenticated HLS master playlist
       description: >
         Only MVP HLS path. Nginx proxies to backend; bearer token required.
-        Serve only the current READY asset of a visible PUBLISHED movie, where
-        current is greatest (created_at, id) among READY assets. Missing, hidden,
+        Serve only the current READY asset of a visible episode (episode and title
+        PUBLISHED), where current is the greatest (created_at, id) among the
+        episode's READY assets. Missing, hidden,
         non-ready or non-current assets return 404. The backend derives the
         attempt-scoped private prefix from hls_master_object_key; public paths
         remain unchanged. No direct MinIO or presigned playback.
@@ -893,7 +894,7 @@ paths:
       summary: Authenticated HLS segment
       description: >
         Only MVP HLS path. Nginx proxies to backend; bearer token required.
-        Check current READY asset and PUBLISHED movie on every segment request;
+        Check the current READY asset and the visible episode on every segment request;
         missing, hidden, non-ready and non-current assets return 404. Derive the
         attempt prefix from the stored master key and validate segmentName before
         reading storage. A current-asset switch can interrupt an old stream with
@@ -930,7 +931,7 @@ paths:
       - $ref: "#/components/parameters/EpisodeId"
     get:
       tags: [Progress]
-      summary: Get current user's playback progress for a movie
+      summary: Get current user's playback progress for an episode
       description: >
         Apply movie visibility first (404 for missing or non-PUBLISHED, for every
         caller). Returns the stored progress, normalized against the current asset
@@ -958,7 +959,7 @@ paths:
       tags: [Progress]
       summary: Save playback progress
       description: >
-        Apply movie visibility first (404), then require a current READY asset
+        Apply episode visibility first (404), then require the episode's current READY asset
         (409 VIDEO_NOT_READY) and that videoAssetId names it (409
         VIDEO_ASSET_NOT_CURRENT). The update is committed to PostgreSQL before the
         response (ADR-011 D9); nothing is buffered. The server clamps
@@ -990,8 +991,9 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: >
-            VIDEO_NOT_READY - visible movie has no current READY asset.
-            VIDEO_ASSET_NOT_CURRENT - videoAssetId is not the movie's current
+            VIDEO_NOT_READY - the visible episode has no current READY asset, even when
+            another episode of the title is playable.
+            VIDEO_ASSET_NOT_CURRENT - videoAssetId is not the episode's current
             asset; fetch the playback info again.
           content:
             application/json:
@@ -1257,7 +1259,8 @@ paths:
       summary: Retry a failed encoding job
       description: >
         Requires ROLE_ADMIN. Only the newest asset (greatest created_at, id) of
-        its movie with status FAILED is eligible. Conditionally claim FAILED to
+        its episode with status FAILED is eligible (ADR-013 D6); a newer asset of
+        another episode of the same title does not affect it. Conditionally claim FAILED to
         QUEUED and insert the next attempt in one transaction, then publish after
         commit; broker failure leaves 202 QUEUED for the relay. A concurrent loser,
         non-FAILED or superseded asset returns 409 VIDEO_ASSET_NOT_RETRYABLE.
@@ -2167,14 +2170,14 @@ components:
         retryEligible:
           type: boolean
           description: >
-            True only for the newest asset of its movie when it is FAILED. Computed
-            from the movie-wide state; a snapshot, so the retry endpoint can still
-            answer 409.
+            True only for the newest asset of its episode when it is FAILED. Computed
+            from the episode-wide state (ADR-013 D6, D11); a snapshot, so the retry
+            endpoint can still answer 409.
         superseded:
           type: boolean
           description: >
-            True for a READY asset that is not current and for a FAILED asset that
-            is not newest. Superseded rows are history and may reference purged
+            True for a READY asset that is not its episode's current asset and for a
+            FAILED asset that is not its episode's newest. Superseded rows are history and may reference purged
             objects.
         createdAt:
           type: string
