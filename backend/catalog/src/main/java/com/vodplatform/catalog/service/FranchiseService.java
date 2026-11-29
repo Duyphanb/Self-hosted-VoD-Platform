@@ -125,7 +125,7 @@ public class FranchiseService {
         try {
             return write.get();
         } catch (DataIntegrityViolationException exception) {
-            if (CatalogConstraints.isViolationOf(exception, "ux_franchises_slug")) {
+            if (CatalogConstraints.isViolationOf(exception, CatalogConstraints.FRANCHISES_SLUG)) {
                 throw new ApiException(HttpStatus.CONFLICT, "FRANCHISE_SLUG_CONFLICT",
                         "A franchise already uses this slug.");
             }
@@ -136,8 +136,10 @@ public class FranchiseService {
     private static Upsert validate(Upsert input) {
         List<ApiFieldError> errors = new ArrayList<>();
         String name = TextFields.required(errors, "name", input.name(), 255, TextNormalizer::normalizeSingleLine);
-        String description = input.description() == null ? null
-                : TextFields.required(errors, "description", input.description(), 5000, TextNormalizer::normalizeMultiLine);
+        String description = input.description() == null
+                ? null
+                : TextFields.required(errors, "description", input.description(), 5000,
+                        TextNormalizer::normalizeMultiLine);
         String slug = input.slug();
         if (slug == null || slug.length() > SlugNormalizer.MOVIE_SLUG_MAX_LENGTH || !SlugNormalizer.isSlug(slug)) {
             errors.add(new ApiFieldError("slug", "must be a valid slug of at most 255 characters"));

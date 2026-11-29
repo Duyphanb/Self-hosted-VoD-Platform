@@ -2513,7 +2513,9 @@ components:
         matchedName:
           type: string
           nullable: true
-          description: Original alias text when the winning match is an alias.
+          description: >
+            Original text of the alias, or of the title's visible franchise name (tier 7), that gave the best
+            match; null when the display title won or the match came from full text.
 
     SearchResponse:
       type: object

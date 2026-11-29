@@ -4,8 +4,8 @@ import { isCanonicalUuid } from '../../lib/uuid';
 import {
   decodeMovieDetail, decodeMoviePage, InvalidMovieResponseError,
   UNKNOWN_ENUM_VALUE, VIDEO_ASSET_STATUSES,
-  type CONTENT_TYPES, type CreditRole, type MaturityRating, type MovieDetail, type MoviePage, type MovieSort, type MovieStatus,
-  type UnknownEnumValue, type VideoAssetStatus
+  type CONTENT_TYPES, type CreditRole, type MaturityRating, type MovieDetail, type MoviePage, type MovieSort,
+  type MovieStatus, type UnknownEnumValue, type VideoAssetStatus
 } from './moviesApi';
 
 export interface AdminMovieListQuery {

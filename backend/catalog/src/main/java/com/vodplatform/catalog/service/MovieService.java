@@ -69,7 +69,6 @@ import org.springframework.transaction.annotation.Transactional;
  * references), and the retry turns the deadlocks that remain into a wait. Archive is not retried:
  * it locks the movie row and then only updates that row, so it never waits while holding a lock
  * another transaction needs, and cannot be part of a deadlock.
-
  */
 @Service
 public class MovieService {
@@ -418,7 +417,7 @@ public class MovieService {
             if (CatalogConstraints.isViolationOf(exception, CatalogConstraints.TITLES_SLUG)) {
                 throw new MovieSlugConflictException();
             }
-            if (CatalogConstraints.isViolationOf(exception, "ux_titles_franchise_order")) {
+            if (CatalogConstraints.isViolationOf(exception, CatalogConstraints.TITLES_FRANCHISE_ORDER)) {
                 throw FranchiseService.orderConflict();
             }
             throw exception;

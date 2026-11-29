@@ -39,7 +39,11 @@ import org.hibernate.Length;
 @Entity
 @Table(
         name = "titles",
-        uniqueConstraints = @UniqueConstraint(name = CatalogConstraints.TITLES_SLUG, columnNames = "slug"),
+        uniqueConstraints = {
+                @UniqueConstraint(name = CatalogConstraints.TITLES_SLUG, columnNames = "slug"),
+                @UniqueConstraint(name = CatalogConstraints.TITLES_FRANCHISE_ORDER,
+                        columnNames = {"franchise_id", "franchise_order"})
+        },
         indexes = {
                 @Index(name = "ix_titles_status", columnList = "status"),
                 @Index(name = "ix_titles_release_year", columnList = "release_year")

@@ -17,6 +17,16 @@ const episode = {
 };
 const detail = { ...title, episode, maturityRating: null, people: [], userRating: null, inWatchlist: false };
 const listing = { items: [title], page: { page: 0, size: 20, totalElements: 1, totalPages: 1 } };
+const franchiseId = '7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d';
+const franchise = {
+  id: franchiseId, name: 'Night Trains', slug: 'night-trains', description: null, status: 'DRAFT',
+  createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z'
+};
+const onePage = { page: 0, size: 100, totalElements: 1, totalPages: 1 };
+const adminEpisode = {
+  id: episodeId, titleId, ordinal: 1, displayLabel: '1', name: 'Departure', synopsis: null,
+  videoStatus: null, status: 'PUBLISHED'
+};
 
 async function fixtures(page: Page) {
   await page.route('**/api/v1/**', async route => {
@@ -35,7 +45,12 @@ async function fixtures(page: Page) {
       '/api/v1/admin/genres': [],
       [`/api/v1/titles/${titleId}`]: detail,
       [`/api/v1/admin/titles/${titleId}`]: detail,
-      [`/api/v1/episodes/${episodeId}`]: { title, episode, synopsis: null }
+      [`/api/v1/episodes/${episodeId}`]: { title, episode, synopsis: null },
+      '/api/v1/admin/franchises': { items: [franchise], page: onePage },
+      [`/api/v1/admin/franchises/${franchiseId}`]: {
+        franchise, items: [{ id: titleId, title: title.title, status: 'PUBLISHED' }], page: onePage
+      },
+      [`/api/v1/admin/titles/${titleId}/episodes`]: { items: [adminEpisode], page: onePage }
     };
     if (path === `/api/v1/episodes/${episodeId}/playback`) {
       await route.fulfill({ status: 409, json: {
@@ -260,6 +275,30 @@ test('a pending save keeps the movie form and its save button at full opacity', 
   }
   release();
   await expect(saving).toHaveCount(0);
+});
+
+test('the franchise and episode admin pages render through fixture APIs and scan clean', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/admin/franchises');
+  await expect(page).toHaveTitle('Loạt phim · Yuumé');
+  await expect(page.getByRole('heading', { name: 'Loạt phim', level: 1 })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Loạt phim', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: franchise.name })).toBeVisible();
+  await scan(page);
+  await page.getByRole('button', { name: 'Thêm loạt phim' }).click();
+  await expect(page.getByRole('group', { name: 'Thêm loạt phim' })).toBeVisible();
+  await scan(page);
+
+  await page.goto(`/admin/franchises/${franchiseId}`);
+  await expect(page.getByRole('heading', { name: franchise.name, level: 1 })).toBeVisible();
+  await expect(page.getByRole('link', { name: title.title })).toBeVisible();
+  await scan(page);
+
+  await page.goto(`/admin/titles/${titleId}/episodes`);
+  await expect(page).toHaveTitle('Tập phim · Yuumé');
+  await expect(page.getByRole('heading', { name: 'Tập phim', level: 1 })).toBeVisible();
+  await expect(page.getByText(adminEpisode.name)).toBeVisible();
+  await scan(page);
 });
 
 test('the admin rail stays outside the main region and hands focus to the destination', async ({ page }) => {

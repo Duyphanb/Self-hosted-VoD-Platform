@@ -104,12 +104,34 @@ describe('AdminMovieUploadPage through the data router', () => {
     fetchMock.mockImplementation(async input => {
       expect(String(input)).toBe(detailPath);
       observed.push(FakeXhr.instances.length);
-      return json({ id: episodeId, titleId: movieId, ordinal: 2, name: 'Tập thử', status: 'DRAFT', videoStatus: null });
+      return json({
+        id: episodeId, titleId: movieId, ordinal: 2, name: 'Tập thử', status: 'DRAFT', videoStatus: null
+      });
     });
     renderUpload({ path: route });
     await start();
     expect(observed).toEqual([0, 0]);
     expect(FakeXhr.instances[0].url).toBe(`${detailPath}/video`);
+  });
+
+  it('sends nothing when the click-time check finds the episode under another title', async () => {
+    const episodeId = filmEpisodeId(movieId);
+    const otherTitleId = '0f0e0d0c-0b0a-4908-8706-050403020100';
+    const route = `/admin/titles/${movieId}/episodes/${episodeId}/video`;
+    let reads = 0;
+    fetchMock.mockImplementation(async () => {
+      reads += 1;
+      // The page load sees the expected title; the check made by the click sees another one.
+      const titleId = reads === 1 ? movieId : otherTitleId;
+      return json({ id: episodeId, titleId, ordinal: 2, name: 'Tập thử', status: 'DRAFT', videoStatus: null });
+    });
+    renderUpload({ path: route });
+    await screen.findByLabelText('Video file');
+    choose();
+    fireEvent.click(uploadButton());
+    await screen.findByText(/Không tìm thấy tập trong tựa phim này/);
+    expect(reads).toBe(2);
+    expect(FakeXhr.instances).toHaveLength(0);
   });
 
   it.each(['DRAFT', 'PUBLISHED', 'ARCHIVED'] as const)('allows upload to a %s movie', async (status) => {

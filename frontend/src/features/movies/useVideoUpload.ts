@@ -93,9 +93,10 @@ export function useVideoUpload(movieId: string, requestedEpisodeId?: string) {
           : (await getAdminMovie(apiClient, movieId, controller.signal)).episode;
         if (!checkedEpisode || checkedEpisode.titleId !== movieId
           || (requestedEpisodeId && checkedEpisode.id !== requestedEpisodeId)) {
-          finish({ kind: 'notSent', message: requestedEpisodeId ? 'Không tìm thấy tập trong tựa phim này. Tệp chưa được gửi.'
-            : 'This title has no episode. The file was not sent.',
-            requestId: null, serverMessage: null });
+          const message = requestedEpisodeId
+            ? 'Không tìm thấy tập trong tựa phim này. Tệp chưa được gửi.'
+            : 'This title has no episode. The file was not sent.';
+          finish({ kind: 'notSent', message, requestId: null, serverMessage: null });
           return;
         }
         episodeId = checkedEpisode.id;

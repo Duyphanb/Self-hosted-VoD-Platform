@@ -2,7 +2,10 @@ import { ApiRequestError } from '../../lib/api/client';
 import { slugify } from '../../lib/slug';
 import { isCanonicalUuid } from '../../lib/uuid';
 import type { UpsertMovieRequest } from './adminMoviesApi';
-import { CONTENT_TYPES, CREDIT_ROLES, MATURITY_RATINGS, MOVIE_STATUSES, type CreditRole, type MaturityRating, type MovieDetail, type MovieStatus } from './moviesApi';
+import {
+  CONTENT_TYPES, CREDIT_ROLES, MATURITY_RATINGS, MOVIE_STATUSES,
+  type CreditRole, type MaturityRating, type MovieDetail, type MovieStatus
+} from './moviesApi';
 
 export interface MovieFormCredit { key: string; personId: string; name: string; role: string }
 export interface MovieFormValues {

@@ -6,12 +6,16 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
 import java.util.UUID;
 import org.hibernate.Length;
 
 @Entity
-@Table(name = "franchises")
+@Table(
+        name = "franchises",
+        uniqueConstraints = @UniqueConstraint(name = CatalogConstraints.FRANCHISES_SLUG, columnNames = "slug")
+)
 public class Franchise {
     @Id
     private UUID id;
@@ -19,11 +23,15 @@ public class Franchise {
     @Column(nullable = false)
     private String name;
 
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false)
     private String slug;
 
     @Column(length = Length.LONG32)
     private String description;
+
+    /** Reserved for the artwork flow of ADR-020; nothing writes it yet, so it is read and written back unchanged. */
+    @Column(name = "poster_object_key", length = 512)
+    private String posterObjectKey;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)

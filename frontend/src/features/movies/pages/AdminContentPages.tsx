@@ -209,7 +209,8 @@ function Episodes({ titleId }: { titleId: string }) {
               {!film && item.status !== 'ARCHIVED' && <ArchiveButton text={copy.archiveEpisode}
                 disabled={!!editing || mutation.isPending}
                 archive={() => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE', episodePath(item.id)))} />}
-              {!film && <OrderButtons index={index} label={label} items={items} pending={!!editing || mutation.isPending}
+              {!film && <OrderButtons index={index} label={label} items={items}
+                pending={!!editing || mutation.isPending}
                 submit={ids => mutation.mutate(() => writeCatalog(apiClient, 'PUT', `${path}/order`, { ids }))} />}
             </div>}
         </li>;
@@ -234,7 +235,9 @@ function EpisodeEditor({ current, film, pending, save, cancel }: {
         maxLength={255} defaultValue={current?.name ?? ''} />}</Field>
       <Field id="episode-synopsis" label={copy.synopsis}>{props => <TextArea {...props} name="synopsis"
         maxLength={5000} defaultValue={current?.synopsis ?? ''} />}</Field>
-      {film ? <input name="status" type="hidden" value="PUBLISHED" /> : <StatusField value={current?.status ?? 'DRAFT'} />}
+      {film
+        ? <input name="status" type="hidden" value="PUBLISHED" />
+        : <StatusField value={current?.status ?? 'DRAFT'} />}
       <FormActions pending={pending} cancel={cancel} />
     </fieldset>
   </form>;

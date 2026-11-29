@@ -45,7 +45,11 @@ function EditMovieRequest({ movieId }: { movieId: string }) {
   return (
     <div className="grid gap-6">
       {failed ? <ErrorState error={error} isRetrying={isFetching} onRetry={() => void refetch()} title="Movie could not be refreshed; your changes are kept" /> : null}
-      <MovieForm initialValues={movieDetailToForm(initialMovie)} movieId={movieId} initialFranchise={initialMovie.franchise?.name} />
+      <MovieForm
+        initialValues={movieDetailToForm(initialMovie)}
+        movieId={movieId}
+        initialFranchise={initialMovie.franchise?.name}
+      />
     </div>
   );
 }

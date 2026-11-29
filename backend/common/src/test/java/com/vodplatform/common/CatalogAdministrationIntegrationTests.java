@@ -240,8 +240,9 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
                 .stream().map(item -> item.id()).toList()).isIn(franchiseA, franchiseB);
         assertThat(episodeService.list(title, 0, 20).items().stream().map(item -> item.id()).toList())
                 .isIn(episodesA, episodesB);
+        var duplicated = json(Map.of("ids", List.of(title, title, thirdTitle)));
         mvc.perform(put(FRANCHISES + "/{id}/titles/order", franchise).header("Authorization", admin)
-                        .contentType("application/json").content(json(Map.of("ids", List.of(title, title, thirdTitle)))))
+                        .contentType("application/json").content(duplicated))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("FRANCHISE_ORDER_CONFLICT"));
         mvc.perform(put(TITLES + SERIES + "/order", title).header("Authorization", admin)
                         .contentType("application/json").content(json(Map.of("ids", List.of(two, one)))))
