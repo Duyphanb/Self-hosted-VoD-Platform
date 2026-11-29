@@ -84,7 +84,8 @@ public class MovieController {
             return MovieDetailResponse.of(title, (EpisodeSummary.Progress) null);
         }
         try {
-            return MovieDetailResponse.of(title, progress.find(UUID.fromString(authentication.getName()), episode.id()));
+            UUID viewer = UUID.fromString(authentication.getName());
+            return MovieDetailResponse.of(title, progress.find(viewer, episode.id()));
         } catch (EpisodeNotFoundException hiddenMeanwhile) {
             // The title was hidden after it was read: answer as the title endpoint does.
             throw new MovieNotFoundException();
