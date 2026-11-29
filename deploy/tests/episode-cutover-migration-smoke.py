@@ -198,6 +198,27 @@ def verify_franchise_upgrade(container, sql, migrate):
     assert restored("SELECT count(*) FROM flyway_schema_history WHERE version = '10' AND success;") == "1"
     print("Restored and compared the populated V10 dump with runtime writers absent", flush=True)
 
+    # ADR-013 D13: a forced late failure rolls V11 back to V10. The last V11 statement creates the index of
+    # ux_title_search_names_franchise, so a relation of that name makes it fail after every earlier change.
+    sql("SET ROLE fixture_owner; CREATE TABLE ux_title_search_names_franchise (forced_collision integer);")
+    failure = migrate(11, check=False)
+    failure_output = failure.stderr + failure.stdout
+    assert failure.returncode and "ux_title_search_names_franchise" in failure_output, "Missing late V11 failure"
+    assert sql("""
+        SELECT to_regclass('public.franchises') IS NULL
+           AND NOT EXISTS (SELECT 1 FROM information_schema.columns
+                           WHERE table_schema = 'public' AND table_name = 'titles'
+                             AND column_name IN ('franchise_id', 'franchise_order'))
+           AND NOT EXISTS (SELECT 1 FROM information_schema.columns
+                           WHERE table_schema = 'public' AND table_name = 'title_search_names'
+                             AND column_name = 'franchise_id')
+           AND NOT EXISTS (SELECT 1 FROM flyway_schema_history WHERE version = '11')
+           AND EXISTS (SELECT 1 FROM flyway_schema_history WHERE version = '10' AND success);
+        """) == "t", "A failed V11 must leave the V10 schema and history"
+    assert capture(sql) == before, "A failed V11 must leave every V10 row unchanged"
+    sql("SET ROLE fixture_owner; DROP TABLE ux_title_search_names_franchise;")
+    print("Late DDL failure rolled V11 back to V10", flush=True)
+
     migrate(11)
     assert capture(sql) == before
     assert sql("SELECT count(*) FROM flyway_schema_history WHERE version = '11' AND success "

@@ -37,6 +37,7 @@ describe('Franchise and episode administration', () => {
     const second = { id: secondTitleId, title: 'Phần B', status: 'DRAFT' };
     const path = `/admin/franchises/${franchiseId}`;
     request.mockResolvedValueOnce({ franchise, items: [first, second], page })
+      .mockResolvedValueOnce({ franchise, items: [first, second], page })
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce({ franchise, items: [second, first], page });
     renderPage(path);
@@ -45,6 +46,26 @@ describe('Franchise and episode administration', () => {
       method: 'PUT', authenticated: true, json: { ids: [secondTitleId, titleId] }
     }));
     await waitFor(() => expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Phần B'));
+  });
+
+  it('moves a part within the current order, keeping a reorder made since the page loaded', async () => {
+    const franchise = { id: franchiseId, name: 'Loạt mẫu', slug: 'loat-mau', status: 'PUBLISHED' };
+    const thirdTitleId = '0b1c2d3e-4f50-4617-8899-aabbccddeeff';
+    const first = { id: titleId, title: 'Phần A', status: 'PUBLISHED' };
+    const second = { id: secondTitleId, title: 'Phần B', status: 'PUBLISHED' };
+    const third = { id: thirdTitleId, title: 'Phần C', status: 'PUBLISHED' };
+    const threeItems = { ...page, totalElements: 3 };
+    const path = `/admin/franchises/${franchiseId}`;
+    // The page shows A, B, C; another admin has since swapped A and B on the server.
+    request.mockResolvedValueOnce({ franchise, items: [first, second, third], page: threeItems })
+      .mockResolvedValueOnce({ franchise, items: [second, first, third], page: threeItems })
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ franchise, items: [second, third, first], page: threeItems });
+    renderPage(path);
+    fireEvent.click(await screen.findByRole('button', { name: 'Lên · Phần C' }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith(`${path}/titles/order`, {
+      method: 'PUT', authenticated: true, json: { ids: [secondTitleId, thirdTitleId, titleId] }
+    }));
   });
 
   it('publishes an individual episode and links to upload for that episode', async () => {

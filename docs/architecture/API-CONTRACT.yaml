@@ -416,12 +416,13 @@ paths:
         Requires ROLE_ADMIN. Full replacement: omitted optional fields become null,
         and genres and people replace the existing assignments. Any MovieStatus is
         accepted; an archived movie is restored by setting DRAFT or PUBLISHED.
+        contentType is required (ADR-013 D13, S3).
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpsertTitleRequest"
+              $ref: "#/components/schemas/ReplaceTitleRequest"
       responses:
         "200":
           description: Updated movie
@@ -2215,6 +2216,19 @@ components:
                 nullable: true
                 default: OTHER
                 enum: [ORIGINAL, LOCALIZED, ROMAJI, NATIVE, ENGLISH, SYNONYM, OTHER, null]
+
+    ReplaceTitleRequest:
+      description: >
+        The PUT payload: the fields of UpsertTitleRequest, with contentType required and not null, so a
+        client built before franchise membership existed is refused instead of clearing it (ADR-013 D13, S3).
+      allOf:
+        - $ref: "#/components/schemas/UpsertTitleRequest"
+        - type: object
+          required: [contentType]
+          properties:
+            contentType:
+              type: string
+              enum: [MOVIE, TV_SEASON, OVA, ONA, SPECIAL]
 
     UpsertTitleRequest:
       description: >

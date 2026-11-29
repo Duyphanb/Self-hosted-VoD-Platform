@@ -12,7 +12,7 @@ import { NotFoundPage } from '../../../pages/NotFoundPage';
 import { useApiClient } from '../../auth/AuthContext';
 import {
   episodeKey, episodePath, episodesPath, franchiseKey, franchisesPath, getFranchise, listFranchises, loadAll,
-  writeCatalog, type AdminEpisode, type EpisodeInput, type FranchiseInput
+  movedOrder, writeCatalog, type AdminEpisode, type EpisodeInput, type FranchiseInput
 } from '../catalogAdminApi';
 import { catalogAdminCopy as copy, catalogStatusLabels as statuses } from '../catalogAdminCopy';
 import { useAdminMovieDetail } from '../adminMovieQueries';
@@ -117,8 +117,10 @@ function FranchiseDetails({ id }: { id: string }) {
       {items.map((item, index) => <li key={item.id} className="flex flex-wrap items-center gap-3 py-3">
         <LinkButton variant="secondary" to={`/admin/titles/${item.id}/edit`}>{item.title}</LinkButton>
         <StatusBadge>{statuses[item.status]}</StatusBadge>
-        <OrderButtons index={index} label={item.title} items={items} pending={mutation.isPending || editing}
-          submit={ids => mutation.mutate(() => writeCatalog(apiClient, 'PUT', `${path}/titles/order`, { ids }))} />
+        <OrderButtons index={index} count={items.length} label={item.title} pending={mutation.isPending || editing}
+          move={offset => mutation.mutate(() => moveInCurrentOrder(
+            async () => (await getFranchise(apiClient, id)).items.map(part => part.id), item.id, offset,
+            ids => writeCatalog(apiClient, 'PUT', `${path}/titles/order`, { ids })))} />
       </li>)}
     </ul>
   </section>;
@@ -209,9 +211,11 @@ function Episodes({ titleId }: { titleId: string }) {
               {!film && item.status !== 'ARCHIVED' && <ArchiveButton text={copy.archiveEpisode}
                 disabled={!!editing || mutation.isPending}
                 archive={() => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE', episodePath(item.id)))} />}
-              {!film && <OrderButtons index={index} label={label} items={items}
+              {!film && <OrderButtons index={index} count={items.length} label={label}
                 pending={!!editing || mutation.isPending}
-                submit={ids => mutation.mutate(() => writeCatalog(apiClient, 'PUT', `${path}/order`, { ids }))} />}
+                move={offset => mutation.mutate(() => moveInCurrentOrder(
+                  async () => (await loadAll<AdminEpisode>(apiClient, path)).items.map(episode => episode.id),
+                  item.id, offset, ids => writeCatalog(apiClient, 'PUT', `${path}/order`, { ids })))} />}
             </div>}
         </li>;
       })}
@@ -298,25 +302,29 @@ function ArchiveButton({ text, disabled, archive }: {
   </>;
 }
 
-function OrderButtons({ index, label, items, pending, submit }: {
+function OrderButtons({ index, count, label, pending, move }: {
   index: number;
+  count: number;
   label: string;
-  items: { id: string }[];
   pending: boolean;
-  submit: (ids: string[]) => void;
+  move: (offset: number) => void;
 }) {
-  const move = (offset: number) => {
-    const ids = items.map(item => item.id);
-    const target = index + offset;
-    [ids[index], ids[target]] = [ids[target], ids[index]];
-    submit(ids);
-  };
   return <div className="flex flex-wrap gap-2">
     <Button variant="secondary" aria-label={`${copy.up} · ${label}`} disabled={pending || index === 0}
       onClick={() => move(-1)}>{copy.up}</Button>
-    <Button variant="secondary" aria-label={`${copy.down} · ${label}`} disabled={pending || index === items.length - 1}
+    <Button variant="secondary" aria-label={`${copy.down} · ${label}`} disabled={pending || index === count - 1}
       onClick={() => move(1)}>{copy.down}</Button>
   </div>;
+}
+
+/**
+ * Moves one item within the order the server holds now, read just before the write, and writes the result only when
+ * the item can still move. A stale page therefore never restores an order another admin has replaced since.
+ */
+async function moveInCurrentOrder(currentIds: () => Promise<string[]>, id: string, offset: number,
+                                  write: (ids: string[]) => Promise<unknown>) {
+  const ids = movedOrder(await currentIds(), id, offset);
+  if (ids) await write(ids);
 }
 
 function submitForm(event: FormEvent<HTMLFormElement>, save: (form: FormData) => Promise<void>) {
