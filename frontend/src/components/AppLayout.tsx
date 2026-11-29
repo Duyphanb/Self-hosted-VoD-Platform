@@ -36,8 +36,10 @@ export function AppLayout() {
   const { pathname } = useLocation();
   const main = useRef<HTMLElement>(null);
   useRoutePresentation(main);
+  // Guest and viewer pages are told apart by the route, not the session: a session that changes under an open page
+  // (a restore finishing, another tab signing in or out) must not swap the shell, which would remount the page.
   const Shell = isAdmin && /^\/admin(?:\/|$)/i.test(pathname) ? AdminShell
-    : isAuthenticated ? ViewerShell : GuestShell;
+    : /^\/(?:login|register)?\/?$/i.test(pathname) ? GuestShell : ViewerShell;
 
   return (
     <FormExitGuardContext.Provider value={registerFormExitGuard}>

@@ -56,6 +56,10 @@ async function signIn(page: Page) {
   await page.getByLabel('Password').fill('Fixture-password!');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+  // The fixtures' bootstrap refresh can sign in before the form is sent, so the menu may show while the login request
+  // still runs. Its navigation then moves focus to the new page, so keyboard steps wait for that first.
+  await expect(page).toHaveURL(/\/titles$/);
+  await expect(page.getByRole('heading', { name: 'Movies', level: 1 })).toBeFocused();
 }
 
 async function scan(page: Page) {
@@ -89,6 +93,25 @@ test('cold login redirect and the retry banner keep Skip to content first', asyn
   await scan(page);
 });
 
+test('a session restored under the open login form keeps the typed email and its focus', async ({ page }) => {
+  await fixtures(page);
+  let release = () => {};
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/auth/refresh', async route => {
+    await gate;
+    await route.fallback();
+  });
+  await page.goto('/login');
+  const email = page.getByLabel('Email');
+  await email.fill('admin@example.test');
+  release();
+  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+  await expect(email).toHaveValue('admin@example.test');
+  await expect(email).toBeFocused();
+});
+
 test('guest pages supply titles and clean accessibility scans', async ({ page }) => {
   for (const [path, title, heading] of [
     ['/', 'Home', 'Your self-hosted video library'],
@@ -115,7 +138,7 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   await expect(trigger).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: 'Account' })).toBeFocused();
-  // The open menu is scanned in its own test: on Linux Chromium in CI the scan closed the menu mid-sequence.
+  // The open menu is scanned in its own test.
   await page.keyboard.press('End');
   await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeFocused();
   await page.keyboard.press('Escape');
