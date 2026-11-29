@@ -238,7 +238,10 @@ function MovieForm({ initialValues, movieId }: { initialValues: MovieFormValues;
           </Select>)}
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
-          <button className={`${primaryButtonClass} disabled:cursor-wait disabled:opacity-60`} disabled={pending} type="submit">{pending ? 'Saving…' : movieId ? 'Save changes' : 'Create movie'}</button>
+          {/* The disabled tokens keep the pending label readable; opacity would dim it below 3:1. */}
+          <button className={`${primaryButtonClass} disabled:cursor-wait`} disabled={pending} type="submit">
+            {pending ? 'Saving…' : movieId ? 'Save changes' : 'Create movie'}
+          </button>
           {pending ? <span role="status">Saving movie…</span> : <Link className={secondaryButtonClass} to={returnTo}>Cancel</Link>}
         </div>
       </form>

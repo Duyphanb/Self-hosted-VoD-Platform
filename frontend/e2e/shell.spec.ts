@@ -234,6 +234,34 @@ test('the shell refocuses the page when the loading heading is replaced', async 
   await expect(page.getByRole('heading', { name: title.title, level: 1 })).toBeFocused();
 });
 
+test('a pending save keeps the movie form and its save button at full opacity', async ({ page }) => {
+  await signIn(page);
+  let release = () => {};
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route(`**/api/v1/admin/titles/${titleId}`, async route => {
+    if (route.request().method() !== 'PUT') {
+      await route.fallback();
+      return;
+    }
+    await gate;
+    await route.fulfill({ json: detail });
+  });
+  await page.goto(`/admin/titles/${titleId}/edit`);
+  await page.getByLabel('Title', { exact: true }).fill('Edited fixture');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  const saving = page.getByRole('button', { name: 'Saving…' });
+  await expect(saving).toBeDisabled();
+  // UI-BRIEF section 4: disabled text uses the disabled-text token and is never dimmed with opacity.
+  await expect(saving).toHaveCSS('opacity', '1');
+  for (const fieldset of await page.locator('form fieldset').all()) {
+    await expect(fieldset).toHaveCSS('opacity', '1');
+  }
+  release();
+  await expect(saving).toHaveCount(0);
+});
+
 test('the admin rail stays outside the main region and hands focus to the destination', async ({ page }) => {
   await signIn(page);
   await page.goto('/admin/titles/new');
