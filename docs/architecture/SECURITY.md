@@ -73,12 +73,12 @@ Roles:
 Backend enforcement:
 
 - Public endpoints: register, login, refresh.
-- Authenticated user endpoints: profile, movies, playback, HLS, progress, watchlist, history, rating, search.
-- Admin endpoints: movie mutation, admin movie listing, genre and people management, upload, video asset listing, encoding retry.
+- Authenticated user endpoints: profile, titles, episodes, playback, HLS, progress, watchlist, history, rating, search.
+- Admin endpoints: title management, admin title listing, genre and people management, upload, video asset listing, encoding retry.
 
-Admin endpoints are enforced by URL authorization rules (`/api/v1/admin/**`, `POST /api/v1/movies`, and `PUT`/`DELETE /api/v1/movies/{movieId}`; user sub-resources such as `/api/v1/movies/{movieId}/progress` are not admin endpoints) before request validation runs, with method-level `@PreAuthorize` as a second layer. A `ROLE_USER` request to an admin endpoint returns 403 even when its body is invalid or the target does not exist. A multipart body sent to any operation other than `POST /api/v1/admin/movies/{movieId}/video`, including other methods on that path, is rejected with 400 `MALFORMED_REQUEST` before authentication; the upload operation authorizes from headers before its multipart body is parsed.
+Admin endpoints are enforced by one URL authorization rule, `/api/v1/admin/**` (since ADR-013 S2 the catalog writes live under `/api/v1/admin/titles`; viewer routes such as `/api/v1/titles/{titleId}` and `/api/v1/episodes/{episodeId}/progress` are not admin endpoints), before request validation runs, with method-level `@PreAuthorize` as a second layer. A `ROLE_USER` request to an admin endpoint returns 403 even when its body is invalid or the target does not exist. A multipart body sent to any operation other than `POST /api/v1/admin/episodes/{episodeId}/video`, including other methods on that path, is rejected with 400 `MALFORMED_REQUEST` before authentication; the upload operation authorizes from headers before its multipart body is parsed. The old upload path is not kept.
 
-Planned ([ADR-013](adr/ADR-013.md), #244): with S2 the catalog writes move under `/api/v1/admin/titles`, so the URL rules become `/api/v1/admin/**` alone, and the multipart exception moves to `POST /api/v1/admin/episodes/{episodeId}/video`. The old upload path is not kept: the previous SPA build checks the movie before sending a body, so an upload whose check starts after the cutover stops before the removed path. A stale tab whose check succeeded before it gets `400 MALFORMED_REQUEST` (body within the 1 MiB edge limit) or `413` and nothing is stored; reloading recovers ([ADR-013 D13](adr/ADR-013.md#d13-migration-cutover-and-rollback)). With S5, `/hls/admin/**` joins the admin URL rules ([Admin Preview routes](#planned-admin-preview-routes-adr-013)).
+During the fenced cutover, an open V7 tab that starts its title check after the switch receives 404 and stops the upload. If its title check completed before the switch, the legacy upload request is subject to the default 1 MiB edge limit and returns 400 or 413 without storing an object. Reloading gets the current SPA. [ADR-013 D13](adr/ADR-013.md#d13-migration-cutover-and-rollback)
 
 Frontend route guards are UX only. Backend authorization is the security boundary.
 
@@ -94,24 +94,17 @@ User-owned data must always be scoped by authenticated user ID:
 
 Users must not read or modify another user's records.
 
-## Movie Visibility
+## Title and Episode Visibility
 
-Movie visibility is the catalog access rule referenced by playback and HLS checks. See [ADR-009](adr/ADR-009.md).
+Title and episode visibility is the catalog access rule referenced by playback, HLS and progress checks. See
+[ADR-009](adr/ADR-009.md) and [ADR-013 D3](adr/ADR-013.md#d3-visibility-at-three-levels).
 
-- A caller without `ROLE_ADMIN` can see only `PUBLISHED` movies.
-- Except for the admin operations listed below, every endpoint that takes a `movieId`, read or write (detail, playback, HLS, progress, rating, watchlist), returns the same 404 for a `DRAFT` or `ARCHIVED` movie as for a missing movie. The response must not reveal that the movie exists.
-- User-facing lists (movies, search, suggestions, watchlist, history, continue watching) contain only `PUBLISHED` movies, for every role.
-- `ROLE_ADMIN` sees and manages every status on `GET`, `PUT`, and `DELETE /api/v1/movies/{movieId}` and under `/api/v1/admin/**`; these are the only exceptions to the 404 rule. For admins, playback, HLS, progress, rating, and watchlist on non-published movies still return 404 unless a later decision changes this rule.
+- An episode is visible when it and its title are `PUBLISHED`; a title is visible when it is `PUBLISHED`. The episode of a `MOVIE` title is always `PUBLISHED` and follows its title.
+- Except for the admin routes below, every endpoint that takes a title or episode ID, read or write (title detail, episode list and detail, playback, HLS, progress, rating, watchlist), returns the same 404 for a hidden item as for a missing one (`TITLE_NOT_FOUND`, `EPISODE_NOT_FOUND`). The response must not reveal that the item exists.
+- User-facing lists (titles, episodes, search, suggestions, watchlist, history, Continue Watching) contain only visible items, for every role, and counts exclude hidden items before paging.
+- The admin exceptions are exactly `/api/v1/admin/**` and, from S5, `/hls/admin/**`. `GET /api/v1/titles/{titleId}` is published-only for every role; the admin form reads `GET /api/v1/admin/titles/{titleId}`. For admins, playback, HLS, progress, rating and watchlist on hidden content still return 404.
 - The catalog module owns one visibility check that other modules reuse; modules must not re-implement the status rule.
-
-### Planned: content visibility (ADR-013)
-
-[ADR-013 D3](adr/ADR-013.md#d3-visibility-at-three-levels) replaces this section's movie rule when its slices land (titles and episodes in S2, franchises in S3):
-
-- An episode is visible when it and its title are `PUBLISHED`; a title when it is `PUBLISHED`. A franchise's status gates only its own page, strip, references in title responses and name in search, never its titles. The episode of a `MOVIE` title is always `PUBLISHED` and follows its title.
-- Every viewer endpoint that takes a franchise, title or episode ID returns the same 404 for a hidden item as for a missing one, and lists and counts contain only visible items, for every role.
-- The admin exceptions are exactly `/api/v1/admin/**` and, from S5, `/hls/admin/**`. `GET /api/v1/titles/{titleId}` is published-only for every role.
-- The catalog module keeps one visibility check for all three levels.
+- S3 adds franchises, whose status gates only their own page, strip, references in title responses and name in search, never their titles.
 
 ### Planned: search and discovery (ADR-015)
 
@@ -137,7 +130,7 @@ Rules:
 - HLS playlist and segment requests require the bearer access token.
 - The token is accepted only in the `Authorization` header, on `/hls/*` and `/api/v1/*` alike. An `access_token` query or form parameter is never accepted and no cookie carries an access token, so access tokens never reach URLs, logs or browser history ([ADR-011 D3](adr/ADR-011.md#player-transport-and-authentication-d1-d4)).
 - Nginx forwards `Authorization` to backend for `/hls/*`.
-- Backend validates JWT, movie visibility, and current READY asset before reading from MinIO. Current is the READY asset with greatest `(created_at, id)` for the movie ([ADR-010](adr/ADR-010.md)).
+- Backend validates JWT, episode visibility, and current READY asset before reading from MinIO. Current is the READY asset with greatest `(created_at, id)` for the episode, as the view `current_episode_assets` defines it ([ADR-010](adr/ADR-010.md), [ADR-013 D6](adr/ADR-013.md#d6-media-per-episode-s2)).
 - Backend streams only objects of that current asset. Missing, hidden, non-ready and superseded assets return 404 on both playlist and segment requests. A switch may interrupt an old stream; the player reopens playback. Derive the attempt prefix from the stored master key and validate segment names; never accept an arbitrary storage key from the client.
 - HLS responses, including errors, carry `Cache-Control: no-store`, and Nginx does not cache them: a shared browser must not serve media from its cache after logout, and the next request after a current-asset switch is refused. Media the player already buffered can still play. Every not-found case the application validates returns the same 404 `VIDEO_ASSET_NOT_FOUND`, including a malformed asset ID or segment name.
 - Native HLS playback (`video.src`), AirPlay and casting cannot send the header and are unsupported; supporting them needs a new ADR, not a URL token.
@@ -182,7 +175,7 @@ Owner-approved 2026-10-29 in #100/#103/#116 ([ADR-010](adr/ADR-010.md)):
 - Keep the declared MIME allowlist. Require `ftyp` at offset 4 for the MP4/MOV family, EBML `1A45DFA3` for MKV/WebM, and reject other signatures or family mismatches with 400 `UNSUPPORTED_VIDEO_TYPE`. This rejects renamed text, HLS/ffconcat playlists and legacy QuickTime without `ftyp`; it is not a complete safety check.
 - Derive `{ext}` from the allowlisted declared type within the detected family: mp4/quicktime -> mp4/mov, x-matroska/webm -> mkv/webm. MP4 declared as QuickTime remains compatible. Empty/octet-stream declarations are rejected; the SPA fills an empty `File.type` from the allowlisted extension before sending.
 - Authorize from headers before multipart parsing. Spring spools at threshold 0B to the dedicated `TEMP_UPLOAD_DIR` in the container layer, then streams to storage with known length and bounded heap. Clean request temp files on completion/abort; validate and sweep only stale regular `upload_*.tmp` files non-recursively before the connector starts (no ApplicationRunner, general `/tmp` sweep or symlink traversal).
-- Generate `{movieId}/{videoAssetId}.{ext}` for a new asset per upload. Enforce one in-flight asset per movie with `ux_video_assets_movie_in_flight`; race losers receive 409 `VIDEO_UPLOAD_IN_PROGRESS` and compensate only their own uncommitted raw PUT. Commit new asset/job as QUEUED before publication; publish failure after commit retains media for relay. UPLOADED is reserved.
+- Generate `{titleId}/{videoAssetId}.{ext}` for a new asset per upload of an episode (unchanged for existing movies, whose UUID the title keeps). Enforce one in-flight asset per episode with `ux_video_assets_episode_in_flight`; race losers receive 409 `VIDEO_UPLOAD_IN_PROGRESS` and compensate only their own uncommitted raw PUT. Commit new asset/job as QUEUED before publication; publish failure after commit retains media for relay. UPLOADED is reserved.
 - Edge upload limit equals backend multipart file/request limit (2048 MiB default); multipart overhead counts toward the total. Other routes have a 1 MiB edge ceiling. [Upload transport](INFRASTRUCTURE.md#upload-transport) defines buffering, idle timeouts, safe ApiError JSON and mandatory consistency checks.
 - Browser early errors may appear as status 0. SPA pre-checks complement server enforcement; never replay an
   upload automatically after 401 or imply Cancel after the body has been sent can cancel committed work. Once
@@ -190,11 +183,11 @@ Owner-approved 2026-10-29 in #100/#103/#116 ([ADR-010](adr/ADR-010.md)):
   pre-acceptance exceptions. These are `AUTH_STATE_UNAVAILABLE` (503 before multipart parsing),
   `UPLOAD_STORAGE_UNAVAILABLE` (503), and `UPLOAD_DATABASE_ERROR` (500). Show a failure and allow manual retry
   for those responses. Edge 502/503/504, `UPLOAD_OUTCOME_UNKNOWN` (raw retained), `INTERNAL_ERROR` and unmapped
-  500s stay unknown; never infer the result from MovieDetail.videoStatus. Upload error bodies carry a safe
+  500s stay unknown; never infer the result from TitleDetail.episode.videoStatus. Upload error bodies carry a safe
   `requestId` and no keys, URLs, bucket names or SDK text. Deliberate re-upload is safe: in-flight returns 409
   VIDEO_UPLOAD_IN_PROGRESS; after completion it creates a newer asset with extra storage for manual purge. Never
   auto-resubmit; a direct newest-asset view arrives with #168, not a new endpoint here.
-- Planned ([ADR-013](adr/ADR-013.md) S2): the upload operation becomes `POST /api/v1/admin/episodes/{episodeId}/video` with these safeguards unchanged. The raw key is `{titleId}/{videoAssetId}.{ext}` (unchanged for existing movies, whose UUID the title keeps), and `ux_video_assets_episode_in_flight` enforces one in-flight asset per episode.
+- Since [ADR-013](adr/ADR-013.md) S2 the upload operation is `POST /api/v1/admin/episodes/{episodeId}/video`, with these safeguards unchanged.
 
 Deferred safeguards:
 
@@ -360,7 +353,7 @@ Minimum security evidence:
 - user-owned resources cannot be accessed by another user
 - HLS requests without bearer token are rejected
 - a valid token sent only as an `access_token` query parameter is rejected with 401 on HLS and API paths
-- HLS requests for a superseded, non-READY or hidden movie's asset, a malformed asset ID and an unsafe segment name all return the same 404
+- HLS requests for a superseded or non-READY asset, an asset of a hidden episode or title, a malformed asset ID and an unsafe segment name all return the same 404
 - a user cannot read or write another user's playback progress or watch history
 - upload rejects invalid MIME type, signature-family mismatch (renamed text, HLS/ffconcat playlists, legacy MOV without `ftyp`) and oversize files
 - worker negative fixtures (#123) fail safely with the ADR-010 D28 codes, open no referenced file, never reach READY with partial or cover-art-only output, and leave no process or job directory behind after a deadline kill
