@@ -192,6 +192,10 @@ test('shell reflows, keeps focus and selected indicators, and captures desktop f
   await page.setViewportSize({ width: 1280, height: 800 });
   const resizeStyle = await page.addStyleTag({ content: 'html { font-size: 200%; }' });
   await assertReflow(page);
+  // Linux fonts run wider than Windows ones; a wide font makes every platform see what CI sees.
+  const wideFont = await page.addStyleTag({ content: '* { font-family: Verdana, "DejaVu Sans", sans-serif !important; }' });
+  await assertReflow(page);
+  await wideFont.evaluate(element => element.parentNode?.removeChild(element));
   await resizeStyle.evaluate(element => element.parentNode?.removeChild(element));
   await page.addStyleTag({
     content: '* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; }'
