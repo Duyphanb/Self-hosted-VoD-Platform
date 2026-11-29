@@ -12,6 +12,7 @@ import { MovieStatusBadge, VideoStatusBadge } from '../components/MovieStatusBad
 import { type MovieStatus, type MovieSummary } from '../moviesApi';
 
 type Notice = { text: string; entryKey: string | null } | null;
+const rowLink = 'inline-flex min-h-6 min-w-6 items-center text-sky-300 underline';
 const STATUS_FILTERS: ReadonlyArray<{ label: string; value: MovieStatus | null }> = [
   { label: 'All', value: null }, { label: 'Draft', value: 'DRAFT' },
   { label: 'Published', value: 'PUBLISHED' }, { label: 'Archived', value: 'ARCHIVED' }
@@ -104,12 +105,26 @@ export function AdminMovieListPage() {
                   <div className="flex flex-wrap items-center gap-3">
                     {movie.status === 'PUBLISHED' ? (
                       // The viewer page is published-only for every role (ADR-013 D3).
-                      <Link aria-label={`View ${movie.title}`} className="inline-flex min-h-6 min-w-6 items-center text-sky-300 underline" to={`/titles/${movie.id}`}>
+                      <Link aria-label={`View ${movie.title}`} className={rowLink} to={`/titles/${movie.id}`}>
                         View
                       </Link>
                     ) : null}
-                    <Link aria-label={`Edit ${movie.title}`} className="inline-flex min-h-6 min-w-6 items-center text-sky-300 underline" state={{ returnTo }} to={`/admin/titles/${movie.id}/edit`}>Edit</Link>
-                    <Link aria-label={`Upload video for ${movie.title}`} className="inline-flex min-h-6 min-w-6 items-center text-sky-300 underline" state={{ returnTo }} to={`/admin/titles/${movie.id}/video`}>Upload video</Link>
+                    <Link
+                      aria-label={`Edit ${movie.title}`}
+                      className={rowLink}
+                      state={{ returnTo }}
+                      to={`/admin/titles/${movie.id}/edit`}
+                    >
+                      Edit
+                    </Link>
+                    <Link
+                      aria-label={`Upload video for ${movie.title}`}
+                      className={rowLink}
+                      state={{ returnTo }}
+                      to={`/admin/titles/${movie.id}/video`}
+                    >
+                      Upload video
+                    </Link>
                     {movie.status !== 'ARCHIVED' ? (
                       <button
                         aria-label={`Archive ${movie.title}`}

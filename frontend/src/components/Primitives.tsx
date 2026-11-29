@@ -40,7 +40,11 @@ export function Field({ id, label, help, error, children }: {
   return (
     <div>
       <label className="mb-2 block text-metadata font-medium" htmlFor={id}>{label}</label>
-      {children({ id, 'aria-invalid': !!error, 'aria-describedby': [helpId, errorId].filter(Boolean).join(' ') || undefined })}
+      {children({
+        id,
+        'aria-invalid': !!error,
+        'aria-describedby': [helpId, errorId].filter(Boolean).join(' ') || undefined
+      })}
       {help && <p className="mt-2 text-metadata text-text-muted" id={helpId}>{help}</p>}
       {error && <p className="mt-2 text-metadata text-danger" id={errorId} role="alert">{error}</p>}
     </div>
@@ -61,7 +65,8 @@ export function StatusBadge({ children, tone = 'neutral' }: PropsWithChildren<{
   tone?: 'neutral' | 'success' | 'warning' | 'danger';
 }>) {
   const text = { neutral: 'text-text-muted', success: 'text-success', warning: 'text-warning', danger: 'text-danger' };
-  return <span className={`inline-flex rounded-full border border-line bg-raised px-3 py-1 text-metadata ${text[tone]}`}>
+  const badge = 'inline-flex rounded-full border border-line bg-raised px-3 py-1 text-metadata';
+  return <span className={`${badge} ${text[tone]}`}>
     {children}
   </span>;
 }

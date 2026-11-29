@@ -72,7 +72,10 @@ export function GuestShell({ children }: PropsWithChildren) {
 export function AdminShell({ children }: PropsWithChildren) {
   return (
     <div className="shell-frame grid min-w-0 gap-6 py-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-0">
-      <nav aria-label="Administration" className="flex flex-wrap self-start border-b border-line pb-3 lg:border-b-0 lg:pr-6">
+      <nav
+        aria-label="Administration"
+        className="flex flex-wrap self-start border-b border-line pb-3 lg:border-b-0 lg:pr-6"
+      >
         <NavLink
           className="yuume-nav-link min-h-9 rounded-control px-3 py-2 text-metadata aria-[current=page]:bg-selected-bg"
           to="/admin/titles"

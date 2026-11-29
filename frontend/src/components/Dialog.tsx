@@ -10,7 +10,15 @@ interface DialogProps extends PropsWithChildren {
   returnFocus?: () => void;
 }
 
-export function Dialog({ labelledBy, describedBy, dialogRef, initialFocusRef, onEscape, returnFocus, children }: DialogProps) {
+export function Dialog({
+  labelledBy,
+  describedBy,
+  dialogRef,
+  initialFocusRef,
+  onEscape,
+  returnFocus,
+  children
+}: DialogProps) {
   useModalFocus({ dialogRef, initialFocusRef, onEscape, returnFocus });
   return (
     <div

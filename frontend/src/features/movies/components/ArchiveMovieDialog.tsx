@@ -72,7 +72,9 @@ export function ArchiveMovieDialog({ movie, returnFocusTo, onClose, onArchived, 
       returnFocus={restoreFocus}
     >
       <div className="grid gap-4">
-        <h2 className="break-words text-xl font-semibold text-text" id="archive-movie-title">Archive '{movie.title}'?</h2>
+        <h2 className="break-words text-xl font-semibold text-text" id="archive-movie-title">
+          Archive '{movie.title}'?
+        </h2>
         <p className="text-sm text-text-muted" id="archive-movie-description">
           Hidden from users. Video and user data are kept. Restore by setting Draft or Published.
         </p>
