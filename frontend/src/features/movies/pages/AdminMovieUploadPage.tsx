@@ -9,6 +9,7 @@ import { NotFoundPage } from '../../../pages/NotFoundPage';
 import { getAdminMoviesReturnTo } from '../adminMovieNavigation';
 import { UploadExitGuard } from '../components/UploadExitGuard';
 import { useAdminMovieDetail } from '../adminMovieQueries';
+import type { MovieDetail } from '../moviesApi';
 import { MAX_UPLOAD_SIZE_MB } from '../uploadLimits';
 import { useVideoUpload } from '../useVideoUpload';
 import { VIDEO_FILE_ACCEPT } from '../videoUpload';
@@ -27,10 +28,19 @@ function MovieUploadRequest({ movieId }: { movieId: string }) {
   if (movie.isError && movie.error instanceof ApiRequestError && movie.error.status === 403) return <ForbiddenPage />;
   if (!movie.data && movie.isError) return <ErrorState title="Movie could not be loaded" error={movie.error} headingLevel={1} onRetry={() => void movie.refetch()} isRetrying={movie.isFetching} />;
   if (!movie.data) return <><h1>Upload video</h1><LoadingState label="Loading movie…" /></>;
-  return <MovieUploadForm movieId={movieId} title={movie.data.title} returnTo={returnTo} />;
+  return <MovieUploadForm movieId={movieId} title={movie.data.title} videoStatus={movie.data.videoStatus}
+    returnTo={returnTo} />;
 }
 
-function MovieUploadForm({ movieId, title, returnTo }: { movieId: string; title: string; returnTo: string }) {
+interface MovieUploadFormProps {
+  movieId: string;
+  title: string;
+  /** The film episode's exact status; viewer pages show only availability, and only for published titles. */
+  videoStatus: MovieDetail['videoStatus'];
+  returnTo: string;
+}
+
+function MovieUploadForm({ movieId, title, videoStatus, returnTo }: MovieUploadFormProps) {
   const { phase, file, validation, percent, outcome, pending, canUpload, selectFile, submit, cancel,
     statusRef, outcomeRef, fileInputRef } = useVideoUpload(movieId);
   const guard = <UploadExitGuard pending={pending} sending={phase === 'sending'} cancel={cancel}
@@ -46,6 +56,7 @@ function MovieUploadForm({ movieId, title, returnTo }: { movieId: string; title:
     {guard}
     <h1 className="text-3xl font-semibold">Upload video</h1>
     <p className="mt-2">Movie: {title}</p>
+    <p className="mt-2">Current video status: {videoStatus ?? 'None'}</p>
     <Link className={`${secondaryButtonClass} mt-4`} to={returnTo}>Back to movies</Link>
     <form className="mt-6 grid gap-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <label className="font-medium" htmlFor="movie-video-file">Video file</label>

@@ -143,7 +143,9 @@ class EncodingVideoStatusLookupTest {
 
     private void assertAgreesWithRepository(UUID movieId) {
         String expected = assets.findCurrentReadyByEpisodeId(movieId).map(asset -> "READY")
-                .orElseGet(() -> assets.findNewestByEpisodeId(movieId).map(asset -> asset.getStatus().name()).orElse(null));
+                .orElseGet(() -> assets.findNewestByEpisodeId(movieId)
+                        .map(asset -> asset.getStatus().name())
+                        .orElse(null));
         assertThat(lookup.videoStatus(titleId(movieId))).isEqualTo(expected);
     }
 }

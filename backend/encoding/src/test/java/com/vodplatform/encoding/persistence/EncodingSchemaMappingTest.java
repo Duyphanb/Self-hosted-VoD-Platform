@@ -122,7 +122,8 @@ class EncodingSchemaMappingTest {
 
         assertThat(failure).isInstanceOf(DataIntegrityViolationException.class);
         assertThat(EncodingConstraints.isViolationOf(failure, EncodingConstraints.VIDEO_ASSETS_RAW_OBJECT)).isTrue();
-        assertThat(EncodingConstraints.isViolationOf(failure, EncodingConstraints.VIDEO_ASSETS_EPISODE_IN_FLIGHT)).isFalse();
+        assertThat(EncodingConstraints.isViolationOf(
+                failure, EncodingConstraints.VIDEO_ASSETS_EPISODE_IN_FLIGHT)).isFalse();
     }
 
     @Test

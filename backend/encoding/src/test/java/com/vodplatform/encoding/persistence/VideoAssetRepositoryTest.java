@@ -85,7 +85,8 @@ class VideoAssetRepositoryTest {
 
         assertThat(assets.findCurrentReadyByEpisodeId(uuid(10))).isEmpty();
         // Retry must inspect this newest result, never select an older FAILED row by status.
-        assertThat(assets.findNewestByEpisodeId(uuid(10))).get().extracting(VideoAsset::getStatus).isEqualTo(VideoAssetStatus.QUEUED);
+        assertThat(assets.findNewestByEpisodeId(uuid(10))).get()
+                .extracting(VideoAsset::getStatus).isEqualTo(VideoAssetStatus.QUEUED);
     }
 
     @Test

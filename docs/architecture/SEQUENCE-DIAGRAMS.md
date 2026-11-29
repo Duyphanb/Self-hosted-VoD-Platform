@@ -17,19 +17,19 @@ sequenceDiagram
     participant RabbitMQ
 
     Admin->>Frontend: Select movie and video file
-    Frontend->>Nginx: POST /api/v1/admin/movies/{movieId}/video
+    Frontend->>Nginx: POST /api/v1/admin/episodes/{episodeId}/video
     Nginx->>Backend: Stream body unbuffered with Authorization
     Backend->>Backend: Validate JWT, then read session and live ROLE_ADMIN before multipart parsing
     Note over Frontend,Backend: An auth-state read failure returns 503 AUTH_STATE_UNAVAILABLE, upload not accepted
     Backend->>Backend: Spool to dedicated temp disk, validate size, MIME and signature family
     Backend->>PostgreSQL: Check movie and in-flight asset (early advisory check)
     Note over Backend,PostgreSQL: Spool I/O failure returns 503 UPLOAD_STORAGE_UNAVAILABLE and a precheck DB failure 500 UPLOAD_DATABASE_ERROR, both before any PUT
-    Backend->>MinIO: PUT raw at movieId/videoAssetId.ext with known size
+    Backend->>MinIO: PUT raw at titleId/videoAssetId.ext with known size
     alt raw PUT fails
         Backend->>MinIO: Best-effort delete this request's raw key
         Backend-->>Frontend: 503 UPLOAD_STORAGE_UNAVAILABLE, upload not accepted
     else raw stored
-        Backend->>PostgreSQL: BEGIN, serialize per movie, assign asset created_at now, INSERT asset QUEUED and job attempt 1, published_at NULL, COMMIT
+        Backend->>PostgreSQL: BEGIN, lock the episode row, assign asset created_at now, INSERT asset QUEUED and job attempt 1, published_at NULL, COMMIT
         alt one-in-flight index loser or in-flight asset found under the movie lock
             Backend->>PostgreSQL: ROLLBACK
             Backend->>MinIO: Best-effort delete this request's raw key
@@ -193,7 +193,7 @@ sequenceDiagram
     participant MinIO
 
     User->>Frontend: Open watch page
-    Frontend->>Nginx: GET /api/v1/movies/{movieId}/playback
+    Frontend->>Nginx: GET /api/v1/episodes/{episodeId}/playback
     Nginx->>Backend: Forward request with Authorization
     Backend->>Backend: Validate JWT and session
     Backend->>PostgreSQL: Apply movie visibility first, then load newest READY by created_at/id and saved progress
@@ -231,7 +231,7 @@ sequenceDiagram
     participant Backend
     participant PostgreSQL
 
-    Frontend->>Nginx: PUT /api/v1/movies/{movieId}/progress every 10 seconds while playing, and on pause, seek, end and page hide
+    Frontend->>Nginx: PUT /api/v1/episodes/{episodeId}/progress every 10 seconds while playing, and on pause, seek, end and page hide
     Nginx->>Backend: Forward progress request with Authorization
     Backend->>Backend: Validate JWT and session
     Backend->>PostgreSQL: BEGIN, apply movie visibility (404), load current READY asset (409 VIDEO_NOT_READY)
