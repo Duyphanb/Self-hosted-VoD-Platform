@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { LinkButton } from '../components/Button';
 
 interface NotFoundLink {
   to: string;
@@ -21,16 +21,16 @@ export function NotFoundPage({
   link = HOME_LINK
 }: NotFoundPageProps) {
   return (
-    <section className="mx-auto max-w-xl rounded-lg border border-slate-800 bg-slate-900 p-8 text-center">
-      <p className="text-sm font-medium text-sky-300">404</p>
-      <h1 className="mt-2 text-3xl font-semibold text-white">{title}</h1>
-      <p className="mt-4 text-slate-300">{description}</p>
-      <Link
-        className="mt-6 inline-flex rounded-md bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-white"
+    <section className="mx-auto max-w-xl rounded-panel border border-line bg-surface p-8 text-center">
+      <p className="text-sm font-medium text-accent">404</p>
+      <h1 className="mt-2 text-page font-semibold text-text">{title}</h1>
+      <p className="mt-4 text-text-muted">{description}</p>
+      <LinkButton
+        className="mt-6" variant="secondary"
         to={link.to}
       >
         {link.label}
-      </Link>
+      </LinkButton>
     </section>
   );
 }

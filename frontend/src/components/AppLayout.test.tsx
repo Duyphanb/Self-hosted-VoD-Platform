@@ -44,20 +44,21 @@ describe('AppLayout auth navigation', () => {
     persistUser(regularUser);
     renderLayout();
 
-    expect(await screen.findByRole('link', { name: 'Account' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Account menu' }));
+    expect(screen.getByRole('menuitem', { name: 'Account' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Movies' })).toHaveAttribute('href', '/titles');
     expect(screen.getByRole('link', { name: 'Continue watching' })).toHaveAttribute('href', '/continue-watching');
-    expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Admin' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sign out' })).toBeEnabled();
+    expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeEnabled();
   });
 
   it('shows admin navigation only to ROLE_ADMIN', async () => {
     persistUser({ ...regularUser, roles: ['ROLE_USER', 'ROLE_ADMIN'] });
     renderLayout();
 
-    // /admin until #91 adds /admin/movies and redirects /admin there.
-    expect(await screen.findByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin/titles');
+    fireEvent.click(await screen.findByRole('button', { name: 'Account menu' }));
+    expect(screen.getByRole('menuitem', { name: 'Admin' })).toHaveAttribute('href', '/admin/titles');
     expect(screen.getByRole('link', { name: 'Movies' })).toHaveAttribute('href', '/titles');
   });
 
@@ -69,13 +70,19 @@ describe('AppLayout auth navigation', () => {
     }));
     renderLayout();
 
-    const signOut = await screen.findByRole('button', { name: 'Sign out' });
+    const trigger = await screen.findByRole('button', { name: 'Account menu' });
+    fireEvent.click(trigger);
+    const signOut = screen.getByRole('menuitem', { name: 'Sign out' });
     fireEvent.click(signOut);
     fireEvent.click(signOut);
 
     const pendingControl = await screen.findByRole('button', { name: 'Signing out…' });
-    expect(pendingControl).toBe(signOut);
-    expect(pendingControl).toBeDisabled();
+    expect(pendingControl).toBe(trigger);
+    // aria-disabled keeps focus on the control while signing out; a click opens nothing.
+    expect(pendingControl).toHaveAttribute('aria-disabled', 'true');
+    expect(pendingControl).toHaveFocus();
+    fireEvent.click(pendingControl);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(window.localStorage.getItem('vod.auth.session.v1')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
@@ -90,7 +97,8 @@ describe('AppLayout auth navigation', () => {
     fetchMock.mockRejectedValue(new TypeError('network unavailable'));
     renderLayout();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Account menu' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Sign-out is not confirmed.'

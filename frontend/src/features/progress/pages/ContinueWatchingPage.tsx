@@ -103,7 +103,7 @@ export function ContinueWatchingPage() {
       <div className="grid gap-2">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h1
-            className="text-3xl font-semibold text-white focus:outline-none"
+            className="text-3xl font-semibold text-white"
             id="continue-watching-heading"
             ref={headingRef}
             tabIndex={-1}

@@ -3,8 +3,34 @@
 @tailwind utilities;
 
 :root {
+  --bg: 11 11 16;
+  --surface: 23 23 31;
+  --raised: 34 31 41;
+  --text: 248 245 250;
+  --text-muted: 161 161 170;
+  --accent: 236 72 153;
+  --on-accent: var(--bg);
+  --accent-hover: 244 114 182;
+  --focus: var(--accent-hover);
+  --action-solid: 190 24 93;
+  --action-solid-hover: 157 23 77;
+  --danger-solid: 185 28 28;
+  --on-solid: 255 255 255;
+  --success: 34 197 94;
+  --warning: 251 191 36;
+  --danger: 248 113 113;
+  --line: 48 48 56;
+  --control-boundary: 119 119 130;
+  --disabled-text: 139 139 148;
+  --progress-track: 54 54 60;
+  --track-outline: 131 131 142;
+  --selected-bg: 58 20 40;
+  --shell-gutter: 1rem;
+  color-scheme: dark;
+  scroll-padding-top: calc(var(--shell-header-height, 0px) + 0.5rem);
   font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Noto Sans JP",
+    "Yu Gothic UI", Meiryo, sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -14,4 +40,62 @@
 body {
   margin: 0;
   min-width: 320px;
+  background: rgb(var(--bg));
+  color: rgb(var(--text));
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--focus));
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  :focus-visible { outline-color: Highlight; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.shell-frame {
+  width: min(100% - 2 * var(--shell-gutter), 100rem);
+  margin-inline: auto;
+}
+
+@media (min-width: 1024px) { :root { --shell-gutter: 1.5rem; } }
+@media (min-width: 1280px) { :root { --shell-gutter: 2rem; } }
+@media (min-width: 1440px) { :root { --shell-gutter: 3rem; } }
+@media (min-width: 1920px) { :root { --shell-gutter: 4rem; } }
+
+/* The current page's link shows a 2 px accent ring that no other link has (UI-BRIEF section 4). The owner chose no
+   underlines on 2026-11-29. Box shadows are dropped in forced colours, so a system-colour border takes over there. */
+.yuume-nav-link[aria-current="page"] {
+  box-shadow: inset 0 0 0 2px rgb(var(--accent));
+}
+
+@media (forced-colors: active) {
+  .yuume-nav-link[aria-current="page"] {
+    border: 2px solid LinkText;
+  }
+}
+
+.yuume-progress {
+  appearance: none;
+  display: block;
+  background: rgb(var(--progress-track));
+  border: 1px solid rgb(var(--track-outline));
+  border-radius: 9999px;
+  color: rgb(var(--accent));
+}
+
+.yuume-progress::-webkit-progress-bar { background: transparent; }
+.yuume-progress::-webkit-progress-value { background: currentColor; border-radius: inherit; }
+.yuume-progress::-moz-progress-bar { background: currentColor; border-radius: inherit; }
+
+@media (forced-colors: active) {
+  .yuume-progress { color: Highlight; border-color: CanvasText; }
 }

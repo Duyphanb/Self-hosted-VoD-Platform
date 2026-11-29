@@ -4,13 +4,14 @@ import { ApiRequestError } from '../lib/api/client';
 import { EmptyState, ErrorState, LoadingState } from './StateViews';
 
 describe('LoadingState', () => {
-  it('announces the label next to a reduced-motion spinner when there is no skeleton', () => {
+  it('announces the label next to a static indicator when there is no skeleton', () => {
     render(<LoadingState label="Checking authentication…" />);
 
     const status = screen.getByRole('status');
     expect(status).toHaveTextContent('Checking authentication…');
-    const spinner = status.querySelector('[aria-hidden="true"]');
-    expect(spinner).toHaveClass('animate-spin', 'motion-reduce:animate-none');
+    const indicator = status.querySelector('[aria-hidden="true"]');
+    expect(indicator).toHaveClass('border-t-accent');
+    expect(indicator).not.toHaveClass('animate-spin');
   });
 
   it('keeps the label in the status and hides the skeleton from assistive technology', () => {

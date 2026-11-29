@@ -150,6 +150,13 @@ describe('AppRoutes guard wiring', () => {
     expect(fetchMock.mock.calls.every(([url]) => !String(url).includes('/movies'))).toBe(true);
   });
 
+  it('titles a V7 watch bookmark as Watch while its title lookup is pending', async () => {
+    persistUser(regularUser);
+    fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    renderProductionRoutes(`/movies/${TITLE_ID}/watch`);
+    await waitFor(() => expect(document.title).toBe('Watch · Yuumé'));
+  });
+
   it('renders a not-found page with navigation for an unknown route', async () => {
     renderRoutes('/no-such-page');
 
@@ -165,7 +172,8 @@ describe('AppRoutes guard wiring', () => {
     renderProductionRoutes('/account');
 
     expect(await screen.findByRole('heading', { name: 'Account' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
 
     await waitFor(() => expect(screen.getByTestId('current-location')).toHaveTextContent('/login'));
     expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();

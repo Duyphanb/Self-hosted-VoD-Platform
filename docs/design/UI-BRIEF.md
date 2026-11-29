@@ -46,6 +46,7 @@ own issue; sections 7 and 8 give only the layout and navigation rules they inher
 | Navigation "Trang chủ · Phim lẻ · Phim bộ · Anime · Bộ sưu tập", with search and the account menu on the right | 2026-11-26 | owner |
 | Reference screenshots are layout references only: no Netflix name, logo or red, no copied artwork | 2026-11-13 | owner |
 | Desktop first; small screens keep basic, functional layouts but get no mobile redesign | 2026-11-13 | owner |
+| No underlines: current and selected items use a 2 px `accent` ring, links stand out by weight and colour | 2026-11-29 | owner, review of #278 |
 
 ## 3. Brand
 
@@ -111,7 +112,7 @@ its backdrop in sRGB and rounded to 8-bit channels, as a browser renders it.
   a visible replacement and is not clipped by `overflow: hidden` containers. Under `forced-colors: active` the ring
   uses the system `Highlight` colour.
 - **Selection and state:** a selected or current item shows a non-colour indicator that the unselected item does
-  not have (a check icon, an underline or a 2 px border that appears only when selected), with at least 3:1 against
+  not have (a check icon or a 2 px border that appears only when selected; no underlines), with at least 3:1 against
   the adjacent colours, in addition to the `selected-bg` fill; it carries `aria-pressed`, `aria-current`,
   `aria-selected` or `aria-checked` as its pattern requires. A change of colour alone (fill or border hue) is not
   enough, and `selected-bg` alone is not a boundary (1.01:1 against `raised`). The selected state is checked in normal
@@ -198,8 +199,8 @@ its backdrop in sRGB and rounded to 8-bit channels, as a browser renders it.
   or Escape, and the upload outcome or status when the upload settles while the dialog is open (section 8.4); both
   paths are tested with zero logout requests. Tests may change their DOM-specific assertions for this widget but keep
   the one-logout-request and session assertions.
-- The current page's link carries `aria-current="page"` and a visible indicator (an `accent` underline, 5.05:1 on the
-  `surface` header) besides the colour change.
+- The current page's link carries `aria-current="page"` and a visible indicator (a 2 px `accent` ring, 5.05:1 on the
+  `surface` header; a system-colour border in forced colours) besides the colour change.
 - A "Bỏ qua đến nội dung" skip link is the first focusable element of the page, before the session banners of
   section 8.4, and moves focus to `main`. The first Tab stop is tested with the retry banner visible.
 

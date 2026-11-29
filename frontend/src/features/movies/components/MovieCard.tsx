@@ -17,7 +17,7 @@ export function MovieCard({ movie }: { movie: MovieSummary }) {
   const genres = movie.genres.slice(0, MAX_CARD_GENRES);
   return (
     <Link className={movieCardClass} to={movieDetailPath(movie.id)}>
-      <PosterArt movie={movie} />
+      <PosterArt movie={movie} showTitle={false} />
       <div className="grid gap-1 p-3">
         <h2 className="line-clamp-2 break-words text-sm font-semibold leading-5 text-white">
           {movie.title}

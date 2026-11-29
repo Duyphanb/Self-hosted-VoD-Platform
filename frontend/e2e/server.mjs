@@ -318,7 +318,7 @@ const server = http.createServer(async (request, response) => {
     try {
       data = await readFile(file);
     } catch {
-      file = resolve(root, 'e2e/harness.html');
+      file = resolve(root, request.headers['x-fixture-app'] === '1' ? 'index.html' : 'e2e/harness.html');
       data = await readFile(file);
     }
     const contentTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };

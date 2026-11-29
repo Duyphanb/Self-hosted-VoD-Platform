@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { secondaryButtonClass } from '../../../components/buttonStyles';
 import { ErrorState } from '../../../components/StateViews';
-import { useModalFocus } from '../../../components/useModalFocus';
+import { Dialog } from '../../../components/Dialog';
+import { Button } from '../../../components/Button';
 import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
 import { useApiClient } from '../../auth/AuthContext';
 import { archiveMovie } from '../adminMoviesApi';
@@ -27,14 +27,10 @@ export function ArchiveMovieDialog({ movie, returnFocusTo, onClose, onArchived, 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  useModalFocus({
-    dialogRef, initialFocusRef: cancelRef,
-    onEscape: () => { if (!inFlight.current) onClose(); },
-    returnFocus: () => {
-      if (!completed.current && returnFocusTo.isConnected) returnFocusTo.focus();
-      else document.getElementById('admin-movies-heading')?.focus();
-    }
-  });
+  const restoreFocus = () => {
+    if (!completed.current && returnFocusTo.isConnected) returnFocusTo.focus();
+    else document.getElementById('admin-movies-heading')?.focus();
+  };
 
   const confirm = async () => {
     if (inFlight.current) return;
@@ -67,34 +63,35 @@ export function ArchiveMovieDialog({ movie, returnFocusTo, onClose, onArchived, 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) event.preventDefault(); }}>
-      <div
-        aria-describedby="archive-movie-description"
-        aria-labelledby="archive-movie-title"
-        aria-modal="true"
-        className="grid w-full max-w-lg gap-5 rounded-lg border border-slate-700 bg-slate-900 p-6 shadow-xl"
-        ref={dialogRef}
-        role="dialog"
-        tabIndex={-1}
-      >
-        <h2 className="break-words text-xl font-semibold text-white" id="archive-movie-title">Archive '{movie.title}'?</h2>
-        <p className="text-sm text-slate-300" id="archive-movie-description">
+    <Dialog
+      labelledBy="archive-movie-title"
+      describedBy="archive-movie-description"
+      dialogRef={dialogRef}
+      initialFocusRef={cancelRef}
+      onEscape={() => { if (!inFlight.current) onClose(); }}
+      returnFocus={restoreFocus}
+    >
+      <div className="grid gap-4">
+        <h2 className="break-words text-xl font-semibold text-text" id="archive-movie-title">
+          Archive '{movie.title}'?
+        </h2>
+        <p className="text-sm text-text-muted" id="archive-movie-description">
           Hidden from users. Video and user data are kept. Restore by setting Draft or Published.
         </p>
         {error !== null ? <ErrorState error={error} title="Movie could not be archived" /> : null}
-        <div className="flex justify-end gap-3">
-          <button className={secondaryButtonClass} disabled={pending} onClick={onClose} ref={cancelRef} type="button">Cancel</button>
-          <button
-            className="rounded-md bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500 disabled:cursor-wait disabled:opacity-60"
+        <div className="flex flex-wrap justify-end gap-3">
+          <Button variant="secondary" disabled={pending} onClick={onClose} ref={cancelRef} type="button">Cancel</Button>
+          <Button
+            variant="danger"
             disabled={pending}
             onClick={() => void confirm()}
             type="button"
           >
             {pending ? 'Archiving…' : 'Archive'}
-          </button>
+          </Button>
         </div>
         <span className="sr-only" role="status">{pending ? 'Archiving movie…' : ''}</span>
       </div>
-    </div>
+    </Dialog>
   );
 }

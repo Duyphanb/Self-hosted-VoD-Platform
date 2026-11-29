@@ -1,3 +1,5 @@
+import { Banner } from '../../components/Primitives';
+import { Button } from '../../components/Button';
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { API_BASE_URL, ApiClient, ApiRequestError, AuthenticationSupersededError } from '../../lib/api/client';
@@ -378,15 +380,15 @@ export function AuthProvider({ children, storage, redirectToLogin = defaultRedir
   }}>
     <ApiClientContext.Provider value={client}>
       {!storageAvailable && (
-        <p role="note">
+        <Banner>
           Site data is blocked. Sign-in is available only in this tab. Sign in again after a reload.
-        </p>
+        </Banner>
       )}
-      {!navigator.locks?.request && <p role="note">This browser supports sign-in in one tab at a time.</p>}
-      {(pending || restoreFailed) && <div role="alert">
+      {!navigator.locks?.request && <Banner>This browser supports sign-in in one tab at a time.</Banner>}
+      {(pending || restoreFailed) && <Banner role="alert">
         <p>{pending ? 'Sign-out is not confirmed.' : 'Sign-in could not be restored. Please retry.'}</p>
-        <button type="button" onClick={retry}>{pending ? 'Retry sign-out' : 'Retry sign-in'}</button>
-      </div>}
+        <Button variant="secondary" onClick={retry}>{pending ? 'Retry sign-out' : 'Retry sign-in'}</Button>
+      </Banner>}
       {children}
     </ApiClientContext.Provider>
   </AuthContext.Provider>;

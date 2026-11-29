@@ -21,6 +21,19 @@ export function AppProviders({ children }: PropsWithChildren) {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <a
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-control focus:bg-surface focus:p-3"
+        href="#main-content"
+        onClick={event => {
+          const main = document.getElementById('main-content');
+          if (main) {
+            event.preventDefault();
+            main.focus();
+          }
+        }}
+      >
+        Skip to content
+      </a>
       <AuthProvider redirectToLogin={redirectToLogin}>{children}</AuthProvider>
     </QueryClientProvider>
   );

@@ -1,7 +1,8 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useBlocker } from 'react-router-dom';
 import { FormExitGuardContext } from '../../../components/FormExitGuardContext';
-import { useModalFocus } from '../../../components/useModalFocus';
+import { Dialog } from '../../../components/Dialog';
+import { Button } from '../../../components/Button';
 
 /** Navigation may discard a draft, but cannot cancel a mutation already sent to the server. */
 export function UnsavedMovieChanges({ dirty, pending, allowNavigation }: {
@@ -62,28 +63,31 @@ export function UnsavedMovieChanges({ dirty, pending, allowNavigation }: {
 function ExitDialog({ onDiscard, onStay, pending }: { onDiscard: () => void; onStay: () => void; pending: boolean }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  useModalFocus({ dialogRef, initialFocusRef: cancelRef, onEscape: onStay });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) event.preventDefault();
-    }}>
-      <div
-        aria-describedby="discard-movie-description"
-        aria-labelledby="discard-movie-heading"
-        aria-modal="true"
-        className="w-full max-w-md rounded-lg border border-slate-700 bg-slate-900 p-6"
-        ref={dialogRef}
-        role="dialog"
-        tabIndex={-1}
-      >
-        <h2 className="text-lg font-semibold text-white" id="discard-movie-heading">{pending ? 'Saving movie…' : 'Discard changes?'}</h2>
-        <p className="mt-3 text-slate-300" id="discard-movie-description">{pending ? 'The save is already in progress. Please wait for the result before leaving.' : 'Your unsaved movie changes will be lost.'}</p>
+    <Dialog
+      labelledBy="discard-movie-heading"
+      describedBy="discard-movie-description"
+      dialogRef={dialogRef}
+      initialFocusRef={cancelRef}
+      onEscape={onStay}
+    >
+      <div className="grid gap-4">
+        <h2 className="text-lg font-semibold text-text" id="discard-movie-heading">
+          {pending ? 'Saving movie…' : 'Discard changes?'}
+        </h2>
+        <p className="mt-3 text-text-muted" id="discard-movie-description">
+          {pending
+            ? 'The save is already in progress. Please wait for the result before leaving.'
+            : 'Your unsaved movie changes will be lost.'}
+        </p>
         <div className="mt-6 flex flex-wrap gap-3">
-          <button className="rounded-md border border-slate-600 px-4 py-2" onClick={onStay} ref={cancelRef} type="button">{pending ? 'Stay on page' : 'Keep editing'}</button>
-          {!pending ? <button className="rounded-md bg-rose-700 px-4 py-2 font-semibold text-white" onClick={onDiscard} type="button">Discard changes</button> : null}
+          <Button variant="secondary" onClick={onStay} ref={cancelRef} type="button">
+            {pending ? 'Stay on page' : 'Keep editing'}
+          </Button>
+          {!pending ? <Button variant="danger" onClick={onDiscard} type="button">Discard changes</Button> : null}
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

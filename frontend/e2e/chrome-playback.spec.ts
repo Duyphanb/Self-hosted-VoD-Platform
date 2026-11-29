@@ -111,7 +111,7 @@ test('Chrome plays the uploaded asset and recovers expired HLS playback', async 
     if (!token) {
       throw new Error('Missing fixture login credential');
     }
-    await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Account menu', exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'Chrome playback smoke' }).first().click();
     // Stay in the login document: the 401 checkpoints below measure the token this login issued.
     await page.getByRole('link', { name: 'Watch', exact: true }).click();

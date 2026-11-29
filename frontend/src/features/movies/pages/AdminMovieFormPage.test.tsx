@@ -227,8 +227,8 @@ describe('AdminMovieFormPage through the data router', () => {
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
     await fillCreate();
     fireEvent.click(screen.getByText('Create movie', { selector: 'button' }));
-    if (departure === 'header') fireEvent.click(screen.getByText('Admin', { selector: 'a' }));
-    else if (departure === 'sign-out') fireEvent.click(screen.getByText('Sign out', { selector: 'button' }));
+    if (departure === 'header') chooseAccountAction('Admin');
+    else if (departure === 'sign-out') chooseAccountAction('Sign out');
     else await act(async () => { await router.navigate(-1); });
 
     const dialog = await screen.findByRole('dialog', { name: 'Saving movie…' });
@@ -581,14 +581,14 @@ describe('AdminMovieFormPage through the data router', () => {
     renderForm();
     await screen.findByLabelText('Title');
     change('Title', 'Keep this draft until sign-out is confirmed');
-    fireEvent.click(screen.getByText('Sign out', { selector: 'button' }));
+    chooseAccountAction('Sign out');
     const dialog = await screen.findByRole('dialog', { name: 'Discard changes?' });
     const logoutRequests = () => fetchMock.mock.calls.filter(([input]) => new URL(String(input), 'http://localhost').pathname === '/api/v1/auth/logout');
     expect(logoutRequests()).toHaveLength(0);
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' })); });
     expect(screen.getByLabelText('Title')).toHaveValue('Keep this draft until sign-out is confirmed');
     expect(logoutRequests()).toHaveLength(0);
-    fireEvent.click(screen.getByText('Sign out', { selector: 'button' }));
+    chooseAccountAction('Sign out');
     fireEvent.click(await screen.findByText('Discard changes', { selector: 'button' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
     expect(logoutRequests()).toHaveLength(1);
@@ -704,6 +704,11 @@ function persist(user: UserProfile, prefix = '') {
   const response: AuthResponse = { user, accessToken: `${prefix ? `${prefix}-` : ''}access-token`, expiresInSeconds: 900 };
   writeAuthSession(createAuthSession(response), window.localStorage);
 }
+function chooseAccountAction(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Account menu' }));
+  fireEvent.click(screen.getByRole('menuitem', { name }));
+}
+
 function serve(override?: (url: URL, init: RequestInit | undefined) => Response | Promise<Response> | undefined) {
   fetchMock.mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'http://localhost');

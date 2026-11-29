@@ -16,7 +16,7 @@ test('real Compose session: sign in, reload, two tabs, sign out and offline retr
     await tab.getByLabel('Email', { exact: true }).fill(email);
     await tab.getByLabel('Password', { exact: true }).fill(password);
     await tab.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(tab.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
+    await expect(tab.getByRole('button', { name: 'Account menu', exact: true })).toBeVisible();
   };
   const verifyMemory = async (tab: Page) => {
     await tab.goto('/account');
@@ -41,7 +41,7 @@ test('real Compose session: sign in, reload, two tabs, sign out and offline retr
   }).toEqual({ exists: true, secure: true, httpOnly: true, sameSite: 'Strict', path: '/api/v1/auth' });
   const other = await context.newPage();
   await verifyMemory(other);
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await signOut(page);
   await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
   await other.bringToFront();
   await expect(other.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
@@ -49,7 +49,7 @@ test('real Compose session: sign in, reload, two tabs, sign out and offline retr
   await signIn(page);
   // Keep the SPA reachable, but make its logout endpoint unreachable, including after reload.
   await context.route('**/api/v1/auth/logout', route => route.abort('internetdisconnected'));
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await signOut(page);
   await expect(page.getByRole('alert')).toContainText('Sign-out is not confirmed.');
   await page.reload();
   await expect(page.getByRole('alert')).toContainText('Sign-out is not confirmed.');
@@ -62,3 +62,8 @@ test('real Compose session: sign in, reload, two tabs, sign out and offline retr
   await page.reload();
   await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
 });
+
+async function signOut(page: Page) {
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+}

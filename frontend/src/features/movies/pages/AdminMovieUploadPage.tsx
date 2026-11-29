@@ -1,3 +1,4 @@
+import { ProgressBar } from '../../../components/Primitives';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ErrorState, LoadingState } from '../../../components/StateViews';
 import { primaryButtonClass, secondaryButtonClass } from '../../../components/buttonStyles';
@@ -73,7 +74,7 @@ function MovieUploadForm({ movieId, title, videoStatus, returnTo }: MovieUploadF
         {phase === 'checking' ? 'Checking movie…' : phase === 'saving' ? 'Saving to storage…'
           : phase === 'sending' ? <>
             <label className="sr-only" htmlFor="video-upload-progress">Upload progress</label>
-            <progress id="video-upload-progress" max={100} value={percent ?? undefined} />
+            <ProgressBar id="video-upload-progress" max={100} value={percent ?? undefined} />
             <span>{percent === null ? 'Sending file…' : `${percent}% sent`}</span>
           </> : null}
       </div>

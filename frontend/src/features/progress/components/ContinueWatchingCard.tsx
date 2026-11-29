@@ -25,10 +25,13 @@ export function ContinueWatchingCard({ item }: { item: ContinueWatchingItem }) {
   return (
     <Link className={movieCardClass} to={`/watch/${episode.id}`}>
       <div className="relative">
-        <PosterArt movie={movie} />
+        <PosterArt movie={movie} showTitle={false} />
         {resume?.percentWatched == null ? null : (
-          <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1.5 bg-slate-950/80">
-            <div className="h-full bg-sky-400" style={{ width: `${resume.percentWatched}%` }} />
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 bottom-0 h-2 rounded-full border border-track-outline bg-progress-track"
+          >
+            <div className="h-full rounded-full bg-accent" style={{ width: `${resume.percentWatched}%` }} />
           </div>
         )}
       </div>

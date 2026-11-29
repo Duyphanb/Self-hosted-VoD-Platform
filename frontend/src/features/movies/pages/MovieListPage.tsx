@@ -110,7 +110,7 @@ export function MovieListPage() {
     content = (
       <div
         aria-busy={isPlaceholderData}
-        className={`grid gap-8 transition-opacity motion-reduce:transition-none ${isPlaceholderData ? 'opacity-60' : ''}`}
+        className="grid gap-8"
       >
         <MovieGrid movies={data.items} />
         <Pagination onPageChange={changePage} page={params.page} totalPages={data.page.totalPages} />
@@ -145,7 +145,7 @@ export function MovieListPage() {
     <section aria-labelledby="movie-list-heading" className="grid gap-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h1
-          className="text-3xl font-semibold text-white focus:outline-none"
+          className="text-3xl font-semibold text-white"
           id="movie-list-heading"
           ref={headingRef}
           tabIndex={-1}
@@ -165,6 +165,10 @@ export function MovieListPage() {
         </p>
       ) : null}
       <MovieFilters filters={params} key={filtersFormKey} onFiltersChange={changeFilters} />
+      {/* A persistent status region outside the busy list announces the wait without moving focus. */}
+      <p className="text-metadata text-text-muted" role="status">
+        {isPlaceholderData ? 'Loading the next page…' : ''}
+      </p>
       {content}
     </section>
   );

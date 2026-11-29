@@ -1,7 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../features/auth/AuthContext';
 import { FormExitGuardContext, type FormExitGuard } from './FormExitGuardContext';
+import { AdminShell, GuestShell, ShellHeader, ViewerShell } from './Shells';
+import { useRoutePresentation } from './RoutePresentation';
 
 export function AppLayout() {
   const { isAuthenticated, isInitializing, logout, user } = useAuth();
@@ -31,59 +33,26 @@ export function AppLayout() {
     }
   };
 
+  const { pathname } = useLocation();
+  const main = useRef<HTMLElement>(null);
+  useRoutePresentation(main);
+  // Guest and viewer pages are told apart by the route, not the session: a session that changes under an open page
+  // (a restore finishing, another tab signing in or out) must not swap the shell, which would remount the page.
+  const Shell = isAdmin && /^\/admin(?:\/|$)/i.test(pathname) ? AdminShell
+    : /^\/(?:login|register)?\/?$/i.test(pathname) ? GuestShell : ViewerShell;
+
   return (
     <FormExitGuardContext.Provider value={registerFormExitGuard}>
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800 bg-slate-950/95">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-4">
-          <Link className="whitespace-nowrap text-base font-semibold tracking-normal text-white" to="/">
-            VoD Platform
-          </Link>
-          <nav
-            aria-busy={isInitializing}
-            aria-label="Primary navigation"
-            className="flex min-h-5 flex-wrap items-center gap-x-4 gap-y-2 whitespace-nowrap text-sm"
-          >
-            {!isInitializing && (isAuthenticated || isLoggingOut) ? (
-              <>
-                {isAuthenticated ? (
-                  <>
-                    <NavLink className={navLinkClass} to="/titles">Movies</NavLink>
-                    <NavLink className={navLinkClass} to="/continue-watching">Continue watching</NavLink>
-                    <NavLink className={navLinkClass} to="/account">Account</NavLink>
-                    {isAdmin ? <NavLink className={navLinkClass} to="/admin/titles">Admin</NavLink> : null}
-                  </>
-                ) : null}
-                <button
-                  aria-live="polite"
-                  className={isLoggingOut
-                    ? 'cursor-wait text-slate-500'
-                    : 'text-slate-400 hover:text-slate-200'}
-                  disabled={isLoggingOut}
-                  onClick={() => void signOut()}
-                  type="button"
-                >
-                  {isLoggingOut ? 'Signing out…' : 'Sign out'}
-                </button>
-              </>
-            ) : null}
-            {!isInitializing && !isAuthenticated && !isLoggingOut ? (
-              <>
-                <NavLink className={navLinkClass} to="/login">Sign in</NavLink>
-                <NavLink className={navLinkClass} to="/register">Register</NavLink>
-              </>
-            ) : null}
-          </nav>
-        </div>
-      </header>
-      <main className="mx-auto max-w-6xl px-6 py-12">
-        <Outlet />
-      </main>
-    </div>
+      <div className="min-h-screen bg-bg text-text">
+        <ShellHeader
+          authenticated={isAuthenticated}
+          initializing={isInitializing}
+          isAdmin={isAdmin}
+          pending={isLoggingOut}
+          signOut={() => void signOut()}
+        />
+        <Shell mainRef={main}><Outlet /></Shell>
+      </div>
     </FormExitGuardContext.Provider>
   );
-}
-
-function navLinkClass({ isActive }: { isActive: boolean }) {
-  return isActive ? 'font-medium text-sky-300' : 'text-slate-400 hover:text-slate-200';
 }
