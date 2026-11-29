@@ -75,6 +75,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class CatalogConcurrencyTest {
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private TitleSearchIndex searchIndex;
+
     private static final long TIMEOUT_SECONDS = 20;
     private static final Duration BLOCKED_AFTER = Duration.ofMillis(200);
 

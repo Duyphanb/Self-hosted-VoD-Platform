@@ -65,6 +65,11 @@
         </dependency>
         <dependency>
             <groupId>com.vodplatform</groupId>
+            <artifactId>search</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.vodplatform</groupId>
             <artifactId>encoding</artifactId>
             <version>${project.version}</version>
         </dependency>

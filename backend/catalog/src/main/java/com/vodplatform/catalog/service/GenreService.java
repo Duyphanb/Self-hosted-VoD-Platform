@@ -84,13 +84,13 @@ public class GenreService {
     public GenreResponse rename(UUID genreId, UpsertGenreRequest request) {
         Objects.requireNonNull(genreId, "genreId");
         GenreInput input = NameRequestValidator.genre(request);
-        return writeRetry.execute(() -> renameGenre(genreId, input));
+        return writeRetry.execute(index -> renameGenre(genreId, input, index));
     }
 
     /**
      * One rename attempt, inside the transaction {@link CatalogWriteRetry} started.
      */
-    private GenreResponse renameGenre(UUID genreId, GenreInput input) {
+    private GenreResponse renameGenre(UUID genreId, GenreInput input, TitleSearchIndex index) {
         Genre genre = genreRepository.findForUpdateById(genreId).orElseThrow(GenreNotFoundException::new);
         if (genreRepository.existsBySlugAndIdNot(input.slug(), genreId)) {
             throw new GenreConflictException();
@@ -105,6 +105,7 @@ public class GenreService {
             }
             throw exception;
         }
+        index.genreRenamed(genreId);
         return toResponse(genre);
     }
 

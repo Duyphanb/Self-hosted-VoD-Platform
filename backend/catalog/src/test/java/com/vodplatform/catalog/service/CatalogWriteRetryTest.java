@@ -2,6 +2,10 @@ package com.vodplatform.catalog.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import com.vodplatform.catalog.exception.CatalogValidationException;
 import com.vodplatform.catalog.exception.GenreConflictException;
@@ -31,7 +35,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 class CatalogWriteRetryTest {
 
     private final NoOpTransactionManager transactionManager = new NoOpTransactionManager();
-    private final CatalogWriteRetry writeRetry = new CatalogWriteRetry(transactionManager);
+    private final TitleSearchIndex searchIndex = mock(TitleSearchIndex.class);
+    private final CatalogWriteRetry writeRetry = new CatalogWriteRetry(transactionManager, searchIndex);
 
     @AfterEach
     void clearInterrupt() {
@@ -45,6 +50,7 @@ class CatalogWriteRetryTest {
 
         String result = writeRetry.execute(() -> {
             activeTransactions.add(TransactionSynchronizationManager.isActualTransactionActive());
+            assertThat(mockingDetails(searchIndex).getInvocations()).hasSize(attempts.get() + 1);
             if (attempts.incrementAndGet() < CatalogWriteRetry.MAX_ATTEMPTS) {
                 throw deadlock();
             }
@@ -57,6 +63,7 @@ class CatalogWriteRetryTest {
         assertThat(transactionManager.begun).hasValue(CatalogWriteRetry.MAX_ATTEMPTS);
         assertThat(transactionManager.rolledBack).hasValue(CatalogWriteRetry.MAX_ATTEMPTS - 1);
         assertThat(transactionManager.committed).hasValue(1);
+        verify(searchIndex, times(CatalogWriteRetry.MAX_ATTEMPTS)).lockCatalogWrites();
     }
 
     @Test

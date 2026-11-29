@@ -9,6 +9,7 @@ import com.vodplatform.catalog.exception.MovieSlugConflictException;
 import com.vodplatform.catalog.persistence.CatalogConstraints;
 import com.vodplatform.catalog.persistence.ContentType;
 import com.vodplatform.catalog.persistence.CreditAssignment;
+import com.vodplatform.catalog.persistence.CreditRole;
 import com.vodplatform.catalog.persistence.Genre;
 import com.vodplatform.catalog.persistence.Movie;
 import com.vodplatform.catalog.persistence.MovieGenreAssignment;
@@ -20,6 +21,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -109,13 +111,13 @@ public class MovieService {
      */
     public MovieDetail create(UpsertMovieRequest request) {
         ValidatedMovie input = MovieRequestValidator.validate(request);
-        return writeRetry.execute(() -> createMovie(input));
+        return writeRetry.execute(index -> createMovie(input, index));
     }
 
     /**
      * One create attempt, inside the transaction {@link CatalogWriteRetry} started.
      */
-    private MovieDetail createMovie(ValidatedMovie input) {
+    private MovieDetail createMovie(ValidatedMovie input, TitleSearchIndex index) {
         if (movieRepository.existsBySlug(input.slug())) {
             throw new MovieSlugConflictException();
         }
@@ -136,6 +138,7 @@ public class MovieService {
         candidate.setPartLabel(input.partLabel());
         Movie movie = writeOrSlugConflict(() -> movieRepository.saveAndFlush(candidate));
         assignGenresAndCredits(movie, input, credits);
+        index.titleChanged(movie.getId());
         // A movie inserted in this transaction cannot have a video asset yet.
         return MovieMapper.toDetail(movie, null);
     }
@@ -152,13 +155,13 @@ public class MovieService {
     public MovieDetail update(UUID movieId, UpsertMovieRequest request) {
         Objects.requireNonNull(movieId, "movieId");
         ValidatedMovie input = MovieRequestValidator.validate(request);
-        return writeRetry.execute(() -> updateMovie(movieId, input));
+        return writeRetry.execute(index -> updateMovie(movieId, input, index));
     }
 
     /**
      * One update attempt, inside the transaction {@link CatalogWriteRetry} started.
      */
-    private MovieDetail updateMovie(UUID movieId, ValidatedMovie input) {
+    private MovieDetail updateMovie(UUID movieId, ValidatedMovie input, TitleSearchIndex index) {
         Movie movie = movieRepository.findForUpdateById(movieId).orElseThrow(MovieNotFoundException::new);
         if (movieRepository.existsBySlugAndIdNot(input.slug(), movieId)) {
             throw new MovieSlugConflictException();
@@ -166,6 +169,7 @@ public class MovieService {
         // Resolve the credits before changing the movie: their lookup may auto-flush pending changes,
         // and a slug violation raised by that flush would escape the translation below.
         List<ResolvedCredit> credits = assignmentResolver.resolveCredits(input.people());
+        SearchSources previousSources = SearchSources.of(movie);
 
         movie.update(
                 input.title(),
@@ -185,7 +189,24 @@ public class MovieService {
             return movie;
         });
         assignGenresAndCredits(movie, input, credits);
+        if (!previousSources.equals(SearchSources.of(movie))) {
+            index.titleChanged(movieId);
+        }
         return detail(movie, MovieVisibility.ANY_STATUS);
+    }
+
+    private record SearchSources(String title, String description, Integer year, String partLabel,
+                                 Set<UUID> genres, Set<IndexedCredit> credits) {
+        static SearchSources of(Movie movie) {
+            return new SearchSources(movie.getTitle(), movie.getDescription(), movie.getReleaseYear(),
+                    movie.getPartLabel(),
+                    movie.getGenres().stream().map(Genre::getId).collect(Collectors.toSet()),
+                    movie.getCredits().stream().map(credit -> new IndexedCredit(credit.getPerson().getId(),
+                            credit.getRole())).collect(Collectors.toSet()));
+        }
+    }
+
+    private record IndexedCredit(UUID personId, CreditRole role) {
     }
 
     /**

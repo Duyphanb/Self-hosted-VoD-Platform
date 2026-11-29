@@ -62,7 +62,8 @@ class MovieServiceUnitTest {
     void createService() {
         movieService = new MovieService(
                 movieRepository, assignmentResolver, clock,
-                new CatalogWriteRetry(new NoOpTransactionManager()), videoStatusLookup);
+                new CatalogWriteRetry(new NoOpTransactionManager(), org.mockito.Mockito.mock(TitleSearchIndex.class)),
+                videoStatusLookup);
     }
 
     @Test
