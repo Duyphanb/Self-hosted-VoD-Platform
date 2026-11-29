@@ -99,6 +99,7 @@ def main():
                    "AND NOT has_table_privilege('fixture_worker','public.current_episode_assets','SELECT');") == "t"
         print("V8 bidirectional EXCEPT ALL, current READY UUID tie, history and grants passed", flush=True)
         verify_search_upgrade(sql, migrate)
+        verify_typo_extension_guard(sql, migrate)
     finally:
         docker("rm", "-f", "-v", container)
         assert docker("inspect", container, check=False).returncode != 0
@@ -139,6 +140,31 @@ def verify_search_upgrade(sql, migrate):
           AND NOT has_table_privilege('fixture_worker', relation.name, privilege.name);
         """) == "12"
     print("V9 populated upgrade as the restricted owner, title parity, grants and unchanged extensions passed")
+
+
+def verify_typo_extension_guard(sql, migrate):
+    missing = migrate(10, check=False)
+    assert missing.returncode and "permission denied to create extension" in missing.stdout + missing.stderr
+    assert sql("SELECT count(*) FROM flyway_schema_history WHERE version = '10';") == "0"
+    sql("CREATE SCHEMA wrong_schema; CREATE EXTENSION pg_trgm WITH SCHEMA wrong_schema;")
+    misplaced = migrate(10, check=False)
+    assert misplaced.returncode and "pg_trgm 1.6 must be installed in public" in misplaced.stdout + misplaced.stderr
+    assert sql("SELECT count(*) FROM flyway_schema_history WHERE version = '10';") == "0"
+    sql("DROP EXTENSION pg_trgm; DROP SCHEMA wrong_schema; CREATE EXTENSION pg_trgm WITH SCHEMA public;")
+    migrate(10)
+    assert sql("""
+        SELECT count(*) FROM flyway_schema_history
+        WHERE version = '10' AND success AND installed_by = 'fixture_owner';
+        """) == "1"
+    assert sql("SET ROLE fixture_backend; SELECT public.similarity('star wars', 'star wars');") == "1"
+    assert sql("""
+        SELECT count(*) FROM (
+            (TABLE before_v8.v8_titles EXCEPT ALL SELECT to_jsonb(titles) FROM titles)
+            UNION ALL
+            (SELECT to_jsonb(titles) FROM titles EXCEPT ALL TABLE before_v8.v8_titles)
+        ) differences;
+        """) == "0"
+    print("V10 rejected missing and misplaced pg_trgm, then upgraded populated V9 as the restricted owner")
 
 
 def compare_rows(sql, name):
