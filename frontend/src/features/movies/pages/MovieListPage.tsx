@@ -110,8 +110,10 @@ export function MovieListPage() {
     content = (
       <div
         aria-busy={isPlaceholderData}
-        className={`grid gap-8 transition-opacity motion-reduce:transition-none ${isPlaceholderData ? 'opacity-60' : ''}`}
+        className="grid gap-8"
       >
+        {/* Loading keeps full contrast (dimmed rows fell below 4.5:1); the busy state is said in words. */}
+        {isPlaceholderData ? <p className="text-metadata text-text-muted">Loading the next page…</p> : null}
         <MovieGrid movies={data.items} />
         <Pagination onPageChange={changePage} page={params.page} totalPages={data.page.totalPages} />
       </div>
@@ -145,7 +147,7 @@ export function MovieListPage() {
     <section aria-labelledby="movie-list-heading" className="grid gap-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h1
-          className="text-3xl font-semibold text-white focus:outline-none"
+          className="text-3xl font-semibold text-white"
           id="movie-list-heading"
           ref={headingRef}
           tabIndex={-1}

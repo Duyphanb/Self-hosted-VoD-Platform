@@ -56,7 +56,7 @@ export function MovieDetailPage() {
   }
 
   return (
-    <div aria-label="Movie details" className="grid gap-6 focus:outline-none" ref={pageRef} role="region" tabIndex={-1}>
+    <div aria-label="Movie details" className="grid gap-6" ref={pageRef} role="region" tabIndex={-1}>
       {content}
     </div>
   );

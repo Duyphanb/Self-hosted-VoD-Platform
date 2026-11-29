@@ -9,6 +9,7 @@ const titles = [
   ['/titles', 'Movies'],
   ['/titles/:id', 'Movie details'],
   ['/watch/:id', 'Watch'],
+  ['/movies/:id/watch', 'Watch'],
   ['/account', 'Account'],
   ['/continue-watching', 'Continue watching'],
   ['/admin/titles', 'Manage movies'],

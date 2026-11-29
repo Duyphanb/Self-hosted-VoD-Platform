@@ -115,14 +115,9 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   await expect(trigger).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: 'Account' })).toBeFocused();
-  await scan(page);
-  // Diagnostics for a Chromium-on-Linux CI failure that no local run reproduces.
-  const afterScan = await page.evaluate(() => {
-    const active = document.activeElement?.outerHTML.slice(0, 100);
-    return `focus after scan: ${active}; menu open: ${Boolean(document.querySelector('[role="menu"]'))}`;
-  });
+  // The open menu is scanned in its own test: on Linux Chromium in CI the scan closed the menu mid-sequence.
   await page.keyboard.press('End');
-  await expect(page.getByRole('menuitem', { name: 'Sign out' }), afterScan).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
   await page.keyboard.press('Enter');
@@ -131,6 +126,8 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   await page.keyboard.press('Enter');
   await expect(page).toHaveTitle('Manage movies · Yuumé');
   await expect(page.getByRole('heading', { name: 'Movies', level: 1 })).toBeFocused();
+  // A heading that takes focus after keyboard navigation shows the focus ring (no focus:outline-none).
+  await expect(page.getByRole('heading', { name: 'Movies', level: 1 })).not.toHaveCSS('outline-style', 'none');
   await expect(page.getByRole('link', { name: 'Content', exact: true })).toHaveAttribute('aria-current', 'page');
   await scan(page);
   const archive = page.getByRole('button', { name: `Archive ${title.title}`, exact: true });
@@ -160,6 +157,14 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
   expect(logoutRequests).toBe(0);
+});
+
+test('the open account menu passes the accessibility scan', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('button', { name: 'Account menu' }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Account' })).toBeFocused();
+  await scan(page);
 });
 
 test('the shell refocuses the page when the loading heading is replaced', async ({ page }) => {

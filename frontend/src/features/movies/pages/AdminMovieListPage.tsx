@@ -81,8 +81,10 @@ export function AdminMovieListPage() {
     content = (
       <div
         aria-busy={query.isPlaceholderData}
-        className={`grid grid-cols-[minmax(0,1fr)] gap-6 ${query.isPlaceholderData ? 'opacity-60' : ''}`}
+        className="grid grid-cols-[minmax(0,1fr)] gap-6"
       >
+        {/* Loading keeps full contrast (dimmed rows fell below 4.5:1); the busy state is said in words. */}
+        {query.isPlaceholderData ? <p className="text-metadata text-text-muted">Loading the next page…</p> : null}
         {/* A wide table scrolls in its own region instead of the page (UI-BRIEF section 7). */}
         <div className="overflow-x-auto">
           <table className="block w-full border-separate border-spacing-0 text-left text-sm md:table">
@@ -163,7 +165,7 @@ export function AdminMovieListPage() {
   return (
     <section aria-labelledby="admin-movies-heading" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-3xl font-semibold text-white focus:outline-none" id="admin-movies-heading" ref={headingRef} tabIndex={-1}>Movies</h1>
+        <h1 className="text-3xl font-semibold text-white" id="admin-movies-heading" ref={headingRef} tabIndex={-1}>Movies</h1>
         <Link className={primaryButtonClass} state={{ returnTo }} to="/admin/titles/new">New movie</Link>
       </div>
       <p aria-atomic="true" aria-label="Movie updates" className={notice ? 'rounded-md border border-emerald-700 bg-emerald-950/50 p-3 text-sm text-emerald-200' : 'sr-only'} role="status">{statusText}</p>

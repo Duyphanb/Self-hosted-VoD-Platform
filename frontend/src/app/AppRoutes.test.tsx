@@ -150,6 +150,13 @@ describe('AppRoutes guard wiring', () => {
     expect(fetchMock.mock.calls.every(([url]) => !String(url).includes('/movies'))).toBe(true);
   });
 
+  it('titles a V7 watch bookmark as Watch while its title lookup is pending', async () => {
+    persistUser(regularUser);
+    fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    renderProductionRoutes(`/movies/${TITLE_ID}/watch`);
+    await waitFor(() => expect(document.title).toBe('Watch · Yuumé'));
+  });
+
   it('renders a not-found page with navigation for an unknown route', async () => {
     renderRoutes('/no-such-page');
 
