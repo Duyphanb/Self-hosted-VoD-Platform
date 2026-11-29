@@ -2082,9 +2082,10 @@ components:
           minimum: 1888
           maximum: 2100
         type:
-          allOf:
+          description: Content type filter; null means no filter, like an absent field.
+          anyOf:
             - $ref: "#/components/schemas/ContentType"
-          nullable: true
+            - $ref: "#/components/schemas/NoContentType"
 
     SearchHit:
       type: object
@@ -2189,6 +2190,12 @@ components:
         Only null. OpenAPI 3.0 applies nullable only beside an explicit type, so a nullable
         ProgressResponse is written as anyOf ProgressResponse or this schema.
       type: object
+      nullable: true
+      enum: [null]
+
+    NoContentType:
+      description: Only null. A nullable ContentType is written as anyOf ContentType or this schema, as for NoProgress.
+      type: string
       nullable: true
       enum: [null]
 
