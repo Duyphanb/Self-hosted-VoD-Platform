@@ -242,8 +242,12 @@ Before running Flyway, run `$C run --rm postgres-init` on the application databa
 starting Flyway and inspect the installed schema and version. V10 verifies the same extension as the restricted
 Flyway owner. The owner retains `CONNECT` as its only database-level grant.
 
-Check that V10 is successful in `flyway_schema_history` and that both Nginx services use the D15 log configuration
-before reopening the edge. The edge access log keeps the request ID and upstream fields for diagnosing failed proxies.
+In step 5 of that procedure, run these checks instead of the V8 ones: `flyway_schema_history` shows version 10 as
+successful, the schema matches the snapshot of the V10 checkout (`schema-snapshot.py`), the row counts recorded in
+step 4 are unchanged (V10 only verifies the extension and changes no rows), and the runtime roles keep their grants.
+The V8 check that every title is a `MOVIE` with one episode does not apply: a V9 catalog may hold other content types.
+Check that both Nginx services use the D15 log configuration before reopening the edge. The edge access log keeps the
+request ID and upstream fields for diagnosing failed proxies.
 Use the [D15 smoke](../../deploy/tests/search-log-privacy-smoke.py) on a separate disposable stack.
 
 ## First Administrator
