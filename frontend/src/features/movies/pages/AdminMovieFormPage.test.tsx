@@ -395,6 +395,22 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(serverMovie.status).toBe('ARCHIVED');
   });
 
+  it('keeps a published film published when its type is changed and changed back', async () => {
+    renderForm({ path: `/admin/titles/${movieId}/edit` });
+    expect(await screen.findByLabelText('Status')).toHaveValue('PUBLISHED');
+    change('Loại nội dung', 'TV_SEASON');
+    expect(screen.getByLabelText('Status')).toHaveValue('PUBLISHED');
+    fireEvent.click(screen.getByText('Save changes', { selector: 'button' }));
+    await waitFor(() => expect(errorSummary()).toHaveFocus());
+    expect(screen.getByLabelText('Status')).toHaveAttribute('aria-invalid', 'true');
+    expect(mutations()).toHaveLength(0);
+
+    change('Loại nội dung', 'MOVIE');
+    fireEvent.click(screen.getByText('Save changes', { selector: 'button' }));
+    await waitFor(() => expect(mutations()).toHaveLength(1));
+    expect(JSON.parse(String(mutations()[0][1]?.body)).status).toBe('PUBLISHED');
+  });
+
   it('caches the saved detail before a cancelled refetch and waits for a fresh GET on reopening', async () => {
     let serverMovie = movieDetail();
     let saved = false;

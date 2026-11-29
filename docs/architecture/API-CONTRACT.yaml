@@ -770,6 +770,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
   /api/v1/admin/franchises:
     get:
       operationId: listFranchisesForAdmin

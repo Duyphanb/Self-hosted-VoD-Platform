@@ -83,6 +83,9 @@ export function validateMovieForm(values: MovieFormValues): MovieFormErrors {
   if (values.franchiseId && (!/^\d+$/.test(values.franchiseOrder ?? '') || Number(values.franchiseOrder) < 1
     || Number(values.franchiseOrder) > 2147483647)) errors.franchiseOrder = 'Nhập thứ tự nguyên dương.';
   if (!MOVIE_STATUSES.some((status) => status === values.status)) errors.status = 'Choose a supported movie status.';
+  else if (values.status === 'PUBLISHED' && values.contentType && values.contentType !== 'MOVIE') {
+    errors.status = 'Chỉ phim lẻ mới xuất bản được cho đến khi có trang xem tập; hãy chọn Draft.';
+  }
   if (values.genres.length < 1 || values.genres.length > 10) errors.genres = 'Choose 1–10 genres.';
   const genreSlugs = new Set<string>();
   values.genres.forEach((name, index) => {

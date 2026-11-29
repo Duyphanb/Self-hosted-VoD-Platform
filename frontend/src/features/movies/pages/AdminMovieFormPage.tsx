@@ -221,11 +221,9 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
           <p className="-mt-4 text-sm text-slate-400" id="movie-description-count">{[...trimCatalogText(values.description)].length} / 5000 characters</p>
           {field('releaseYear', 'Release year (optional)')}
           <Field id="movie-contentType" label={catalog.titleType} error={errors.contentType}>{props =>
-            <Select {...props} value={values.contentType ?? 'MOVIE'} onChange={event => {
-              const contentType = event.target.value;
-              update({ contentType,
-                ...(contentType !== 'MOVIE' && values.status === 'PUBLISHED' ? { status: 'DRAFT' } : {}) });
-            }}>
+            // The status is never changed for the admin: switching the type back must not leave a film unpublished.
+            <Select {...props} value={values.contentType ?? 'MOVIE'}
+              onChange={event => update({ contentType: event.target.value })}>
               {CONTENT_TYPES.map(type => <option key={type} value={type}>{contentTypeLabels[type]}</option>)}
               {values.contentType === 'UNKNOWN' && <option value="UNKNOWN">Không xác định</option>}
             </Select>}
