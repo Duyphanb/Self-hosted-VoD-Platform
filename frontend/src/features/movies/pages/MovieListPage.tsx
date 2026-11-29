@@ -112,8 +112,6 @@ export function MovieListPage() {
         aria-busy={isPlaceholderData}
         className="grid gap-8"
       >
-        {/* Loading keeps full contrast (dimmed rows fell below 4.5:1); the busy state is said in words. */}
-        {isPlaceholderData ? <p className="text-metadata text-text-muted">Loading the next page…</p> : null}
         <MovieGrid movies={data.items} />
         <Pagination onPageChange={changePage} page={params.page} totalPages={data.page.totalPages} />
       </div>
@@ -167,6 +165,10 @@ export function MovieListPage() {
         </p>
       ) : null}
       <MovieFilters filters={params} key={filtersFormKey} onFiltersChange={changeFilters} />
+      {/* A persistent status region outside the busy list announces the wait without moving focus. */}
+      <p className="text-metadata text-text-muted" role="status">
+        {isPlaceholderData ? 'Loading the next page…' : ''}
+      </p>
       {content}
     </section>
   );

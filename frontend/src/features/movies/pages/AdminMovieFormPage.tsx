@@ -179,7 +179,7 @@ function MovieForm({ initialValues, movieId }: { initialValues: MovieFormValues;
             </ul>
           </div>
         ) : null}
-        <fieldset className="grid gap-6 disabled:opacity-60" disabled={pending}>
+        <fieldset className="grid gap-6" disabled={pending}>
           <legend className="mb-4 text-xl font-semibold">Basics</legend>
           {field('title', 'Title')}
           {field('slug', 'Slug')}
@@ -200,7 +200,7 @@ function MovieForm({ initialValues, movieId }: { initialValues: MovieFormValues;
           <p className="-mt-4 text-sm text-slate-400" id="movie-description-count">{[...trimCatalogText(values.description)].length} / 5000 characters</p>
           {field('releaseYear', 'Release year (optional)')}
         </fieldset>
-        <fieldset className="grid gap-6 disabled:opacity-60" disabled={pending}>
+        <fieldset className="grid gap-6" disabled={pending}>
           <legend className="mb-4 text-xl font-semibold">Classification</legend>
           {field('maturityRating', 'Maturity rating', <Select
             aria-describedby={errors.maturityRating ? 'movie-maturityRating-error' : undefined}
@@ -216,11 +216,11 @@ function MovieForm({ initialValues, movieId }: { initialValues: MovieFormValues;
           </Select>)}
           <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('genres'); }}><GenreEditor disabled={pending} errors={errors} onChange={(genres) => update({ genres })} onDraftChange={setGenreDraft} onForbidden={() => setForbidden(true)} value={values.genres} /></div>
         </fieldset>
-        <fieldset className="grid gap-6 disabled:opacity-60" disabled={pending}>
+        <fieldset className="grid gap-6" disabled={pending}>
           <legend className="mb-4 text-xl font-semibold">Credits</legend>
           <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('people'); }}><CreditsEditor disabled={pending} errors={errors} onChange={(people) => update({ people })} onForbidden={() => setForbidden(true)} value={values.people} /></div>
         </fieldset>
-        <fieldset className="grid gap-4 disabled:opacity-60" disabled={pending}>
+        <fieldset className="grid gap-4" disabled={pending}>
           <legend className="mb-4 text-xl font-semibold">Publishing</legend>
           {initialStatus === 'ARCHIVED' ? <p>This movie is archived. Choose Draft or Published to restore it.</p> : null}
           {field('status', 'Status', <Select

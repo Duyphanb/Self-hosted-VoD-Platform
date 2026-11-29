@@ -167,6 +167,33 @@ test('the open account menu passes the accessibility scan', async ({ page }) => 
   await scan(page);
 });
 
+test('archive confirmation scans clean while pending and after a recoverable error', async ({ page }) => {
+  await signIn(page);
+  let release = () => {};
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route(`**/api/v1/admin/titles/${titleId}`, async route => {
+    if (route.request().method() !== 'DELETE') {
+      await route.fallback();
+      return;
+    }
+    await gate;
+    await route.fulfill({ status: 500, json: {
+      status: 500, code: 'INTERNAL_ERROR', message: 'Fixture failure', timestamp: '2026-01-01T00:00:00Z'
+    } });
+  });
+  await page.goto('/admin/titles');
+  await page.getByRole('button', { name: `Archive ${title.title}`, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: /Archive/ });
+  await dialog.getByRole('button', { name: 'Archive', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Archiving…' })).toBeVisible();
+  await scan(page);
+  release();
+  await expect(dialog.getByText('Movie could not be archived')).toBeVisible();
+  await scan(page);
+});
+
 test('the shell refocuses the page when the loading heading is replaced', async ({ page }) => {
   await signIn(page);
   let release = () => {};

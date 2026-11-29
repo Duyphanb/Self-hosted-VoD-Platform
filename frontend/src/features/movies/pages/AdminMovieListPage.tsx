@@ -83,8 +83,6 @@ export function AdminMovieListPage() {
         aria-busy={query.isPlaceholderData}
         className="grid grid-cols-[minmax(0,1fr)] gap-6"
       >
-        {/* Loading keeps full contrast (dimmed rows fell below 4.5:1); the busy state is said in words. */}
-        {query.isPlaceholderData ? <p className="text-metadata text-text-muted">Loading the next page…</p> : null}
         {/* A wide table scrolls in its own region instead of the page (UI-BRIEF section 7). */}
         <div className="overflow-x-auto">
           <table className="block w-full border-separate border-spacing-0 text-left text-sm md:table">
@@ -175,6 +173,10 @@ export function AdminMovieListPage() {
         </div>
         <label className="text-sm text-slate-300">Sort by{' '}<select className="rounded-md border border-slate-600 bg-slate-900 p-2 text-white" onChange={(event) => setSearchParams(adminMovieListSearchParams({ ...params, sort: event.target.value === 'title' ? 'title' : 'latest', page: 1 }), { replace: true })} value={params.sort}><option value="latest">Latest</option><option value="title">Title</option></select></label>
       </div>
+      {/* A persistent status region outside the busy list announces the wait without moving focus. */}
+      <p className="text-metadata text-text-muted" role="status">
+        {query.isPlaceholderData ? 'Loading the next page…' : ''}
+      </p>
       {content}
       {selected ? <ArchiveMovieDialog key={selected.movie.id} movie={selected.movie} onArchived={(message) => { setStatusText(''); setNotice({ text: message, entryKey: location.key }); setSelected(null); }} onClose={() => setSelected(null)} onForbidden={() => { setSelected(null); setForbidden(true); }} returnFocusTo={selected.trigger} /> : null}
     </section>
