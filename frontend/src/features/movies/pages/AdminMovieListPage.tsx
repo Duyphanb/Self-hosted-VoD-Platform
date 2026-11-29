@@ -12,7 +12,7 @@ import { MovieStatusBadge, VideoStatusBadge } from '../components/MovieStatusBad
 import { type MovieStatus, type MovieSummary } from '../moviesApi';
 
 type Notice = { text: string; entryKey: string | null } | null;
-const rowLink = 'inline-flex min-h-6 min-w-6 items-center text-sky-300 underline';
+const rowLink = 'inline-flex min-h-6 min-w-6 items-center font-medium text-sky-300';
 const STATUS_FILTERS: ReadonlyArray<{ label: string; value: MovieStatus | null }> = [
   { label: 'All', value: null }, { label: 'Draft', value: 'DRAFT' },
   { label: 'Published', value: 'PUBLISHED' }, { label: 'Archived', value: 'ARCHIVED' }
@@ -90,7 +90,7 @@ export function AdminMovieListPage() {
               <tr className="grid gap-3 rounded-lg border border-slate-700 bg-slate-900 p-4 md:table-row" key={movie.id}>
                 <td className="min-w-0 break-words md:p-3">
                   <Link
-                    className="inline-flex min-h-6 min-w-6 items-center font-semibold text-sky-300 underline"
+                    className="inline-flex min-h-6 min-w-6 items-center font-semibold text-sky-300"
                     state={{ returnTo }}
                     to={`/admin/titles/${movie.id}/edit`}
                   >
@@ -128,7 +128,7 @@ export function AdminMovieListPage() {
                     {movie.status !== 'ARCHIVED' ? (
                       <button
                         aria-label={`Archive ${movie.title}`}
-                        className="inline-flex min-h-6 min-w-6 items-center text-rose-300 underline disabled:text-disabled-text"
+                        className="inline-flex min-h-6 min-w-6 items-center font-medium text-rose-300 disabled:text-disabled-text"
                         disabled={query.isPlaceholderData}
                         onClick={(event) => {
                           const trigger = event.currentTarget;

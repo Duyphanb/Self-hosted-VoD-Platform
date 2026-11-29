@@ -197,12 +197,17 @@ test('shell reflows, keeps focus and selected indicators, and captures desktop f
     content: '* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; }'
   });
   await assertReflow(page);
-  await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' });
   const selected = page.getByRole('link', { name: 'Content', exact: true });
+  // Owner decision 2026-11-29: no underlines; the current link carries a 2 px accent ring instead.
+  await expect(selected).toHaveCSS('text-decoration-line', 'none');
+  await expect(selected).toHaveCSS('box-shadow', /0px 0px 0px 2px inset/);
+  await expect(page.getByRole('link', { name: 'Movies', exact: true })).toHaveCSS('box-shadow', 'none');
+  await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' });
   await page.keyboard.press('Tab');
   await selected.focus();
   await expect(selected).toHaveCSS('outline-style', 'solid');
-  await expect(selected).toHaveCSS('text-decoration-line', 'underline');
+  await expect(selected).toHaveCSS('border-top-style', 'solid');
+  await expect(selected).toHaveCSS('border-top-width', '2px');
   expect(await page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running')))
     .toHaveLength(0);
 });

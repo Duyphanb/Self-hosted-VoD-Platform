@@ -174,7 +174,7 @@ function MovieForm({ initialValues, movieId }: { initialValues: MovieFormValues;
           <div className="rounded-lg border border-rose-500 bg-rose-950/40 p-4" ref={summaryRef} role="alert" tabIndex={-1}>
             <h2 className="font-semibold">The movie could not be saved</h2>
             <ul className="mt-2 list-inside list-disc">
-              {Object.entries(errors).map(([name, message]) => <li key={name}><a className="underline" href={`#${fieldId(name)}`} onClick={(event) => { event.preventDefault(); document.getElementById(fieldId(name))?.focus(); }}>{message}</a></li>)}
+              {Object.entries(errors).map(([name, message]) => <li key={name}><a className="font-semibold" href={`#${fieldId(name)}`} onClick={(event) => { event.preventDefault(); document.getElementById(fieldId(name))?.focus(); }}>{message}</a></li>)}
               {generalErrors.map((message, index) => <li key={index}>{message}</li>)}
             </ul>
           </div>

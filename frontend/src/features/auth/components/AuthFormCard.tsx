@@ -27,7 +27,7 @@ export function AuthFormCard({
       <div className="mt-6">{children}</div>
       <p className="mt-6 text-center text-sm text-text-muted">
         {alternateText}{' '}
-        <Link className="inline-flex min-h-6 items-center font-medium text-accent underline" to={alternateTo}>
+        <Link className="inline-flex min-h-6 items-center font-semibold text-accent hover:text-accent-hover" to={alternateTo}>
           {alternateLinkText}
         </Link>
       </p>
