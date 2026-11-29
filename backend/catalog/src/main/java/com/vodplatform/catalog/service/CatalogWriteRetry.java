@@ -8,6 +8,7 @@ import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,9 +38,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * too, its failure propagates unchanged after a single warning, which names the SQLSTATE but no
  * request data.
  *
- * <p>The retry needs a transaction that it starts itself. A caller that already runs in a
- * transaction gets a single attempt that joins it: the database aborts the caller's whole
- * transaction, which a retry here could not restart.
+ * <p>The first statement of each attempt takes the PostgreSQL catalog-write lock through the
+ * search port. This orders indexed source writes with one another and with startup reconciliation.
+ * A caller already in a transaction gets a single attempt that joins it. Such a caller must
+ * enter the write wrapper before reading or locking catalog rows.
  */
 @Component
 class CatalogWriteRetry {
@@ -58,9 +60,11 @@ class CatalogWriteRetry {
     private static final Logger log = LoggerFactory.getLogger(CatalogWriteRetry.class);
 
     private final TransactionTemplate transactionTemplate;
+    private final TitleSearchIndex searchIndex;
 
-    CatalogWriteRetry(PlatformTransactionManager transactionManager) {
+    CatalogWriteRetry(PlatformTransactionManager transactionManager, TitleSearchIndex searchIndex) {
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.searchIndex = searchIndex;
     }
 
     /**
@@ -71,12 +75,17 @@ class CatalogWriteRetry {
      */
     <T> T execute(Supplier<T> write) {
         Objects.requireNonNull(write, "write");
+        return execute(index -> write.get());
+    }
+
+    <T> T execute(Function<TitleSearchIndex, T> write) {
+        Objects.requireNonNull(write, "write");
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            return transactionTemplate.execute(status -> write.get());
+            return attempt(write);
         }
         for (int attempt = 1; ; attempt++) {
             try {
-                return transactionTemplate.execute(status -> write.get());
+                return attempt(write);
             } catch (RuntimeException failure) {
                 String sqlState = retryableSqlState(failure);
                 if (sqlState == null) {
@@ -96,6 +105,13 @@ class CatalogWriteRetry {
                 }
             }
         }
+    }
+
+    private <T> T attempt(Function<TitleSearchIndex, T> write) {
+        return transactionTemplate.execute(status -> {
+            searchIndex.lockCatalogWrites();
+            return write.apply(searchIndex);
+        });
     }
 
     /**

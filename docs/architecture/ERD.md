@@ -175,14 +175,12 @@ Indexes:
 | `status` | varchar(20) | not null, check | `DRAFT`, `PUBLISHED`, `ARCHIVED` |
 | `content_type` | varchar(20) | not null, check | `MOVIE`, `TV_SEASON`, `OVA`, `ONA`, `SPECIAL`; V8 backfilled `MOVIE`, no default. Until S3 the API creates only `MOVIE` |
 | `part_label` | varchar(100) | null | Optional label for a franchise strip, such as "Season 2" |
-| `search_vector` | tsvector | null | PostgreSQL FTS vector |
 | `created_at` | timestamptz | not null | Creation timestamp |
 | `updated_at` | timestamptz | not null | Last update timestamp |
 
 Indexes:
 
 - unique `ux_titles_slug` on `slug`
-- GIN `ix_titles_search_vector` on `search_vector`
 - `ix_titles_status` on `status`
 - `ix_titles_release_year` on `release_year`
 
@@ -380,17 +378,7 @@ Constraints and indexes:
 
 ## Search Design
 
-MVP uses PostgreSQL full-text search. The `titles.search_vector` column includes normalized text from:
-
-- movie title
-- description
-- genre names
-- actor names
-- director names
-
-The `search_vector` is rebuilt by application code on any metadata change that affects searchable fields. Database triggers are deferred to avoid hidden logic during the first implementation pass. Renaming a genre or person rebuilds the vectors of the movies that reference it. Movies created before the rebuild logic exists keep `search_vector` null and must be backfilled when it is introduced.
-
-Planned ([ADR-015](adr/ADR-015.md), #128): this design is replaced before any code writes it. SR-1 drops `search_vector` and its index and adds search-owned name and document tables, rebuilt in each catalog write transaction and backfilled by a startup reconciler; see [Planned (ADR-015): search and aliases](#planned-adr-015-search-and-aliases).
+Search follows [ADR-015](adr/ADR-015.md). Flyway V9 (SR-1) dropped `titles.search_vector`, which no code ever wrote, and its GIN index; catalog tables carry no search column. Search owns `title_search_names` and `title_search_documents`, which application code rebuilds from the catalog sources in each catalog write transaction under the catalog-write lock, and which a startup reconciler repairs before the backend serves requests. There are no database triggers. See [search and aliases](#planned-adr-015-search-and-aliases).
 
 ## Deletion Rules
 
@@ -460,7 +448,7 @@ foreign keys keep `ON DELETE CASCADE`.
 
 ## Planned (ADR-015): search and aliases
 
-Planned schema of [ADR-015](adr/ADR-015.md) (#128). Nothing in this section exists yet. It builds on the renamed tables of the ADR-013 section above; each migration comes after ADR-013 S1, never edits a committed migration and regenerates the schema snapshot in its pull request.
+Search schema follows [ADR-015](adr/ADR-015.md). Flyway V9 adds the SR-1 tables after the ADR-013 title and episode cutover.
 
 **SR-1, aliases and search tables.**
 
@@ -490,12 +478,12 @@ Planned schema of [ADR-015](adr/ADR-015.md) (#128). Nothing in this section exis
   | `compact_key` | text collate `"C"` | not null | Folded key without spaces |
   | `index_version` | int | not null | Version of the normalizer and builder that wrote the row |
 
-  B-tree indexes on `exact_key`, `folded_key`, `compact_key` and `title_id`.
+  B-tree indexes on `exact_key`, `folded_key`, `compact_key`, `title_id` and `alias_id`. The alias index also supports cascading deletes.
 - New `title_search_documents` (search, derived): `title_id` uuid PK (FK -> `titles.id` on delete cascade), `document` tsvector not null, `index_version` int not null, `rebuilt_at` timestamptz not null; GIN index on `document`. Built with `pg_catalog.simple` from folded text: display title, part label (from ADR-013 S2) and aliases (weight A), genres and credited people (B), release year (C), the admin's own description (D); only the admin's own values and AniList-origin aliases are included (ADR-015 D11); provider descriptions never are.
 - `titles.search_vector` and its GIN index are dropped.
 - Every title has its rows whatever its status; visibility applies at query time. No extension is required.
 
-**S3, franchise names.** `title_search_names` gains `franchise_id uuid` (FK -> `franchises.id` on delete cascade) and the source `FRANCHISE_NAME`; `title_id` becomes nullable, with a check that exactly one of `title_id` and `franchise_id` is set. One row per franchise, joined to its titles at query time while the franchise is `PUBLISHED`.
+**S3, franchise names (planned).** `title_search_names` gains `franchise_id uuid` (FK -> `franchises.id` on delete cascade) and the source `FRANCHISE_NAME`; `title_id` becomes nullable, with a check that exactly one of `title_id` and `franchise_id` is set. One row per franchise, joined to its titles at query time while the franchise is `PUBLISHED`.
 
 **ME-1 (ADR-014, planned).** `title_aliases` gains the provenance columns that ADR-014 defines.
 

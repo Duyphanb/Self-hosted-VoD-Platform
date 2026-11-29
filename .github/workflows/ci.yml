@@ -370,7 +370,7 @@ jobs:
       - name: Verify populated title rename, rollback and runtime grants
         run: sh deploy/tests/title-rename-migration-smoke.sh
 
-      - name: Verify populated episode cutover, rollback and runtime grants
+      - name: Verify populated episode and search upgrades as the restricted owner
         run: python3 deploy/tests/episode-cutover-migration-smoke.py
 
       - name: Set up Java

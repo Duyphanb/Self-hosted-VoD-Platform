@@ -94,6 +94,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @EnabledIf("postgresConfigured")
 class CreationOrderPostgresTest {
 
+    private final TitleSearchIndex searchIndex = mock(TitleSearchIndex.class);
+
     static final String URL_PROPERTY = "catalog.test.postgres.url";
     static final String URL_VARIABLE = "CATALOG_TEST_POSTGRES_URL";
 
@@ -239,9 +241,9 @@ class CreationOrderPostgresTest {
         CountingTransactionManager firstTransactions = new CountingTransactionManager(transactionManager);
         CountingTransactionManager secondTransactions = new CountingTransactionManager(transactionManager);
         MovieService first = movieService(genreRepository, holdingPeople(rendezvous.party()),
-                new CatalogWriteRetry(firstTransactions));
+                new CatalogWriteRetry(firstTransactions, searchIndex));
         MovieService second = movieService(genreRepository, holdingPeople(rendezvous.party()),
-                new CatalogWriteRetry(secondTransactions));
+                new CatalogWriteRetry(secondTransactions, searchIndex));
 
         Future<MovieDetail> crossedFirst = submit(() -> first.create(new MovieRequestBuilder()
                 .slug("phim-a-" + token)
@@ -281,8 +283,9 @@ class CreationOrderPostgresTest {
         CountingTransactionManager movieTransactions = new CountingTransactionManager(transactionManager);
         CountingTransactionManager renameTransactions = new CountingTransactionManager(transactionManager);
         MovieService movies = movieService(genreRepository, holdingPeople(handoff::holdUntilBlocked),
-                new CatalogWriteRetry(movieTransactions));
-        PersonService people = new PersonService(personRepository, new CatalogWriteRetry(renameTransactions));
+                new CatalogWriteRetry(movieTransactions, searchIndex));
+        PersonService people = new PersonService(personRepository,
+                new CatalogWriteRetry(renameTransactions, searchIndex));
 
         Future<MovieDetail> movie = submit(() -> movies.create(new MovieRequestBuilder()
                 .slug("phim-a-" + token)
@@ -324,8 +327,8 @@ class CreationOrderPostgresTest {
         CountingTransactionManager movieTransactions = new CountingTransactionManager(transactionManager);
         CountingTransactionManager renameTransactions = new CountingTransactionManager(transactionManager);
         MovieService movies = movieService(holdingGenres(handoff::holdUntilBlocked), personRepository,
-                new CatalogWriteRetry(movieTransactions));
-        GenreService genres = new GenreService(genreRepository, new CatalogWriteRetry(renameTransactions));
+                new CatalogWriteRetry(movieTransactions, searchIndex));
+        GenreService genres = new GenreService(genreRepository, new CatalogWriteRetry(renameTransactions, searchIndex));
 
         Future<MovieDetail> movie = submit(() -> movies.create(new MovieRequestBuilder()
                 .slug("phim-a-" + token)
@@ -366,7 +369,8 @@ class CreationOrderPostgresTest {
         String newName = oldName.toUpperCase(Locale.ROOT);
         PersonService other = new PersonService(personRepository, writeRetry());
         CountingTransactionManager renameTransactions = new CountingTransactionManager(transactionManager);
-        PersonService people = new PersonService(personRepository, new CatalogWriteRetry(renameTransactions));
+        PersonService people = new PersonService(personRepository,
+                new CatalogWriteRetry(renameTransactions, searchIndex));
         AtomicReference<PersonResponse> reclaimed = new AtomicReference<>();
         CountDownLatch release = new CountDownLatch(1);
 
@@ -405,7 +409,7 @@ class CreationOrderPostgresTest {
         inTransaction(() -> genreRepository.insertIfAbsent(genreId, oldName, oldSlug));
         GenreService other = new GenreService(genreRepository, writeRetry());
         CountingTransactionManager renameTransactions = new CountingTransactionManager(transactionManager);
-        GenreService genres = new GenreService(genreRepository, new CatalogWriteRetry(renameTransactions));
+        GenreService genres = new GenreService(genreRepository, new CatalogWriteRetry(renameTransactions, searchIndex));
         CountDownLatch release = new CountDownLatch(1);
 
         Future<?> holder = holdUncommitted(
@@ -427,7 +431,7 @@ class CreationOrderPostgresTest {
     // ---- helpers ----
 
     private CatalogWriteRetry writeRetry() {
-        return new CatalogWriteRetry(transactionManager);
+        return new CatalogWriteRetry(transactionManager, searchIndex);
     }
 
     private MovieService movieService(GenreRepository genres, PersonRepository people, CatalogWriteRetry writeRetry) {

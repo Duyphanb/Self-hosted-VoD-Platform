@@ -83,6 +83,9 @@ import org.springframework.test.context.ContextConfiguration;
 })
 class MovieServiceTest {
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private TitleSearchIndex searchIndex;
+
     private static final Instant T0 = Instant.parse("2026-10-01T08:00:00Z");
 
     @Autowired
