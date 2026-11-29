@@ -78,7 +78,11 @@ describe('AppLayout auth navigation', () => {
 
     const pendingControl = await screen.findByRole('button', { name: 'Signing out…' });
     expect(pendingControl).toBe(trigger);
-    expect(pendingControl).toBeDisabled();
+    // aria-disabled keeps focus on the control while signing out; a click opens nothing.
+    expect(pendingControl).toHaveAttribute('aria-disabled', 'true');
+    expect(pendingControl).toHaveFocus();
+    fireEvent.click(pendingControl);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(window.localStorage.getItem('vod.auth.session.v1')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();

@@ -54,6 +54,13 @@ export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
     }
   };
 
+  // A chosen item returns focus to the trigger first: on the current page it stays there, and on a new page the shell
+  // then moves it to the page (the trigger is outside the main region).
+  const closeToTrigger = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+
   const item = 'yuume-nav-link block w-full rounded-control px-3 py-2 text-left hover:bg-surface';
   return (
     <div className="relative" ref={root}>
@@ -61,15 +68,18 @@ export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
         aria-controls={open ? id : undefined}
         aria-expanded={open}
         aria-haspopup="menu"
+        // aria-disabled, not disabled: disabling the focused trigger would drop focus to the body while signing out.
+        aria-disabled={pending || undefined}
         aria-live="polite"
-        className="min-h-9 rounded-control border border-control-boundary px-3 disabled:text-disabled-text"
-        disabled={pending}
+        className="min-h-9 rounded-control border border-control-boundary px-3 aria-disabled:text-disabled-text"
         ref={trigger}
         onClick={() => {
+          if (pending) return;
           firstFocus.current = 'first';
           setOpen(!open);
         }}
         onKeyDown={event => {
+          if (pending) return;
           if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
           event.preventDefault();
           firstFocus.current = event.key === 'ArrowUp' ? 'last' : 'first';
@@ -91,11 +101,11 @@ export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
           ref={menu}
           role="menu"
         >
-          <NavLink className={item} onClick={() => setOpen(false)} role="menuitem" tabIndex={-1} to="/account">
+          <NavLink className={item} onClick={closeToTrigger} role="menuitem" tabIndex={-1} to="/account">
             Account
           </NavLink>
           {isAdmin && (
-            <NavLink className={item} onClick={() => setOpen(false)} role="menuitem" tabIndex={-1} to="/admin/titles">
+            <NavLink className={item} onClick={closeToTrigger} role="menuitem" tabIndex={-1} to="/admin/titles">
               Admin
             </NavLink>
           )}

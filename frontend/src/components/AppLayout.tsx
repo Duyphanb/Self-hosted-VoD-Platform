@@ -49,9 +49,7 @@ export function AppLayout() {
           pending={isLoggingOut}
           signOut={() => void signOut()}
         />
-        <main id="main-content" ref={main} tabIndex={-1}>
-          <Shell><Outlet /></Shell>
-        </main>
+        <Shell mainRef={main}><Outlet /></Shell>
       </div>
     </FormExitGuardContext.Provider>
   );

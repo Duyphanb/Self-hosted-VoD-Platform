@@ -116,8 +116,13 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: 'Account' })).toBeFocused();
   await scan(page);
+  // Diagnostics for a Chromium-on-Linux CI failure that no local run reproduces.
+  const afterScan = await page.evaluate(() => {
+    const active = document.activeElement?.outerHTML.slice(0, 100);
+    return `focus after scan: ${active}; menu open: ${Boolean(document.querySelector('[role="menu"]'))}`;
+  });
   await page.keyboard.press('End');
-  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: 'Sign out' }), afterScan).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
   await page.keyboard.press('Enter');
@@ -155,6 +160,57 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
   expect(logoutRequests).toBe(0);
+});
+
+test('the shell refocuses the page when the loading heading is replaced', async ({ page }) => {
+  await signIn(page);
+  let release = () => {};
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route(`**/api/v1/titles/${titleId}`, async route => {
+    await gate;
+    await route.fulfill({ json: detail });
+  });
+  await page.getByRole('link', { name: 'Movies', exact: true }).click();
+  await page.getByRole('link', { name: title.title }).first().click();
+  await expect(page.getByRole('heading', { name: 'Movie details', level: 1 })).toBeFocused();
+  release();
+  await expect(page.getByRole('heading', { name: title.title, level: 1 })).toBeFocused();
+});
+
+test('the admin rail stays outside the main region and hands focus to the destination', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/admin/titles/new');
+  await expect(page.locator('main nav')).toHaveCount(0);
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Content', exact: true })).not.toBeFocused();
+  await page.getByRole('link', { name: 'Content', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveTitle('Manage movies · Yuumé');
+  await expect(page.getByRole('heading', { name: 'Movies', level: 1 })).toBeFocused();
+});
+
+test('the account menu leaves focus on its trigger or on the page when the menu goes away', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/api/v1/auth/logout', route => route.fulfill({ status: 204 }));
+  const trigger = page.getByRole('button', { name: 'Account menu' });
+  await page.goto('/account');
+  await trigger.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Account' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(trigger).toBeFocused();
+  await page.goto('/no-such-page');
+  await trigger.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
 });
 
 test('viewer routes and admin form and upload shells render through fixture APIs', async ({ page }) => {

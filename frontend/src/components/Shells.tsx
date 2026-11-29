@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PropsWithChildren } from 'react';
+import { useEffect, useRef, type PropsWithChildren, type RefObject } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { AccountMenu } from './AccountMenu';
 
@@ -61,15 +61,28 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sig
   );
 }
 
-export function ViewerShell({ children }: PropsWithChildren) {
-  return <div className="shell-frame min-w-0 py-8 lg:py-12">{children}</div>;
+interface ShellProps extends PropsWithChildren {
+  mainRef: RefObject<HTMLElement>;
 }
 
-export function GuestShell({ children }: PropsWithChildren) {
-  return <div className="shell-frame min-w-0 py-8 lg:py-12">{children}</div>;
+/** The skip link's target; it holds only page content, so shell navigation stays outside it. */
+function MainRegion({ mainRef, className, children }: ShellProps & { className: string }) {
+  return (
+    <main className={className} id="main-content" ref={mainRef} tabIndex={-1}>
+      {children}
+    </main>
+  );
 }
 
-export function AdminShell({ children }: PropsWithChildren) {
+export function ViewerShell({ mainRef, children }: ShellProps) {
+  return <MainRegion className="shell-frame min-w-0 py-8 lg:py-12" mainRef={mainRef}>{children}</MainRegion>;
+}
+
+export function GuestShell({ mainRef, children }: ShellProps) {
+  return <MainRegion className="shell-frame min-w-0 py-8 lg:py-12" mainRef={mainRef}>{children}</MainRegion>;
+}
+
+export function AdminShell({ mainRef, children }: ShellProps) {
   return (
     <div className="shell-frame grid min-w-0 gap-6 py-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-0">
       <nav
@@ -83,7 +96,7 @@ export function AdminShell({ children }: PropsWithChildren) {
           Content
         </NavLink>
       </nav>
-      <div className="min-w-0">{children}</div>
+      <MainRegion className="min-w-0" mainRef={mainRef}>{children}</MainRegion>
     </div>
   );
 }
