@@ -376,8 +376,11 @@ class NegativeProbeTests(unittest.TestCase):
         unreachable, _ = self.probe_with("\nprobe-exit:2\n")
         self.assertFalse(unreachable)
 
-    def test_an_exec_that_never_ran_the_probe_fails_instead_of_counting_as_unreachable(self):
-        for stdout, returncode in (("", 1), ("", 126), ("\nprobe-exit:127\n", 0), ("\nprobe-exit:126\n", 0)):
+    def test_a_probe_that_did_not_complete_fails_instead_of_counting_as_unreachable(self):
+        never_started = [("", 1), ("", 126)]
+        could_not_run = [("\nprobe-exit:126\n", 0), ("\nprobe-exit:127\n", 0)]
+        ended_by_signal = [("\nprobe-exit:137\n", 0), ("\nprobe-exit:143\n", 0)]
+        for stdout, returncode in never_started + could_not_run + ended_by_signal:
             with self.subTest(stdout=stdout, returncode=returncode):
                 with self.assertRaisesRegex(self.smoke.SmokeError, "Check failed: probe-command-ran"):
                     self.probe_with(stdout, returncode)

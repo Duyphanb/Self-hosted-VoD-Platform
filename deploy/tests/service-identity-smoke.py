@@ -120,7 +120,7 @@ printf 'redis checks passed\n'
 '''
 
 # Runs a network probe inside a container and prints the probe's own exit status, so the smoke can tell a refused
-# or unresolvable target from an exec that never started (#285).
+# or unresolvable target from a probe that never started or did not complete (#285).
 PROBE_SCRIPT = '"$@"; printf "\\nprobe-exit:%s\\n" "$?"'
 
 
@@ -183,12 +183,13 @@ class Smoke:
         return self.run(self.compose + list(args), **options)
 
     def probe(self, service, command, label):
-        """True when command succeeds inside the service container. A missing exit status, or the shell's 126
-        and 127 for a command that could not run, fails the smoke instead of counting as an unreachable target."""
+        """True when command succeeds inside the service container. A probe that did not complete fails the smoke
+        instead of counting as an unreachable target: no exit status (the exec never started), or a shell status
+        of 126 or more (the command could not run, or a signal ended it)."""
         result = self.compose_run("exec", "-T", service, "sh", "-c", PROBE_SCRIPT, "probe", *command,
                                   check=False, label=label)
         statuses = re.findall(r"^probe-exit:(\d+)$", result.stdout, re.MULTILINE)
-        if not statuses or statuses[-1] in ("126", "127"):
+        if not statuses or int(statuses[-1]) >= 126:
             raise SmokeError("Check failed: probe-command-ran")
         return statuses[-1] == "0"
 

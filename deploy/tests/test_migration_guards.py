@@ -142,16 +142,22 @@ class SchemaSnapshotTests(unittest.TestCase):
         listed = subprocess.run(["git", "ls-files", "-z", "--", ".github", "deploy", "backend", "worker"],
                                 cwd=root, capture_output=True, check=True).stdout
         copies = {}
+        # Files that run Flyway must name the image themselves, so none can take it from the environment.
+        flyway_runners = {".github/workflows/ci.yml", "deploy/docker-compose.yml", "deploy/tests/schema-snapshot.py"}
         for entry in filter(None, listed.split(b"\0")):
             relative = os.fsdecode(entry)
             if relative == "deploy/tests/test_migration_guards.py":
                 continue
+            if re.fullmatch(r"deploy/tests/[\w-]*migration-smoke\.(sh|py)", relative):
+                flyway_runners.add(relative)
             text = (root / relative).read_bytes().decode("utf-8", errors="ignore")
             tags = {tag or "(no tag)" for tag in image_reference.findall(text)}
             if tags:
                 copies[relative] = tags
-        self.assertIn(".github/workflows/ci.yml", copies)
-        self.assertIn("deploy/tests/schema-snapshot.py", copies)
+        self.assertGreaterEqual(len(flyway_runners), 7, "The migration smokes are no longer found by their names")
+        for relative in sorted(flyway_runners):
+            with self.subTest(runner=relative):
+                self.assertIn(relative, copies, "This file runs Flyway without naming the pinned image")
         for relative, tags in copies.items():
             with self.subTest(file=relative):
                 self.assertEqual(tags, {version})
