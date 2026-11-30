@@ -4,6 +4,7 @@ import com.vodplatform.catalog.persistence.ContentType;
 import com.vodplatform.catalog.persistence.MaturityRating;
 import com.vodplatform.catalog.persistence.MovieStatus;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Admin movie payload ({@code UpsertMovieRequest} in the API contract) for create and full
@@ -23,11 +24,21 @@ public record UpsertMovieRequest(
         List<MovieCreditInput> people,
         MovieStatus status,
         ContentType contentType,
-        String partLabel
+        String partLabel,
+        UUID franchiseId,
+        Integer franchiseOrder
 ) {
     public UpsertMovieRequest(String title, String slug, String description, Integer releaseYear,
                               MaturityRating maturityRating, List<String> genres, List<MovieCreditInput> people,
+                              MovieStatus status, ContentType contentType, String partLabel) {
+        this(title, slug, description, releaseYear, maturityRating, genres, people, status,
+                contentType, partLabel, null, null);
+    }
+
+    public UpsertMovieRequest(String title, String slug, String description, Integer releaseYear,
+                              MaturityRating maturityRating, List<String> genres, List<MovieCreditInput> people,
                               MovieStatus status) {
-        this(title, slug, description, releaseYear, maturityRating, genres, people, status, ContentType.MOVIE, null);
+        this(title, slug, description, releaseYear, maturityRating, genres, people, status,
+                ContentType.MOVIE, null, null, null);
     }
 }

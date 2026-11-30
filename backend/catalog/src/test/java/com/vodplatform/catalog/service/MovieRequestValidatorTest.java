@@ -75,11 +75,24 @@ class MovieRequestValidatorTest {
     }
 
     @Test
-    void episodeCutoverAcceptsOnlyMovieTitleWrites() {
+    void acceptsDraftSeriesMetadata() {
         var request = new UpsertMovieRequest("A season", "a-season", "Synopsis", null, null,
                 List.of("Drama"), List.of(), MovieStatus.DRAFT, ContentType.TV_SEASON, null);
 
-        assertThat(fieldErrors(request)).containsExactly(tuple("contentType", "must be MOVIE"));
+        assertThat(MovieRequestValidator.validate(request).contentType()).isEqualTo(ContentType.TV_SEASON);
+    }
+
+    @Test
+    void aCreateMayOmitTheContentTypeButAReplacementMustNameIt() {
+        var request = new UpsertMovieRequest("A film", "a-film", "Synopsis", null, null,
+                List.of("Drama"), List.of(), MovieStatus.DRAFT, null, null);
+
+        assertThat(MovieRequestValidator.validate(request).contentType()).isEqualTo(ContentType.MOVIE);
+        CatalogValidationException exception = catchThrowableOfType(
+                CatalogValidationException.class, () -> MovieRequestValidator.validateReplacement(request));
+        assertThat(exception).as("validation failure").isNotNull();
+        assertThat(exception.getFieldErrors()).extracting("field", "message")
+                .containsExactly(tuple("contentType", "must not be null"));
     }
 
     @Test

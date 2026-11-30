@@ -60,6 +60,41 @@ public class Episode {
         this.updatedAt = createdAt;
     }
 
+    public Episode(Movie title, int ordinal, String label, String name, String synopsis, MovieStatus status,
+                   Instant now) {
+        this.id = UUID.randomUUID();
+        this.title = title;
+        this.ordinal = ordinal;
+        this.createdAt = now;
+        update(label, name, synopsis, status, now);
+    }
+
+    public void update(String label, String name, String synopsis, MovieStatus status, Instant now) {
+        this.displayLabel = label;
+        this.name = name;
+        this.synopsis = synopsis;
+        this.status = status;
+        this.updatedAt = now;
+    }
+
+    public void archive(Instant now) {
+        if (status != MovieStatus.ARCHIVED) {
+            status = MovieStatus.ARCHIVED;
+            updatedAt = now;
+        }
+    }
+
+    public void reorder(int ordinal, Instant now) {
+        if (this.ordinal != ordinal) {
+            this.ordinal = ordinal;
+            this.updatedAt = now;
+        }
+    }
+
+    public String getStoredDisplayLabel() {
+        return displayLabel;
+    }
+
     public UUID getId() { return id; }
     public Movie getTitle() { return title; }
     public int getOrdinal() { return ordinal; }

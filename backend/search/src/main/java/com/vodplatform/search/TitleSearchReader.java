@@ -15,8 +15,11 @@ public class TitleSearchReader {
     static final float TYPO_THRESHOLD = 0.42f;
     private static final String ELIGIBLE = """
             WITH eligible AS NOT MATERIALIZED (
-                SELECT titles.id, titles.title
+                SELECT titles.id, titles.title, franchises.id AS franchise_id,
+                       coalesce(franchises.name, titles.title) AS group_name,
+                       CASE WHEN franchises.id IS NOT NULL THEN titles.franchise_order END AS franchise_order
                 FROM titles
+                LEFT JOIN franchises ON franchises.id = titles.franchise_id AND franchises.status IN (:statuses)
                 WHERE titles.status IN (:statuses)
                   AND (CAST(:year AS integer) IS NULL OR titles.release_year = :year)
                   AND (CAST(:type AS varchar) IS NULL OR titles.content_type = :type)
@@ -30,15 +33,18 @@ public class TitleSearchReader {
     private static final String BEST_NAME = """
             best AS (
                 SELECT DISTINCT ON (title_id) title_id, tier, score,
-                       CASE WHEN source = 'ALIAS' THEN name END AS matched_name
+                       CASE WHEN source IN ('ALIAS', 'FRANCHISE_NAME') THEN name END AS matched_name
                 FROM candidates
                 ORDER BY title_id, tier, score DESC, (source = 'DISPLAY_TITLE') DESC, exact_key, alias_id
             ),
             """;
-    private static final String SCORE_ORDER = "tier, score DESC, title COLLATE \"vi-x-icu\", title_id";
+    private static final String SCORE_ORDER = """
+            tier, score DESC, group_name COLLATE "vi-x-icu", franchise_order NULLS FIRST,
+            title COLLATE "vi-x-icu", title_id
+            """;
     private static final String PAGE = """
             page AS (
-                SELECT title_id, tier, score, matched_name, title
+                SELECT title_id, tier, score, matched_name, title, group_name, franchise_order
                 FROM matches
                 ORDER BY %s
                 LIMIT :size OFFSET :offset
@@ -73,6 +79,16 @@ public class TitleSearchReader {
                 FROM title_search_names names JOIN eligible ON eligible.id = names.title_id
                 WHERE :substring AND names.folded_key LIKE :infix ESCAPE '!'
                 UNION ALL
+                SELECT eligible.id, names.source, NULL, names.exact_key, names.name, 7,
+                       CASE WHEN names.exact_key = :exact OR names.folded_key = :folded OR names.compact_key = :compact
+                            THEN 1.0::double precision
+                            ELSE char_length(:compact)::double precision / nullif(char_length(names.compact_key), 0)
+                       END
+                FROM title_search_names names JOIN eligible ON eligible.franchise_id = names.franchise_id
+                WHERE names.exact_key = :exact OR names.folded_key = :folded OR names.compact_key = :compact
+                   OR names.folded_key LIKE :foldedPrefix ESCAPE '!' OR names.compact_key LIKE :compactPrefix ESCAPE '!'
+                   OR (:substring AND names.folded_key LIKE :infix ESCAPE '!')
+                UNION ALL
                 SELECT documents.title_id, NULL, NULL, NULL, NULL, 8,
                        ts_rank(documents.document, plainto_tsquery('pg_catalog.simple', :folded), 0)
                 FROM title_search_documents documents JOIN eligible ON eligible.id = documents.title_id
@@ -80,7 +96,8 @@ public class TitleSearchReader {
             ),
             """ + BEST_NAME + """
             matches AS (
-                SELECT best.title_id, best.tier, best.score, best.matched_name, eligible.title
+                SELECT best.title_id, best.tier, best.score, best.matched_name, eligible.title,
+                       eligible.group_name, eligible.franchise_order
                 FROM best JOIN eligible ON eligible.id = best.title_id
             ),
             """ + PAGE;
@@ -94,7 +111,8 @@ public class TitleSearchReader {
             ),
             """ + BEST_NAME + """
             matches AS (
-                SELECT best.title_id, best.tier, best.score, best.matched_name, eligible.title
+                SELECT best.title_id, best.tier, best.score, best.matched_name, eligible.title,
+                       eligible.group_name, eligible.franchise_order
                 FROM best JOIN eligible ON eligible.id = best.title_id
                 ORDER BY %s
                 LIMIT 20

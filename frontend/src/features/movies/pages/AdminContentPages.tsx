@@ -1,0 +1,347 @@
+import { useRef, useState, type FormEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useParams } from 'react-router-dom';
+import { Button, LinkButton } from '../../../components/Button';
+import { Dialog } from '../../../components/Dialog';
+import { Field, Select, StatusBadge, TextArea, TextInput } from '../../../components/Primitives';
+import { ErrorState, LoadingState } from '../../../components/StateViews';
+import { ApiRequestError } from '../../../lib/api/client';
+import { isCanonicalUuid } from '../../../lib/uuid';
+import { slugify } from '../../../lib/slug';
+import { NotFoundPage } from '../../../pages/NotFoundPage';
+import { useApiClient } from '../../auth/AuthContext';
+import {
+  episodeKey, episodePath, episodesPath, franchiseKey, franchisesPath, getFranchise, listFranchises, loadAll,
+  movedOrder, writeCatalog, type AdminEpisode, type EpisodeInput, type FranchiseInput
+} from '../catalogAdminApi';
+import { catalogAdminCopy as copy, catalogStatusLabels as statuses } from '../catalogAdminCopy';
+import { useAdminMovieDetail } from '../adminMovieQueries';
+import { movieKeys, type MovieStatus } from '../moviesApi';
+
+function useCatalogMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (action: () => Promise<unknown>) => action(),
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: franchiseKey }),
+      queryClient.invalidateQueries({ queryKey: episodeKey }),
+      queryClient.invalidateQueries({ queryKey: movieKeys.all })
+    ]),
+    onError: error => {
+      const code = error instanceof ApiRequestError ? error.apiError?.code : undefined;
+      if (code === 'FRANCHISE_ORDER_CONFLICT' || code === 'EPISODE_ORDER_CONFLICT') {
+        void queryClient.invalidateQueries({ queryKey: franchiseKey });
+        void queryClient.invalidateQueries({ queryKey: episodeKey });
+      }
+    }
+  });
+}
+
+export function AdminFranchisesPage() {
+  const apiClient = useApiClient();
+  const [creating, setCreating] = useState(false);
+  const query = useQuery({
+    queryKey: franchiseKey,
+    queryFn: ({ signal }) => listFranchises(apiClient, signal)
+  });
+  const mutation = useCatalogMutation();
+  const create = async (form: FormData) => {
+    try {
+      await mutation.mutateAsync(() => writeCatalog(apiClient, 'POST', franchisesPath, franchiseInput(form)));
+      setCreating(false);
+    } catch {
+      // The form stays mounted so the administrator can correct the draft.
+    }
+  };
+  return <section className="grid gap-4">
+    <h1 className="text-3xl font-semibold">{copy.franchises}</h1>
+    {!creating && <div><Button onClick={() => setCreating(true)}>{copy.newFranchise}</Button></div>}
+    {creating && <FranchiseEditor pending={mutation.isPending} save={create}
+      cancel={() => { mutation.reset(); setCreating(false); }} />}
+    {mutation.isError && <ErrorState error={mutation.error} title={copy.saveError} />}
+    {query.isPending && <LoadingState label={copy.loading} />}
+    {query.isError && <ErrorState error={query.error} title={copy.loadError} onRetry={() => void query.refetch()} />}
+    {query.data && (query.data.items.length === 0 ? <p>{copy.empty}</p> :
+      <ul className="divide-y divide-line">
+        {query.data.items.map(item => <li key={item.id} className="flex items-center justify-between gap-3 py-3">
+          <LinkButton variant="secondary" to={`${franchisesPath}/${item.id}`}>{item.name}</LinkButton>
+          <StatusBadge>{statuses[item.status]}</StatusBadge>
+        </li>)}
+      </ul>)}
+  </section>;
+}
+
+export function AdminFranchisePage() {
+  const id = useParams().franchiseId ?? '';
+  if (!isCanonicalUuid(id)) return <NotFoundPage />;
+  return <FranchiseDetails key={id} id={id} />;
+}
+
+function FranchiseDetails({ id }: { id: string }) {
+  const apiClient = useApiClient();
+  const [editing, setEditing] = useState(false);
+  const path = `${franchisesPath}/${id}`;
+  const query = useQuery({
+    queryKey: [...franchiseKey, id],
+    queryFn: ({ signal }) => getFranchise(apiClient, id, signal)
+  });
+  const mutation = useCatalogMutation();
+  if (query.isPending) return <LoadingState label={copy.loading} />;
+  if (!query.data) {
+    return <ErrorState error={query.error} title={copy.loadError} onRetry={() => void query.refetch()} />;
+  }
+  const { franchise, items } = query.data;
+  const save = async (form: FormData) => {
+    try {
+      await mutation.mutateAsync(() => writeCatalog(apiClient, 'PUT', path, franchiseInput(form)));
+      setEditing(false);
+    } catch {
+      // Preserve the form values on failure.
+    }
+  };
+  return <section className="grid gap-4">
+    <div><LinkButton variant="secondary" to={franchisesPath}>{copy.franchises}</LinkButton></div>
+    <h1 className="text-3xl font-semibold">{franchise.name}</h1>
+    {editing ? <FranchiseEditor current={franchise} pending={mutation.isPending} save={save}
+      cancel={() => { mutation.reset(); setEditing(false); }} /> : <div className="flex flex-wrap items-center gap-3">
+      <StatusBadge>{statuses[franchise.status]}</StatusBadge>
+      <Button variant="secondary" disabled={mutation.isPending} onClick={() => setEditing(true)}>{copy.edit}</Button>
+      {franchise.status !== 'ARCHIVED' && <ArchiveButton text={copy.archiveFranchise} disabled={mutation.isPending}
+        archive={() => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE', path))} />}
+    </div>}
+    {franchise.description && !editing && <p className="whitespace-pre-line">{franchise.description}</p>}
+    {mutation.isError && <ErrorState error={mutation.error} title={copy.saveError} />}
+    <h2 className="text-xl font-semibold">{copy.parts}</h2>
+    {items.length === 0 && <p>{copy.empty}</p>}
+    <ul className="divide-y divide-line">
+      {items.map((item, index) => <li key={item.id} className="flex flex-wrap items-center gap-3 py-3">
+        <LinkButton variant="secondary" to={`/admin/titles/${item.id}/edit`}>{item.title}</LinkButton>
+        <StatusBadge>{statuses[item.status]}</StatusBadge>
+        <OrderButtons index={index} count={items.length} label={item.title} pending={mutation.isPending || editing}
+          move={offset => mutation.mutate(() => moveInCurrentOrder(
+            async () => (await getFranchise(apiClient, id)).items.map(part => part.id), item.id, offset,
+            ids => writeCatalog(apiClient, 'PUT', `${path}/titles/order`, { ids })))} />
+      </li>)}
+    </ul>
+  </section>;
+}
+
+function FranchiseEditor({ current, pending, save, cancel }: {
+  current?: FranchiseInput;
+  pending: boolean;
+  save: (form: FormData) => Promise<void>;
+  cancel: () => void;
+}) {
+  const [name, setName] = useState(current?.name ?? '');
+  const [slug, setSlug] = useState<string | null>(current?.slug ?? null);
+  return <form onSubmit={event => submitForm(event, save)}>
+    <fieldset className="grid gap-4 rounded-panel border border-line p-4" disabled={pending}>
+      <legend>{current ? copy.editFranchise : copy.newFranchise}</legend>
+      <Field id="franchise-name" label={copy.name}>{props => <TextInput {...props} name="name" required
+        maxLength={255} value={name} onChange={event => setName(event.target.value)} />}</Field>
+      <Field id="franchise-slug" label={copy.slug}>{props => <TextInput {...props} name="slug" required
+        maxLength={255} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={slug ?? slugify(name)}
+        onChange={event => setSlug(event.target.value)} />}</Field>
+      <Field id="franchise-description" label={copy.description}>{props => <TextArea {...props} name="description"
+        maxLength={5000} defaultValue={current?.description ?? ''} />}</Field>
+      <StatusField value={current?.status ?? 'DRAFT'} />
+      <FormActions pending={pending} cancel={cancel} />
+    </fieldset>
+  </form>;
+}
+
+export function AdminEpisodesPage() {
+  const titleId = useParams().movieId ?? '';
+  if (!isCanonicalUuid(titleId)) return <NotFoundPage />;
+  return <Episodes key={titleId} titleId={titleId} />;
+}
+
+function Episodes({ titleId }: { titleId: string }) {
+  const apiClient = useApiClient();
+  const [editing, setEditing] = useState<string | null>(null);
+  const title = useAdminMovieDetail(titleId);
+  const path = episodesPath(titleId);
+  const query = useQuery({
+    queryKey: [...episodeKey, titleId],
+    queryFn: ({ signal }) => loadAll<AdminEpisode>(apiClient, episodesPath(titleId), signal)
+  });
+  const mutation = useCatalogMutation();
+  const save = async (form: FormData) => {
+    try {
+      await mutation.mutateAsync(() => editing && editing !== 'new'
+        ? writeCatalog(apiClient, 'PUT', episodePath(editing), episodeInput(form))
+        : writeCatalog(apiClient, 'POST', path, episodeInput(form)));
+      setEditing(null);
+    } catch {
+      // Preserve the form values on failure.
+    }
+  };
+  if (title.isPending || query.isPending) return <LoadingState label={copy.loading} />;
+  if (title.isError || query.isError) {
+    return <ErrorState error={title.error ?? query.error} title={copy.loadError}
+      onRetry={() => { void title.refetch(); void query.refetch(); }} />;
+  }
+  const film = title.data.contentType === 'MOVIE';
+  const items = query.data.items;
+  const cancel = () => { mutation.reset(); setEditing(null); };
+  return <section className="grid gap-4">
+    <div><LinkButton variant="secondary" to={`/admin/titles/${titleId}/edit`}>{title.data.title}</LinkButton></div>
+    <h1 className="text-3xl font-semibold">{copy.episodes}</h1>
+    {!film && !editing && <div><Button onClick={() => setEditing('new')}>{copy.newEpisode}</Button></div>}
+    {editing === 'new' && <EpisodeEditor film={false} pending={mutation.isPending} save={save} cancel={cancel} />}
+    {mutation.isError && <ErrorState error={mutation.error} title={copy.saveError} />}
+    {items.length === 0 && <p>{copy.empty}</p>}
+    <ol className="divide-y divide-line">
+      {items.map((item, index) => {
+        const label = item.name ?? item.displayLabel ?? String(item.ordinal);
+        return <li className="grid gap-3 py-3" key={item.id}>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-semibold">{label}</span>
+            <StatusBadge>{statuses[item.status]}</StatusBadge>
+            <StatusBadge>{item.videoStatus ?? copy.noVideo}</StatusBadge>
+          </div>
+          {editing === item.id ?
+            <EpisodeEditor film={film} current={item} pending={mutation.isPending} save={save} cancel={cancel} /> :
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="secondary" disabled={!!editing || mutation.isPending}
+                onClick={() => setEditing(item.id)}>{copy.edit}</Button>
+              <LinkButton variant="secondary" to={`/admin/titles/${titleId}/episodes/${item.id}/video`}>
+                {copy.upload}
+              </LinkButton>
+              {!film && item.status !== 'ARCHIVED' && <ArchiveButton text={copy.archiveEpisode}
+                disabled={!!editing || mutation.isPending}
+                archive={() => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE', episodePath(item.id)))} />}
+              {!film && <OrderButtons index={index} count={items.length} label={label}
+                pending={!!editing || mutation.isPending}
+                move={offset => mutation.mutate(() => moveInCurrentOrder(
+                  async () => (await loadAll<AdminEpisode>(apiClient, path)).items.map(episode => episode.id),
+                  item.id, offset, ids => writeCatalog(apiClient, 'PUT', `${path}/order`, { ids })))} />}
+            </div>}
+        </li>;
+      })}
+    </ol>
+  </section>;
+}
+
+function EpisodeEditor({ current, film, pending, save, cancel }: {
+  current?: AdminEpisode;
+  film: boolean;
+  pending: boolean;
+  save: (form: FormData) => Promise<void>;
+  cancel: () => void;
+}) {
+  return <form onSubmit={event => submitForm(event, save)}>
+    <fieldset className="grid gap-4 rounded-panel border border-line p-4" disabled={pending}>
+      <legend>{current ? copy.editEpisode : copy.newEpisode}</legend>
+      <Field id="episode-label" label={copy.episodeLabel}>{props => <TextInput {...props} name="displayLabel"
+        maxLength={50} defaultValue={current?.displayLabel ?? ''} />}</Field>
+      <Field id="episode-name" label={copy.name}>{props => <TextInput {...props} name="name"
+        maxLength={255} defaultValue={current?.name ?? ''} />}</Field>
+      <Field id="episode-synopsis" label={copy.synopsis}>{props => <TextArea {...props} name="synopsis"
+        maxLength={5000} defaultValue={current?.synopsis ?? ''} />}</Field>
+      {film
+        ? <input name="status" type="hidden" value="PUBLISHED" />
+        : <StatusField value={current?.status ?? 'DRAFT'} />}
+      <FormActions pending={pending} cancel={cancel} />
+    </fieldset>
+  </form>;
+}
+
+function StatusField({ value }: { value: MovieStatus }) {
+  return <Field id="catalog-status" label={copy.status}>{props => <Select {...props} defaultValue={value} name="status">
+    {Object.entries(statuses).map(([status, title]) => <option key={status} value={status}>{title}</option>)}
+  </Select>}</Field>;
+}
+
+function FormActions({ pending, cancel }: { pending: boolean; cancel: () => void }) {
+  return <div className="flex flex-wrap gap-2">
+    <Button loading={pending} type="submit">{copy.save}</Button>
+    <Button variant="secondary" onClick={cancel}>{copy.cancel}</Button>
+  </div>;
+}
+
+function ArchiveButton({ text, disabled, archive }: {
+  text: string;
+  disabled: boolean;
+  archive: () => Promise<unknown>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+  const close = () => { if (!pending) setOpen(false); };
+  const confirm = async () => {
+    setError(null);
+    setPending(true);
+    try {
+      await archive();
+      setOpen(false);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setPending(false);
+    }
+  };
+  return <>
+    <Button ref={trigger} variant="danger" disabled={disabled} onClick={() => {
+      setError(null);
+      setOpen(true);
+    }}>{copy.archive}</Button>
+    {open && <Dialog labelledBy="catalog-archive-title" describedBy="catalog-archive-description" dialogRef={dialog}
+      initialFocusRef={cancel} onEscape={close} returnFocus={() => trigger.current?.focus()}>
+      <h2 id="catalog-archive-title" className="text-xl font-semibold">{copy.archive}</h2>
+      <p id="catalog-archive-description" className="my-4">{text}</p>
+      {error !== null && <ErrorState error={error} title={copy.saveError} />}
+      <div className="flex gap-2">
+        <Button ref={cancel} variant="secondary" disabled={pending} onClick={close}>{copy.cancel}</Button>
+        <Button variant="danger" loading={pending} onClick={() => void confirm()}>{copy.archive}</Button>
+      </div>
+    </Dialog>}
+  </>;
+}
+
+function OrderButtons({ index, count, label, pending, move }: {
+  index: number;
+  count: number;
+  label: string;
+  pending: boolean;
+  move: (offset: number) => void;
+}) {
+  return <div className="flex flex-wrap gap-2">
+    <Button variant="secondary" aria-label={`${copy.up} · ${label}`} disabled={pending || index === 0}
+      onClick={() => move(-1)}>{copy.up}</Button>
+    <Button variant="secondary" aria-label={`${copy.down} · ${label}`} disabled={pending || index === count - 1}
+      onClick={() => move(1)}>{copy.down}</Button>
+  </div>;
+}
+
+/**
+ * Moves one item within the order the server holds now, read just before the write, and writes the result only when
+ * the item can still move. A stale page therefore never restores an order another admin has replaced since.
+ */
+async function moveInCurrentOrder(currentIds: () => Promise<string[]>, id: string, offset: number,
+                                  write: (ids: string[]) => Promise<unknown>) {
+  const ids = movedOrder(await currentIds(), id, offset);
+  if (ids) await write(ids);
+}
+
+function submitForm(event: FormEvent<HTMLFormElement>, save: (form: FormData) => Promise<void>) {
+  event.preventDefault();
+  void save(new FormData(event.currentTarget));
+}
+
+function franchiseInput(form: FormData): FranchiseInput {
+  return { name: String(form.get('name')).trim(), slug: String(form.get('slug')),
+    description: optionalText(form, 'description'), status: form.get('status') as MovieStatus };
+}
+
+function episodeInput(form: FormData): EpisodeInput {
+  return { displayLabel: optionalText(form, 'displayLabel'), name: optionalText(form, 'name'),
+    synopsis: optionalText(form, 'synopsis'), status: form.get('status') as MovieStatus };
+}
+
+function optionalText(form: FormData, key: string) {
+  return String(form.get(key) ?? '').trim() || null;
+}

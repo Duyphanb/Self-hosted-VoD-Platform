@@ -24,8 +24,15 @@ public record MovieSummary(
         MovieStatus status,
         ContentType contentType,
         String partLabel,
-        Availability availability
+        Availability availability,
+        FranchiseReference franchise
 ) {
+
+    public MovieSummary(UUID id, String title, String slug, String description, Integer releaseYear,
+                        List<String> genres, MovieStatus status, ContentType contentType, String partLabel,
+                        Availability availability) {
+        this(id, title, slug, description, releaseYear, genres, status, contentType, partLabel, availability, null);
+    }
 
     public MovieSummary {
         genres = List.copyOf(genres);

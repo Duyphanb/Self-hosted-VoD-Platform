@@ -123,7 +123,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
             {
               "title": "Mắt Biếc", "slug": "mat-biec", "description": "A story of first love.",
               "releaseYear": 2019, "maturityRating": "T13", "genres": ["Tình Cảm"],
-              "people": [{"name": "Trúc Anh", "role": "ACTOR"}], "status": "PUBLISHED"
+              "people": [{"name": "Trúc Anh", "role": "ACTOR"}], "status": "PUBLISHED", "contentType": "MOVIE"
             }
             """;
 
@@ -331,13 +331,14 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                 .add(credit(DIRECTOR, "DIRECTOR"))
                 .add(credit("Trúc Anh", "ACTOR"))));
 
-        // Omitted optional fields become null; genres and credits are replaced in the new order.
+        // Omitted optional fields become null; genres and credits are replaced in the new order. The content type
+        // is required on PUT (ADR-013 D13, S3).
         String updated = perform(json(put(MOVIES + "/" + movieId), """
                 {
                   "title": "Mắt Biếc (Bản Đặc Biệt)", "slug": "mat-biec-ban-dac-biet", "description": "Updated.",
                   "genres": ["Hành Động"],
                   "people": [{"name": "Trúc Anh", "role": "DIRECTOR"}, {"personId": "%s", "role": "ACTOR"}],
-                  "status": "DRAFT"
+                  "status": "DRAFT", "contentType": "MOVIE"
                 }
                 """.formatted(DIRECTOR)), admin)
                 .andExpect(status().isOk())

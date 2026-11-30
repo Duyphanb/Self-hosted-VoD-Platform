@@ -1,5 +1,6 @@
 package com.vodplatform.catalog.service;
 
+import com.vodplatform.catalog.persistence.ContentType;
 import com.vodplatform.catalog.persistence.CreditRole;
 import com.vodplatform.catalog.persistence.MaturityRating;
 import com.vodplatform.catalog.persistence.MovieStatus;
@@ -19,7 +20,10 @@ record ValidatedMovie(
         MovieStatus status,
         List<GenreInput> genres,
         List<CreditInput> people,
-        String partLabel
+        String partLabel,
+        ContentType contentType,
+        UUID franchiseId,
+        Integer franchiseOrder
 ) {
 
     ValidatedMovie {

@@ -1,5 +1,6 @@
 package com.vodplatform.catalog.service;
 
+import com.vodplatform.catalog.dto.FranchiseReference;
 import com.vodplatform.catalog.dto.MovieDetail;
 import com.vodplatform.catalog.dto.MovieSummary;
 import com.vodplatform.catalog.dto.UpsertMovieRequest;
@@ -10,6 +11,7 @@ import com.vodplatform.catalog.persistence.CatalogConstraints;
 import com.vodplatform.catalog.persistence.ContentType;
 import com.vodplatform.catalog.persistence.CreditAssignment;
 import com.vodplatform.catalog.persistence.CreditRole;
+import com.vodplatform.catalog.persistence.Franchise;
 import com.vodplatform.catalog.persistence.Genre;
 import com.vodplatform.catalog.persistence.Movie;
 import com.vodplatform.catalog.persistence.MovieGenreAssignment;
@@ -17,6 +19,7 @@ import com.vodplatform.catalog.persistence.MovieRepository;
 import com.vodplatform.catalog.persistence.MovieSort;
 import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.service.MovieAssignmentResolver.ResolvedCredit;
+import com.vodplatform.shared.error.ApiException;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
@@ -25,10 +28,12 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,9 +69,6 @@ import org.springframework.transaction.annotation.Transactional;
  * references), and the retry turns the deadlocks that remain into a wait. Archive is not retried:
  * it locks the movie row and then only updates that row, so it never waits while holding a lock
  * another transaction needs, and cannot be part of a deadlock.
- *
- * <p>{@code search_vector} is not mapped and therefore never written here; search (Issue 7.2)
- * owns it.
  */
 @Service
 public class MovieService {
@@ -118,6 +120,8 @@ public class MovieService {
      * One create attempt, inside the transaction {@link CatalogWriteRetry} started.
      */
     private MovieDetail createMovie(ValidatedMovie input, TitleSearchIndex index) {
+        requirePublishable(input);
+        Map<UUID, Franchise> locked = lockMembership(null, input.franchiseId());
         if (movieRepository.existsBySlug(input.slug())) {
             throw new MovieSlugConflictException();
         }
@@ -133,14 +137,17 @@ public class MovieService {
                 input.releaseYear(),
                 input.maturityRating(),
                 input.status(),
-                clock.instant()
+                clock.instant(),
+                input.contentType()
         );
         candidate.setPartLabel(input.partLabel());
-        Movie movie = writeOrSlugConflict(() -> movieRepository.saveAndFlush(candidate));
+        candidate.setFranchise(input.franchiseId(), input.franchiseOrder());
+        Movie movie = flushTitle(() -> movieRepository.saveAndFlush(candidate));
         assignGenresAndCredits(movie, input, credits);
         index.titleChanged(movie.getId());
-        // A movie inserted in this transaction cannot have a video asset yet.
-        return MovieMapper.toDetail(movie, null);
+        var availability = movie.getContentType() == ContentType.MOVIE
+                ? VideoStatusLookup.Availability.singleEpisode(null) : VideoStatusLookup.Availability.EMPTY;
+        return MovieMapper.toDetail(movie, null, availability, reference(movie, locked));
     }
 
     /**
@@ -154,7 +161,7 @@ public class MovieService {
      */
     public MovieDetail update(UUID movieId, UpsertMovieRequest request) {
         Objects.requireNonNull(movieId, "movieId");
-        ValidatedMovie input = MovieRequestValidator.validate(request);
+        ValidatedMovie input = MovieRequestValidator.validateReplacement(request);
         return writeRetry.execute(index -> updateMovie(movieId, input, index));
     }
 
@@ -162,7 +169,15 @@ public class MovieService {
      * One update attempt, inside the transaction {@link CatalogWriteRetry} started.
      */
     private MovieDetail updateMovie(UUID movieId, ValidatedMovie input, TitleSearchIndex index) {
+        UUID previousFranchise = movieRepository.findFranchiseId(movieId).orElse(null);
+        lockMembership(previousFranchise, input.franchiseId());
         Movie movie = movieRepository.findForUpdateById(movieId).orElseThrow(MovieNotFoundException::new);
+        requirePublishable(input);
+        if (movie.getContentType() != input.contentType() && input.contentType() == ContentType.MOVIE
+                && !movie.hasFilmEpisode()) {
+            throw new ApiException(HttpStatus.CONFLICT, "TITLE_CONTENT_TYPE_CONFLICT",
+                    "A movie must have exactly one published episode at ordinal 1.");
+        }
         if (movieRepository.existsBySlugAndIdNot(input.slug(), movieId)) {
             throw new MovieSlugConflictException();
         }
@@ -181,10 +196,12 @@ public class MovieService {
                 clock.instant()
         );
         movie.setPartLabel(input.partLabel());
+        movie.changeContentType(input.contentType());
+        movie.setFranchise(input.franchiseId(), input.franchiseOrder());
         // Write the movie row before any new genre or person is inserted (see the class comment);
         // genres and people are resolved only after this flush, so their queries find nothing left
         // to auto-flush.
-        writeOrSlugConflict(() -> {
+        flushTitle(() -> {
             movieRepository.flush();
             return movie;
         });
@@ -236,12 +253,15 @@ public class MovieService {
     }
 
     private MovieDetail detail(Movie movie, MovieVisibility visibility) {
+        var franchise = reference(movie, franchises(List.of(movie), visibility));
         if (movie.getContentType() == ContentType.MOVIE) {
-            return MovieMapper.toDetail(movie, videoStatusLookup.videoStatus(movie.getId()));
+            String videoStatus = videoStatusLookup.videoStatus(movie.getId());
+            return MovieMapper.toDetail(movie, videoStatus,
+                    VideoStatusLookup.Availability.singleEpisode(videoStatus), franchise);
         }
         var availability = videoStatusLookup.titleAvailability(List.of(movie.getId()), visibility.statuses());
         return MovieMapper.toDetail(movie, null,
-                availability.getOrDefault(movie.getId(), VideoStatusLookup.Availability.EMPTY));
+                availability.getOrDefault(movie.getId(), VideoStatusLookup.Availability.EMPTY), franchise);
     }
 
     /** Checks catalog visibility without mapping detail or looking up video status. */
@@ -320,7 +340,7 @@ public class MovieService {
      * then maps each movie, so the number of statements does not grow with the page size. Every
      * list of {@link MovieSummary} goes through it. An empty page reads nothing more.
      */
-    private Page<MovieSummary> toSummaries(Page<Movie> movies, MovieVisibility visibility) {
+    Page<MovieSummary> toSummaries(Page<Movie> movies, MovieVisibility visibility) {
         List<UUID> movieIds = movies.map(Movie::getId).getContent();
         Map<UUID, List<Genre>> genresByMovie = movies.isEmpty()
                 ? Map.of()
@@ -331,9 +351,11 @@ public class MovieService {
                         ));
         var availability = movies.isEmpty() ? Map.<UUID, VideoStatusLookup.Availability>of()
                 : videoStatusLookup.titleAvailability(movieIds, visibility.statuses());
+        var franchises = franchises(movies.getContent(), visibility);
         return movies.map(movie -> MovieMapper.toSummary(
                 movie, genresByMovie.getOrDefault(movie.getId(), List.of()),
-                availability.getOrDefault(movie.getId(), VideoStatusLookup.Availability.EMPTY)));
+                availability.getOrDefault(movie.getId(), VideoStatusLookup.Availability.EMPTY),
+                reference(movie, franchises)));
     }
 
     /**
@@ -349,21 +371,54 @@ public class MovieService {
         movie.archive(clock.instant());
     }
 
+    private Map<UUID, Franchise> lockMembership(UUID previous, UUID requested) {
+        return Stream.of(previous, requested).filter(Objects::nonNull).distinct().sorted()
+                .map(id -> movieRepository.lockFranchise(id).orElseThrow(FranchiseService::notFound))
+                .collect(Collectors.toMap(Franchise::getId, franchise -> franchise));
+    }
+
+    private Map<UUID, Franchise> franchises(List<Movie> movies, MovieVisibility visibility) {
+        List<UUID> ids = movies.stream().map(Movie::getFranchiseId).filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return movieRepository.findVisibleFranchises(ids, visibility.statuses()).stream()
+                .collect(Collectors.toMap(Franchise::getId, franchise -> franchise));
+    }
+
+    private static FranchiseReference reference(Movie movie, Map<UUID, Franchise> franchises) {
+        if (movie.getFranchiseId() == null) {
+            return null;
+        }
+        Franchise franchise = franchises.get(movie.getFranchiseId());
+        return franchise == null ? null
+                : new FranchiseReference(franchise.getId(), franchise.getName(), movie.getFranchiseOrder());
+    }
+
+    private static void requirePublishable(ValidatedMovie input) {
+        if (input.status() == MovieStatus.PUBLISHED && input.contentType() != ContentType.MOVIE) {
+            throw new ApiException(HttpStatus.CONFLICT, "TITLE_PUBLISH_NOT_AVAILABLE",
+                    "Publishing this title type is unavailable until the viewer episode pages ship.");
+        }
+    }
+
     private static Pageable pageRequest(int page, int size, MovieSort sort) {
         Objects.requireNonNull(sort, "sort");
         return CatalogPaging.pageRequest(page, size, sort.sort());
     }
 
     /**
-     * Runs a write that flushes, reporting a {@code ux_titles_slug} violation as 409. Any other
-     * integrity violation is rethrown unchanged.
+     * Flushes the title and translates its known unique constraints into their API conflicts.
      */
-    private static Movie writeOrSlugConflict(Supplier<Movie> write) {
+    private static Movie flushTitle(Supplier<Movie> write) {
         try {
             return write.get();
         } catch (DataIntegrityViolationException exception) {
             if (CatalogConstraints.isViolationOf(exception, CatalogConstraints.TITLES_SLUG)) {
                 throw new MovieSlugConflictException();
+            }
+            if (CatalogConstraints.isViolationOf(exception, CatalogConstraints.TITLES_FRANCHISE_ORDER)) {
+                throw FranchiseService.orderConflict();
             }
             throw exception;
         }

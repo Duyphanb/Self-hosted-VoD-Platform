@@ -13,10 +13,12 @@ const entry = { id: personId, name: 'Đất Rừng', slug: 'dat-rung' };
 const page = { page: 0, size: 20, totalElements: 1, totalPages: 1 };
 const payload: UpsertMovieRequest = {
   title: 'Movie', slug: 'movie', description: 'Description', releaseYear: null, maturityRating: null,
-  genres: ['Drama'], people: [{ personId, role: 'DIRECTOR' }], status: 'DRAFT', partLabel: null
+  genres: ['Drama'], people: [{ personId, role: 'DIRECTOR' }], status: 'DRAFT', partLabel: null,
+  contentType: 'MOVIE', franchiseId: null, franchiseOrder: null
 };
+const { franchiseId: _franchiseId, franchiseOrder: _franchiseOrder, ...detailFields } = payload;
 const movie: MovieDetail = {
-  ...payload,
+  ...detailFields,
   contentType: 'MOVIE',
   episode: null,
   id: movieId,

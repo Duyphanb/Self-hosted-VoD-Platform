@@ -1,5 +1,6 @@
 package com.vodplatform.catalog.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.vodplatform.catalog.persistence.ContentType;
 import com.vodplatform.catalog.persistence.MovieStatus;
 import java.util.List;
@@ -30,7 +31,8 @@ public record MovieSummaryResponse(
         String partLabel,
         int episodeCount,
         int playableEpisodeCount,
-        String availability
+        String availability,
+        @JsonInclude(JsonInclude.Include.NON_NULL) FranchiseReference franchise
 ) {
 
     public MovieSummaryResponse {
@@ -57,7 +59,8 @@ public record MovieSummaryResponse(
                 summary.partLabel(),
                 summary.availability().episodes(),
                 summary.availability().playableEpisodes(),
-                summary.availability().label()
+                summary.availability().label(),
+                summary.franchise()
         );
     }
 }

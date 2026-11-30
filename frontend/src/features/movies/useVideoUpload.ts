@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiRequestError, AuthenticationSupersededError } from '../../lib/api/client';
 import { useApiClient } from '../auth/AuthContext';
+import { episodeKey, getAdminEpisode } from './catalogAdminApi';
 import { getAdminMovie, uploadMovieVideo } from './adminMoviesApi';
 import { movieKeys } from './moviesApi';
 import { checkVideoFile, classifyUploadFailure, uploadPercent, type UploadFailure } from './videoUpload';
@@ -30,7 +31,7 @@ function reducer(state: UploadState, action: Action): UploadState {
 }
 
 /** One explicit click owns one fresh GET and at most one upload; no mutation retries. */
-export function useVideoUpload(movieId: string) {
+export function useVideoUpload(movieId: string, requestedEpisodeId?: string) {
   const [state, dispatch] = useReducer(reducer, {
     phase: 'idle', file: null, validation: null, percent: null, outcome: null, revision: 0
   });
@@ -87,13 +88,18 @@ export function useVideoUpload(movieId: string) {
       let episodeId: string;
       try {
         // Every click checks current admin access before constructing the multipart body.
-        const title = await getAdminMovie(apiClient, movieId, controller.signal);
-        if (!title.episode) {
-          finish({ kind: 'notSent', message: 'This title has no episode. The file was not sent.',
-            requestId: null, serverMessage: null });
+        const checkedEpisode = requestedEpisodeId
+          ? await getAdminEpisode(apiClient, requestedEpisodeId, controller.signal)
+          : (await getAdminMovie(apiClient, movieId, controller.signal)).episode;
+        if (!checkedEpisode || checkedEpisode.titleId !== movieId
+          || (requestedEpisodeId && checkedEpisode.id !== requestedEpisodeId)) {
+          const message = requestedEpisodeId
+            ? 'Không tìm thấy tập trong tựa phim này. Tệp chưa được gửi.'
+            : 'This title has no episode. The file was not sent.';
+          finish({ kind: 'notSent', message, requestId: null, serverMessage: null });
           return;
         }
-        episodeId = title.episode.id;
+        episodeId = checkedEpisode.id;
       } catch (error) {
         if (!mounted.current) return;
         if (error instanceof AuthenticationSupersededError) finish(classifyUploadFailure(error));
@@ -126,6 +132,7 @@ export function useVideoUpload(movieId: string) {
         });
         // An accepted write still invalidates queries if this page was unmounted.
         void queryClient.invalidateQueries({ queryKey: movieKeys.all }).catch(() => undefined);
+        if (requestedEpisodeId) void queryClient.invalidateQueries({ queryKey: episodeKey }).catch(() => undefined);
         if (!mounted.current) return;
         if (fileInputRef.current) fileInputRef.current.value = '';
         finish({ kind: 'accepted', message: result.response

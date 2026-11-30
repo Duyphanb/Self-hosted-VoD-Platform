@@ -1,3 +1,4 @@
+import { catalogAdminCopy } from '../catalogAdminCopy';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { primaryButtonClass, secondaryButtonClass } from '../../../components/buttonStyles';
@@ -122,14 +123,19 @@ export function AdminMovieListPage() {
                       >
                         Edit
                       </Link>
-                      <Link
+                      {movie.contentType === 'MOVIE' ? <Link
                         aria-label={`Upload video for ${movie.title}`}
                         className={rowLink}
                         state={{ returnTo }}
                         to={`/admin/titles/${movie.id}/video`}
                       >
                         Upload video
-                      </Link>
+                      </Link> : <Link
+                        className={rowLink}
+                        to={`/admin/titles/${movie.id}/episodes`}
+                      >
+                        {catalogAdminCopy.episodes}
+                      </Link>}
                       {movie.status !== 'ARCHIVED' ? (
                         <button
                           aria-label={`Archive ${movie.title}`}

@@ -39,6 +39,23 @@ public interface MovieRepository extends JpaRepository<Movie, UUID>, JpaSpecific
      */
     boolean existsBySlug(String slug);
 
+    @Query("select m.franchiseId from Movie m where m.id = :id")
+    Optional<UUID> findFranchiseId(UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select f from Franchise f where f.id = :id")
+    Optional<Franchise> lockFranchise(UUID id);
+
+    @Query("select f from Franchise f where f.id in :ids and f.status in :statuses")
+    List<Franchise> findVisibleFranchises(Collection<UUID> ids, Collection<MovieStatus> statuses);
+
+    @Query("select m from Movie m where m.franchiseId = :id and m.status in :statuses order by m.franchiseOrder")
+    Page<Movie> findFranchiseTitles(UUID id, Collection<MovieStatus> statuses, Pageable pageable);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from Movie m where m.franchiseId = :id order by m.id")
+    List<Movie> lockFranchiseTitles(UUID id);
+
     /**
      * Slug pre-check on update: whether another movie already uses the slug.
      */
