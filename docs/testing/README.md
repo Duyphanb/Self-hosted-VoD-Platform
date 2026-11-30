@@ -142,7 +142,9 @@ runs on one PostgreSQL 16 Testcontainers database that the whole test JVM shares
 - Flyway applies the committed migrations (V1 onward, with naming validation) when each context
   starts, and Hibernate only validates the entity mappings (`ddl-auto=validate`).
   `PostgresMigrationTests` checks both. Flyway is a test-scope dependency only; at runtime the
-  Flyway container still owns the schema.
+  Flyway container still owns the schema. `flyway.version` in `backend/pom.xml` pins the Compose
+  migrator's version instead of Boot's managed one, and `deploy/tests/test_migration_guards.py` keeps
+  the migrator, CI, the migration smokes and these tests on that one version (#285).
 - The container's `@ServiceConnection` details replace `spring.datasource.*` and `spring.flyway.*`,
   so an exported `SPRING_DATASOURCE_URL` cannot point a test at a developer database
   (`PostgresTestDatabaseIsolationTests`). `PostgresTestDatabaseCoverageTests` fails when a

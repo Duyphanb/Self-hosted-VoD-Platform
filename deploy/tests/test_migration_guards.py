@@ -129,6 +129,31 @@ class SchemaSnapshotTests(unittest.TestCase):
         self.assertIn('"--locale-provider=icu --icu-locale=vi"', source)
         self.assertIn('"spring.flyway.validate-migration-naming=true"', source)
 
+    def test_flyway_has_one_version_in_the_migrator_ci_smokes_and_backend_tests(self):
+        # #285: the Compose migrator's image tag is the source; every other copy must equal it.
+        root = SNAPSHOT.ROOT
+        compose = (root / "deploy" / "docker-compose.yml").read_text(encoding="utf-8")
+        migrator = re.findall(r"image: flyway/flyway:([0-9][\w.-]*)", compose)
+        self.assertEqual(len(migrator), 1, "The Compose migrator must pin exactly one Flyway image tag")
+        version = migrator[0]
+        listed = subprocess.run(["git", "ls-files", "-z", "--", ".github", "deploy", "backend", "worker"],
+                                cwd=root, capture_output=True, check=True).stdout
+        copies = {}
+        for entry in filter(None, listed.split(b"\0")):
+            relative = os.fsdecode(entry)
+            text = (root / relative).read_bytes().decode("utf-8", errors="ignore")
+            tags = re.findall(r"flyway/flyway:([0-9][\w.-]*)", text)
+            if tags:
+                copies[relative] = set(tags)
+        self.assertIn(".github/workflows/ci.yml", copies)
+        self.assertIn("deploy/tests/schema-snapshot.py", copies)
+        for relative, tags in copies.items():
+            with self.subTest(file=relative):
+                self.assertEqual(tags, {version})
+        pom = (root / "backend" / "pom.xml").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"<flyway\.version>([^<]+)</flyway\.version>", pom), [version],
+                         "Backend tests must migrate with the migrator's Flyway version")
+
     def test_ci_requires_evidence_for_every_selected_postgresql_suite(self):
         ci = (SNAPSHOT.ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         selected = [suite for match in re.findall(r"-Dtest=([\w,]+)", ci) for suite in match.split(",")]
