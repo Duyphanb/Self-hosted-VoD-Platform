@@ -357,6 +357,31 @@ class NegativeProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(self.smoke.SmokeError, "Timed out: edge probe"):
             self.smoke.any_probe_succeeds(probe, [("reachable",), ("timeout",)])
 
+    def probe_with(self, stdout, returncode=0):
+        smoke = self.smoke.Smoke("vod-auth-audit-unit", {}, "empty.env")
+        calls = []
+
+        def run(arguments, **options):
+            calls.append(arguments)
+            return subprocess.CompletedProcess(arguments, returncode, stdout=stdout, stderr="")
+
+        smoke.run = run
+        return smoke.probe("nginx", ("getent", "hosts", "postgres"), label="edge probe"), calls
+
+    def test_a_probe_reports_its_own_exit_status_from_inside_the_container(self):
+        reachable, calls = self.probe_with("172.18.0.4 postgres\n\nprobe-exit:0\n")
+        self.assertTrue(reachable)
+        expected = ["exec", "-T", "nginx", "sh", "-c", self.smoke.PROBE_SCRIPT, "probe", "getent", "hosts", "postgres"]
+        self.assertEqual(calls[0][-len(expected):], expected)
+        unreachable, _ = self.probe_with("\nprobe-exit:2\n")
+        self.assertFalse(unreachable)
+
+    def test_an_exec_that_never_ran_the_probe_fails_instead_of_counting_as_unreachable(self):
+        for stdout, returncode in (("", 1), ("", 126), ("\nprobe-exit:127\n", 0), ("\nprobe-exit:126\n", 0)):
+            with self.subTest(stdout=stdout, returncode=returncode):
+                with self.assertRaisesRegex(self.smoke.SmokeError, "Check failed: probe-command-ran"):
+                    self.probe_with(stdout, returncode)
+
 
 if __name__ == "__main__":
     unittest.main()

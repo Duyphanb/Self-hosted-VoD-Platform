@@ -119,6 +119,10 @@ case "$(tr '\0' ' ' < /proc/1/cmdline)" in *"$REDIS_PASSWORD"*) failed redis-pas
 printf 'redis checks passed\n'
 '''
 
+# Runs a network probe inside a container and prints the probe's own exit status, so the smoke can tell a refused
+# or unresolvable target from an exec that never started (#285).
+PROBE_SCRIPT = '"$@"; printf "\\nprobe-exit:%s\\n" "$?"'
+
 
 class SmokeError(RuntimeError):
     """A fixed, non-sensitive diagnostic."""
@@ -177,6 +181,16 @@ class Smoke:
 
     def compose_run(self, *args, **options):
         return self.run(self.compose + list(args), **options)
+
+    def probe(self, service, command, label):
+        """True when command succeeds inside the service container. A missing exit status, or the shell's 126
+        and 127 for a command that could not run, fails the smoke instead of counting as an unreachable target."""
+        result = self.compose_run("exec", "-T", service, "sh", "-c", PROBE_SCRIPT, "probe", *command,
+                                  check=False, label=label)
+        statuses = re.findall(r"^probe-exit:(\d+)$", result.stdout, re.MULTILINE)
+        if not statuses or statuses[-1] in ("126", "127"):
+            raise SmokeError("Check failed: probe-command-ran")
+        return statuses[-1] == "0"
 
     def require_fresh(self):
         for resource in (["ps", "-aq"], ["volume", "ls", "-q"], ["network", "ls", "-q"]):
@@ -315,7 +329,7 @@ class Smoke:
         print("PASS the running applications use only their scoped identities; Redis requires its password",
               flush=True)
         def from_edge(*command):
-            return self.compose_run("exec", "-T", "nginx", *command, check=False, label="edge probe").returncode == 0
+            return self.probe("nginx", command, label="edge probe")
 
         # Each negative probe has a positive control, so a missing tool cannot pass vacuously.
         if not (from_edge("wget", "-q", "-T", "3", "-O", "/dev/null", "http://backend:8080/api/v1/health")
@@ -335,8 +349,7 @@ class Smoke:
         print("PASS Nginx reaches the backend but no internal service by name or address", flush=True)
 
         def from_frontend(*command):
-            return self.compose_run("exec", "-T", "frontend", *command, check=False,
-                                    label="frontend probe").returncode == 0
+            return self.probe("frontend", command, label="frontend probe")
 
         if not (from_frontend("wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1/")
                 and from_frontend("getent", "hosts", "frontend")

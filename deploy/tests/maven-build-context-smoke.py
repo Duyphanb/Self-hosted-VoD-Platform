@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""#133: check that Docker's filtered backend and worker contexts hold only committed sources.
+"""#133: check that Docker's filtered backend and worker contexts leave out host build output.
 
 Each module's tracked files are copied to a temporary context with host build output, IDE files and logs
 added. Docker exports what its .dockerignore lets through, and the check requires the fixtures to be absent

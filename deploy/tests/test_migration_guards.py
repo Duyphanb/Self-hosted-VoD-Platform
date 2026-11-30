@@ -136,15 +136,20 @@ class SchemaSnapshotTests(unittest.TestCase):
         migrator = re.findall(r"image: flyway/flyway:([0-9][\w.-]*)", compose)
         self.assertEqual(len(migrator), 1, "The Compose migrator must pin exactly one Flyway image tag")
         version = migrator[0]
+        # Every reference to the image counts, also an unpinned, `latest` or interpolated one. This file names
+        # the image in its own patterns, so it is left out.
+        image_reference = re.compile(r"flyway/flyway(?::([^\s\"'`)@,;]*))?")
         listed = subprocess.run(["git", "ls-files", "-z", "--", ".github", "deploy", "backend", "worker"],
                                 cwd=root, capture_output=True, check=True).stdout
         copies = {}
         for entry in filter(None, listed.split(b"\0")):
             relative = os.fsdecode(entry)
+            if relative == "deploy/tests/test_migration_guards.py":
+                continue
             text = (root / relative).read_bytes().decode("utf-8", errors="ignore")
-            tags = re.findall(r"flyway/flyway:([0-9][\w.-]*)", text)
+            tags = {tag or "(no tag)" for tag in image_reference.findall(text)}
             if tags:
-                copies[relative] = set(tags)
+                copies[relative] = tags
         self.assertIn(".github/workflows/ci.yml", copies)
         self.assertIn("deploy/tests/schema-snapshot.py", copies)
         for relative, tags in copies.items():

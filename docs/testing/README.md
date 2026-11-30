@@ -172,8 +172,9 @@ Without those variables both suites are skipped.
 
 ## Image builds and Maven downloads (#133)
 
-The backend and worker images compile only committed sources: each `.dockerignore` keeps host
-`target/` output, IDE files and logs out of the context, and
+The backend and worker images compile from sources, never from host build output: each `.dockerignore`
+keeps host `target/` output, IDE files and logs out of the context (other untracked files in `backend/`
+or `worker/` still enter a local build), and
 `python deploy/tests/maven-build-context-smoke.py` (Docker required) checks that in the
 `Skeleton build checks` job. Each Dockerfile resolves dependencies from the POMs in its own layer, so
 a source-only change reuses that layer and downloads nothing; a BuildKit cache mount shortens a local
