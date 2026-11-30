@@ -18,6 +18,7 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
     @EntityGraph(attributePaths = "roles")
     Optional<UserEntity> findById(UUID id);
 
+    /** Used by persistence and API tests to inspect the stored account with its roles by case-insensitive email. */
     @EntityGraph(attributePaths = "roles")
     @Query("select u from UserEntity u where lower(u.email) = lower(:email)")
     Optional<UserEntity> findByEmail(@Param("email") String email);

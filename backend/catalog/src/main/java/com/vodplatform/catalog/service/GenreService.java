@@ -1,5 +1,7 @@
 package com.vodplatform.catalog.service;
 
+import static com.vodplatform.shared.persistence.ConstraintViolations.isViolationOf;
+
 import com.vodplatform.catalog.dto.GenreResponse;
 import com.vodplatform.catalog.dto.UpsertGenreRequest;
 import com.vodplatform.catalog.exception.CatalogValidationException;
@@ -99,8 +101,8 @@ public class GenreService {
         try {
             genreRepository.flush();
         } catch (DataIntegrityViolationException exception) {
-            if (CatalogConstraints.isViolationOf(exception, CatalogConstraints.GENRES_NAME)
-                    || CatalogConstraints.isViolationOf(exception, CatalogConstraints.GENRES_SLUG)) {
+            if (isViolationOf(exception, CatalogConstraints.GENRES_NAME)
+                    || isViolationOf(exception, CatalogConstraints.GENRES_SLUG)) {
                 throw new GenreConflictException();
             }
             throw exception;

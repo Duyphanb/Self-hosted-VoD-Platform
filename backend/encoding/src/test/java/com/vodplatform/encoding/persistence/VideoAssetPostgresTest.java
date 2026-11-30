@@ -1,5 +1,6 @@
 package com.vodplatform.encoding.persistence;
 
+import static com.vodplatform.shared.persistence.ConstraintViolations.isViolationOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
@@ -345,8 +346,8 @@ class VideoAssetPostgresTest {
 
     private static void assertConstraint(Throwable failure, String expected, String other) {
         assertThat(failure).isNotNull();
-        assertThat(EncodingConstraints.isViolationOf(failure, expected)).isTrue();
-        assertThat(EncodingConstraints.isViolationOf(failure, other)).isFalse();
+        assertThat(isViolationOf(failure, expected)).isTrue();
+        assertThat(isViolationOf(failure, other)).isFalse();
         assertThat(sqlState(failure)).isEqualTo("23505");
     }
 

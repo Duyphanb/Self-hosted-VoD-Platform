@@ -3,6 +3,7 @@ package com.vodplatform.encoding.persistence;
 import static com.vodplatform.encoding.persistence.EncodingFixtures.T0;
 import static com.vodplatform.encoding.persistence.EncodingFixtures.asset;
 import static com.vodplatform.encoding.persistence.EncodingFixtures.uuid;
+import static com.vodplatform.shared.persistence.ConstraintViolations.isViolationOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
@@ -121,8 +122,8 @@ class EncodingSchemaMappingTest {
         Throwable failure = catchThrowable(() -> assets.saveAndFlush(asset(uuid(2), uuid(20), VideoAssetStatus.FAILED, T0, "same-key")));
 
         assertThat(failure).isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(EncodingConstraints.isViolationOf(failure, EncodingConstraints.VIDEO_ASSETS_RAW_OBJECT)).isTrue();
-        assertThat(EncodingConstraints.isViolationOf(
+        assertThat(isViolationOf(failure, EncodingConstraints.VIDEO_ASSETS_RAW_OBJECT)).isTrue();
+        assertThat(isViolationOf(
                 failure, EncodingConstraints.VIDEO_ASSETS_EPISODE_IN_FLIGHT)).isFalse();
     }
 
@@ -137,7 +138,7 @@ class EncodingSchemaMappingTest {
         Throwable failure = catchThrowable(() -> jobs.saveAndFlush(duplicate));
 
         assertThat(failure).isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(EncodingConstraints.isViolationOf(failure, EncodingConstraints.ENCODING_JOBS_ASSET_ATTEMPT)).isTrue();
+        assertThat(isViolationOf(failure, EncodingConstraints.ENCODING_JOBS_ASSET_ATTEMPT)).isTrue();
     }
 
     @Test

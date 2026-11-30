@@ -1,5 +1,7 @@
 package com.vodplatform.catalog.service;
 
+import static com.vodplatform.shared.persistence.ConstraintViolations.isViolationOf;
+
 import com.vodplatform.catalog.dto.FranchiseReference;
 import com.vodplatform.catalog.dto.MovieDetail;
 import com.vodplatform.catalog.dto.MovieSummary;
@@ -414,10 +416,10 @@ public class MovieService {
         try {
             return write.get();
         } catch (DataIntegrityViolationException exception) {
-            if (CatalogConstraints.isViolationOf(exception, CatalogConstraints.TITLES_SLUG)) {
+            if (isViolationOf(exception, CatalogConstraints.TITLES_SLUG)) {
                 throw new MovieSlugConflictException();
             }
-            if (CatalogConstraints.isViolationOf(exception, CatalogConstraints.TITLES_FRANCHISE_ORDER)) {
+            if (isViolationOf(exception, CatalogConstraints.TITLES_FRANCHISE_ORDER)) {
                 throw FranchiseService.orderConflict();
             }
             throw exception;

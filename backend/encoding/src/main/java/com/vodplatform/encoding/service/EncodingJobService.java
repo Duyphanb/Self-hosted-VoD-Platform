@@ -1,5 +1,7 @@
 package com.vodplatform.encoding.service;
 
+import static com.vodplatform.shared.persistence.ConstraintViolations.isViolationOf;
+
 import com.vodplatform.catalog.service.EpisodeRowLocks;
 import com.vodplatform.encoding.exception.UploadCommitUnknownException;
 import com.vodplatform.encoding.exception.UploadDatabaseException;
@@ -140,7 +142,7 @@ public class EncodingJobService {
                 }
                 throw new UploadDatabaseException();
             }
-            if (EncodingConstraints.isViolationOf(
+            if (isViolationOf(
                     failure, EncodingConstraints.VIDEO_ASSETS_EPISODE_IN_FLIGHT)) {
                 throw new VideoUploadInProgressException();
             }
