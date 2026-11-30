@@ -251,7 +251,8 @@ class CatalogSchemaMappingTest {
                 where tc.table_schema = 'PUBLIC' and tc.constraint_type = '%s'
                 """.formatted(constraintType));
         Map<String, Set<String>> columnsByTable = new TreeMap<>();
-        rows.forEach(row -> columnsByTable.computeIfAbsent((String) row[0], table -> new TreeSet<>()).add((String) row[1]));
+        rows.forEach(row -> columnsByTable.computeIfAbsent((String) row[0], table -> new TreeSet<>())
+                .add((String) row[1]));
         return columnsByTable;
     }
 

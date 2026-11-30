@@ -46,7 +46,9 @@ class LoginControllerTest {
         validator.afterPropertiesSet();
         ApiErrorFactory apiErrorFactory = new ApiErrorFactory(Clock.systemUTC());
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new LoginController(loginService, new RefreshCookie(new com.vodplatform.auth.config.AuthCookieProperties(true), new com.vodplatform.auth.config.CorsProperties(List.of()), Clock.systemUTC())))
+                .standaloneSetup(new LoginController(loginService, new RefreshCookie(
+                        new com.vodplatform.auth.config.AuthCookieProperties(true),
+                        new com.vodplatform.auth.config.CorsProperties(List.of()), Clock.systemUTC())))
                 .setControllerAdvice(
                         new AuthExceptionHandler(apiErrorFactory),
                         new ApiExceptionHandler(apiErrorFactory)
@@ -63,7 +65,8 @@ class LoginControllerTest {
     @Test
     void returnsAuthResponseForValidCredentials() throws Exception {
         UUID userId = UUID.randomUUID();
-        when(loginService.login(any(LoginRequest.class), org.mockito.ArgumentMatchers.isNull())).thenReturn(new IssuedAuthentication(
+        when(loginService.login(any(LoginRequest.class), org.mockito.ArgumentMatchers.isNull()))
+                .thenReturn(new IssuedAuthentication(
                 new UserProfile(userId, "viewer@example.com", "Viewer", List.of("ROLE_USER")),
                 "signed-access-token",
                 "opaque-refresh-token",
@@ -88,7 +91,8 @@ class LoginControllerTest {
 
     @Test
     void returnsGenericUnauthorizedResponseForInvalidCredentials() throws Exception {
-        when(loginService.login(any(LoginRequest.class), org.mockito.ArgumentMatchers.isNull())).thenThrow(new InvalidCredentialsException());
+        when(loginService.login(any(LoginRequest.class), org.mockito.ArgumentMatchers.isNull()))
+                .thenThrow(new InvalidCredentialsException());
 
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

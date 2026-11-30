@@ -193,7 +193,8 @@ class StorageTransportBehaviorTests {
                     + "<Resource>/vod-raw/retry-upload</Resource><RequestId>fake</RequestId></Error>", "application/xml");
         }
 
-        private static void reply(HttpExchange exchange, int status, String body, String contentType) throws IOException {
+        private static void reply(HttpExchange exchange, int status, String body, String contentType)
+                throws IOException {
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", contentType);
             exchange.sendResponseHeaders(status, bytes.length);
@@ -209,7 +210,12 @@ class StorageTransportBehaviorTests {
     private static final class ZeroStream extends InputStream {
         private long remaining;
         ZeroStream(long size) { remaining = size; }
-        @Override public int read() { if (remaining == 0) return -1; remaining--; return 0; }
+        @Override
+        public int read() {
+            if (remaining == 0) return -1;
+            remaining--;
+            return 0;
+        }
         @Override public int read(byte[] target, int offset, int length) {
             if (length == 0) return 0;
             if (remaining == 0) return -1;

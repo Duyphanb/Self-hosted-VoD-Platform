@@ -113,7 +113,8 @@ class EncodingSchemaMappingTest {
         assertThat(Arrays.stream(EncodingJobStatus.values()).map(Enum::name))
                 .containsExactly("QUEUED", "PROCESSING", "READY", "FAILED");
         assertThat(VideoAssetStatus.IN_FLIGHT)
-                .containsExactlyInAnyOrder(VideoAssetStatus.UPLOADED, VideoAssetStatus.QUEUED, VideoAssetStatus.PROCESSING);
+                .containsExactlyInAnyOrder(VideoAssetStatus.UPLOADED, VideoAssetStatus.QUEUED,
+                        VideoAssetStatus.PROCESSING);
     }
 
     @Test

@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.vodplatform.common.support.BearerSessionFixture;
+import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.EpisodeFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import java.sql.Timestamp;
@@ -66,7 +67,7 @@ class ViewerEpisodeApiIntegrationTests implements PostgresTestDatabase {
             EpisodeFixtures.removeTitle(jdbc, title);
         }
         for (UUID user : users) {
-            jdbc.update("delete from users where id=?", user);
+            DatabaseFixtures.removeUser(jdbc, user);
         }
     }
 
@@ -164,46 +165,32 @@ class ViewerEpisodeApiIntegrationTests implements PostgresTestDatabase {
     private UUID title(String status) {
         UUID id = UUID.randomUUID();
         titles.add(id);
-        jdbc.update("""
-                insert into titles(id,title,slug,description,status,content_type,created_at,updated_at)
-                values(?,'Episode fixture',?,'Episode fixture',?,'TV_SEASON',?,?)
-                """, id, "episodes-" + id, status, Timestamp.from(T0), Timestamp.from(T0));
+        DatabaseFixtures.insertTitle(jdbc, id, "Episode fixture", "episodes-" + id, "Episode fixture",
+                status, "TV_SEASON", null, Timestamp.from(T0), Timestamp.from(T0));
         return id;
     }
 
     private UUID episode(UUID title, int ordinal, String status) {
         UUID id = UUID.randomUUID();
-        jdbc.update("""
-                insert into episodes(id,title_id,ordinal,display_label,status,created_at,updated_at)
-                values(?,?,?,?,?,?,?)
-                """, id, title, ordinal, Integer.toString(ordinal), status, Timestamp.from(T0), Timestamp.from(T0));
+        EpisodeFixtures.insertEpisode(jdbc, id, title, ordinal, Integer.toString(ordinal), status,
+                Timestamp.from(T0));
         return id;
     }
 
     private void asset(UUID episode, String status, Integer duration) {
         UUID id = UUID.randomUUID();
-        jdbc.update("""
-                insert into video_assets(id,episode_id,raw_bucket,raw_object_key,status,duration_seconds,
-                                         created_at,updated_at)
-                values(?,?,'fixture',?,?,?,?,?)
-                """, id, episode, id.toString(), status, duration, Timestamp.from(T0), Timestamp.from(T0));
+        DatabaseFixtures.insertAsset(jdbc, id, episode, status, duration, Timestamp.from(T0), Timestamp.from(T0));
     }
 
     private void progress(UUID user, UUID episode, int position) {
-        jdbc.update("""
-                insert into playback_progress(user_id,episode_id,current_seconds,duration_seconds,finished,
-                                              last_played_at,created_at,updated_at)
-                values(?,?,?,999,false,?,?,?)
-                """, user, episode, position, Timestamp.from(T0), Timestamp.from(T0), Timestamp.from(T0));
+        DatabaseFixtures.insertProgress(jdbc, user, episode, position, 999, false,
+                Timestamp.from(T0), Timestamp.from(T0));
     }
 
     private UUID user() {
         UUID id = UUID.randomUUID();
         users.add(id);
-        jdbc.update("""
-                insert into users(id,email,password_hash,display_name,status,created_at,updated_at)
-                values(?,?,'unused','Episode fixture','ACTIVE',?,?)
-                """, id, id + "@example.test", Timestamp.from(T0), Timestamp.from(T0));
+        DatabaseFixtures.insertUser(jdbc, id, id + "@example.test", "unused", "Episode fixture", Timestamp.from(T0));
         return id;
     }
 }

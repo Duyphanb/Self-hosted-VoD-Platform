@@ -119,7 +119,8 @@ class FfmpegHlsServiceFfmpegTests {
         assertThat(HlsOutputCheck.d27Violations(output.directory(), seconds(metadata.duration()))).isEmpty();
         HlsPlaylist playlist = HlsPlaylist.parse(Files.readString(output.playlist(), StandardCharsets.UTF_8));
         assertThat(playlist.segments()).hasSize(output.segments().size());
-        assertThat(HlsOutputCheck.segmentDurationViolations(playlist, SEGMENT_SECONDS, SEGMENT_TOLERANCE_SECONDS)).isEmpty();
+        assertThat(HlsOutputCheck.segmentDurationViolations(playlist, SEGMENT_SECONDS,
+                SEGMENT_TOLERANCE_SECONDS)).isEmpty();
         assertThat(seconds(output.playlistLength())).isCloseTo(seconds(metadata.duration()), within(1.0));
         assertThat(output.segments()).hasSize((int) Math.ceil(MediaFixtures.sourceSeconds(fixture) / SEGMENT_SECONDS));
 
@@ -281,7 +282,9 @@ class FfmpegHlsServiceFfmpegTests {
         }
     }
 
-    /** Compares coded pixels with autorotation disabled on both inputs, applying only {@code transform} to the source. */
+    /**
+     * Compares coded pixels with autorotation disabled, applying only {@code transform} to the source.
+     */
     private static double psnr(Encoded encoded, String transform) {
         MediaTools.Result result = tools.ffmpeg(List.of("-nostdin", "-hide_banner", "-loglevel", "info",
                 "-protocol_whitelist", "file", "-noautorotate", "-f", "mpegts",

@@ -189,7 +189,8 @@ class HlsOutputValidatorTests {
                 FFMPEG_PLAYLIST.replace("#EXTINF:6.000000,", "#EXTINF:1e1,"))) {
             playlist(text);
             assertThatThrownBy(() -> HlsOutputValidator.validate(hls, MEDIA)).as(text)
-                    .isInstanceOfSatisfying(WorkerFailureException.class, failure -> assertThat(failure.code()).isEqualTo(ENCODE_FAILED));
+                    .isInstanceOfSatisfying(WorkerFailureException.class, failure -> assertThat(failure.code())
+                            .isEqualTo(ENCODE_FAILED));
         }
         Files.write(hls.resolve("master.m3u8"), new byte[] {'#', 'E', 'X', 'T', 'M', '3', 'U', '\n', (byte) 0xC3, (byte) 0x28});
         assertInvalid(() -> HlsOutputValidator.validate(hls, MEDIA), "UTF-8");

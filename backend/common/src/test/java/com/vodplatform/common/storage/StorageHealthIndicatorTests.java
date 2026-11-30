@@ -159,7 +159,7 @@ class StorageHealthIndicatorTests {
         try (var indicator = new StorageHealthIndicator(client, "vod-hls", 2000, clock::get);
                 var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             try {
-                var first = executor.submit(() -> { return indicator.health(); });
+                var first = executor.submit(() -> indicator.health());
                 assertTrue(started.await(2, TimeUnit.SECONDS));
                 first.cancel(true); // An interrupted caller must not change the shared probe's result.
                 clock.set(TimeUnit.MILLISECONDS.toNanos(1900));
@@ -195,7 +195,11 @@ class StorageHealthIndicatorTests {
                     boolean interrupted = false;
                     // Model native DNS which does not honor interruption or an OkHttp call timeout.
                     while (release.getCount() != 0) {
-                        try { release.await(); } catch (InterruptedException ignored) { interrupted = true; }
+                        try {
+                            release.await();
+                        } catch (InterruptedException ignored) {
+                            interrupted = true;
+                        }
                     }
                     if (interrupted) Thread.currentThread().interrupt();
                     return List.of(InetAddress.getByAddress(new byte[] {127, 0, 0, 1}));

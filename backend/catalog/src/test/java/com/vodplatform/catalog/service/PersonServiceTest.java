@@ -305,7 +305,8 @@ class PersonServiceTest {
             assertThat(first.getTotalPages()).isEqualTo(3);
             assertThat(first.getContent()).extracting(PersonResponse::id).containsExactly(uuid(5), uuid(4));
         }
-        assertThat(personService.search(null, 2, 2).getContent()).extracting(PersonResponse::id).containsExactly(uuid(1));
+        assertThat(personService.search(null, 2, 2).getContent()).extracting(PersonResponse::id)
+                .containsExactly(uuid(1));
     }
 
     @Test

@@ -23,7 +23,8 @@ class RefreshCookieConfigurationTest {
     }
     @Test void defaultsToSecureEvenWithoutOrigins() {
         runner.run(context->{ assertThat(context).hasNotFailed();
-            assertThat(context.getBean(AuthCookieProperties.class).secure()).isTrue(); });
+            assertThat(context.getBean(AuthCookieProperties.class).secure()).isTrue();
+        });
     }
     @ParameterizedTest @ValueSource(strings={"http://localhost","http://127.0.0.2:8088","http://[::1]:8088",
             "http://localhost,http://127.0.0.1,http://[::1]"})

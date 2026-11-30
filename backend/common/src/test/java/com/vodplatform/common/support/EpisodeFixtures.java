@@ -1,5 +1,6 @@
 package com.vodplatform.common.support;
 
+import java.sql.Timestamp;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,11 +20,16 @@ public final class EpisodeFixtures {
 
     public static UUID addFilmEpisode(JdbcTemplate jdbc, UUID title) {
         UUID episode = UUID.randomUUID();
-        jdbc.update("""
-                insert into episodes (id,title_id,ordinal,display_label,status,created_at,updated_at)
-                values (?, ?, 1, '1', 'PUBLISHED', now(), now())
-                """, episode, title);
+        insertEpisode(jdbc, episode, title, 1, "1", "PUBLISHED", null);
         return episode;
+    }
+
+    public static void insertEpisode(JdbcTemplate jdbc, UUID id, UUID title, int ordinal, String displayLabel,
+            String status, Timestamp at) {
+        jdbc.update("""
+                insert into episodes (id, title_id, ordinal, display_label, status, created_at, updated_at)
+                values (?, ?, ?, ?, ?, coalesce(?, now()), coalesce(?, now()))
+                """, id, title, ordinal, displayLabel, status, at, at);
     }
 
     public static void removeTitle(JdbcTemplate jdbc, UUID title) {

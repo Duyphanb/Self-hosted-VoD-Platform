@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import com.vodplatform.common.contract.ApiContract;
 import com.vodplatform.common.support.BearerSessionFixture;
+import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import com.vodplatform.common.support.EpisodeFixtures;
 import com.vodplatform.encoding.messaging.EncodingJobPublisher;
@@ -90,16 +91,8 @@ class UploadEndpointPostgresTests implements PostgresTestDatabase {
         when(publisher.confirmTimeout()).thenReturn(Duration.ofSeconds(5));
         when(publisher.publish(any(), any())).thenReturn(new PublishOutcome.Confirmed());
         movie = UUID.randomUUID();
-        jdbc.update(
-                "insert into titles (id,title,slug,description,status,created_at,updated_at,content_type)"
-                        + " values (?,?,?,?,?,?,?,'TV_SEASON')",
-                movie,
-                "Upload race fixture",
-                "upload-race-" + movie,
-                "fixture",
-                "DRAFT",
-                Timestamp.from(Instant.now()),
-                Timestamp.from(Instant.now()));
+        DatabaseFixtures.insertTitle(jdbc, movie, "Upload race fixture", "upload-race-" + movie,
+                "fixture", "DRAFT", "TV_SEASON", null, Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
         episode = EpisodeFixtures.addFilmEpisode(jdbc, movie);
     }
 
@@ -201,10 +194,7 @@ class UploadEndpointPostgresTests implements PostgresTestDatabase {
     @Test
     void parallelUploadsToDifferentEpisodesOfOneTitleBothCommit() throws Exception {
         UUID second = UUID.randomUUID();
-        jdbc.update("""
-                insert into episodes (id,title_id,ordinal,display_label,status,created_at,updated_at)
-                values (?, ?, 2, '2', 'DRAFT', now(), now())
-                """, second, movie);
+        EpisodeFixtures.insertEpisode(jdbc, second, movie, 2, "2", "DRAFT", null);
         CountDownLatch bothStoring = new CountDownLatch(2);
         doAnswer(call -> {
             bothStoring.countDown();

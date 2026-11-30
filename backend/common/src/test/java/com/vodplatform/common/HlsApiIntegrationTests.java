@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.vodplatform.common.support.BearerSessionFixture;
+import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import com.vodplatform.common.support.EpisodeFixtures;
 import com.vodplatform.shared.storage.ObjectMissingException;
@@ -346,7 +347,10 @@ class HlsApiIntegrationTests implements PostgresTestDatabase {
         body.remove("timestamp");
         List<String> headers = result.getResponse().getHeaderNames().stream().sorted()
                 .map(name -> name + ":" + result.getResponse().getHeaders(name)).toList();
-        if (expected404 == null) { expected404 = body; expected404Headers = headers; }
+        if (expected404 == null) {
+            expected404 = body;
+            expected404Headers = headers;
+        }
         assertThat(body).isEqualTo(expected404);
         assertThat(headers).isEqualTo(expected404Headers);
     }
@@ -381,17 +385,15 @@ class HlsApiIntegrationTests implements PostgresTestDatabase {
     private UUID movie(String status) {
         UUID id = UUID.randomUUID();
         movies.add(id);
-        jdbc.update("insert into titles(id,title,slug,description,status,created_at,updated_at,content_type) values(?,? ,?,'HLS fixture',?,?,?,'MOVIE')",
-                id, "HLS fixture", "hls-" + id, status, Timestamp.from(T0), Timestamp.from(T0));
+        DatabaseFixtures.insertTitle(jdbc, id, "HLS fixture", "hls-" + id, "HLS fixture",
+                status, "MOVIE", null, Timestamp.from(T0), Timestamp.from(T0));
         EpisodeFixtures.addFilmEpisode(jdbc, id);
         return id;
     }
     private UUID ready(UUID movie) { return asset(UUID.randomUUID(), movie, "READY", T0); }
     private UUID asset(UUID id, UUID movie, String status, Instant created) {
-        jdbc.update("insert into video_assets(id,episode_id,raw_bucket,raw_object_key,hls_bucket,hls_master_object_key,status,created_at,updated_at) "
-                        + "values(?,?,'vod-raw',?,'vod-hls',?,?,?,?)",
-                id, EpisodeFixtures.episode(jdbc, movie), id.toString(), key(id), status, Timestamp.from(created),
-                Timestamp.from(created));
+        DatabaseFixtures.insertAsset(jdbc, id, EpisodeFixtures.episode(jdbc, movie), status, null,
+                "vod-raw", id.toString(), "vod-hls", key(id), Timestamp.from(created), Timestamp.from(created));
         return id;
     }
     private String bearer(String role) {

@@ -45,7 +45,9 @@ class StorageMultipartConcurrencyTests {
                     })).toList();
                     start.countDown();
                     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(75);
-                    for (var future : futures) future.get(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+                    for (var future : futures) {
+                        future.get(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+                    }
                     assertEquals(40, s3.created.size(), "Every PUT must have reached multipart creation");
                     assertEquals(s3.created, s3.aborted, "Every failed upload must be aborted");
                     try (InputStream read = storage.get("vod-hls", "follow-up")) {
@@ -87,7 +89,11 @@ class StorageMultipartConcurrencyTests {
                             + "<UploadId>" + id + "</UploadId></InitiateMultipartUploadResult>", "application/xml");
                 } else if (method.equals("PUT")) {
                     exchange.getRequestBody().transferTo(java.io.OutputStream.nullOutputStream());
-                    try { Thread.sleep(200); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                    try {
+                        Thread.sleep(200);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
                     respond(exchange, 403, "<Error><Code>AccessDenied</Code><Message>denied</Message>"
                             + "<Resource>/vod-raw/key</Resource><RequestId>fake</RequestId></Error>", "application/xml");
                 } else if (method.equals("DELETE")) {
@@ -119,7 +125,12 @@ class StorageMultipartConcurrencyTests {
     private static final class ZeroStream extends InputStream {
         private long remaining;
         ZeroStream(long size) { remaining = size; }
-        @Override public int read() { if (remaining == 0) return -1; remaining--; return 0; }
+        @Override
+        public int read() {
+            if (remaining == 0) return -1;
+            remaining--;
+            return 0;
+        }
         @Override public int read(byte[] target, int offset, int length) {
             if (length == 0) return 0;
             if (remaining == 0) return -1;

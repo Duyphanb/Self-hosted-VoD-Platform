@@ -65,7 +65,8 @@ class WorkerObjectStorageSiloTests {
                     () -> worker.getObject(get).close()).errorResponse().code());
             assertEquals("AccessDenied", assertThrows(ErrorResponseException.class,
                     () -> worker.putObject(PutObjectArgs.builder().bucket(rawBucket).object(rawKey)
-                            .stream(new ByteArrayInputStream(raw), (long) raw.length, -1L).build())).errorResponse().code());
+                            .stream(new ByteArrayInputStream(raw), (long) raw.length, -1L).build()))
+                                    .errorResponse().code());
         }
     }
 

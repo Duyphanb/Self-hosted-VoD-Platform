@@ -52,7 +52,8 @@ class EncodingQueueTopologyTests {
     @Test
     void rejectsUnsafeReservedOrOversizedNamesBeforeDeclaration() {
         for (String name : new String[] {null, "", "amq.reserved", "with space", "with/slash", "x".repeat(252)}) {
-            assertThatThrownBy(() -> EncodingQueueTopology.declarables(name)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> EncodingQueueTopology.declarables(name))
+                    .isInstanceOf(IllegalArgumentException.class);
         }
         assertThat(EncodingQueueTopology.validateQueueName("x".repeat(251))).hasSize(251);
     }

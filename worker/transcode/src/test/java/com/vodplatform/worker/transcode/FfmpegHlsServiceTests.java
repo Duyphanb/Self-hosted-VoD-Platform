@@ -91,7 +91,8 @@ class FfmpegHlsServiceTests {
         assertCode(() -> FfmpegHlsService.interpret(new MediaProcessRunner.Result(true, -1), hls, METADATA.duration()),
                 ENCODE_TIMEOUT);
         for (int exit : new int[] {1, -9, 69, 187, 255}) {
-            assertCode(() -> FfmpegHlsService.interpret(new MediaProcessRunner.Result(false, exit), hls, METADATA.duration()),
+            assertCode(() -> FfmpegHlsService.interpret(
+                    new MediaProcessRunner.Result(false, exit), hls, METADATA.duration()),
                     ENCODE_FAILED);
         }
     }
@@ -100,13 +101,15 @@ class FfmpegHlsServiceTests {
     void exitZeroIsNotEnoughWithoutValidOutput() throws IOException {
         Path hls = validOutput();
 
-        HlsOutput output = FfmpegHlsService.interpret(new MediaProcessRunner.Result(false, 0), hls, METADATA.duration());
+        HlsOutput output = FfmpegHlsService.interpret(new MediaProcessRunner.Result(false, 0),
+                hls, METADATA.duration());
 
         assertThat(output.segments()).hasSize(1);
         Files.writeString(hls.resolve("segments").resolve("seg_00001.ts"), "left over");
         assertCode(() -> FfmpegHlsService.interpret(new MediaProcessRunner.Result(false, 0), hls, METADATA.duration()),
                 ENCODE_FAILED);
-        assertCode(() -> FfmpegHlsService.interpret(new MediaProcessRunner.Result(false, 0), hls, Duration.ofSeconds(30)),
+        assertCode(() -> FfmpegHlsService.interpret(new MediaProcessRunner.Result(false, 0),
+                hls, Duration.ofSeconds(30)),
                 ENCODE_FAILED);
     }
 

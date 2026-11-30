@@ -169,7 +169,8 @@ class MovieServiceUnitTest {
     void invalidRequestsDoNotReachTheDatabase() {
         assertThat(catchThrowable(() -> movieService.create(new MovieRequestBuilder().slug("Not A Slug").build())))
                 .isInstanceOf(CatalogValidationException.class);
-        assertThat(catchThrowable(() -> movieService.update(MOVIE_ID, new MovieRequestBuilder().genres(List.of()).build())))
+        assertThat(catchThrowable(() -> movieService.update(MOVIE_ID,
+                new MovieRequestBuilder().genres(List.of()).build())))
                 .isInstanceOf(CatalogValidationException.class);
 
         verifyNoInteractions(movieRepository, assignmentResolver);

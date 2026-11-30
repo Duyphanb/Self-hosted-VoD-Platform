@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.vodplatform.common.support.BearerSessionFixture;
+import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import com.vodplatform.common.support.EpisodeFixtures;
 import com.vodplatform.encoding.exception.UploadCommitUnknownException;
@@ -96,16 +97,8 @@ class VideoUploadApiIntegrationTests implements PostgresTestDatabase {
 
     private UUID movie(String status) {
         UUID id = UUID.randomUUID();
-        jdbc.update(
-                "insert into titles (id,title,slug,description,status,created_at,updated_at,content_type)"
-                        + " values (?,?,?,?,?,?,?,'MOVIE')",
-                id,
-                "Upload API fixture",
-                "upload-api-" + id,
-                "fixture",
-                status,
-                Timestamp.from(Instant.now()),
-                Timestamp.from(Instant.now()));
+        DatabaseFixtures.insertTitle(jdbc, id, "Upload API fixture", "upload-api-" + id, "fixture",
+                status, "MOVIE", null, Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
         EpisodeFixtures.addFilmEpisode(jdbc, id);
         movies.add(id);
         return id;

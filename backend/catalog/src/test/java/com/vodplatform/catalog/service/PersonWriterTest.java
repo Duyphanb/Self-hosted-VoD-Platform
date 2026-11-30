@@ -57,7 +57,8 @@ class PersonWriterTest {
         when(repository.insertIfSlugFree(any(UUID.class), anyString(), anyString())).thenReturn(0);
 
         assertThatIllegalStateException().isThrownBy(() -> new PersonWriter(repository).create("Lý Hải"));
-        verify(repository, times(PersonWriter.MAX_ATTEMPTS)).insertIfSlugFree(any(UUID.class), anyString(), anyString());
+        verify(repository, times(PersonWriter.MAX_ATTEMPTS))
+                .insertIfSlugFree(any(UUID.class), anyString(), anyString());
     }
 
     @Test
@@ -68,6 +69,7 @@ class PersonWriterTest {
         when(repository.renameIfSlugFree(any(Person.class), anyString(), anyString())).thenReturn(false);
 
         assertThatIllegalStateException().isThrownBy(() -> new PersonWriter(repository).rename(person, "Lý Hải"));
-        verify(repository, times(PersonWriter.MAX_ATTEMPTS)).renameIfSlugFree(any(Person.class), anyString(), anyString());
+        verify(repository, times(PersonWriter.MAX_ATTEMPTS))
+                .renameIfSlugFree(any(Person.class), anyString(), anyString());
     }
 }

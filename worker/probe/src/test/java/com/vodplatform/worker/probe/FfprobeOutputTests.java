@@ -128,10 +128,12 @@ class FfprobeOutputTests {
     @CsvSource({"0, 0, 640, 360", "90, 90, 360, 640", "-90, 270, 360, 640", "180, 180, 640, 360", "-180, 180, 640, 360",
             "270, 270, 360, 640", "-270, 90, 360, 640", "360, 0, 640, 360", "89.6, 90, 360, 640", "-90.4, 270, 360, 640",
             "'\"-90\"', 270, 360, 640"})
-    void displayMatrixRotationIsRoundedNormalizedAndSwapsQuarterTurns(String reported, int rotation, int width, int height) {
+    void displayMatrixRotationIsRoundedNormalizedAndSwapsQuarterTurns(
+            String reported, int rotation, int width, int height) {
         MediaMetadata metadata = metadata(probe(format("5.0"), video(640, 360, displayMatrix(reported))));
 
-        assertThat(List.of(metadata.rotation(), metadata.width(), metadata.height())).containsExactly(rotation, width, height);
+        assertThat(List.of(metadata.rotation(), metadata.width(), metadata.height()))
+                .containsExactly(rotation, width, height);
         assertThat(metadata.rotationFromLegacyTag()).isFalse();
     }
 

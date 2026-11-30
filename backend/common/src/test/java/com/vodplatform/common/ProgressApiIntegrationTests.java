@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.vodplatform.catalog.persistence.MovieRepository;
+import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.MovieVisibilityRule;
 import com.vodplatform.common.support.BearerSessionFixture;
 import com.vodplatform.common.support.PostgresTestDatabase;
@@ -62,13 +63,18 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
 
     @BeforeEach void fixtures() {
         when(clock.instant()).thenAnswer(call -> threadTime.get()==null ? now.get() : threadTime.get());
-        user=user(); movie=movie(); asset=asset(movie,"READY",100,0); token=token(user,"ROLE_USER");
+        user = user();
+        movie = movie();
+        asset = asset(movie, "READY", 100, 0);
+        token = token(user, "ROLE_USER");
     }
     @AfterEach void cleanup() {
         for (UUID id : movieIds) {
             EpisodeFixtures.removeTitle(jdbc, id);
         }
-        for(UUID id:userIds) jdbc.update("delete from users where id=?",id);
+        for (UUID id : userIds) {
+            DatabaseFixtures.removeUser(jdbc, id);
+        }
     }
 
     @Test void exactEmptyAndSavedResponsesUseAssetDurationAndMicroseconds() throws Exception {
@@ -107,7 +113,8 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
             mvc.perform(put(path(movie)).header("Authorization",auth).contentType(MediaType.APPLICATION_JSON)
                 .content(body(asset,1,false))).andExpect(status().isUnauthorized());
         }
-        assertThat(progressCount()).isZero(); assertThat(historyCount()).isZero();
+        assertThat(progressCount()).isZero();
+        assertThat(historyCount()).isZero();
     }
 
     @ParameterizedTest @ValueSource(strings={"ROLE_USER","ROLE_ADMIN"})
@@ -117,8 +124,8 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         UUID visibleAsset=asset(f.published(),"READY",100,0);
         for(UUID hidden:f.hidden()) {
             asset(hidden,"READY",100,0);
-            jdbc.update("insert into playback_progress(user_id,episode_id,current_seconds,finished,last_played_at,created_at,updated_at) values(?,?,20,false,?,?,?)",
-                user,EpisodeFixtures.episode(jdbc, hidden),Timestamp.from(T0),Timestamp.from(T0),Timestamp.from(T0));
+            DatabaseFixtures.insertProgress(jdbc, user, EpisodeFixtures.episode(jdbc, hidden), 20, null, false,
+                    Timestamp.from(T0), Timestamp.from(T0));
         }
         String auth=token(user,role);
         var before=jdbc.queryForList("select * from playback_progress where user_id=? order by episode_id",user);
@@ -132,11 +139,13 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
 
     @Test void nonCurrentAndNotReadyNeverWriteEitherTable() throws Exception {
         save(movie,asset,20,false,token).andExpect(status().isOk());
-        var before=progress(user,movie); var historyBefore=history(user,movie);
+        var before = progress(user, movie);
+        var historyBefore = history(user, movie);
         asset(movie,"READY",200,1);
         for(UUID wrong:List.of(asset,UUID.randomUUID())) save(movie,wrong,90,true,token)
             .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VIDEO_ASSET_NOT_CURRENT"));
-        assertThat(progress(user,movie)).isEqualTo(before); assertThat(history(user,movie)).isEqualTo(historyBefore);
+        assertThat(progress(user, movie)).isEqualTo(before);
+        assertThat(history(user, movie)).isEqualTo(historyBefore);
         UUID empty=movie();
         for(String state:List.of("NONE","QUEUED","FAILED")) {
             if(!state.equals("NONE")) asset(empty,state,null,0);
@@ -144,24 +153,33 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
                 .andExpect(jsonPath("$.code").value("VIDEO_NOT_READY"));
             mvc.perform(get(path(empty)).header("Authorization",token)).andExpect(status().isOk());
         }
-        assertThat(progressCount()).isEqualTo(1); assertThat(historyCount()).isEqualTo(1);
+        assertThat(progressCount()).isEqualTo(1);
+        assertThat(historyCount()).isEqualTo(1);
     }
 
     @Test void completionHistoryAndOlderWriteAreForwardOnly() throws Exception {
         save(movie,asset,89,false,token).andExpect(jsonPath("$.finished").value(false));
-        var first=history(user,movie); assertThat(first.get("completed_at")).isNull();
-        now.set(T0.plusSeconds(1)); save(movie,asset,90,false,token).andExpect(jsonPath("$.finished").value(true));
+        var first = history(user, movie);
+        assertThat(first.get("completed_at")).isNull();
+        now.set(T0.plusSeconds(1));
+        save(movie, asset, 90, false, token).andExpect(jsonPath("$.finished").value(true));
         var completed=history(user,movie).get("completed_at");
-        now.set(T0.plusSeconds(2)); save(movie,asset,20,false,token).andExpect(jsonPath("$.finished").value(false));
-        now.set(T0.plusSeconds(3)); save(movie,asset,1,true,token).andExpect(jsonPath("$.currentSeconds").value(100));
+        now.set(T0.plusSeconds(2));
+        save(movie, asset, 20, false, token).andExpect(jsonPath("$.finished").value(false));
+        now.set(T0.plusSeconds(3));
+        save(movie, asset, 1, true, token).andExpect(jsonPath("$.currentSeconds").value(100));
         assertThat(history(user,movie).get("completed_at")).isEqualTo(completed);
         assertThat(history(user,movie).get("started_at")).isEqualTo(first.get("started_at"));
         assertThat(time(history(user,movie),"last_watched_at"))
             .isEqualTo(T0.plusSeconds(3).truncatedTo(ChronoUnit.MICROS));
-        var p=progress(user,movie); var h=history(user,movie);
-        now.set(T0); save(movie,asset,2,false,token).andExpect(jsonPath("$.currentSeconds").value(100));
-        assertThat(progress(user,movie)).isEqualTo(p); assertThat(history(user,movie)).isEqualTo(h);
-        now.set(T0.plusSeconds(4)); save(movie,asset,999,false,token).andExpect(jsonPath("$.currentSeconds").value(100));
+        var progressBefore = progress(user, movie);
+        var historyBefore = history(user, movie);
+        now.set(T0);
+        save(movie, asset, 2, false, token).andExpect(jsonPath("$.currentSeconds").value(100));
+        assertThat(progress(user, movie)).isEqualTo(progressBefore);
+        assertThat(history(user, movie)).isEqualTo(historyBefore);
+        now.set(T0.plusSeconds(4));
+        save(movie, asset, 999, false, token).andExpect(jsonPath("$.currentSeconds").value(100));
     }
 
     @Test void unknownDurationsAndShorterReplacementNormalizeEveryResponse() throws Exception {
@@ -177,24 +195,31 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
             .andExpect(jsonPath("$.durationSeconds").value(50));
         var putResult=save(movie,asset,999,false,token).andReturn();
         var getResult=mvc.perform(get(path(movie)).header("Authorization",token)).andReturn();
-        assertThat(mapper.readTree(putResult.getResponse().getContentAsString())).isEqualTo(mapper.readTree(getResult.getResponse().getContentAsString()));
+        assertThat(mapper.readTree(putResult.getResponse().getContentAsString()))
+                .isEqualTo(mapper.readTree(getResult.getResponse().getContentAsString()));
         jdbc.update("delete from video_assets where episode_id=?",movie);
         mvc.perform(get(path(movie)).header("Authorization",token)).andExpect(jsonPath("$.currentSeconds").value(50));
     }
 
     @Test void ownershipIsPerUserAndHistoryFailureRollsBackProgress() throws Exception {
-        UUID other=user(); String auth=token(other,"ROLE_USER");
+        UUID other = user();
+        String auth = token(other, "ROLE_USER");
         save(movie,asset,20,false,token).andExpect(status().isOk());
         save(movie,asset,60,false,auth).andExpect(status().isOk());
         mvc.perform(get(path(movie)).header("Authorization",token)).andExpect(jsonPath("$.currentSeconds").value(20));
         mvc.perform(get(path(movie)).header("Authorization",auth)).andExpect(jsonPath("$.currentSeconds").value(60));
-        var p=progress(user,movie); var h=history(user,movie); var otherP=progress(other,movie); var otherH=history(other,movie);
+        var progressBefore = progress(user, movie);
+        var historyBefore = history(user, movie);
+        var otherProgressBefore = progress(other, movie);
+        var otherHistoryBefore = history(other, movie);
         doThrow(new DataIntegrityViolationException("injected history failure")).when(history).record(any(),any(),anyBoolean(),any());
         now.set(T0.plusSeconds(10));
         assertThatThrownBy(() -> service.save(user,movie,new ProgressRequest(asset,99,null,false)))
             .isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(progress(user,movie)).isEqualTo(p); assertThat(history(user,movie)).isEqualTo(h);
-        assertThat(progress(other,movie)).isEqualTo(otherP); assertThat(history(other,movie)).isEqualTo(otherH);
+        assertThat(progress(user, movie)).isEqualTo(progressBefore);
+        assertThat(history(user, movie)).isEqualTo(historyBefore);
+        assertThat(progress(other, movie)).isEqualTo(otherProgressBefore);
+        assertThat(history(other, movie)).isEqualTo(otherHistoryBefore);
     }
 
     @Test
@@ -299,7 +324,10 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
                         """)) {
                     statement.setQueryTimeout(2);
                     statement.setInt(1,holderPid);
-                    try (var result = statement.executeQuery()) { result.next(); return result.getBoolean(1); }
+                    try (var result = statement.executeQuery()) {
+                        result.next();
+                        return result.getBoolean(1);
+                    }
                 }
             });
             if (Boolean.TRUE.equals(waiting)) return;
@@ -333,14 +361,17 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
     private Instant time(Map<String,Object> row,String col) {return ((Timestamp)row.get(col)).toInstant();}
     private int progressCount() {return jdbc.queryForObject("select count(*) from playback_progress where user_id=?",Integer.class,user);}
     private int historyCount() {return jdbc.queryForObject("select count(*) from watch_history where user_id=?",Integer.class,user);}
-    private UUID user() {UUID id=UUID.randomUUID();userIds.add(id);jdbc.update("insert into users(id,email,password_hash,display_name,status,created_at,updated_at) values(?,?,'unused','Progress fixture','ACTIVE',?,?)",id,id+"@example.test",Timestamp.from(T0),Timestamp.from(T0));return id;}
+    private UUID user() {
+        UUID id = UUID.randomUUID();
+        userIds.add(id);
+        DatabaseFixtures.insertUser(jdbc, id, id + "@example.test", "unused", "Progress fixture", Timestamp.from(T0));
+        return id;
+    }
     private UUID movie() {
         UUID id = UUID.randomUUID();
         movieIds.add(id);
-        jdbc.update("""
-                insert into titles (id, title, slug, description, status, created_at, updated_at, content_type)
-                values (?, 'Progress fixture', ?, 'Progress fixture', 'PUBLISHED', ?, ?, 'MOVIE')
-                """, id, "progress-" + id, Timestamp.from(T0), Timestamp.from(T0));
+        DatabaseFixtures.insertTitle(jdbc, id, "Progress fixture", "progress-" + id, "Progress fixture",
+                "PUBLISHED", "MOVIE", null, Timestamp.from(T0), Timestamp.from(T0));
         return EpisodeFixtures.addFilmEpisode(jdbc, id);
     }
     /**
@@ -350,12 +381,8 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
     private UUID asset(UUID episodeOrTitle, String state, Integer duration, int second) {
         UUID id = UUID.randomUUID();
         UUID episode = EpisodeFixtures.episode(jdbc, episodeOrTitle);
-        jdbc.update("""
-                insert into video_assets(
-                    id,episode_id,raw_bucket,raw_object_key,status,duration_seconds,created_at,updated_at)
-                values(?,?,'fixture',?,?,?,?,?)
-                """, id, episode, id.toString(), state, duration, Timestamp.from(T0.plusSeconds(second)),
-                Timestamp.from(T0));
+        DatabaseFixtures.insertAsset(jdbc, id, episode, state, duration,
+                Timestamp.from(T0.plusSeconds(second)), Timestamp.from(T0));
         return id;
     }
 
