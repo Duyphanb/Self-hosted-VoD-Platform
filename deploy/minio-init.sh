@@ -16,13 +16,18 @@ done
 [ "$MINIO_SECRET_KEY" != "$MINIO_BACKEND_SECRET_KEY" ] || fail
 [ "$MINIO_SECRET_KEY" != "$MINIO_WORKER_SECRET_KEY" ] || fail
 [ "$MINIO_BACKEND_SECRET_KEY" != "$MINIO_WORKER_SECRET_KEY" ] || fail
+# ADR-004: authentication stops after 60 attempts, two seconds apart. A disposable check may only lower
+# the budget (#285); Compose never sets it.
+max_attempts="${MINIO_INIT_AUTH_ATTEMPTS:-60}"
+case "$max_attempts" in ''|*[!0-9]*) fail;; esac
+[ "$max_attempts" -ge 1 ] && [ "$max_attempts" -le 60 ] || fail
 attempts=0
 step="authentication or endpoint unavailable"
 # mc reads both keys from non-terminal stdin; secrets must never enter argv.
 until printf '%s\n%s\n' "$MINIO_ACCESS_KEY" "$MINIO_SECRET_KEY" |
   mc alias set local http://minio:9000 >/dev/null 2>&1; do
   attempts=$((attempts + 1))
-  if [ "$attempts" -ge 60 ]; then
+  if [ "$attempts" -ge "$max_attempts" ]; then
     echo "Storage initialization failed: authentication or endpoint unavailable" >&2
     exit 1
   fi
