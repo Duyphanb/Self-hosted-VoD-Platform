@@ -1,0 +1,1141 @@
+{
+  "info": {
+    "name": "VoD Platform - Sprint 6 Streaming",
+    "description": "Episode playback, progress and Continue Watching through Nginx. Requires the IDs provided by worker-stack-smoke.py --streaming-fixtures and the shared local environment.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 - Reject anonymous playback",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 401', () => pm.response.to.have.status(401));",
+              "pm.test('Error is UNAUTHORIZED', () => pm.expect(pm.response.json().code).to.equal('UNAUTHORIZED'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/episodes/{{readyEpisodeId}}/playback",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "episodes",
+            "{{readyEpisodeId}}",
+            "playback"
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "02 - Reject anonymous Continue Watching",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 401', () => pm.response.to.have.status(401));",
+              "pm.test('Error is UNAUTHORIZED', () => pm.expect(pm.response.json().code).to.equal('UNAUTHORIZED'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/me/continue-watching",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "me",
+            "continue-watching"
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "03 - Register viewer A",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('viewerAEmail', 'newman-stream-a-' + pm.variables.replaceIn('{{$guid}}') + '@example.com');",
+              "pm.variables.set('staleAssetId', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201', () => pm.response.to.have.status(201));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{baseUrl}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/register",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "register"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{viewerAEmail}}\",\n  \"password\": \"{{testPassword}}\",\n  \"displayName\": \"Sprint 6 viewer A\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "04 - Sign in viewer A",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "const session = pm.response.json();",
+              "const cookie = /^vod_refresh=([^;]+)/.exec(pm.response.headers.get('Set-Cookie') || '');",
+              "pm.test('Login returns a viewer access token', () => {",
+              "  pm.expect(session.user.roles).to.include('ROLE_USER');",
+              "  pm.expect(session.accessToken).to.be.a('string').and.not.be.empty;",
+              "});",
+              "pm.test('Refresh credential is cookie only', () => {",
+              "  pm.expect(Boolean(cookie)).to.equal(true);",
+              "  pm.expect(session).not.to.have.property('refreshToken');",
+              "});",
+              "pm.variables.set('viewerAToken', session.accessToken);",
+              "if (cookie) pm.variables.set('viewerACookie', cookie[1]);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{baseUrl}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "login"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{viewerAEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "05 - Register viewer B",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('viewerBEmail', 'newman-stream-b-' + pm.variables.replaceIn('{{$guid}}') + '@example.com');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201', () => pm.response.to.have.status(201));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{baseUrl}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/register",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "register"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{viewerBEmail}}\",\n  \"password\": \"{{testPassword}}\",\n  \"displayName\": \"Sprint 6 viewer B\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "06 - Sign in viewer B",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "const session = pm.response.json();",
+              "const cookie = /^vod_refresh=([^;]+)/.exec(pm.response.headers.get('Set-Cookie') || '');",
+              "pm.test('Login returns a viewer access token', () => {",
+              "  pm.expect(session.user.roles).to.include('ROLE_USER');",
+              "  pm.expect(session.accessToken).to.be.a('string').and.not.be.empty;",
+              "});",
+              "pm.test('Refresh credential is cookie only', () => {",
+              "  pm.expect(Boolean(cookie)).to.equal(true);",
+              "  pm.expect(session).not.to.have.property('refreshToken');",
+              "});",
+              "pm.variables.set('viewerBToken', session.accessToken);",
+              "if (cookie) pm.variables.set('viewerBCookie', cookie[1]);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{baseUrl}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "login"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{viewerBEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "07 - Hide episodes of a draft title",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 404', () => pm.response.to.have.status(404));",
+              "pm.test('Error is EPISODE_NOT_FOUND', () => pm.expect(pm.response.json().code).to.equal('EPISODE_NOT_FOUND'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/episodes/{{hiddenEpisodeId}}/playback",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "episodes",
+            "{{hiddenEpisodeId}}",
+            "playback"
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "08 - Report visible episode without READY video",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 409', () => pm.response.to.have.status(409));",
+              "pm.test('Error is VIDEO_NOT_READY', () => pm.expect(pm.response.json().code).to.equal('VIDEO_NOT_READY'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/episodes/{{emptyEpisodeId}}/playback",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "episodes",
+            "{{emptyEpisodeId}}",
+            "playback"
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "09 - Play the smoke test READY asset",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Playback selects the encoded asset', () => {",
+              "  pm.expect(body.episodeId).to.equal(pm.variables.get('readyEpisodeId'));",
+              "  pm.expect(body.videoAssetId).to.equal(pm.variables.get('readyAssetId'));",
+              "  pm.expect(body.hlsManifestUrl).to.equal('/hls/video-assets/' + body.videoAssetId + '/master.m3u8');",
+              "  pm.expect(body.status).to.equal('READY');",
+              "  pm.expect(body.resumeSeconds).to.equal(0);",
+              "  pm.expect(body.durationSeconds).to.be.an('number').above(1);",
+              "});",
+              "pm.variables.set('assetDuration', body.durationSeconds);",
+              "pm.variables.set('completionSeconds', body.durationSeconds + 1);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/episodes/{{readyEpisodeId}}/playback",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "episodes",
+            "{{readyEpisodeId}}",
+            "playback"
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "10 - Reject negative progress",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+              "pm.test('Error is VALIDATION_ERROR', () => pm.expect(pm.response.json().code).to.equal('VALIDATION_ERROR'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/episodes/{{readyEpisodeId}}/progress",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "episodes",
+            "{{readyEpisodeId}}",
+            "progress"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"videoAssetId\": \"{{readyAssetId}}\",\n  \"currentSeconds\": -1,\n  \"finished\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "11 - Reject invalid episode ID on progress read",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+              "pm.test('Error is VALIDATION_ERROR', () => pm.expect(pm.response.json().code).to.equal('VALIDATION_ERROR'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/episodes/not-a-uuid/progress",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "episodes",
+            "not-a-uuid",
+            "progress"
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "12 - Require READY video before saving progress",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 409', () => pm.response.to.have.status(409));",
+              "pm.test('Error is VIDEO_NOT_READY', () => pm.expect(pm.response.json().code).to.equal('VIDEO_NOT_READY'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/episodes/{{emptyEpisodeId}}/progress",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "episodes",
+            "{{emptyEpisodeId}}",
+            "progress"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"videoAssetId\": \"{{readyAssetId}}\",\n  \"currentSeconds\": 1,\n  \"finished\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "13 - Reject a progress write for a different asset",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 409', () => pm.response.to.have.status(409));",
+              "pm.test('Error is VIDEO_ASSET_NOT_CURRENT', () => pm.expect(pm.response.json().code).to.equal('VIDEO_ASSET_NOT_CURRENT'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/episodes/{{readyEpisodeId}}/progress",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "episodes",
+            "{{readyEpisodeId}}",
+            "progress"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"videoAssetId\": \"{{staleAssetId}}\",\n  \"currentSeconds\": 1,\n  \"finished\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "14 - Store unfinished progress with the server duration",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Stored progress uses the asset duration', () => {",
+              "  pm.expect(body.episodeId).to.equal(pm.variables.get('readyEpisodeId'));",
+              "  pm.expect(body.currentSeconds).to.equal(1);",
+              "  pm.expect(body.durationSeconds).to.equal(Number(pm.variables.get('assetDuration')));",
+              "  pm.expect(body.finished).to.equal(false);",
+              "  pm.expect(Number.isNaN(Date.parse(body.lastPlayedAt))).to.equal(false);",
+              "});",
+              "pm.variables.set('storedProgress', JSON.stringify(body));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/episodes/{{readyEpisodeId}}/progress",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "episodes",
+            "{{readyEpisodeId}}",
+            "progress"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"videoAssetId\": \"{{readyAssetId}}\",\n  \"currentSeconds\": 1,\n  \"finished\": false,\n  \"durationSeconds\": 999\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "15 - Read the previously stored progress",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('Read returns the stored progress', () => {",
+              "  pm.expect(pm.response.json()).to.deep.equal(JSON.parse(pm.variables.get('storedProgress')));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/episodes/{{readyEpisodeId}}/progress",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "episodes",
+            "{{readyEpisodeId}}",
+            "progress"
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "16 - Keep viewer A progress private from viewer B",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('Other viewer sees empty progress', () => {",
+              "  pm.expect(pm.response.json()).to.deep.equal({",
+              "    episodeId: pm.variables.get('readyEpisodeId'), currentSeconds: 0,",
+              "    durationSeconds: null, finished: false, lastPlayedAt: null",
+              "  });",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerBToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/episodes/{{readyEpisodeId}}/progress",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "episodes",
+            "{{readyEpisodeId}}",
+            "progress"
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "17 - List the unfinished episode in Continue Watching",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "const cards = pm.response.json();",
+              "pm.test('Unfinished episode has a RESUME card with stored progress', () => {",
+              "  const matches = cards.filter(card => card.episode.id === pm.variables.get('readyEpisodeId'));",
+              "  pm.expect(matches).to.have.lengthOf(1);",
+              "  pm.expect(matches[0].kind).to.equal('RESUME');",
+              "  pm.expect(matches[0].progress).to.deep.equal(JSON.parse(pm.variables.get('storedProgress')));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/me/continue-watching",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "me",
+            "continue-watching"
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "18 - Clamp progress and derive completion on the server",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('Position is clamped and completion is derived', () => {",
+              "  const duration = Number(pm.variables.get('assetDuration'));",
+              "  pm.expect(body.episodeId).to.equal(pm.variables.get('readyEpisodeId'));",
+              "  pm.expect(body.currentSeconds).to.equal(duration);",
+              "  pm.expect(body.durationSeconds).to.equal(duration);",
+              "  pm.expect(body.finished).to.equal(true);",
+              "});",
+              "pm.variables.set('storedProgress', JSON.stringify(body));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/episodes/{{readyEpisodeId}}/progress",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "episodes",
+            "{{readyEpisodeId}}",
+            "progress"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"videoAssetId\": \"{{readyAssetId}}\",\n  \"currentSeconds\": {{completionSeconds}},\n  \"finished\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "19 - Read the saved completion",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('Read returns the stored progress', () => {",
+              "  pm.expect(pm.response.json()).to.deep.equal(JSON.parse(pm.variables.get('storedProgress')));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/episodes/{{readyEpisodeId}}/progress",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "episodes",
+            "{{readyEpisodeId}}",
+            "progress"
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "20 - Remove the finished episode from Continue Watching",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('Finished movie has no Continue Watching card', () => {",
+              "  pm.expect(pm.response.json()).to.deep.equal([]);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/me/continue-watching",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "me",
+            "continue-watching"
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "21 - Sign out viewer A",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{baseUrl}}"
+          },
+          {
+            "key": "Cookie",
+            "value": "vod_refresh={{viewerACookie}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/logout",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "logout"
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "22 - Sign out viewer B",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{baseUrl}}"
+          },
+          {
+            "key": "Cookie",
+            "value": "vod_refresh={{viewerBCookie}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/logout",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "logout"
+          ]
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    }
+  ]
+}

@@ -242,7 +242,17 @@ jobs:
           fi
           # Issue 5.8: the hardened worker container (non-root, read-only root, no capabilities, pids limit,
           # disk-backed /tmp volume) encodes a generated clip uploaded through Nginx to READY HLS.
-          python3 deploy/tests/worker-stack-smoke.py --project "$COMPOSE_PROJECT_NAME" --base-url http://127.0.0.1:18087
+          STREAMING_FIXTURES="$RUNNER_TEMP/newman-streaming-ids"
+          python3 deploy/tests/worker-stack-smoke.py --project "$COMPOSE_PROJECT_NAME" --base-url http://127.0.0.1:18087 \
+            --streaming-fixtures "$STREAMING_FIXTURES"
+          mapfile -t STREAMING_IDS < "$STREAMING_FIXTURES"
+          python3 deploy/tests/newman-safe.py \
+            docs/testing/postman/vod-platform-sprint-6-streaming.postman_collection.json \
+            -e docs/testing/postman/vod-platform-local.postman_environment.json \
+            --env-var baseUrl=http://127.0.0.1:18087 \
+            --env-var "readyEpisodeId=${STREAMING_IDS[0]}" --env-var "readyAssetId=${STREAMING_IDS[1]}" \
+            --env-var "hiddenEpisodeId=${STREAMING_IDS[2]}" --env-var "emptyEpisodeId=${STREAMING_IDS[3]}"
+          echo "PASS Newman Sprint 6 streaming collection"
           # D15 checks refused upstream requests too, so this is the last smoke before teardown.
           python3 deploy/tests/search-log-privacy-smoke.py --project "$COMPOSE_PROJECT_NAME" --base-url http://127.0.0.1:18087
 

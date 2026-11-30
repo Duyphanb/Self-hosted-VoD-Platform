@@ -313,6 +313,26 @@ def end_to_end(stack, image, pids_limit, timeout):
     else:
         check(peak < pids_limit, f"Peak task count {peak} reached the pids limit {pids_limit}")
         print(f"PASS peak task count {peak} (threads included) stayed below the pids limit {pids_limit}", flush=True)
+    return episode, asset
+
+
+def write_streaming_fixtures(stack, path, ready_episode, ready_asset):
+    """Hand off the verified clip and seed two empty episodes with different visibility."""
+    fixtures = {"readyEpisodeId": ready_episode, "readyAssetId": ready_asset}
+    statements = ["BEGIN;"]
+    for key, status in (("hiddenEpisodeId", "DRAFT"), ("emptyEpisodeId", "PUBLISHED")):
+        episode, title = uuid.uuid4(), uuid.uuid4()
+        fixtures[key] = episode
+        statements.extend((
+            "INSERT INTO titles (id,title,slug,description,status,content_type,created_at,updated_at) "
+            f"VALUES ('{title}','Newman streaming fixture','newman-{title}','Streaming fixture',"
+            f"'{status}','MOVIE',now(),now());",
+            "INSERT INTO episodes (id,title_id,ordinal,display_label,status,created_at,updated_at) "
+            f"VALUES ('{episode}','{title}',1,'1','PUBLISHED',now(),now());",
+        ))
+    statements.append("COMMIT;")
+    stack.sql("\n".join(statements))
+    path.write_text("".join(f"{value}\n" for value in fixtures.values()), encoding="ascii")
 
 
 def main():
@@ -320,12 +340,15 @@ def main():
     parser.add_argument("--project", required=True)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--timeout", type=int, default=300, help="seconds to wait for the job (default 300)")
+    parser.add_argument("--streaming-fixtures", type=Path, help="write episode and asset IDs for Sprint 6 Newman")
     args = parser.parse_args()
     check(args.project != LOCAL_STACK_PROJECT, "Use a dedicated, disposable Compose project")
     check(urllib.parse.urlparse(args.base_url).hostname in ("localhost", "127.0.0.1"), "Use a loopback base URL")
     stack = Stack(args.project, args.base_url)
     image, pids_limit = verify_runtime(stack)
-    end_to_end(stack, image, pids_limit, args.timeout)
+    episode, asset = end_to_end(stack, image, pids_limit, args.timeout)
+    if args.streaming_fixtures:
+        write_streaming_fixtures(stack, args.streaming_fixtures, episode, asset)
 
 
 if __name__ == "__main__":
