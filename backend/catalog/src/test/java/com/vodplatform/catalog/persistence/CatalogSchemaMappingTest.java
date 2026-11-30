@@ -38,6 +38,9 @@ class CatalogSchemaMappingTest {
     private MovieRepository movieRepository;
 
     @Autowired
+    private FranchiseRepository franchiseRepository;
+
+    @Autowired
     private GenreRepository genreRepository;
 
     @Autowired
@@ -50,7 +53,7 @@ class CatalogSchemaMappingTest {
                 .collect(Collectors.toSet());
 
         assertThat(entityTypes).containsExactlyInAnyOrder(
-                Movie.class, Episode.class, Genre.class, Person.class, MovieCredit.class);
+                Franchise.class, Movie.class, Episode.class, Genre.class, Person.class, MovieCredit.class);
     }
 
     @Test
@@ -65,6 +68,14 @@ class CatalogSchemaMappingTest {
         // V1 declares status, maturity_rating and credit_role as varchar(20) with CHECK value lists;
         // H2 stores an @Enumerated(STRING) column as a native ENUM restricted to the same values.
         assertThat(columns).containsExactlyInAnyOrder(
+                "franchises.id uuid NOT NULL",
+                "franchises.name varchar(255) NOT NULL",
+                "franchises.slug varchar(255) NOT NULL",
+                "franchises.description text NULL",
+                "franchises.poster_object_key varchar(512) NULL",
+                "franchises.status enum NOT NULL",
+                "franchises.created_at timestamptz NOT NULL",
+                "franchises.updated_at timestamptz NOT NULL",
                 "titles.id uuid NOT NULL",
                 "titles.title varchar(255) NOT NULL",
                 "titles.slug varchar(255) NOT NULL",
@@ -77,6 +88,8 @@ class CatalogSchemaMappingTest {
                 "titles.updated_at timestamptz NOT NULL",
                 "titles.content_type enum NOT NULL",
                 "titles.part_label varchar(100) NULL",
+                "titles.franchise_id uuid NULL",
+                "titles.franchise_order int NULL",
                 "episodes.id uuid NOT NULL",
                 "episodes.title_id uuid NOT NULL",
                 "episodes.ordinal int NOT NULL",
@@ -104,6 +117,7 @@ class CatalogSchemaMappingTest {
     @Test
     void primaryKeysMatchCatalogSchema() {
         assertThat(constraintColumns("PRIMARY KEY")).containsExactlyInAnyOrderEntriesOf(Map.of(
+                "franchises", Set.of("id"),
                 "titles", Set.of("id"),
                 "episodes", Set.of("id"),
                 "genres", Set.of("id"),
@@ -127,7 +141,10 @@ class CatalogSchemaMappingTest {
                 .collect(Collectors.toSet());
 
         assertThat(uniqueConstraints).containsExactlyInAnyOrder(
+                "franchises.ux_franchises_slug(slug)",
                 "titles.ux_titles_slug(slug)",
+                "titles.ux_titles_franchise_order(franchise_id)",
+                "titles.ux_titles_franchise_order(franchise_order)",
                 "episodes.ux_episodes_title_ordinal(title_id)",
                 "episodes.ux_episodes_title_ordinal(ordinal)",
                 "genres.ux_genres_name(name)",
@@ -152,6 +169,35 @@ class CatalogSchemaMappingTest {
         assertThat(failure).isInstanceOf(DataIntegrityViolationException.class);
         assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.TITLES_SLUG)).isTrue();
         assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.PEOPLE_SLUG)).isFalse();
+    }
+
+    @Test
+    void duplicateFranchiseSlugIsReportedAsUxFranchisesSlug() {
+        franchiseRepository.saveAndFlush(new Franchise("Đất Rừng", "dat-rung", null, MovieStatus.DRAFT, CREATED_AT));
+
+        Throwable failure = catchThrowable(() -> franchiseRepository.saveAndFlush(
+                new Franchise("Dat Rung", "dat-rung", null, MovieStatus.DRAFT, CREATED_AT)));
+
+        assertThat(failure).isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.FRANCHISES_SLUG)).isTrue();
+        assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.TITLES_SLUG)).isFalse();
+    }
+
+    @Test
+    void anOccupiedFranchiseOrderIsReportedAsUxTitlesFranchiseOrder() {
+        Franchise franchise = franchiseRepository.saveAndFlush(
+                new Franchise("Đất Rừng", "dat-rung", null, MovieStatus.DRAFT, CREATED_AT));
+        Movie first = movie(1, "dat-rung-1");
+        first.setFranchise(franchise.getId(), 1);
+        movieRepository.saveAndFlush(first);
+        Movie second = movie(2, "dat-rung-2");
+        second.setFranchise(franchise.getId(), 1);
+
+        Throwable failure = catchThrowable(() -> movieRepository.saveAndFlush(second));
+
+        assertThat(failure).isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.TITLES_FRANCHISE_ORDER)).isTrue();
+        assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.TITLES_SLUG)).isFalse();
     }
 
     @Test

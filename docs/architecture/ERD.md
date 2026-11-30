@@ -431,7 +431,7 @@ kept. Their indexes and constraints follow under the new names (`ix_video_assets
 the view `current_episode_assets` and the progress index on (`user_id`, `last_played_at` DESC, `episode_id` DESC). User
 foreign keys keep `ON DELETE CASCADE`.
 
-**S3, franchises.**
+**S3, franchises (Flyway V11).**
 
 - New `franchises`: `id` uuid PK, `name` varchar(255) not null, `slug` varchar(255) unique not null (ADR-009 slug rule), `description` text null, `poster_object_key` varchar(512) null, `status` (`DRAFT`, `PUBLISHED`, `ARCHIVED`), `created_at`, `updated_at`.
 - `titles` gains `franchise_id uuid` (FK -> `franchises.id` restrict delete) and `franchise_order int` (check `> 0`), both null or both set, with `ux_titles_franchise_order UNIQUE (franchise_id, franchise_order) DEFERRABLE INITIALLY IMMEDIATE`.
@@ -483,7 +483,7 @@ Search schema follows [ADR-015](adr/ADR-015.md). Flyway V9 adds the SR-1 tables 
 - `titles.search_vector` and its GIN index are dropped.
 - Every title has its rows whatever its status; visibility applies at query time. No extension is required.
 
-**S3, franchise names (planned).** `title_search_names` gains `franchise_id uuid` (FK -> `franchises.id` on delete cascade) and the source `FRANCHISE_NAME`; `title_id` becomes nullable, with a check that exactly one of `title_id` and `franchise_id` is set. One row per franchise, joined to its titles at query time while the franchise is `PUBLISHED`.
+**S3, franchise names (Flyway V11).** `title_search_names` gains `franchise_id uuid` (FK -> `franchises.id` on delete cascade) and the source `FRANCHISE_NAME`; `title_id` becomes nullable, with a check that exactly one of `title_id` and `franchise_id` is set. One row per franchise, joined to its titles at query time while the franchise is `PUBLISHED`.
 
 **ME-1 (ADR-014, planned).** `title_aliases` gains the provenance columns that ADR-014 defines.
 

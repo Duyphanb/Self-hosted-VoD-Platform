@@ -15,7 +15,11 @@ const titles = [
   ['/admin/titles', 'Manage movies'],
   ['/admin/titles/new', 'New movie'],
   ['/admin/titles/:id/edit', 'Edit movie'],
-  ['/admin/titles/:id/video', 'Upload video']
+  ['/admin/titles/:id/video', 'Upload video'],
+  ['/admin/franchises', 'Loạt phim'],
+  ['/admin/franchises/:id', 'Loạt phim'],
+  ['/admin/titles/:id/episodes', 'Tập phim'],
+  ['/admin/titles/:id/episodes/:episodeId/video', 'Tải video lên']
 ];
 
 /** Moves focus to the page's focus target: a marked element, else its heading, else the main region itself. */

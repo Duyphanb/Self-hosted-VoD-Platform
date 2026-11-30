@@ -104,7 +104,7 @@ def main():
     def movie(slug, status="PUBLISHED", **fields):
         body = {"title": "Smoke " + slug, "slug": slug, "description": "Catalog runtime smoke fixture.",
                 "releaseYear": 2024, "maturityRating": "T13", "genres": ["Smoke Drama"], "people": [],
-                "status": status}
+                "status": status, "contentType": "MOVIE"}
         body.update(fields)
         return body
 

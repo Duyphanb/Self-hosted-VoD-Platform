@@ -39,7 +39,11 @@ import org.hibernate.Length;
 @Entity
 @Table(
         name = "titles",
-        uniqueConstraints = @UniqueConstraint(name = CatalogConstraints.TITLES_SLUG, columnNames = "slug"),
+        uniqueConstraints = {
+                @UniqueConstraint(name = CatalogConstraints.TITLES_SLUG, columnNames = "slug"),
+                @UniqueConstraint(name = CatalogConstraints.TITLES_FRANCHISE_ORDER,
+                        columnNames = {"franchise_id", "franchise_order"})
+        },
         indexes = {
                 @Index(name = "ix_titles_status", columnList = "status"),
                 @Index(name = "ix_titles_release_year", columnList = "release_year")
@@ -104,6 +108,12 @@ public class Movie {
     @OrderBy("sortOrder ASC")
     private List<MovieCredit> credits = new ArrayList<>();
 
+    @Column(name = "franchise_id")
+    private UUID franchiseId;
+
+    @Column(name = "franchise_order")
+    private Integer franchiseOrder;
+
     protected Movie() {
     }
 
@@ -117,6 +127,11 @@ public class Movie {
             MovieStatus status,
             Instant createdAt
     ) {
+        this(id, title, slug, description, releaseYear, maturityRating, status, createdAt, ContentType.MOVIE);
+    }
+
+    public Movie(UUID id, String title, String slug, String description, Integer releaseYear,
+                 MaturityRating maturityRating, MovieStatus status, Instant createdAt, ContentType contentType) {
         this.id = Objects.requireNonNull(id, "id");
         this.title = Objects.requireNonNull(title, "title");
         this.slug = Objects.requireNonNull(slug, "slug");
@@ -126,8 +141,10 @@ public class Movie {
         this.status = Objects.requireNonNull(status, "status");
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.updatedAt = createdAt;
-        this.contentType = ContentType.MOVIE;
-        this.episodes.add(new Episode(this));
+        this.contentType = contentType;
+        if (contentType == ContentType.MOVIE) {
+            this.episodes.add(new Episode(this));
+        }
     }
 
     /**
@@ -276,6 +293,28 @@ public class Movie {
 
     public ContentType getContentType() {
         return contentType;
+    }
+
+    public void changeContentType(ContentType contentType) {
+        this.contentType = contentType;
+    }
+
+    public boolean hasFilmEpisode() {
+        return episodes.size() == 1 && episodes.getFirst().getOrdinal() == 1
+                && episodes.getFirst().getStatus() == MovieStatus.PUBLISHED;
+    }
+
+    public void setFranchise(UUID franchiseId, Integer franchiseOrder) {
+        this.franchiseId = franchiseId;
+        this.franchiseOrder = franchiseOrder;
+    }
+
+    public UUID getFranchiseId() {
+        return franchiseId;
+    }
+
+    public Integer getFranchiseOrder() {
+        return franchiseOrder;
     }
 
     public String getPartLabel() {

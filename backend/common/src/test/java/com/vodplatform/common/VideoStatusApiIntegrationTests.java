@@ -46,7 +46,8 @@ class VideoStatusApiIntegrationTests implements PostgresTestDatabase {
     private static final Instant T0 = Instant.parse("2026-10-01T00:00:00Z");
     private static final String BODY = """
             {"title":"Availability fixture","slug":"availability-fixture","description":"Test movie",
-             "releaseYear":2026,"maturityRating":null,"genres":["Drama"],"people":[],"status":"PUBLISHED"}
+             "releaseYear":2026,"maturityRating":null,"genres":["Drama"],"people":[],"status":"PUBLISHED",
+             "contentType":"MOVIE"}
             """;
 
     @Autowired private MockMvc mockMvc;

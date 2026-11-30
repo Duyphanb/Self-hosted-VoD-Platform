@@ -88,7 +88,7 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(JSON.parse(String(init?.body))).toEqual({
       title: 'Đất Rừng Phương Nam', slug: 'dat-rung-phuong-nam', description: 'A story.\nThe next line.',
       releaseYear: null, maturityRating: null, genres: ['Drama'], people: [], status: 'DRAFT', partLabel: null,
-      contentType: 'MOVIE'
+      contentType: 'MOVIE', franchiseId: null, franchiseOrder: null
     });
     expect(queryClient.getQueryState(movieKeys.adminDetail(movieId))?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(movieKeys.detail(movieId))).toBeUndefined();
@@ -199,7 +199,7 @@ describe('AdminMovieFormPage through the data router', () => {
       title: 'Retitled movie', slug: 'existing-movie', description: 'An existing description.', releaseYear: null,
       maturityRating: 'T16', genres: ['Drama', 'Mystery'],
       people: [{ personId: directorId, role: 'DIRECTOR' }, { personId: actorId, role: 'ACTOR' }], status,
-      partLabel: null
+      partLabel: null, contentType: 'MOVIE', franchiseId: null, franchiseOrder: null
     });
   });
 
@@ -393,6 +393,22 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(await screen.findByText('Changes saved')).toBeInTheDocument();
     expect(JSON.parse(String(mutations()[0][1]?.body)).status).toBe('ARCHIVED');
     expect(serverMovie.status).toBe('ARCHIVED');
+  });
+
+  it('keeps a published film published when its type is changed and changed back', async () => {
+    renderForm({ path: `/admin/titles/${movieId}/edit` });
+    expect(await screen.findByLabelText('Status')).toHaveValue('PUBLISHED');
+    change('Loại nội dung', 'TV_SEASON');
+    expect(screen.getByLabelText('Status')).toHaveValue('PUBLISHED');
+    fireEvent.click(screen.getByText('Save changes', { selector: 'button' }));
+    await waitFor(() => expect(errorSummary()).toHaveFocus());
+    expect(screen.getByLabelText('Status')).toHaveAttribute('aria-invalid', 'true');
+    expect(mutations()).toHaveLength(0);
+
+    change('Loại nội dung', 'MOVIE');
+    fireEvent.click(screen.getByText('Save changes', { selector: 'button' }));
+    await waitFor(() => expect(mutations()).toHaveLength(1));
+    expect(JSON.parse(String(mutations()[0][1]?.body)).status).toBe('PUBLISHED');
   });
 
   it('caches the saved detail before a cancelled refetch and waits for a fresh GET on reopening', async () => {

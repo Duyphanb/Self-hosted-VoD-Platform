@@ -73,8 +73,8 @@ Roles:
 Backend enforcement:
 
 - Public endpoints: register, login, refresh.
-- Authenticated user endpoints: profile, titles, episodes, playback, HLS, progress, watchlist, history, rating, search.
-- Admin endpoints: title management, admin title listing, genre and people management, upload, video asset listing, encoding retry.
+- Authenticated user endpoints: profile, titles, episodes, franchises, playback, HLS, progress, watchlist, history, rating, search.
+- Admin endpoints: title, episode and franchise management, genre and people management, upload, video asset listing, encoding retry.
 
 Admin endpoints are enforced by one URL authorization rule, `/api/v1/admin/**` (since ADR-013 S2 the catalog writes live under `/api/v1/admin/titles`; viewer routes such as `/api/v1/titles/{titleId}` and `/api/v1/episodes/{episodeId}/progress` are not admin endpoints), before request validation runs, with method-level `@PreAuthorize` as a second layer. A `ROLE_USER` request to an admin endpoint returns 403 even when its body is invalid or the target does not exist. A multipart body sent to any operation other than `POST /api/v1/admin/episodes/{episodeId}/video`, including other methods on that path, is rejected with 400 `MALFORMED_REQUEST` before authentication; the upload operation authorizes from headers before its multipart body is parsed. The old upload path is not kept.
 
@@ -104,7 +104,7 @@ Title and episode visibility is the catalog access rule referenced by playback, 
 - User-facing lists (titles, episodes, search, suggestions, watchlist, history, Continue Watching) contain only visible items, for every role, and counts exclude hidden items before paging.
 - The admin exceptions are exactly `/api/v1/admin/**` and, from S5, `/hls/admin/**`. `GET /api/v1/titles/{titleId}` is published-only for every role; the admin form reads `GET /api/v1/admin/titles/{titleId}`. For admins, playback, HLS, progress, rating and watchlist on hidden content still return 404.
 - The catalog module owns one visibility check that other modules reuse; modules must not re-implement the status rule.
-- S3 adds franchises, whose status gates only their own page, strip, references in title responses and name in search, never their titles.
+- A franchise status gates its page, strip, references in viewer title responses and tier 7 matches. Hidden franchise detail returns FRANCHISE_NOT_FOUND for every role. Title and episode visibility is independent of the franchise status.
 
 ### Search foundation (ADR-015)
 

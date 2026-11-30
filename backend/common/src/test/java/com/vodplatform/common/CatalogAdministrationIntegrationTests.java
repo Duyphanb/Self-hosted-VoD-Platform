@@ -1,0 +1,390 @@
+package com.vodplatform.common;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.vodplatform.catalog.dto.UpsertMovieRequest;
+import com.vodplatform.catalog.persistence.ContentType;
+import com.vodplatform.catalog.persistence.MovieStatus;
+import com.vodplatform.catalog.service.EpisodeAdminService;
+import com.vodplatform.catalog.service.FranchiseService;
+import com.vodplatform.catalog.service.MovieVisibility;
+import com.vodplatform.common.support.BearerSessionFixture;
+import com.vodplatform.common.support.EpisodeFixtures;
+import com.vodplatform.common.support.PostgresTestDatabase;
+import com.vodplatform.search.TitleSearchReconciler;
+import jakarta.persistence.EntityManagerFactory;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.hibernate.SessionFactory;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest(properties = {"auth.tokens.secret=test-only-secret-with-at-least-32-bytes",
+        "auth.tokens.access-token-ttl=15m", "auth.tokens.refresh-token-ttl=7d"})
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
+class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
+    private static final String TITLES = "/api/v1/admin/titles";
+    private static final String FRANCHISES = "/api/v1/admin/franchises";
+    private static final String EPISODES = "/api/v1/admin/episodes";
+    private static final String SERIES = "/{id}/episodes";
+
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper mapper;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired FranchiseService franchiseService;
+    @Autowired EpisodeAdminService episodeService;
+    @Autowired EntityManagerFactory entities;
+    @Autowired TitleSearchReconciler reconciler;
+
+    @RegisterExtension
+    final BearerSessionFixture sessions = new BearerSessionFixture();
+    private final List<UUID> titles = new ArrayList<>();
+    private final List<UUID> franchises = new ArrayList<>();
+    private String admin;
+    private String viewer;
+
+    @BeforeEach
+    void authorize() {
+        admin = "Bearer " + sessions.token("ROLE_ADMIN");
+        viewer = "Bearer " + sessions.token("ROLE_USER");
+    }
+
+    @AfterEach
+    void clean() {
+        titles.forEach(id -> EpisodeFixtures.removeTitle(jdbc, id));
+        franchises.forEach(id -> jdbc.update("DELETE FROM franchises WHERE id = ?", id));
+        jdbc.update("DELETE FROM genres WHERE slug = 'catalog-admin-262-fixture'");
+    }
+
+    @Test
+    void draftSeriesCanPrepareEpisodesAndPublishingTheTitleIsGuardedUntilS4() throws Exception {
+        var input = titleInput("Serial fixture", ContentType.TV_SEASON, MovieStatus.DRAFT, null, null);
+        UUID title = createTitle(input);
+        episode(title, "Prepared", "PUBLISHED");
+        episode(title, "Unprepared", "DRAFT");
+
+        var published = titleInput("Blocked fixture", ContentType.TV_SEASON, MovieStatus.PUBLISHED, null, null);
+        mvc.perform(post(TITLES).header("Authorization", admin)
+                        .contentType("application/json").content(json(published)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TITLE_PUBLISH_NOT_AVAILABLE"));
+        replaceTitle(title, input, ContentType.TV_SEASON, MovieStatus.PUBLISHED)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TITLE_PUBLISH_NOT_AVAILABLE"));
+        mvc.perform(get("/api/v1/titles/{id}/episodes", title).header("Authorization", admin))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(TITLES + SERIES, title).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(2))
+                .andExpect(jsonPath("$.items[0].status").value("PUBLISHED"));
+        mvc.perform(get(TITLES + SERIES, title).header("Authorization", viewer)).andExpect(status().isForbidden());
+        replaceTitle(title, input, ContentType.MOVIE, MovieStatus.DRAFT)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TITLE_CONTENT_TYPE_CONFLICT"));
+
+        // Simulate the publication state S4 will allow, then verify title archive/restore visibility.
+        jdbc.update("UPDATE titles SET status = 'PUBLISHED' WHERE id = ?", title);
+        mvc.perform(delete(TITLES + "/{id}", title).header("Authorization", admin)).andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/titles/{id}/episodes", title).header("Authorization", viewer))
+                .andExpect(status().isNotFound());
+        jdbc.update("UPDATE titles SET status = 'PUBLISHED' WHERE id = ?", title);
+        mvc.perform(get("/api/v1/titles/{id}/episodes", title).header("Authorization", viewer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(1))
+                .andExpect(jsonPath("$.items[0].name").value("Prepared"));
+    }
+
+    @Test
+    void filmEpisodeIsRetainedAndOnlyAnEligibleSeriesCanBecomeAFilm() throws Exception {
+        var input = titleInput("Film fixture", ContentType.MOVIE, MovieStatus.DRAFT, null, null);
+        UUID title = createTitle(input);
+        var stored = body(mvc.perform(get(TITLES + SERIES, title).header("Authorization", admin))
+                .andExpect(status().isOk()));
+        UUID episode = id(stored.path("items").get(0));
+        assertThat(stored.path("items").size()).isEqualTo(1);
+        assertThat(stored.path("items").get(0).path("status").asString()).isEqualTo("PUBLISHED");
+        assertThat(stored.path("items").get(0).path("ordinal").asInt()).isEqualTo(1);
+        mvc.perform(delete(EPISODES + "/{id}", episode).header("Authorization", admin))
+                .andExpect(status().isConflict());
+        mvc.perform(post(TITLES + SERIES, title).header("Authorization", admin)
+                        .contentType("application/json").content("{\"status\":\"DRAFT\"}"))
+                .andExpect(status().isConflict());
+
+        replaceTitle(title, input, ContentType.TV_SEASON, MovieStatus.ARCHIVED).andExpect(status().isOk());
+        mvc.perform(delete(EPISODES + "/{id}", episode).header("Authorization", admin))
+                .andExpect(status().isNoContent());
+        replaceTitle(title, input, ContentType.MOVIE, MovieStatus.DRAFT).andExpect(status().isConflict());
+        mvc.perform(put(EPISODES + "/{id}", episode).header("Authorization", admin)
+                        .contentType("application/json").content("{\"status\":\"PUBLISHED\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PUBLISHED"));
+        replaceTitle(title, input, ContentType.MOVIE, MovieStatus.PUBLISHED)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.episode.id").value(episode.toString()));
+    }
+
+    @Test
+    void hiddenFranchiseOnlyHidesItsOwnPageReferenceAndSearchName() throws Exception {
+        String oldName = "Qzaxiv Collected";
+        String renamed = "Vovqax Collection";
+        UUID franchise = franchise(oldName, "PUBLISHED");
+        var alphaInput = titleInput("Part Alpha", ContentType.MOVIE, MovieStatus.PUBLISHED, franchise, 3);
+        UUID alpha = createTitle(alphaInput);
+        UUID zulu = createTitle(titleInput("Part Zulus", ContentType.MOVIE, MovieStatus.PUBLISHED, franchise, 1));
+        createTitle(titleInput("Hidden Part", ContentType.MOVIE, MovieStatus.DRAFT, franchise, 2));
+
+        mvc.perform(get("/api/v1/franchises/{id}?size=1", franchise).header("Authorization", viewer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(2))
+                .andExpect(jsonPath("$.items[0].id").value(zulu.toString()));
+        assertThat(searchIds(oldName)).containsExactly(zulu, alpha);
+        mvc.perform(post("/api/v1/search").header("Authorization", viewer)
+                        .contentType("application/json").content(json(Map.of("q", oldName))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].matchedName").value(oldName))
+                .andExpect(jsonPath("$.items[0].title.franchise.id").value(franchise.toString()));
+        assertThat(searchIds("Part")).containsExactly(zulu, alpha);
+        UUID ownName = createTitle(titleInput(oldName, ContentType.MOVIE, MovieStatus.PUBLISHED, null, null));
+        assertThat(searchIds(oldName)).containsExactly(ownName, zulu, alpha);
+        mvc.perform(delete(TITLES + "/{id}", ownName).header("Authorization", admin)).andExpect(status().isNoContent());
+        UUID row = jdbc.queryForObject("SELECT id FROM title_search_names WHERE franchise_id = ?", UUID.class,
+                franchise);
+
+        var slug = "renamed-" + franchise;
+        mvc.perform(put(FRANCHISES + "/{id}", franchise).header("Authorization", admin)
+                        .contentType("application/json").content(json(franchiseInput(renamed, slug, "PUBLISHED"))))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT id FROM title_search_names WHERE franchise_id = ?", UUID.class,
+                franchise)).isEqualTo(row);
+        assertThat(searchIds(oldName)).isEmpty();
+        assertThat(searchIds(renamed)).containsExactly(zulu, alpha);
+
+        for (String state : List.of("DRAFT", "ARCHIVED")) {
+            if (state.equals("DRAFT")) {
+                mvc.perform(put(FRANCHISES + "/{id}", franchise).header("Authorization", admin)
+                                .contentType("application/json").content(json(franchiseInput(renamed, slug, state))))
+                        .andExpect(status().isOk());
+            } else {
+                mvc.perform(delete(FRANCHISES + "/{id}", franchise).header("Authorization", admin))
+                        .andExpect(status().isNoContent());
+            }
+            assertThat(searchIds(renamed)).isEmpty();
+            assertThat(searchIds("Part")).containsExactly(alpha, zulu);
+            mvc.perform(get("/api/v1/franchises/{id}", franchise).header("Authorization", admin))
+                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("FRANCHISE_NOT_FOUND"));
+            mvc.perform(get("/api/v1/titles/{id}", alpha).header("Authorization", viewer))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.franchise").doesNotExist());
+            mvc.perform(get(FRANCHISES + "/{id}", franchise).header("Authorization", admin))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(3));
+        }
+
+        var parts = franchiseService.get(franchise, 0, 20, MovieVisibility.ANY_STATUS).items();
+        var reversed = parts.reversed().stream().map(item -> item.id()).toList();
+        franchiseService.reorder(franchise, reversed);
+        assertThat(searchIds("Part")).containsExactly(alpha, zulu);
+        assertThat(searchIds(renamed)).isEmpty();
+
+        String hiddenName = "Qqxet Hidden Collection";
+        mvc.perform(put(FRANCHISES + "/{id}", franchise).header("Authorization", admin)
+                        .contentType("application/json").content(json(franchiseInput(hiddenName, slug, "ARCHIVED"))))
+                .andExpect(status().isOk());
+        assertThat(searchIds("Part")).containsExactly(alpha, zulu);
+        assertThat(searchIds(hiddenName)).isEmpty();
+
+        var beforeMove = jdbc.queryForObject("SELECT rebuilt_at FROM title_search_documents WHERE title_id = ?",
+                java.sql.Timestamp.class, alpha);
+        var standalone = titleInput(alphaInput.title(), ContentType.MOVIE, MovieStatus.PUBLISHED, null, null);
+        replaceTitle(alpha, standalone, ContentType.MOVIE, MovieStatus.PUBLISHED).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT rebuilt_at FROM title_search_documents WHERE title_id = ?",
+                java.sql.Timestamp.class, alpha)).isEqualTo(beforeMove);
+
+        jdbc.update("DELETE FROM title_search_names WHERE franchise_id = ?", franchise);
+        reconciler.reconcile();
+        assertThat(jdbc.queryForObject("SELECT name FROM title_search_names WHERE franchise_id = ?",
+                String.class, franchise)).isEqualTo(hiddenName);
+        assertThat(searchIds(hiddenName)).isEmpty();
+    }
+
+    @Test
+    void aReplacementWithoutTheContentTypeIsRejectedAndKeepsTheMembership() throws Exception {
+        UUID franchise = franchise("Kept Membership Fixture", "DRAFT");
+        UUID title = createTitle(titleInput("Grouped Part", ContentType.MOVIE, MovieStatus.DRAFT, franchise, 1));
+        // The payload of an admin page built before S3: it knows neither the content type nor the membership.
+        Map<String, Object> legacy = new LinkedHashMap<>();
+        legacy.put("title", "Grouped Part");
+        legacy.put("slug", "legacy-" + title);
+        legacy.put("description", "An ordinary edit from an old page");
+        legacy.put("genres", List.of("Catalog admin 262 fixture"));
+        legacy.put("people", List.of());
+        legacy.put("status", "DRAFT");
+
+        mvc.perform(put(TITLES + "/{id}", title).header("Authorization", admin)
+                        .contentType("application/json").content(json(legacy)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("contentType"));
+        mvc.perform(get(TITLES + "/{id}", title).header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.franchise.id").value(franchise.toString()))
+                .andExpect(jsonPath("$.franchise.order").value(1))
+                .andExpect(jsonPath("$.description").value("Fixture synopsis"));
+    }
+
+    @Test
+    void concurrentReordersCommitWholePermutationsAndRejectStaleMembership() throws Exception {
+        UUID franchise = franchise("Order fixture", "DRAFT");
+        UUID title = createTitle(titleInput("Series", ContentType.TV_SEASON, MovieStatus.DRAFT, franchise, 1));
+        UUID secondTitle = createTitle(titleInput("Second", ContentType.MOVIE, MovieStatus.DRAFT, franchise, 2));
+        UUID thirdTitle = createTitle(titleInput("Third", ContentType.MOVIE, MovieStatus.DRAFT, franchise, 3));
+        List<UUID> franchiseA = List.of(thirdTitle, title, secondTitle);
+        List<UUID> franchiseB = List.of(secondTitle, thirdTitle, title);
+
+        UUID one = episode(title, "One", "PUBLISHED");
+        UUID two = episode(title, "Two", "DRAFT");
+        UUID three = episode(title, "Three", "ARCHIVED");
+        List<UUID> episodesA = List.of(two, three, one);
+        List<UUID> episodesB = List.of(three, one, two);
+
+        race(() -> franchiseService.reorder(franchise, franchiseA),
+                () -> franchiseService.reorder(franchise, franchiseB));
+        race(() -> episodeService.reorder(title, episodesA), () -> episodeService.reorder(title, episodesB));
+        assertThat(franchiseService.get(franchise, 0, 20, MovieVisibility.ANY_STATUS).items()
+                .stream().map(item -> item.id()).toList()).isIn(franchiseA, franchiseB);
+        assertThat(episodeService.list(title, 0, 20).items().stream().map(item -> item.id()).toList())
+                .isIn(episodesA, episodesB);
+        var duplicated = json(Map.of("ids", List.of(title, title, thirdTitle)));
+        mvc.perform(put(FRANCHISES + "/{id}/titles/order", franchise).header("Authorization", admin)
+                        .contentType("application/json").content(duplicated))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("FRANCHISE_ORDER_CONFLICT"));
+        mvc.perform(put(TITLES + SERIES + "/order", title).header("Authorization", admin)
+                        .contentType("application/json").content(json(Map.of("ids", List.of(two, one)))))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EPISODE_ORDER_CONFLICT"));
+        mvc.perform(put(TITLES + SERIES + "/order", title).header("Authorization", admin)
+                        .contentType("application/json").content(json(Map.of("ids", episodesA))))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void franchiseAndEpisodePageStatementCountsDoNotGrowWithMoreRows() throws Exception {
+        UUID franchise = franchise("Paging fixture", "PUBLISHED");
+        UUID series = createTitle(titleInput("Hidden Series", ContentType.TV_SEASON, MovieStatus.DRAFT, null, null));
+        for (int position = 1; position <= 4; position++) {
+            createTitle(titleInput("Part " + position, ContentType.MOVIE, MovieStatus.PUBLISHED, franchise, position));
+            episode(series, "Episode " + position, "PUBLISHED");
+        }
+        var statistics = entities.unwrap(SessionFactory.class).getStatistics();
+        boolean previous = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            long start = statistics.getPrepareStatementCount();
+            franchiseService.get(franchise, 0, 1, MovieVisibility.PUBLISHED_ONLY);
+            long small = statistics.getPrepareStatementCount() - start;
+            start = statistics.getPrepareStatementCount();
+            franchiseService.get(franchise, 0, 3, MovieVisibility.PUBLISHED_ONLY);
+            assertThat(statistics.getPrepareStatementCount() - start).isEqualTo(small);
+            assertThat(small).isBetween(5L, 6L);
+
+            start = statistics.getPrepareStatementCount();
+            episodeService.list(series, 0, 1);
+            small = statistics.getPrepareStatementCount() - start;
+            start = statistics.getPrepareStatementCount();
+            episodeService.list(series, 0, 3);
+            assertThat(statistics.getPrepareStatementCount() - start).isEqualTo(small);
+            assertThat(small).isEqualTo(4);
+        } finally {
+            statistics.setStatisticsEnabled(previous);
+        }
+    }
+
+    private UUID franchise(String name, String state) throws Exception {
+        var body = franchiseInput(name, "franchise-" + UUID.randomUUID(), state);
+        UUID result = id(body(mvc.perform(post(FRANCHISES).header("Authorization", admin)
+                .contentType("application/json").content(json(body))).andExpect(status().isCreated())));
+        franchises.add(result);
+        return result;
+    }
+
+    private static Map<String, String> franchiseInput(String name, String slug, String state) {
+        return Map.of("name", name, "slug", slug, "status", state);
+    }
+
+    private static UpsertMovieRequest titleInput(String name, ContentType type, MovieStatus state, UUID franchise,
+                                                  Integer order) {
+        return new UpsertMovieRequest(name, "fixture-" + UUID.randomUUID(), "Fixture synopsis", 2026,
+                null, List.of("Catalog admin 262 fixture"), List.of(), state, type, null, franchise, order);
+    }
+
+    private UUID createTitle(UpsertMovieRequest input) throws Exception {
+        UUID id = id(body(mvc.perform(post(TITLES).header("Authorization", admin)
+                .contentType("application/json").content(json(input))).andExpect(status().isCreated())));
+        titles.add(id);
+        return id;
+    }
+
+    private ResultActions replaceTitle(UUID title, UpsertMovieRequest input, ContentType type, MovieStatus state)
+            throws Exception {
+        var replacement = new UpsertMovieRequest(input.title(), input.slug(), input.description(), input.releaseYear(),
+                input.maturityRating(), input.genres(), input.people(), state, type, input.partLabel(),
+                input.franchiseId(), input.franchiseOrder());
+        return mvc.perform(put(TITLES + "/{id}", title).header("Authorization", admin)
+                .contentType("application/json").content(json(replacement)));
+    }
+
+    private UUID episode(UUID title, String name, String state) throws Exception {
+        return id(body(mvc.perform(post(TITLES + SERIES, title).header("Authorization", admin)
+                .contentType("application/json").content(json(Map.of("name", name, "status", state))))
+                .andExpect(status().isCreated())));
+    }
+
+    private List<UUID> searchIds(String query) throws Exception {
+        var result = body(mvc.perform(post("/api/v1/search").header("Authorization", viewer)
+                        .contentType("application/json").content(json(Map.of("q", query))))
+                .andExpect(status().isOk()));
+        List<UUID> ids = new ArrayList<>();
+        result.path("items").forEach(hit -> ids.add(id(hit.path("title"))));
+        return ids;
+    }
+
+    private JsonNode body(ResultActions actions) throws Exception {
+        return mapper.readTree(actions.andReturn().getResponse().getContentAsByteArray());
+    }
+
+    private String json(Object value) {
+        return mapper.writeValueAsString(value);
+    }
+
+    private static UUID id(JsonNode body) {
+        return UUID.fromString(body.path("id").asString());
+    }
+
+    private static void race(Runnable first, Runnable second) throws Exception {
+        var start = new CyclicBarrier(2);
+        try (var tasks = Executors.newVirtualThreadPerTaskExecutor()) {
+            var left = tasks.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                first.run();
+                return null;
+            });
+            var right = tasks.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                second.run();
+                return null;
+            });
+            left.get(15, TimeUnit.SECONDS);
+            right.get(15, TimeUnit.SECONDS);
+        }
+    }
+}

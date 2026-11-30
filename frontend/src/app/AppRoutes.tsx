@@ -8,6 +8,7 @@ import { MovieListPage } from '../features/movies/pages/MovieListPage';
 import { LegacyTitleRedirect, LegacyWatchRedirect } from '../features/movies/LegacyTitleRoutes';
 import { AdminMovieListPage } from '../features/movies/pages/AdminMovieListPage';
 import { AdminMovieFormPage } from '../features/movies/pages/AdminMovieFormPage';
+import { AdminEpisodesPage, AdminFranchisePage, AdminFranchisesPage } from '../features/movies/pages/AdminContentPages';
 import { AdminMovieUploadPage } from '../features/movies/pages/AdminMovieUploadPage';
 import { WatchPage } from '../features/player/pages/WatchPage';
 import { ContinueWatchingPage } from '../features/progress/pages/ContinueWatchingPage';
@@ -41,6 +42,10 @@ export function AppRoutes() {
           <Route path="admin/titles/new" element={<AdminMovieFormPage />} />
           <Route path="admin/titles/:movieId/edit" element={<AdminMovieFormPage />} />
           <Route path="admin/titles/:movieId/video" element={<AdminMovieUploadPage />} />
+          <Route path="admin/franchises" element={<AdminFranchisesPage />} />
+          <Route path="admin/franchises/:franchiseId" element={<AdminFranchisePage />} />
+          <Route path="admin/titles/:movieId/episodes" element={<AdminEpisodesPage />} />
+          <Route path="admin/titles/:movieId/episodes/:episodeId/video" element={<AdminMovieUploadPage />} />
           <Route path="admin/movies/*" element={<LegacyTitleRedirect />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
