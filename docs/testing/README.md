@@ -166,6 +166,19 @@ loopback database `vod_upload_test`). The `Flyway schema migration` CI job runs 
 migrated service, with `ENCODING_TEST_POSTGRES_REQUIRED=true`, and requires their executed reports.
 Without those variables both suites are skipped.
 
+## Image builds and Maven downloads (#133)
+
+The backend and worker images compile only committed sources: each `.dockerignore` keeps host
+`target/` output, IDE files and logs out of the context, and
+`python deploy/tests/maven-build-context-smoke.py` (Docker required) checks that in the
+`Skeleton build checks` job. Each Dockerfile resolves dependencies from the POMs in its own layer, so
+a source-only change reuses that layer and downloads nothing; a BuildKit cache mount shortens a local
+rebuild after a POM change. `.mvn/maven.config` in `backend/` and `worker/` raises the Maven resolver's
+retry budget for Maven Central 429 and 503 answers from 3 to 8 retries, a linear 5 to 40 second
+backoff unless Central sends `Retry-After`; it applies to developer builds, CI jobs and image builds.
+Every CI job that runs Maven keeps its own `~/.m2/repository` cache, keyed by the job and the POMs,
+and restores the job's previous repository after a POM change.
+
 ## Worker media tests (#123)
 
 Test media is generated at test time; no media file is committed. `worker/test-support`

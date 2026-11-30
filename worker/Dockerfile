@@ -2,8 +2,28 @@ FROM maven:3.9.9-eclipse-temurin-21 AS build
 
 WORKDIR /workspace
 
+# #133: resolve dependencies and plugins from the POMs alone, so a source-only change reuses this layer
+# and downloads nothing. The layer keeps its own copy of the artifacts: BuildKit may prune the cache
+# mount at any time, so the mount only shortens the download after a POM change. go-offline skips the
+# clean, install, deploy and site plugins, which package never runs. .mvn/maven.config gives Maven
+# Central 429 and 503 answers a longer retry budget.
+COPY .mvn/ .mvn/
+COPY pom.xml ./
+COPY queue/pom.xml queue/
+COPY probe/pom.xml probe/
+COPY transcode/pom.xml transcode/
+COPY storage/pom.xml storage/
+COPY status/pom.xml status/
+COPY cleanup/pom.xml cleanup/
+COPY test-support/pom.xml test-support/
+RUN --mount=type=cache,id=vod-worker-maven,target=/maven-cache,sharing=locked \
+    mvn -B -ntp -Dmaven.repo.local=/maven-cache/repository -pl queue -am dependency:go-offline \
+        -DexcludeArtifactIds=maven-clean-plugin,maven-install-plugin,maven-deploy-plugin,maven-site-plugin \
+    && mkdir -p /root/.m2 \
+    && cp -a /maven-cache/repository /root/.m2/repository
+
 COPY . .
-RUN mvn -pl queue -am package -DskipTests
+RUN mvn -B -ntp -pl queue -am package -DskipTests
 
 # ADR-010 D25: Debian trixie ffmpeg and OpenJDK 21 from trixie and trixie-security. The base is
 # pinned by its multi-arch index digest; apt versions are deliberately not pinned (see D25).

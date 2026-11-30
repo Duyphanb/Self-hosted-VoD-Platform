@@ -1,0 +1,13 @@
+# #133: the image compiles the committed sources. Host build output, IDE files and logs stay out of the
+# context, so a host build neither reaches the image nor invalidates its source layer.
+**/target/
+**/.idea/
+**/*.iml
+**/.vscode/
+**/.classpath
+**/.project
+**/.settings/
+**/.factorypath
+**/*.log
+Dockerfile
+.dockerignore
