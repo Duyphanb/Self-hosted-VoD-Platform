@@ -203,10 +203,13 @@ printf '%s' "$want"''').strip()
                'got=$(mc cat "local/$b/ci-smoke/o" | sha256sum); [ "${got%% *}" = "' + checksum + '" ]; done')
         server_history.append(current_server_logs())
     print("PASS three private buckets, SHA256 put/get, anonymous denial, restart/recreate persistence", flush=True)
-    # Exercise the actual bounded init entrypoint, not just a separate mc invocation.
+    # Exercise the actual bounded init entrypoint, not just a separate mc invocation. The server accepted the
+    # correct credentials just above and accepts them again below, so two attempts reach authentication; the
+    # default 60-attempt budget is covered by test_storage_init.py (#285).
     bad = run(compose + ["run", "--rm", "--no-deps", "-e", "MINIO_SECRET_KEY=deliberately-wrong-test-only",
-                         "minio-init"], timeout=150, check=False)
-    assert bad.returncode != 0 and "Storage initialization failed" in bad.stderr, "Bad credentials did not fail bounded init"
+                         "-e", "MINIO_INIT_AUTH_ATTEMPTS=2", "minio-init"], timeout=60, check=False)
+    rejected = "Storage initialization failed: authentication or endpoint unavailable"
+    assert bad.returncode != 0 and rejected in bad.stderr, "Bad credentials did not fail bounded init"
     combined_logs = "".join(init_logs + server_history) + bad.stdout + bad.stderr + current_server_logs()
     secrets = [config["services"]["minio"]["environment"]["MINIO_ROOT_PASSWORD"],
                config["services"]["minio-init"]["environment"]["MINIO_BACKEND_SECRET_KEY"],

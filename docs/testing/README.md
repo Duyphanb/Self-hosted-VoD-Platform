@@ -50,7 +50,9 @@ and denied statements of the owner, backend and worker roles, a password rotatio
 authentication and network membership. With `--running-stack` it inspects an already healthy
 full stack instead: JDBC sessions use only application roles, broker connections only
 application users, Redis refuses unauthenticated clients, and Nginx reaches the backend but no
-internal service. `python deploy/tests/rabbitmq-publisher-smoke.py --project <name>` runs the
+internal service. Its negative network probes start at once after their positive controls; each
+still waits its full resolver or connect timeout (#285).
+`python deploy/tests/rabbitmq-publisher-smoke.py --project <name>` runs the
 opt-in `EncodingBrokerPermissionTests` against the scoped broker users, and the storage smokes
 keep the #169 checks. `sh deploy/tests/production-config-smoke.sh` and
 `deploy/tests/test_production_config_check.py`/`test_service_identities.py` cover the preflight
