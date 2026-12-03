@@ -97,7 +97,8 @@ Metric categories are targets; implementation priority follows feature priority.
 
 ## Failure Visibility
 
-Encoding failures must be visible to admin users through the admin video asset view.
+The worker records encoding failures with `encodingJobId` and `videoAssetId`. The planned admin asset view in Issue 9.1
+(#168) will expose these failures through the episode-scoped projection.
 
 Required failure fields:
 
@@ -106,13 +107,15 @@ Required failure fields:
 - latest job attempt
 - failure code and safe failure reason
 - queued, started, and finished timestamps
-- retry eligibility: newest `(created_at, id)` asset of its movie and FAILED only; superseded rows are historical, may reference purged objects, and must be labelled accordingly in the admin view
+- retry eligibility: newest `(created_at, id)` asset of its episode and FAILED only; superseded rows are historical, may reference purged objects, and must be labelled accordingly in the admin view
 
-`VideoAssetAdmin` carries these as `id`, `status`, `latestAttempt`, `failureCode`, `failureReason`, `queuedAt`, `startedAt`, `finishedAt`, `retryEligible` and `superseded` ([ADR-011 D17](adr/ADR-011.md#contract-reconciliation-d15-d18), implemented in Sprint 9). The server computes `retryEligible` and `superseded` for each row from the movie-wide state, never from the returned page.
+The planned `VideoAssetAdmin` projection carries `id`, `status`, `latestAttempt`, `failureCode`, `failureReason`,
+`queuedAt`, `startedAt`, `finishedAt`, `retryEligible` and `superseded` ([ADR-011 D17](adr/ADR-011.md#contract-reconciliation-d15-d18)).
+Its server computes `retryEligible` and `superseded` using all assets of the episode before paginating the response.
 
 Failure messages shown in UI must be safe summaries. Stack traces stay in server logs only.
 
-Redaction rule (ADR-011 D18): `video_assets.failure_reason` and `encoding_jobs.error_message` store only the failure code name, at most 32 ASCII characters. They never store free text, local paths, object keys, host names or FFmpeg/FFprobe output. The backend maps the code to the fixed message below when it builds an admin response and reports an unknown stored value as `INTERNAL_ERROR`. Viewer-facing screens show neither the code nor the message. Bounded diagnostics stay in the worker logs with `encodingJobId` and `videoAssetId`.
+Redaction rule (ADR-011 D18): `video_assets.failure_reason` and `encoding_jobs.error_message` store only the failure code name, at most 32 ASCII characters. They never store free text, local paths, object keys, host names or FFmpeg/FFprobe output. The planned admin response maps the code to the fixed message below and maps an unknown stored value to `INTERNAL_ERROR`. Viewer-facing screens show neither the code nor the message. Bounded diagnostics stay in the worker logs with `encodingJobId` and `videoAssetId`.
 
 | Failure code | Safe message shown to admins |
 |---|---|

@@ -288,7 +288,8 @@ Compose command of the deployment, as in [Production Credential Preflight](#prod
 2. Stop and remove only that container: `$C stop redis`, then `$C rm -f redis`. Never add `-v` or `--volumes`.
 3. If the checkout is already switched, the old container is an orphan of the project. Find it with
    `docker ps -a --filter label=com.docker.compose.project=<project> --filter label=com.docker.compose.service=redis`,
-   record its volumes as in step 1, and remove only that container with `docker rm -f <container-id>`. Do not use
+   use the returned ID in `docker inspect --format '{{json .Mounts}}' <container-id>` to record its volumes, and remove
+   only that container with `docker rm -f <container-id>`. Do not use
    `--remove-orphans`, which removes every orphan of the project.
 4. Delete `REDIS_HOST`, `REDIS_PORT` and `REDIS_PASSWORD` from the private environment file. Nothing reads them any
    more, and the production preflight no longer requires `REDIS_PASSWORD`.

@@ -17,6 +17,7 @@ HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 HTML_ANCHOR = re.compile(r"<a\s+(?:id|name)=\"([^\"]+)\"")
 EXTERNAL = re.compile(r"^[a-z][a-z0-9+.-]*:")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+INLINE_CODE = re.compile(r"(?<![`\\])(`+)(?!`).*?(?<!`)\1(?!`)")
 
 
 def heading_slug(heading):
@@ -74,7 +75,8 @@ def markdown_files():
 def broken_links(source, anchor_cache):
     problems = []
     for number, line in outside_code_fences(source.read_text(encoding="utf-8")):
-        for target in LINK.findall(line):
+        prose = INLINE_CODE.sub(" ", line)
+        for target in LINK.findall(prose):
             if EXTERNAL.match(target) or target.startswith("//"):
                 continue
             path_text, _, anchor = target.partition("#")
@@ -100,6 +102,15 @@ class MarkdownLinkTests(unittest.TestCase):
         for source in markdown_files():
             problems.extend(broken_links(source, anchor_cache))
         self.assertEqual(problems, [], "Fix the link or the heading it points to")
+
+    def test_ignores_links_in_inline_code_but_preserves_links_with_code_labels(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            path = Path(directory) / "fixture.md"
+            path.write_text("`[literal](missing.md)` `` `[nested](missing.md)` `` "
+                            "[`real`](also-missing.md)\n", encoding="utf-8")
+            self.assertEqual(broken_links(path, {}), [
+                f"{path.relative_to(ROOT).as_posix()}:1: also-missing.md (no such file)",
+            ])
 
 
 class HeadingSlugTests(unittest.TestCase):
