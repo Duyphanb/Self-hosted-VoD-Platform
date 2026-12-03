@@ -2330,7 +2330,7 @@ The sprint order intentionally addresses high-priority risks from RISKREGISTER.m
 1. Backend and worker use Spring Boot 4.x with Java 21 (ADR-002, amended 2026-10-18); frontend uses React 18 with TypeScript.
 2. Docker Compose is used for local and VPS deployment; no Kubernetes.
 3. One video quality per asset: 720p today, a 1080p default for new encodes after the target-VM gate (#124, #233); several audio tracks per asset are in scope (ADR-016, planned); an extra rendition only on #233 evidence.
-4. PostgreSQL full-text search with a Java accent-folding normalizer and aliases is sufficient (ADR-015, planned); Elasticsearch only if a relevance fixture shows otherwise.
+4. PostgreSQL full-text search with a Java accent-folding normalizer and aliases shipped in #277/#279 (ADR-015). Reconsider Elasticsearch only if a relevance fixture shows PostgreSQL falls short.
 5. MinIO buckets are private; HLS delivered through authenticated backend proxy.
 6. Worker concurrency is 1 for MVP stability.
 7. No Redis service is deployed (#234); PostgreSQL is source of truth. Future cache features must meet ADR-011 D9.
