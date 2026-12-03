@@ -10,7 +10,7 @@ import { AuthProvider } from '../features/auth/AuthContext';
 import { createAuthSession} from '../features/auth/authStorage';
 import { installCookieSession as writeAuthSession } from '../test/cookieSession';
 import { AppRoutes } from './AppRoutes';
-import { APP_ROUTER_FUTURE, APP_ROUTER_PROVIDER_FUTURE, createAppRoutes } from './AppRouter';
+import { createAppRoutes } from './AppRouter';
 
 const regularUser: UserProfile = {
   id: '3fcf25c2-f096-4462-ae63-4ba4702a9078',
@@ -205,7 +205,6 @@ function renderRoutes(initialEntry: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <MemoryRouter
-      future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       initialEntries={[initialEntry]}
     >
       <QueryClientProvider client={queryClient}>
@@ -219,9 +218,9 @@ function renderRoutes(initialEntry: string) {
 
 function renderProductionRoutes(initialEntry: string) {
   const router = createMemoryRouter(createAppRoutes(<LocationProbe />), {
-    initialEntries: [initialEntry], future: APP_ROUTER_FUTURE
+    initialEntries: [initialEntry]
   });
-  return { ...render(<RouterProvider future={APP_ROUTER_PROVIDER_FUTURE} router={router} />), router };
+  return { ...render(<RouterProvider router={router} />), router };
 }
 
 function LocationProbe() {

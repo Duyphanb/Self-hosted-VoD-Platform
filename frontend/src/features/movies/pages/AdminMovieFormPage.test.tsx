@@ -683,8 +683,8 @@ function renderForm({ path = '/admin/titles/new', entries, user = admin }: { pat
   const router = createMemoryRouter([{
     path: '*',
     element: <QueryClientProvider client={queryClient}><AuthProvider redirectToLogin={vi.fn()}><AppRoutes /></AuthProvider></QueryClientProvider>
-  }], { initialEntries: entries ?? [path], initialIndex: entries ? entries.length - 1 : 0, future: { v7_relativeSplatPath: true } });
-  const view = render(<RouterProvider future={{ v7_startTransition: true }} router={router} />);
+  }], { initialEntries: entries ?? [path], initialIndex: entries ? entries.length - 1 : 0 });
+  const view = render(<RouterProvider router={router} />);
   return { ...view, router, queryClient };
 }
 

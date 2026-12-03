@@ -347,7 +347,7 @@ function renderList({ path = '/admin/titles', state = null, user = admin }: { pa
   writeAuthSession(createAuthSession(response), window.localStorage);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
-    <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }} initialEntries={state ? [{ pathname: '/admin/titles', state }] : [path]}>
+    <MemoryRouter initialEntries={state ? [{ pathname: '/admin/titles', state }] : [path]}>
       <QueryClientProvider client={queryClient}><AuthProvider redirectToLogin={vi.fn()}><LocationProbe /><Routes>
         <Route element={<AdminRoute />}><Route path="/admin/titles" element={<AdminMovieListPage />} /></Route>
         <Route path="/forbidden" element={<p>Forbidden destination</p>} />

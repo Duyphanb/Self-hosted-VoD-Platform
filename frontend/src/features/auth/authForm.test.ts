@@ -136,6 +136,7 @@ describe('auth form validation', () => {
 describe('post-login redirect validation', () => {
   it.each([
     [{ from: '/library?tab=recent#video' }, '/library?tab=recent#video'],
+    [{ from: '/titles?genre=H%C3%A0i%2FDrama#recent' }, '/titles?genre=H%C3%A0i%2FDrama#recent'],
     [{ from: { pathname: '/library', search: '?tab=recent', hash: '#video' } }, '/library?tab=recent#video'],
     [{ from: '//evil.example/path' }, '/'],
     [{ from: '/\\evil.example/path' }, '/'],
@@ -143,6 +144,10 @@ describe('post-login redirect validation', () => {
     [{ from: '/login' }, '/'],
     [{ from: '/REGISTER' }, '/'],
     [{ from: '/register?next=/library' }, '/'],
+    [{ from: '/%6cogin' }, '/'],
+    [{ from: '/titles/season%2Fextra' }, '/'],
+    [{ from: '/titles/season%5Cextra' }, '/'],
+    [{ from: '/titles/incomplete%' }, '/'],
     [{ from: 42 }, '/'],
     [undefined, '/']
   ])('maps %j to %s', (state, expected) => {

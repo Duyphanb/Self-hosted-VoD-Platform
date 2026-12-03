@@ -471,8 +471,8 @@ function renderUpload({ path = uploadPath, returnTo, cached, strict = false }: {
       { path: '/login', element: <h1>Sign in</h1> },
       { path: '/forbidden', element: <h1>Forbidden destination</h1> }
     ]
-  }], { initialEntries: [{ pathname: path, state: returnTo ? { returnTo } : null }], future: { v7_relativeSplatPath: true } });
-  return { ...render(<RouterProvider future={{ v7_startTransition: true }} router={router} />), router, queryClient };
+  }], { initialEntries: [{ pathname: path, state: returnTo ? { returnTo } : null }] });
+  return { ...render(<RouterProvider router={router} />), router, queryClient };
 }
 function persist(prefix = '') {
   const response: AuthResponse = { user: admin, accessToken: `${prefix}access`, expiresInSeconds: 900 };
