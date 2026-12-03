@@ -16,6 +16,7 @@ LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 HTML_ANCHOR = re.compile(r"<a\s+(?:id|name)=\"([^\"]+)\"")
 EXTERNAL = re.compile(r"^[a-z][a-z0-9+.-]*:")
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
 def heading_slug(heading):
@@ -32,13 +33,21 @@ def heading_slug(heading):
 
 def outside_code_fences(text):
     """Yield (line number, line) for every line that is not inside a fenced code block."""
-    in_fence = False
+    opening = None
     for number, line in enumerate(text.splitlines(), 1):
-        if line.lstrip().startswith(("```", "~~~")):
-            in_fence = not in_fence
+        match = FENCE.match(line)
+        if opening is not None:
+            if match:
+                marker, suffix = match.groups()
+                if marker.startswith(opening) and not suffix.strip(" \t"):
+                    opening = None
             continue
-        if not in_fence:
-            yield number, line
+        if match:
+            marker, suffix = match.groups()
+            if marker[0] == "~" or "`" not in suffix:
+                opening = marker
+                continue
+        yield number, line
 
 
 def anchors_of(path):
@@ -112,6 +121,13 @@ class HeadingSlugTests(unittest.TestCase):
             path = Path(directory) / "fixture.md"
             path.write_text("## Steps\n```\n## Not a heading\n```\n## Steps\n", encoding="utf-8")
             self.assertEqual(anchors_of(path), {"steps", "steps-1"})
+
+    def test_only_a_matching_fence_of_sufficient_length_closes_a_block(self):
+        text = "\n".join((
+            "Before", " ````markdown", "```sh", "[example](missing.md)", "```", "~~~~",
+            "````literal suffix", "[example](also-missing.md)", " ````` ", "After",
+        ))
+        self.assertEqual(list(outside_code_fences(text)), [(1, "Before"), (10, "After")])
 
 
 class AdrIndexTests(unittest.TestCase):
