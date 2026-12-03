@@ -375,7 +375,7 @@ function renderPage(path = PAGE_PATH, { withNavigation = false, staleTime = 0 } 
   );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime } } });
   const view = render(
-    <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }} initialEntries={[path]}>
+    <MemoryRouter initialEntries={[path]}>
       <QueryClientProvider client={queryClient}>
         <AuthProvider redirectToLogin={() => undefined}>
           {withNavigation ? <LeaveAndComeBack /> : null}

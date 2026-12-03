@@ -99,6 +99,20 @@ describe('LoginPage', () => {
     expect(screen.getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/register');
   });
 
+  it.each([
+    ['backslash', '/folder\\name'],
+    ['protocol-relative', '//example.invalid/path'],
+    ['encoded sign-in path', '/%6cogin'],
+    ['external URL', 'https://example.invalid/path']
+  ])('returns to the home route after login for a %s destination', async (_kind, from) => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(authResponse));
+    renderAuthRoutes({ pathname: '/login', state: { from } });
+    fillLoginForm();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByText('/')).toBeInTheDocument();
+  });
+
   it('does not label the login form as submitting during a bootstrap refresh', async () => {
     writeAuthSession({
       ...createAuthSession(authResponse),

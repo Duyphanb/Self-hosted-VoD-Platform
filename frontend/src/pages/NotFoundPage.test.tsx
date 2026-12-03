@@ -31,6 +31,6 @@ describe('NotFoundPage', () => {
 
 function renderPage(page: ReactElement) {
   return render(
-    <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>{page}</MemoryRouter>
+    <MemoryRouter>{page}</MemoryRouter>
   );
 }

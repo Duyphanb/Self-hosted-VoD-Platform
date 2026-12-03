@@ -605,7 +605,7 @@ function renderWatchPage(
   );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
-    <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }} initialEntries={[path]}>
+    <MemoryRouter initialEntries={[path]}>
       <QueryClientProvider client={queryClient}>
         <AuthProvider redirectToLogin={() => undefined}>
           {withSignInOtherViewer ? <SignInOtherViewer /> : null}

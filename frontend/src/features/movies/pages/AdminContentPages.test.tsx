@@ -19,7 +19,7 @@ const page = { page: 0, size: 100, totalElements: 2, totalPages: 1 };
 function renderPage(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={client}>
-    <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/admin/franchises/:franchiseId" element={<AdminFranchisePage />} />
         <Route path="/admin/titles/:movieId/episodes" element={<AdminEpisodesPage />} />
