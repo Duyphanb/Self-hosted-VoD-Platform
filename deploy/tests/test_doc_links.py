@@ -17,7 +17,7 @@ HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 HTML_ANCHOR = re.compile(r"<a\s+(?:id|name)=\"([^\"]+)\"")
 EXTERNAL = re.compile(r"^[a-z][a-z0-9+.-]*:")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-INLINE_CODE = re.compile(r"(?<![`\\])(`+)(?!`).*?(?<!`)\1(?!`)")
+INLINE_CODE = re.compile(r"(?<![`\\])(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
 
 
 def heading_slug(heading):
@@ -74,9 +74,16 @@ def markdown_files():
 
 def broken_links(source, anchor_cache):
     problems = []
-    for number, line in outside_code_fences(source.read_text(encoding="utf-8")):
-        prose = INLINE_CODE.sub(" ", line)
-        for target in LINK.findall(prose):
+    text = source.read_text(encoding="utf-8")
+    lines = [""] * len(text.splitlines())
+    for number, line in outside_code_fences(text):
+        lines[number - 1] = line
+    # Separate paragraphs and fenced blocks. Keep newlines in a code span for the diagnostic line numbers.
+    paragraphs = re.split(r"(\n[ \t]*\n)", "\n".join(lines))
+    for offset in range(0, len(paragraphs), 2):
+        paragraphs[offset] = INLINE_CODE.sub(lambda span: re.sub(r"[^\n]+", " ", span[0]), paragraphs[offset])
+    for number, line in enumerate("".join(paragraphs).splitlines(), 1):
+        for target in LINK.findall(line):
             if EXTERNAL.match(target) or target.startswith("//"):
                 continue
             path_text, _, anchor = target.partition("#")
@@ -107,9 +114,11 @@ class MarkdownLinkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT) as directory:
             path = Path(directory) / "fixture.md"
             path.write_text("`[literal](missing.md)` `` `[nested](missing.md)` `` "
-                            "[`real`](also-missing.md)\n", encoding="utf-8")
+                            "[`real`](also-missing.md) and `another example\n"
+                            "[wrapped](missing.md)` [real](wrapped-missing.md)\n", encoding="utf-8")
             self.assertEqual(broken_links(path, {}), [
                 f"{path.relative_to(ROOT).as_posix()}:1: also-missing.md (no such file)",
+                f"{path.relative_to(ROOT).as_posix()}:2: wrapped-missing.md (no such file)",
             ])
 
 
