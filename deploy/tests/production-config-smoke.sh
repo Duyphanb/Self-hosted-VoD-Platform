@@ -287,6 +287,27 @@ env -u NGINX_HTTP_PORT -u SPRING_DATASOURCE_URL -u POSTGRES_DB docker compose \
 assert_local_configuration vod_platform
 
 : > "$empty_env_file"
+# Inspect the names Compose actually interpolates; references in YAML comments do not count.
+docker compose -p "$compose_project" --env-file "$empty_env_file" \
+  -f deploy/docker-compose.yml -f deploy/docker-compose.prod.yml \
+  config --variables > "$temp_directory/compose-variables.txt"
+"$python_command" - "$temp_directory/compose-variables.txt" <<'PY'
+from collections import Counter
+from pathlib import Path
+import re
+import sys
+
+lines = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+compose_names = {line.split()[0] for line in lines[1:] if line.strip()} | {"COMPOSE_PROJECT_NAME"}
+template = Path(".env.example").read_text(encoding="utf-8")
+names = Counter(re.findall(r"^(?:#[ \t]*)?([A-Z][A-Z0-9_]*)=", template, re.MULTILINE))
+assert names, ".env.example lists no variables"
+unread = sorted(names.keys() - compose_names)
+duplicates = sorted(name for name, count in names.items() if count > 1)
+assert not unread, f"Unused .env.example variables: {unread}"
+assert not duplicates, f"Duplicate .env.example variables: {duplicates}"
+PY
+
 env -u NGINX_HTTP_PORT -u SPRING_DATASOURCE_URL -u POSTGRES_DB docker compose \
   --env-file "$empty_env_file" \
   -f deploy/docker-compose.yml \
