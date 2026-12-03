@@ -40,12 +40,11 @@ upload headroom remain the public-deployment gate in
 
 ## Configuration and document guards (#234, #283)
 
-The same `unittest discover` run includes two static guards. `test_env_example.py` fails when
-`.env.example` lists a variable that no Compose file interpolates (only `COMPOSE_PROJECT_NAME`,
-which Compose reads itself, is exempt). `test_doc_links.py` fails when a relative Markdown link
-names a missing file or heading anchor, or when an ADR lacks a `Status:` line or an ADR index row.
-Neither can tell whether a status line is still true: the pull request template asks the author of a
-delivered ADR slice to update the status line and the index rows in the same pull request.
+The production configuration smoke uses `docker compose config --variables` to check that
+`.env.example` lists each setting once and that Compose interpolates it or reads it directly
+(`COMPOSE_PROJECT_NAME`). The `unittest discover` run includes `test_doc_links.py`, which detects
+missing files and anchors in relative Markdown links, and missing ADR status lines and index rows.
+The pull request template asks authors to update the ADR status and index rows when a slice ships.
 
 ## Service identity checks (#106)
 

@@ -103,7 +103,7 @@ Key layout: raw `{movieId}/{videoAssetId}.{ext}`; HLS `video-assets/{videoAssetI
 
 ## Environment Configuration
 
-All runtime configuration comes from environment variables. `.env.example` is the safe template for the Compose `--env-file` and must not contain real secrets. It lists only variables that a Compose file interpolates or that Compose itself reads (`COMPOSE_PROJECT_NAME`); `deploy/tests/test_env_example.py` enforces this (#234).
+All runtime configuration comes from environment variables. `.env.example` is the safe template for the Compose `--env-file` and must not contain real secrets. It lists only variables that a Compose file interpolates or that Compose itself reads (`COMPOSE_PROJECT_NAME`). The production configuration smoke enforces this (#234).
 
 Required configuration groups:
 

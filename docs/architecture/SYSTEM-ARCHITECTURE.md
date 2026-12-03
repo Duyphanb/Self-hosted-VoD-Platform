@@ -80,7 +80,7 @@ Backend modules (implemented unless marked planned):
 - `user`: profile and account metadata
 - `catalog`: franchise, title, episode, genre, people, credits and aliases
 - `upload`: video upload validation and raw object storage
-- `encoding`: video asset status, job publish, admin retry
+- `encoding`: video asset status and job publication. Admin retry is planned for [Issue 9.3](../requirements/BACKLOG.md#issue-93-backend-encoding-retry-api).
 - `playback`: playback info and access checks
 - `stream`: authenticated HLS playlist/segment proxy
 - `progress`: playback progress save and read, completion rule, continue watching, and the watch-history write

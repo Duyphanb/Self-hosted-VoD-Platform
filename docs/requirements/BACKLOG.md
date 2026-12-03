@@ -1164,7 +1164,7 @@ Verified against `main` at `5c2c863` on 2026-11-26, except the manual close-and-
 **Related Stories:** US-005, US-006, US-007, US-012
 **Related NFRs:** NFR-010, NFR-013, NFR-016
 
-**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (content model, merged under [#244](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/244)) and ADR-015 (search and discovery, planned under [#128](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/128)), both written for the owner's decisions of 2026-11-25/26 ([#258](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/258)). ADR-013 is merged; until ADR-015 merges, the frozen ADRs and API contract govern search; the issues below summarize the plan and the ADRs govern when they differ.
+**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (content model, merged in #267) and [ADR-015](../architecture/adr/ADR-015.md) (search and discovery, merged in #271) record the owner's decisions of 2026-11-25/26 ([#258](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/258)). The ADRs and the frozen [API contract](../architecture/API-CONTRACT.yaml) govern the issues below.
 
 Also in this sprint, outside the numbered items: the decision record [#258](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/258), the UI brief and UI overhaul phase 1 ([#200](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/200)), the frontend dev proxy ([#121](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/121)), the code health audit ([#239](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/239)), the Sprint 6 Newman collection ([#254](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/254)) and the Chrome playback smoke on pull requests ([#255](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/255), delivered by #266).
 
@@ -1242,7 +1242,7 @@ A versioned Java text normalizer (exact and accent-folded keys, Vietnamese đ/Đ
 - `GET`/`PUT /api/v1/admin/titles/{titleId}/aliases` (at most 20 aliases)
 - Normalizer unit tests (diacritics, đ/Đ, Turkish I, NFD vs precomposed, half-width kana, ガ vs カ, sequel markers); PostgreSQL race tests end equal to a full rebuild
 
-**Dependencies:** ADR-015 merged (#128), Issue 7.1
+**Dependencies:** ADR-015 merged in #271, Issue 7.1
 
 ---
 
@@ -1251,11 +1251,11 @@ A versioned Java text normalizer (exact and accent-folded keys, Vietnamese đ/Đ
 **GitHub:** [#263](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/263)
 
 **Description:**  
-Implement `GET /api/v1/search` on titles per ADR-015: ranked tiers, one card per PUBLISHED title (a title with nothing playable yet stays, labelled "Đang xử lý" or "Chưa có tập" like the catalog list; ADR-015 maps the labels to title availability), a deterministic total order and stable paging. Filters use only the admin's own data; TMDB-imported genres, cast or year join a filter only after ADR-014 records that TMDB's terms allow that use.
+Shipped in #279. `POST /api/v1/search` accepts a JSON body per ADR-015 and returns ranked titles with deterministic ordering and stable paging. Each PUBLISHED match has one card. A title with nothing playable stays visible with its catalog availability label ("Đang xử lý" or "Chưa có tập"). Filters use the admin's own data. TMDB-imported genres, cast or year join a filter only after ADR-014 records that TMDB's terms allow that use.
 
 **Acceptance Criteria:**
-- Endpoint requires a valid access token; `q` trimmed, at most 100 code points, 400 when blank or too long; `genre`, `year` and `type` filters; visibility applied through joins before rank and count
-- Relevance fixture created through the admin API: Vietnamese with and without diacritics, Japanese exact and partial, romaji aliases, special characters, and one case each where the description, a genre, an actor or a director supplies the only match (NFR-010); a typo set decides whether a `pg_trgm` fallback ships, and then only when the strict tiers find no visible title under the same filters
+- Endpoint requires a valid access token and the JSON body defined in ADR-015 D6, including its `q` trimming and length rules and `genre`, `year` and `type` filters. Visibility applies before rank and count.
+- Relevance fixture created through the admin API covers Vietnamese with and without diacritics, Japanese exact and partial, romaji aliases, special characters, and description-only, genre-only, actor-only and director-only matches (NFR-010). The fixture selected the `pg_trgm` fallback for queries with no visible strict match under the same filters (ADR-015 D8).
 - Results contain only PUBLISHED titles for every role, with 200 and an empty result when nothing visible matches; tests cover DRAFT and ARCHIVED titles for ROLE_USER and ROLE_ADMIN; hidden titles never appear in items, counts or `matchedName`; tied scores keep the total order across pages
 - Issue 7.3 owns the franchise-name index rows; franchise-name matching in this endpoint and its published and hidden tests belong to whichever of this issue and Issue 7.3 lands later, so this issue ships independently after Issue 7.2
 - `EXPLAIN (ANALYZE, BUFFERS)` recorded on the fixture; query strings absent from the Nginx logs
@@ -1269,7 +1269,7 @@ Implement `GET /api/v1/search` on titles per ADR-015: ranked tiers, one card per
 **GitHub:** [#264](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/264)
 
 **Description:**  
-Title suggestions (`GET /api/v1/search/suggestions`) and the search page with a suggestion combobox, in the new design system and Vietnamese strings.
+Title suggestions (`POST /api/v1/search/suggestions` with a JSON body per ADR-015 D10) and the search page with a suggestion combobox, in the new design system and Vietnamese strings.
 
 **Acceptance Criteria:**
 - Endpoint requires a valid access token and applies the `q` rules of Issue 7.5; at most 5 suggestions, each a visible title, with `matchedName` only when an alias or a visible franchise name won the match, from the name tiers only; no person or genre suggestions and no fuzzy matches
