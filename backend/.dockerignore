@@ -1,1 +1,14 @@
+# #133: host build output, IDE files and logs stay out of the context, so the image compiles from sources
+# and a host build neither reaches the image nor invalidates its source layer. Other untracked files in
+# this directory still enter the context.
 **/target/
+**/.idea/
+**/*.iml
+**/.vscode/
+**/.classpath
+**/.project
+**/.settings/
+**/.factorypath
+**/*.log
+Dockerfile
+.dockerignore

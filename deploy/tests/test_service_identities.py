@@ -1,4 +1,5 @@
 """Exercise the #106 identity scripts' real shell logic with stub tools, without Docker."""
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 
@@ -308,6 +310,80 @@ class FlywayGrantCallbackTests(unittest.TestCase):
         compose = (REPOSITORY / "deploy/docker-compose.yml").read_text(encoding="utf-8")
         self.assertIn("FLYWAY_PLACEHOLDERS_BACKEND_ROLE: ${POSTGRES_BACKEND_USER:-vod_backend}", compose)
         self.assertIn("FLYWAY_PLACEHOLDERS_WORKER_ROLE: ${POSTGRES_WORKER_USER:-vod_worker}", compose)
+
+
+class NegativeProbeTests(unittest.TestCase):
+    """#285: the running-stack smoke starts its negative network probes at once but decides on every result."""
+
+    @classmethod
+    def setUpClass(cls):
+        script = REPOSITORY / "deploy/tests/service-identity-smoke.py"
+        spec = importlib.util.spec_from_file_location("service_identity_smoke", script)
+        cls.smoke = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.smoke)
+
+    def test_probes_run_at_once_and_each_one_finishes(self):
+        started = []
+
+        def slow_failing_probe(*command):
+            started.append(command)
+            time.sleep(0.5)
+            return False
+
+        commands = [("getent", "hosts", f"internal-{index}") for index in range(8)]
+        began = time.monotonic()
+        self.assertFalse(self.smoke.any_probe_succeeds(slow_failing_probe, commands))
+        self.assertLess(time.monotonic() - began, 2.0, "Eight half-second probes must not run one by one")
+        self.assertCountEqual(started, commands)
+
+    def test_one_reachable_target_fails_the_check_after_every_probe_finished(self):
+        finished = []
+
+        def probe(target):
+            if target == "slow":
+                time.sleep(0.2)
+            finished.append(target)
+            return target == "reachable"
+
+        self.assertTrue(self.smoke.any_probe_succeeds(probe, [("reachable",), ("slow",), ("unreachable",)]))
+        self.assertCountEqual(finished, ["reachable", "slow", "unreachable"])
+
+    def test_a_probe_error_is_raised_even_when_another_probe_succeeded(self):
+        def probe(target):
+            if target == "timeout":
+                raise self.smoke.SmokeError("Timed out: edge probe")
+            return True
+
+        with self.assertRaisesRegex(self.smoke.SmokeError, "Timed out: edge probe"):
+            self.smoke.any_probe_succeeds(probe, [("reachable",), ("timeout",)])
+
+    def probe_with(self, stdout, returncode=0):
+        smoke = self.smoke.Smoke("vod-auth-audit-unit", {}, "empty.env")
+        calls = []
+
+        def run(arguments, **options):
+            calls.append(arguments)
+            return subprocess.CompletedProcess(arguments, returncode, stdout=stdout, stderr="")
+
+        smoke.run = run
+        return smoke.probe("nginx", ("getent", "hosts", "postgres"), label="edge probe"), calls
+
+    def test_a_probe_reports_its_own_exit_status_from_inside_the_container(self):
+        reachable, calls = self.probe_with("172.18.0.4 postgres\n\nprobe-exit:0\n")
+        self.assertTrue(reachable)
+        expected = ["exec", "-T", "nginx", "sh", "-c", self.smoke.PROBE_SCRIPT, "probe", "getent", "hosts", "postgres"]
+        self.assertEqual(calls[0][-len(expected):], expected)
+        unreachable, _ = self.probe_with("\nprobe-exit:2\n")
+        self.assertFalse(unreachable)
+
+    def test_a_probe_that_did_not_complete_fails_instead_of_counting_as_unreachable(self):
+        never_started = [("", 1), ("", 126)]
+        could_not_run = [("\nprobe-exit:126\n", 0), ("\nprobe-exit:127\n", 0)]
+        ended_by_signal = [("\nprobe-exit:137\n", 0), ("\nprobe-exit:143\n", 0)]
+        for stdout, returncode in never_started + could_not_run + ended_by_signal:
+            with self.subTest(stdout=stdout, returncode=returncode):
+                with self.assertRaisesRegex(self.smoke.SmokeError, "Check failed: probe-command-ran"):
+                    self.probe_with(stdout, returncode)
 
 
 if __name__ == "__main__":

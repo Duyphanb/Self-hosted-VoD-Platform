@@ -12,6 +12,7 @@ Credentials are generated in memory and reach containers only through the enviro
 output is captured and never printed. Failures name a fixed check label only.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -118,6 +119,10 @@ case "$(tr '\0' ' ' < /proc/1/cmdline)" in *"$REDIS_PASSWORD"*) failed redis-pas
 printf 'redis checks passed\n'
 '''
 
+# Runs a network probe inside a container and prints the probe's own exit status, so the smoke can tell a refused
+# or unresolvable target from a probe that never started or did not complete (#285).
+PROBE_SCRIPT = '"$@"; printf "\\nprobe-exit:%s\\n" "$?"'
+
 
 class SmokeError(RuntimeError):
     """A fixed, non-sensitive diagnostic."""
@@ -146,6 +151,15 @@ def secret_values(env):
     return [value for key, value in env.items() if key.endswith("PASSWORD") and value]
 
 
+def any_probe_succeeds(probe, commands):
+    """Run independent negative probes at once (#285). Each keeps its own command and full timeout, an
+    unresolvable name still waits for the resolver, and every result is collected before deciding, so a
+    probe error is never skipped."""
+    with ThreadPoolExecutor(max_workers=len(commands)) as pool:
+        results = list(pool.map(lambda command: probe(*command), commands))
+    return any(results)
+
+
 class Smoke:
     def __init__(self, project, env, env_file):
         self.project, self.env = project, env
@@ -167,6 +181,17 @@ class Smoke:
 
     def compose_run(self, *args, **options):
         return self.run(self.compose + list(args), **options)
+
+    def probe(self, service, command, label):
+        """True when command succeeds inside the service container. A probe that did not complete fails the smoke
+        instead of counting as an unreachable target: no exit status (the exec never started), or a shell status
+        of 126 or more (the command could not run, or a signal ended it)."""
+        result = self.compose_run("exec", "-T", service, "sh", "-c", PROBE_SCRIPT, "probe", *command,
+                                  check=False, label=label)
+        statuses = re.findall(r"^probe-exit:(\d+)$", result.stdout, re.MULTILINE)
+        if not statuses or int(statuses[-1]) >= 126:
+            raise SmokeError("Check failed: probe-command-ran")
+        return statuses[-1] == "0"
 
     def require_fresh(self):
         for resource in (["ps", "-aq"], ["volume", "ls", "-q"], ["network", "ls", "-q"]):
@@ -305,7 +330,7 @@ class Smoke:
         print("PASS the running applications use only their scoped identities; Redis requires its password",
               flush=True)
         def from_edge(*command):
-            return self.compose_run("exec", "-T", "nginx", *command, check=False, label="edge probe").returncode == 0
+            return self.probe("nginx", command, label="edge probe")
 
         # Each negative probe has a positive control, so a missing tool cannot pass vacuously.
         if not (from_edge("wget", "-q", "-T", "3", "-O", "/dev/null", "http://backend:8080/api/v1/health")
@@ -313,27 +338,29 @@ class Smoke:
                 and from_edge("nc", "-z", "-w", "3", self.address("backend", "vod_proxy"), "8080")):
             raise SmokeError("Check failed: edge-reaches-backend")
         # Docker DNS answers only for attached networks, so a resolvable name means a shared network.
-        for name in ("postgres", "redis", "rabbitmq", "minio", "worker", "flyway", "minio-init", "postgres-init"):
-            if from_edge("getent", "hosts", name):
-                raise SmokeError("Check failed: edge-cannot-resolve-internal-services")
+        internal_names = ("postgres", "redis", "rabbitmq", "minio", "worker", "flyway", "minio-init", "postgres-init")
+        if any_probe_succeeds(from_edge, [("getent", "hosts", name) for name in internal_names]):
+            raise SmokeError("Check failed: edge-cannot-resolve-internal-services")
         # Not even by address: the edge has no route into the internal network.
-        for name, port in (("postgres", "5432"), ("minio", "9000"), ("backend", "8080")):
-            if from_edge("nc", "-z", "-w", "3", self.address(name, "vod_internal"), port):
-                raise SmokeError("Check failed: edge-cannot-reach-internal-addresses")
+        internal_ports = (("postgres", "5432"), ("minio", "9000"), ("backend", "8080"))
+        address_probes = [("nc", "-z", "-w", "3", self.address(name, "vod_internal"), port)
+                          for name, port in internal_ports]
+        if any_probe_succeeds(from_edge, address_probes):
+            raise SmokeError("Check failed: edge-cannot-reach-internal-addresses")
         print("PASS Nginx reaches the backend but no internal service by name or address", flush=True)
 
         def from_frontend(*command):
-            return self.compose_run("exec", "-T", "frontend", *command, check=False,
-                                    label="frontend probe").returncode == 0
+            return self.probe("frontend", command, label="frontend probe")
 
         if not (from_frontend("wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1/")
                 and from_frontend("getent", "hosts", "frontend")
                 and from_frontend("nc", "-z", "-w", "3", "127.0.0.1", "80")):
             raise SmokeError("Check failed: frontend-probe-positive-controls")
-        if (from_frontend("getent", "hosts", "backend")
-                or from_frontend("wget", "-q", "-T", "3", "-O", "/dev/null", "http://backend:8080/api/v1/health")
-                or any(from_frontend("nc", "-z", "-w", "3", self.address("backend", network), "8080")
-                       for network in ("vod_proxy", "vod_internal"))):
+        backend_probes = [("getent", "hosts", "backend"),
+                          ("wget", "-q", "-T", "3", "-O", "/dev/null", "http://backend:8080/api/v1/health")]
+        backend_probes += [("nc", "-z", "-w", "3", self.address("backend", network), "8080")
+                           for network in ("vod_proxy", "vod_internal")]
+        if any_probe_succeeds(from_frontend, backend_probes):
             raise SmokeError("Check failed: frontend-cannot-reach-backend")
         print("PASS frontend cannot reach backend by name or either address (positive controls passed)", flush=True)
 

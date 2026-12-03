@@ -50,7 +50,9 @@ and denied statements of the owner, backend and worker roles, a password rotatio
 authentication and network membership. With `--running-stack` it inspects an already healthy
 full stack instead: JDBC sessions use only application roles, broker connections only
 application users, Redis refuses unauthenticated clients, and Nginx reaches the backend but no
-internal service. `python deploy/tests/rabbitmq-publisher-smoke.py --project <name>` runs the
+internal service. Its negative network probes start at once after their positive controls; each
+still waits its full resolver or connect timeout (#285).
+`python deploy/tests/rabbitmq-publisher-smoke.py --project <name>` runs the
 opt-in `EncodingBrokerPermissionTests` against the scoped broker users, and the storage smokes
 keep the #169 checks. `sh deploy/tests/production-config-smoke.sh` and
 `deploy/tests/test_production_config_check.py`/`test_service_identities.py` cover the preflight
@@ -140,7 +142,9 @@ runs on one PostgreSQL 16 Testcontainers database that the whole test JVM shares
 - Flyway applies the committed migrations (V1 onward, with naming validation) when each context
   starts, and Hibernate only validates the entity mappings (`ddl-auto=validate`).
   `PostgresMigrationTests` checks both. Flyway is a test-scope dependency only; at runtime the
-  Flyway container still owns the schema.
+  Flyway container still owns the schema. `flyway.version` in `backend/pom.xml` pins the Compose
+  migrator's version instead of Boot's managed one, and `deploy/tests/test_migration_guards.py` keeps
+  the migrator, CI, the migration smokes and these tests on that one version (#285).
 - The container's `@ServiceConnection` details replace `spring.datasource.*` and `spring.flyway.*`,
   so an exported `SPRING_DATASOURCE_URL` cannot point a test at a developer database
   (`PostgresTestDatabaseIsolationTests`). `PostgresTestDatabaseCoverageTests` fails when a
@@ -165,6 +169,20 @@ deadlock retries) with `CATALOG_TEST_POSTGRES_URL` (credentials in the URL), and
 loopback database `vod_upload_test`). The `Flyway schema migration` CI job runs both against its
 migrated service, with `ENCODING_TEST_POSTGRES_REQUIRED=true`, and requires their executed reports.
 Without those variables both suites are skipped.
+
+## Image builds and Maven downloads (#133)
+
+The backend and worker images compile from sources, never from host build output: each `.dockerignore`
+keeps host `target/` output, IDE files and logs out of the context (other untracked files in `backend/`
+or `worker/` still enter a local build), and
+`python deploy/tests/maven-build-context-smoke.py` (Docker required) checks that in the
+`Skeleton build checks` job. Each Dockerfile resolves dependencies from the POMs in its own layer, so
+a source-only change reuses that layer and downloads nothing; a BuildKit cache mount shortens a local
+rebuild after a POM change. `.mvn/maven.config` in `backend/` and `worker/` raises the Maven resolver's
+retry budget for Maven Central 429 and 503 answers from 3 to 8 retries, a linear 5 to 40 second
+backoff unless Central sends `Retry-After`; it applies to developer builds, CI jobs and image builds.
+Every CI job that runs Maven keeps its own `~/.m2/repository` cache, keyed by the job and the POMs,
+and restores the job's previous repository after a POM change.
 
 ## Worker media tests (#123)
 

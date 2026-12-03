@@ -38,14 +38,22 @@ jobs:
         with:
           persist-credentials: false
 
-      # The FFmpeg-tagged tests mount ~/.m2; the cache keeps them from downloading every dependency.
       - name: Set up Java
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
           distribution: temurin
           verify-signature: true
           java-version: "21"
-          cache: maven
+          cache-jdk: "true"
+
+      # The FFmpeg-tagged tests mount ~/.m2; the cache keeps them from downloading every dependency. #133:
+      # the job key keeps this job's own repository, and a POM change restores the previous one.
+      - name: Cache the Maven repository
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
 
       - name: Rebuild the worker image without cache
         run: docker build --pull --no-cache -t vod-worker-weekly ./worker

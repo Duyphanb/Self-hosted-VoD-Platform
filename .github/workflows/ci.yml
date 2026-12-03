@@ -33,7 +33,16 @@ jobs:
           distribution: temurin
           verify-signature: true
           java-version: "21"
-          cache: maven
+          cache-jdk: "true"
+
+      # #133: each job keeps its own Maven repository, plugins and lazily resolved providers included. A POM
+      # change restores the previous repository instead of downloading everything from Maven Central again.
+      - name: Cache the Maven repository
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
 
       # #119: the Spring context tests run on a PostgreSQL 16 Testcontainers database with the Flyway
       # migrations, so this needs Docker. -DskipPostgresTests is for machines without Docker; never set here.
@@ -71,7 +80,16 @@ jobs:
           distribution: temurin
           verify-signature: true
           java-version: "21"
-          cache: maven
+          cache-jdk: "true"
+
+      # #133: each job keeps its own Maven repository, plugins and lazily resolved providers included. A POM
+      # change restores the previous repository instead of downloading everything from Maven Central again.
+      - name: Cache the Maven repository
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
 
       - name: Reject committed media files
         run: python3 deploy/tests/committed-media-check.py
@@ -107,7 +125,16 @@ jobs:
           distribution: temurin
           verify-signature: true
           java-version: "21"
-          cache: maven
+          cache-jdk: "true"
+
+      # #133: each job keeps its own Maven repository, plugins and lazily resolved providers included. A POM
+      # change restores the previous repository instead of downloading everything from Maven Central again.
+      - name: Cache the Maven repository
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
 
       - name: Verify storage supply chain
         env:
@@ -118,6 +145,9 @@ jobs:
 
       - name: Verify production configuration fails closed
         run: sh deploy/tests/production-config-smoke.sh
+
+      - name: Verify backend and worker image build contexts
+        run: python3 deploy/tests/maven-build-context-smoke.py
 
       - name: Build backend image
         run: docker build -t vod-backend-skeleton ./backend
@@ -391,7 +421,16 @@ jobs:
           distribution: temurin
           verify-signature: true
           java-version: "21"
-          cache: maven
+          cache-jdk: "true"
+
+      # #133: each job keeps its own Maven repository, plugins and lazily resolved providers included. A POM
+      # change restores the previous repository instead of downloading everything from Maven Central again.
+      - name: Cache the Maven repository
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
 
       # The catalog and encoding slices cannot see the migrations, so their PostgreSQL suites run against
       # this migrated service. The upload suites run in the backend build on its PostgreSQL container (#119).

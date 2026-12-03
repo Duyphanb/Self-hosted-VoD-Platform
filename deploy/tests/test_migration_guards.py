@@ -5,6 +5,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
 
@@ -128,6 +129,46 @@ class SchemaSnapshotTests(unittest.TestCase):
         self.assertIn(f'"postgres@{digest}"', source)
         self.assertIn('"--locale-provider=icu --icu-locale=vi"', source)
         self.assertIn('"spring.flyway.validate-migration-naming=true"', source)
+
+    def test_flyway_has_one_version_in_the_migrator_ci_smokes_and_backend_tests(self):
+        # #285: the Compose migrator's image tag is the source; every other copy must equal it.
+        root = SNAPSHOT.ROOT
+        compose = (root / "deploy" / "docker-compose.yml").read_text(encoding="utf-8")
+        migrator = re.findall(r"^\s+image:\s*flyway/flyway:([0-9][\w.-]*)\s*$", compose, re.MULTILINE)
+        self.assertEqual(len(migrator), 1, "The Compose migrator must pin exactly one Flyway image tag")
+        version = migrator[0]
+        # Every reference to the image counts, also an unpinned, `latest` or interpolated one. This file names
+        # the image in its own patterns, so it is left out.
+        image_reference = re.compile(r"flyway/flyway(?::([^\s\"'`)@,;]*))?")
+        listed = subprocess.run(["git", "ls-files", "-z", "--", ".github", "deploy", "backend", "worker"],
+                                cwd=root, capture_output=True, check=True).stdout
+        copies = {}
+        # Files that run Flyway must name the image themselves, so none can take it from the environment.
+        flyway_runners = {".github/workflows/ci.yml", "deploy/docker-compose.yml", "deploy/tests/schema-snapshot.py"}
+        for entry in filter(None, listed.split(b"\0")):
+            relative = os.fsdecode(entry)
+            if relative == "deploy/tests/test_migration_guards.py":
+                continue
+            if re.fullmatch(r"deploy/tests/[\w-]*migration-smoke\.(sh|py)", relative):
+                flyway_runners.add(relative)
+            text = (root / relative).read_bytes().decode("utf-8", errors="ignore")
+            # A full-line comment runs nothing, so a pin kept only in a comment does not count.
+            code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+            tags = {tag or "(no tag)" for tag in image_reference.findall(code)}
+            if tags:
+                copies[relative] = tags
+        self.assertGreaterEqual(len(flyway_runners), 7, "The migration smokes are no longer found by their names")
+        for relative in sorted(flyway_runners):
+            with self.subTest(runner=relative):
+                self.assertIn(relative, copies, "This file runs Flyway without naming the pinned image")
+        for relative, tags in copies.items():
+            with self.subTest(file=relative):
+                self.assertEqual(tags, {version})
+        # Parsed, so a commented-out override does not count.
+        maven = "{http://maven.apache.org/POM/4.0.0}"
+        properties = ET.parse(root / "backend" / "pom.xml").getroot().find(maven + "properties")
+        self.assertEqual(properties.findtext(maven + "flyway.version"), version,
+                         "Backend tests must migrate with the migrator's Flyway version")
 
     def test_ci_requires_evidence_for_every_selected_postgresql_suite(self):
         ci = (SNAPSHOT.ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
