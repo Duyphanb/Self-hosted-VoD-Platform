@@ -1,4 +1,4 @@
-package com.vodplatform.shared.persistence;
+package com.vodplatform.catalog.persistence;
 
 import java.util.Locale;
 import org.hibernate.exception.ConstraintViolationException;

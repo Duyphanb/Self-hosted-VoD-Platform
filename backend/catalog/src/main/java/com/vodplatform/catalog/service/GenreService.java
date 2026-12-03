@@ -1,6 +1,6 @@
 package com.vodplatform.catalog.service;
 
-import static com.vodplatform.shared.persistence.ConstraintViolations.isViolationOf;
+import static com.vodplatform.catalog.persistence.ConstraintViolations.isViolationOf;
 
 import com.vodplatform.catalog.dto.GenreResponse;
 import com.vodplatform.catalog.dto.UpsertGenreRequest;

@@ -121,6 +121,9 @@ CI runs this collection in the full-stack step, after the Sprint 3 catalog colle
 playback and progress endpoints and Continue Watching through Nginx. It checks anonymous access, a hidden title,
 a visible episode without READY video, playback of the encoded asset, invalid progress, an outdated asset ID,
 server-normalized progress, isolation between two viewers, and the unfinished-to-finished list transition.
+The collection reads back persisted progress on the same asset. The backend PostgreSQL test
+[`unknownDurationsAndShorterReplacementNormalizeEveryResponse`](../../../backend/common/src/test/java/com/vodplatform/common/ProgressApiIntegrationTests.java)
+checks how reads normalize existing progress after a replacement.
 
 The CI [full-stack step](../../../.github/workflows/ci.yml) runs the collection on its disposable Compose project
 immediately after the worker smoke. The smoke waits up to 300 seconds for its encoding job and verifies the READY

@@ -1,6 +1,6 @@
 package com.vodplatform.catalog.persistence;
 
-import static com.vodplatform.shared.persistence.ConstraintViolations.isViolationOf;
+import static com.vodplatform.catalog.persistence.ConstraintViolations.isViolationOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 

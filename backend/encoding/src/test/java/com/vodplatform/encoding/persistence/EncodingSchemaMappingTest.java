@@ -3,7 +3,7 @@ package com.vodplatform.encoding.persistence;
 import static com.vodplatform.encoding.persistence.EncodingFixtures.T0;
 import static com.vodplatform.encoding.persistence.EncodingFixtures.asset;
 import static com.vodplatform.encoding.persistence.EncodingFixtures.uuid;
-import static com.vodplatform.shared.persistence.ConstraintViolations.isViolationOf;
+import static com.vodplatform.catalog.persistence.ConstraintViolations.isViolationOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 

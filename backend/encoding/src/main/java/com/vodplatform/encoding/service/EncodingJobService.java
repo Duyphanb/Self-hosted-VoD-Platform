@@ -1,6 +1,6 @@
 package com.vodplatform.encoding.service;
 
-import static com.vodplatform.shared.persistence.ConstraintViolations.isViolationOf;
+import static com.vodplatform.catalog.persistence.ConstraintViolations.isViolationOf;
 
 import com.vodplatform.catalog.service.EpisodeRowLocks;
 import com.vodplatform.encoding.exception.UploadCommitUnknownException;

@@ -1,6 +1,6 @@
 package com.vodplatform.encoding.persistence;
 
-import static com.vodplatform.shared.persistence.ConstraintViolations.isViolationOf;
+import static com.vodplatform.catalog.persistence.ConstraintViolations.isViolationOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.sql.SQLException;
