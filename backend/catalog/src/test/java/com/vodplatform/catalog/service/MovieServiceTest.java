@@ -144,7 +144,8 @@ class MovieServiceTest {
         flushAndClear();
         videoStatusLookup.statuses.put(uuid(1), "READY");
         assertThat(movieService.summaries(List.of(uuid(1)), MovieVisibility.PUBLISHED_ONLY))
-                .containsExactlyElementsOf(movieService.listPublished(null, null, 0, 10, MovieSort.LATEST).getContent());
+                .containsExactlyElementsOf(movieService.listPublished(null, null, 0, 10,
+                        MovieSort.LATEST).getContent());
         assertThat(movieService.summaries(List.of(uuid(1)), MovieVisibility.PUBLISHED_ONLY).getFirst().genres())
                 .containsExactly("Action", "Drama");
         assertThat(movieService.summaries(List.of(uuid(1)), MovieVisibility.PUBLISHED_ONLY).getFirst()
@@ -284,7 +285,9 @@ class MovieServiceTest {
         persist(new Genre(uuid(101), "Hài", "hai"));
         flushAndClear();
         GenreRepository genres = mock(GenreRepository.class, AdditionalAnswers.delegatesTo(genreRepository));
-        List<GenreInput> inputs = names.stream().map(name -> new GenreInput(name, SlugNormalizer.slugify(name))).toList();
+        List<GenreInput> inputs = names.stream()
+                .map(name -> new GenreInput(name, SlugNormalizer.slugify(name)))
+                .toList();
 
         List<Genre> resolved = new MovieAssignmentResolver(genres, personRepository).resolveGenres(inputs);
 
@@ -535,7 +538,8 @@ class MovieServiceTest {
 
         assertThat(movieRepository.findById(uuid(1)).orElseThrow().getCredits())
                 .extracting(entry -> entry.getPerson().getId(), MovieCredit::getRole, MovieCredit::getSortOrder)
-                .containsExactly(tuple(uuid(202), DIRECTOR, 0), tuple(uuid(201), DIRECTOR, 1), tuple(uuid(201), ACTOR, 2));
+                .containsExactly(tuple(uuid(202), DIRECTOR, 0), tuple(uuid(201), DIRECTOR, 1),
+                        tuple(uuid(201), ACTOR, 2));
         assertThat(countRows("title_credits")).isEqualTo(3);
         assertThat(personRepository.count()).isEqualTo(2);
     }
@@ -664,7 +668,8 @@ class MovieServiceTest {
 
         assertThat(movieRepository.findById(uuid(1)).orElseThrow().getCredits())
                 .extracting(entry -> entry.getPerson().getId(), MovieCredit::getRole, MovieCredit::getSortOrder)
-                .containsExactly(tuple(uuid(201), DIRECTOR, 0), tuple(uuid(202), DIRECTOR, 1), tuple(uuid(201), ACTOR, 2));
+                .containsExactly(tuple(uuid(201), DIRECTOR, 0), tuple(uuid(202), DIRECTOR, 1),
+                        tuple(uuid(201), ACTOR, 2));
         assertThat(countRows("title_credits")).isEqualTo(3);
     }
 
@@ -839,8 +844,10 @@ class MovieServiceTest {
         for (ApiException hidden : List.of(draft, archived)) {
             assertThat(hidden).isInstanceOf(MovieNotFoundException.class);
             assertThat(hidden)
-                    .extracting(ApiException::getStatus, ApiException::getCode, ApiException::getMessage, ApiException::getFieldErrors)
-                    .containsExactly(missing.getStatus(), missing.getCode(), missing.getMessage(), missing.getFieldErrors());
+                    .extracting(ApiException::getStatus, ApiException::getCode, ApiException::getMessage,
+                            ApiException::getFieldErrors)
+                    .containsExactly(missing.getStatus(), missing.getCode(), missing.getMessage(),
+                            missing.getFieldErrors());
         }
     }
 
@@ -1100,11 +1107,16 @@ class MovieServiceTest {
 
     @Test
     void listsRejectPagesOutsideTheContractRange() {
-        assertThat(movieService.listPublished(null, null, MovieService.MAX_PAGE, MovieService.MAX_PAGE_SIZE, MovieSort.TITLE)).isEmpty();
-        assertThatIllegalArgumentException().isThrownBy(() -> movieService.listPublished(null, null, -1, 20, MovieSort.LATEST));
-        assertThatIllegalArgumentException().isThrownBy(() -> movieService.listPublished(null, null, 10_001, 20, MovieSort.LATEST));
-        assertThatIllegalArgumentException().isThrownBy(() -> movieService.listPublished(null, null, 0, 0, MovieSort.LATEST));
-        assertThatIllegalArgumentException().isThrownBy(() -> movieService.listForAdmin(null, 0, 101, MovieSort.LATEST));
+        assertThat(movieService.listPublished(
+                null, null, MovieService.MAX_PAGE, MovieService.MAX_PAGE_SIZE, MovieSort.TITLE)).isEmpty();
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> movieService.listPublished(null, null, -1, 20, MovieSort.LATEST));
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> movieService.listPublished(null, null, 10_001, 20, MovieSort.LATEST));
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> movieService.listPublished(null, null, 0, 0, MovieSort.LATEST));
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> movieService.listForAdmin(null, 0, 101, MovieSort.LATEST));
     }
 
     // ---- helpers ----

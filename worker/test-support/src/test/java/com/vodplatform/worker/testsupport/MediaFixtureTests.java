@@ -26,7 +26,8 @@ class MediaFixtureTests {
         assertThat(MediaFixture.Demuxer.forKeyExtension("mkv").ffmpegName()).isEqualTo("matroska");
         assertThat(MediaFixture.Demuxer.forKeyExtension("webm").ffmpegName()).isEqualTo("matroska");
         for (String extension : List.of("m3u8", "ffconcat", "avi", "MP4", "")) {
-            assertThatThrownBy(() -> MediaFixture.Demuxer.forKeyExtension(extension)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> MediaFixture.Demuxer.forKeyExtension(extension))
+                    .isInstanceOf(IllegalArgumentException.class);
         }
     }
 

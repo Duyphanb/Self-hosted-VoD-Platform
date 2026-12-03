@@ -146,7 +146,9 @@ class EncodingWireContractTest {
                 .withMessage("Invalid encoding job message: MALFORMED");
     }
 
-    private String body() { return new String(codec.encode(new EncodingJobMessage(JOB, ASSET, 1)), StandardCharsets.UTF_8); }
+    private String body() {
+        return new String(codec.encode(new EncodingJobMessage(JOB, ASSET, 1)), StandardCharsets.UTF_8);
+    }
     private static byte[] bytes(String text) { return text.getBytes(StandardCharsets.UTF_8); }
     private static Path root() {
         for (Path path = Path.of("").toAbsolutePath(); path != null; path = path.getParent()) {

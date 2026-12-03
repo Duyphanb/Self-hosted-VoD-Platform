@@ -24,7 +24,16 @@
             <artifactId>playback</artifactId>
             <version>${project.version}</version>
         </dependency>
-        <dependency><groupId>com.vodplatform</groupId><artifactId>upload</artifactId><version>${project.version}</version></dependency>
+        <dependency>
+            <groupId>com.vodplatform</groupId>
+            <artifactId>progress</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.vodplatform</groupId>
+            <artifactId>upload</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!-- JVM variant of the SDK's transitive OkHttp 5 transport (Maven does not select Gradle variants). -->
         <dependency>
             <groupId>com.squareup.okhttp3</groupId>

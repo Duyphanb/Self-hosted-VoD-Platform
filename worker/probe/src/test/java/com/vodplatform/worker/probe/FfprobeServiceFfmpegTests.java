@@ -105,7 +105,7 @@ class FfprobeServiceFfmpegTests {
 
     @Test
     void coverArtBesideARealVideoStillNeedsADecoderOutsideTheAllowlist() {
-        // FFprobe opens a decoder for every stream, so the D26 list rejects the file before cover-art selection applies.
+        // FFprobe opens a decoder for every stream. The D26 list rejects the file before cover-art selection applies.
         assertCode(() -> probe(policy(), VIDEO_WITH_COVER_ART_MP4), UNSUPPORTED_MEDIA, VIDEO_WITH_COVER_ART_MP4);
     }
 
@@ -134,18 +134,23 @@ class FfprobeServiceFfmpegTests {
         assertThat(probe(exact, H264_AAC_MP4).width()).isEqualTo(640);
         assertThat(probe(exact, PORTRAIT_H264_AAC_MP4).height()).isEqualTo(640);
         assertThat(probe(exact, ROTATED_90_MP4).height()).isEqualTo(640);
-        assertCode(() -> probe(new ProbeSettings(ffprobe, 30, 13, 639, 360, 8), H264_AAC_MP4), MEDIA_LIMIT_EXCEEDED, H264_AAC_MP4);
-        assertCode(() -> probe(new ProbeSettings(ffprobe, 30, 13, 640, 359, 8), PORTRAIT_H264_AAC_MP4), MEDIA_LIMIT_EXCEEDED,
+        assertCode(() -> probe(new ProbeSettings(ffprobe, 30, 13, 639, 360, 8), H264_AAC_MP4),
+                MEDIA_LIMIT_EXCEEDED, H264_AAC_MP4);
+        assertCode(() -> probe(new ProbeSettings(ffprobe, 30, 13, 640, 359, 8), PORTRAIT_H264_AAC_MP4),
+                MEDIA_LIMIT_EXCEEDED,
                 PORTRAIT_H264_AAC_MP4);
-        assertCode(() -> probe(new ProbeSettings(ffprobe, 30, 12, 640, 360, 8), H264_AAC_MP4), MEDIA_LIMIT_EXCEEDED, H264_AAC_MP4);
+        assertCode(() -> probe(new ProbeSettings(ffprobe, 30, 12, 640, 360, 8), H264_AAC_MP4),
+                MEDIA_LIMIT_EXCEEDED, H264_AAC_MP4);
         // WebM's format duration is a little over 13 s, so it rounds up past a 13 s cap.
-        assertThat(probe(new ProbeSettings(ffprobe, 30, 14, 640, 360, 8), VP9_OPUS_WEBM).durationSeconds()).isEqualTo(14);
+        assertThat(probe(new ProbeSettings(ffprobe, 30, 14, 640, 360, 8), VP9_OPUS_WEBM).durationSeconds())
+                .isEqualTo(14);
     }
 
     @Test
     void deadlineKillsAFakeFfprobeAndTheChildItSpawned() throws Exception {
         Path tool = Files.createDirectories(directory.resolve("timeout"));
-        ProbeSettings settings = new ProbeSettings(FakeMediaTool.stallingScript(tool).toString(), 2, 10_800, 1920, 1080, 8);
+        ProbeSettings settings = new ProbeSettings(
+                FakeMediaTool.stallingScript(tool).toString(), 2, 10_800, 1920, 1080, 8);
         long started = System.nanoTime();
         CompletableFuture<MediaMetadata> probe = CompletableFuture.supplyAsync(() -> probe(settings, H264_AAC_MP4));
         List<ProcessHandle> tree = handles(FakeMediaTool.awaitPids(tool, GENEROUS));
@@ -160,7 +165,8 @@ class FfprobeServiceFfmpegTests {
     @Test
     void interruptKillsAFakeFfprobeAndKeepsTheInterruptStatus() throws Exception {
         Path tool = Files.createDirectories(directory.resolve("interrupt"));
-        ProbeSettings settings = new ProbeSettings(FakeMediaTool.stallingScript(tool).toString(), 600, 10_800, 1920, 1080, 8);
+        ProbeSettings settings = new ProbeSettings(
+                FakeMediaTool.stallingScript(tool).toString(), 600, 10_800, 1920, 1080, 8);
         AtomicReference<Throwable> thrown = new AtomicReference<>();
         AtomicBoolean interruptKept = new AtomicBoolean();
         Thread caller = Thread.ofPlatform().start(() -> {

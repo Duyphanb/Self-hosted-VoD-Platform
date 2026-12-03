@@ -12,6 +12,6 @@ public class VodBackendApplication {
 
     public static void main(String[] args) {
         SpringApplication.run(VodBackendApplication.class, args);
-        log.info("VoD backend skeleton started");
+        log.info("VoD backend started");
     }
 }

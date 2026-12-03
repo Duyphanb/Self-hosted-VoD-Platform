@@ -14,6 +14,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import com.vodplatform.common.support.EpisodeFixtures;
 import com.vodplatform.encoding.messaging.EncodingJobMessage;
@@ -95,16 +96,8 @@ class UploadTransactionTests implements PostgresTestDatabase {
 
     UUID movie(String status) {
         UUID id = UUID.randomUUID();
-        jdbc.update(
-                "insert into titles (id,title,slug,description,status,created_at,updated_at,content_type) values"
-                        + " (?,?,?,? ,?,?,?,'MOVIE')",
-                id,
-                "Upload fixture",
-                "upload-" + id,
-                "fixture",
-                status,
-                Timestamp.from(Instant.now()),
-                Timestamp.from(Instant.now()));
+        DatabaseFixtures.insertTitle(jdbc, id, "Upload fixture", "upload-" + id, "fixture",
+                status, "MOVIE", null, Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
         movies.add(id);
         return EpisodeFixtures.addFilmEpisode(jdbc, id);
     }
@@ -273,15 +266,8 @@ class UploadTransactionTests implements PostgresTestDatabase {
         for (int n = 0; n < 55; n++) {
             UUID asset = UUID.randomUUID(), job = UUID.randomUUID();
             var at = Timestamp.from(clock.instant().minusSeconds(200 - n));
-            jdbc.update(
-                    "insert into video_assets"
-                        + " (id,episode_id,raw_bucket,raw_object_key,status,created_at,updated_at)"
-                        + " values (?,?,'vod-raw',?,'FAILED',?,?)",
-                    asset,
-                    movie,
-                    asset.toString(),
-                    at,
-                    at);
+            DatabaseFixtures.insertAsset(jdbc, asset, movie, "FAILED", null,
+                    "vod-raw", asset.toString(), null, null, at, at);
             jdbc.update(
                     "insert into encoding_jobs (id,video_asset_id,status,attempt,queued_at) values"
                             + " (?,?,'QUEUED',1,?)",

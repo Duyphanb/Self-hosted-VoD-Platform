@@ -3,9 +3,9 @@ package com.vodplatform.common;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -21,6 +21,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.ObjectMapper;
@@ -92,13 +93,8 @@ class EmailIdentityPostgresTests implements PostgresTestDatabase {
     }
 
     private static void insertAccount(Connection connection, String email) throws Exception {
-        try (PreparedStatement insert = connection.prepareStatement(
-                "insert into users (id, email, password_hash, display_name, status, created_at, updated_at)"
-                        + " values (?, ?, 'fixture-hash', 'Holder', 'ACTIVE', now(), now())")) {
-            insert.setObject(1, UUID.randomUUID());
-            insert.setString(2, email);
-            insert.executeUpdate();
-        }
+        var holderJdbc = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+        DatabaseFixtures.insertUser(holderJdbc, UUID.randomUUID(), email, "fixture-hash", "Holder", null);
     }
 
     /**

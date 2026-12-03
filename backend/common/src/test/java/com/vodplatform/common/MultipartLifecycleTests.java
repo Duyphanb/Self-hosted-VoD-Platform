@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import com.vodplatform.auth.persistence.AuthSessionRepository;
 import com.vodplatform.common.contract.ApiContract;
 import com.vodplatform.common.support.BearerSessionFixture;
+import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import com.vodplatform.common.support.EpisodeFixtures;
 import com.vodplatform.common.web.MultipartRouteFilter;
@@ -160,20 +161,9 @@ class MultipartLifecycleTests implements PostgresTestDatabase {
         assertEmpty();
         Integer movies = jdbc.queryForObject("select count(*) from titles where id=?", Integer.class, MOVIE);
         if (movies == null || movies == 0) {
-            jdbc.update(
-                    "insert into titles (id,title,slug,description,status,created_at,updated_at,content_type)"
-                            + " values (?,?,?,?,?,?,?,'MOVIE')",
-                    MOVIE,
-                    "Multipart fixture",
-                    "multipart-" + MOVIE,
-                    "fixture",
-                    "DRAFT",
-                    Timestamp.from(Instant.now()),
-                    Timestamp.from(Instant.now()));
-            jdbc.update("""
-                    insert into episodes (id,title_id,ordinal,display_label,status,created_at,updated_at)
-                    values (?, ?, 1, '1', 'PUBLISHED', now(), now())
-                    """, EPISODE, MOVIE);
+            DatabaseFixtures.insertTitle(jdbc, MOVIE, "Multipart fixture", "multipart-" + MOVIE, "fixture",
+                    "DRAFT", "MOVIE", null, Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
+            EpisodeFixtures.insertEpisode(jdbc, EPISODE, MOVIE, 1, "1", "PUBLISHED", null);
         }
         when(publisher.confirmTimeout()).thenReturn(Duration.ofSeconds(5));
         when(publisher.publish(any(), any())).thenReturn(new PublishOutcome.Confirmed());

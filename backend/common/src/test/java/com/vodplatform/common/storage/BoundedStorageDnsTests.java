@@ -160,7 +160,11 @@ class BoundedStorageDnsTests {
     private static void waitIgnoringInterrupts(CountDownLatch release) {
         boolean interrupted = false;
         while (release.getCount() != 0) {
-            try { release.await(); } catch (InterruptedException ignored) { interrupted = true; }
+            try {
+                release.await();
+            } catch (InterruptedException ignored) {
+                interrupted = true;
+            }
         }
         if (interrupted) Thread.currentThread().interrupt();
     }

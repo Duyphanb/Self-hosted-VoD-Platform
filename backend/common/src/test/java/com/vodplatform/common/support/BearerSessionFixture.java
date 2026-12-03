@@ -33,7 +33,7 @@ public final class BearerSessionFixture implements BeforeEachCallback, AfterEach
     @Override
     public void afterEach(ExtensionContext context) {
         for (UUID userId : ownedUsers) {
-            jdbc.update("delete from users where id = ?", userId);
+            DatabaseFixtures.removeUser(jdbc, userId);
         }
         ownedUsers.clear();
     }
@@ -42,10 +42,7 @@ public final class BearerSessionFixture implements BeforeEachCallback, AfterEach
         UUID userId = UUID.randomUUID();
         String email = userId + "@example.test";
         ownedUsers.add(userId);
-        jdbc.update("""
-                insert into users (id, email, password_hash, display_name, status, created_at, updated_at)
-                values (?, ?, 'unused', 'Bearer fixture', 'ACTIVE', now(), now())
-                """, userId, email);
+        DatabaseFixtures.insertUser(jdbc, userId, email, "unused", "Bearer fixture", null);
         jdbc.update("insert into user_roles (user_id, role_id) select ?, id from roles where name = ?", userId, role);
         return tokenFor(userId, email, role);
     }

@@ -64,7 +64,9 @@ class HlsUploadServiceTests {
         Path valid = Files.writeString(segments.resolve("valid.ts"), "segment");
         Path invalidName = Files.writeString(segments.resolve("bad name.ts"), "segment");
         Path outsideSegments = Files.writeString(directory.resolve("outside.ts"), "segment");
-        for (var entries : List.of(List.of(valid, invalidName), List.of(valid, outsideSegments), List.of(valid, valid))) {
+        var invalidInventories = List.of(
+                List.of(valid, invalidName), List.of(valid, outsideSegments), List.of(valid, valid));
+        for (var entries : invalidInventories) {
             var output = new HlsOutput(directory, playlist, entries, Duration.ofSeconds(1));
             assertThatThrownBy(() -> uploader.upload(ASSET, 1, output))
                     .isInstanceOf(IOException.class).hasMessage("HLS upload failed");

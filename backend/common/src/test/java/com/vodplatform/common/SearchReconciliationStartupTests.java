@@ -2,6 +2,8 @@ package com.vodplatform.common;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.vodplatform.common.support.DatabaseFixtures;
+import com.vodplatform.common.support.EpisodeFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import java.util.ArrayList;
 import java.util.List;
@@ -50,14 +52,9 @@ class SearchReconciliationStartupTests implements PostgresTestDatabase {
                 UUID titleId = UUID.randomUUID();
                 UUID aliasId = UUID.randomUUID();
                 ids.add(titleId);
-                jdbc.update("""
-                        INSERT INTO titles (id, title, slug, description, status, content_type, created_at, updated_at)
-                        VALUES (?, 'Startup title', ?, 'Archive fixture', 'ARCHIVED', 'MOVIE', now(), now())
-                        """, titleId, "search-startup-" + titleId);
-                jdbc.update("""
-                        INSERT INTO episodes (id, title_id, ordinal, status, created_at, updated_at)
-                        VALUES (?, ?, 1, 'PUBLISHED', now(), now())
-                        """, UUID.randomUUID(), titleId);
+                DatabaseFixtures.insertTitle(jdbc, titleId, "Startup title", "search-startup-" + titleId,
+                        "Archive fixture", "ARCHIVED", "MOVIE", null, null, null);
+                EpisodeFixtures.insertEpisode(jdbc, UUID.randomUUID(), titleId, 1, null, "PUBLISHED", null);
                 jdbc.update("""
                         INSERT INTO title_aliases (id, title_id, name, created_at) VALUES (?, ?, 'Startup alias', now())
                         """, aliasId, titleId);

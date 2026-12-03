@@ -202,7 +202,8 @@ class CatalogConcurrencyTest {
         MovieDetail created = racing.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         // The name lookup ran before the other person was committed, so this request created its
         // own person; names are not unique, and a later name-only "Lý Hải" asks for a personId.
-        assertThat(created.people()).singleElement().satisfies(credit -> assertThat(credit.personId()).isNotEqualTo(uuid(1)));
+        assertThat(created.people()).singleElement()
+                .satisfies(credit -> assertThat(credit.personId()).isNotEqualTo(uuid(1)));
         assertThat(personRepository.findAll()).extracting(Person::getName, Person::getSlug)
                 .containsExactlyInAnyOrder(tuple("Lý Hải", "ly-hai"), tuple("Lý Hải", "ly-hai-2"));
     }
@@ -291,7 +292,8 @@ class CatalogConcurrencyTest {
      * Runs the write in a transaction on another thread and returns once it is written; the
      * transaction stays open until {@code release} opens, then commits or rolls back.
      */
-    private Future<?> holdUncommitted(Runnable write, CountDownLatch release, boolean commit) throws InterruptedException {
+    private Future<?> holdUncommitted(Runnable write, CountDownLatch release, boolean commit)
+            throws InterruptedException {
         CountDownLatch written = new CountDownLatch(1);
         Future<?> holder = executor.submit((Callable<Void>) () -> {
             new TransactionTemplate(transactionManager).executeWithoutResult(status -> {

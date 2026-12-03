@@ -15,7 +15,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 class TranscodeSettingsTests {
-    private static final List<String> NAMES = List.of(TranscodeSettings.FFMPEG_PATH, TranscodeSettings.FFMPEG_TIMEOUT_MIN_SECONDS,
+    private static final List<String> NAMES = List.of(TranscodeSettings.FFMPEG_PATH,
+            TranscodeSettings.FFMPEG_TIMEOUT_MIN_SECONDS,
             TranscodeSettings.FFMPEG_TIMEOUT_FACTOR, TranscodeSettings.SEGMENT_SECONDS, TranscodeSettings.TARGET_HEIGHT,
             TranscodeSettings.VIDEO_MAXRATE_KBPS, TranscodeSettings.FFMPEG_THREADS, TranscodeSettings.MAX_STREAMS);
     @TempDir
@@ -62,7 +63,8 @@ class TranscodeSettingsTests {
             variables.put(TranscodeSettings.FFMPEG_TIMEOUT_FACTOR, invalid);
 
             assertThatThrownBy(() -> TranscodeSettings.from(variables::get)).as(invalid)
-                    .isInstanceOf(IllegalArgumentException.class).hasMessageStartingWith(TranscodeSettings.FFMPEG_TIMEOUT_FACTOR);
+                    .isInstanceOf(IllegalArgumentException.class)
+                            .hasMessageStartingWith(TranscodeSettings.FFMPEG_TIMEOUT_FACTOR);
         }
     }
 
@@ -106,10 +108,12 @@ class TranscodeSettingsTests {
     @ParameterizedTest
     @CsvSource({"60, 3, 13.000, 60", "60, 3, 20.000, 60", "60, 3, 20.001, 61", "60, 2.5, 10800, 27000",
             "1, 0.001, 13.5, 1", "30, 1.5, 100.000000001, 151"})
-    void theDeadlineIsTheMinimumOrTheFactorTimesTheMediaDuration(int minimum, String factor, String mediaSeconds, long expected) {
+    void theDeadlineIsTheMinimumOrTheFactorTimesTheMediaDuration(
+            int minimum, String factor, String mediaSeconds, long expected) {
         TranscodeSettings settings = new TranscodeSettings("ffmpeg", minimum, new BigDecimal(factor), 6, 720, 4000, 1, 8);
         BigDecimal seconds = new BigDecimal(mediaSeconds);
-        Duration media = Duration.ofSeconds(seconds.longValue(), seconds.remainder(BigDecimal.ONE).movePointRight(9).longValue());
+        Duration media = Duration.ofSeconds(
+                seconds.longValue(), seconds.remainder(BigDecimal.ONE).movePointRight(9).longValue());
 
         assertThat(settings.deadline(media)).isEqualTo(Duration.ofSeconds(expected));
     }
@@ -119,7 +123,8 @@ class TranscodeSettingsTests {
         TranscodeSettings settings = FfmpegCommandTests.POLICY;
 
         assertThatThrownBy(() -> settings.deadline(Duration.ZERO)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> settings.deadline(Duration.ofSeconds(-1))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> settings.deadline(Duration.ofSeconds(-1)))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> settings.deadline(null)).isInstanceOf(NullPointerException.class);
     }
 

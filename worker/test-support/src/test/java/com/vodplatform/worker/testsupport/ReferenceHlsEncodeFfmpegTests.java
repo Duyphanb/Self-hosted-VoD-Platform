@@ -116,7 +116,8 @@ class ReferenceHlsEncodeFfmpegTests {
      * The Issue 5.5 argument list, with BT.709 written by setparams (see the HDR test). Issue 5.5 replaces
      * this reference with the production command builder; the D26 -codec_whitelist arrives with Issue 5.4.
      */
-    static List<String> referenceArguments(Path input, MediaFixture.Demuxer demuxer, Path hls, int boxWidth, int boxHeight) {
+    static List<String> referenceArguments(
+            Path input, MediaFixture.Demuxer demuxer, Path hls, int boxWidth, int boxHeight) {
         return List.of("-nostdin", "-hide_banner", "-xerror", "-nostats", "-loglevel", "error",
                 "-progress", "pipe:1", "-stats_period", "1",
                 "-protocol_whitelist", "file", "-max_streams", "8",

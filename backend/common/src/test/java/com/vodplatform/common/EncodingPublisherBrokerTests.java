@@ -79,7 +79,11 @@ class EncodingPublisherBrokerTests implements PostgresTestDatabase {
         command("restart", env("CONTAINER"));
         connection.resetConnection();
         await(() -> {
-            try { return admin.getQueueInfo(queue) != null; } catch (RuntimeException unavailable) { return false; }
+                try {
+                    return admin.getQueueInfo(queue) != null;
+                } catch (RuntimeException unavailable) {
+                    return false;
+                }
         });
         GetResponse persisted = template.execute(channel -> channel.basicGet(queue, true));
         assertThat(persisted).isNotNull();
@@ -152,7 +156,8 @@ class EncodingPublisherBrokerTests implements PostgresTestDatabase {
         while (System.nanoTime() < end) {
             if (predicate.getAsBoolean()) return;
             try { Thread.sleep(100); } catch (InterruptedException failure) {
-                Thread.currentThread().interrupt(); throw new AssertionError("Broker wait interrupted");
+                Thread.currentThread().interrupt();
+                throw new AssertionError("Broker wait interrupted");
             }
         }
         throw new AssertionError("Broker condition did not become true");
@@ -179,7 +184,10 @@ class EncodingPublisherBrokerTests implements PostgresTestDatabase {
         }
         try {
             Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-            if (!process.waitFor(60, TimeUnit.SECONDS)) { process.destroyForcibly(); throw new AssertionError("Broker command timed out"); }
+            if (!process.waitFor(60, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                throw new AssertionError("Broker command timed out");
+            }
             byte[] output = process.getInputStream().readAllBytes();
             if (process.exitValue() != 0) throw new AssertionError("Broker command failed (details withheld)");
             return new String(output, java.nio.charset.StandardCharsets.UTF_8).strip();

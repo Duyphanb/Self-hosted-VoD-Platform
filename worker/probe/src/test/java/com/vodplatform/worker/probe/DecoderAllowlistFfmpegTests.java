@@ -57,7 +57,8 @@ class DecoderAllowlistFfmpegTests {
     @EnumSource(AllowedDecoder.class)
     void eachFamilyProbesWithTheAllowlistAndNeedsItsOwnEntry(AllowedDecoder family) {
         Path sample = sample(family);
-        TrustedDemuxer demuxer = TrustedDemuxer.forKeyExtension(sample.toString().substring(sample.toString().lastIndexOf('.') + 1));
+        String sampleName = sample.toString();
+        TrustedDemuxer demuxer = TrustedDemuxer.forKeyExtension(sampleName.substring(sampleName.lastIndexOf('.') + 1));
         List<String> arguments = FfprobeCommand.arguments(SETTINGS, demuxer, sample);
 
         MediaTools.Result allowed = tools.ffprobe(arguments.subList(1, arguments.size()));

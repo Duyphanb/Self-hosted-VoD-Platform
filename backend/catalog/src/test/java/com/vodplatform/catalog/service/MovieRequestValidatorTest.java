@@ -123,8 +123,10 @@ class MovieRequestValidatorTest {
 
     @Test
     void releaseYearMustBeWithinTheContractRange() {
-        assertThat(MovieRequestValidator.validate(new MovieRequestBuilder().releaseYear(1888).build()).releaseYear()).isEqualTo(1888);
-        assertThat(MovieRequestValidator.validate(new MovieRequestBuilder().releaseYear(2100).build()).releaseYear()).isEqualTo(2100);
+        assertThat(MovieRequestValidator.validate(new MovieRequestBuilder().releaseYear(1888).build()).releaseYear())
+                .isEqualTo(1888);
+        assertThat(MovieRequestValidator.validate(new MovieRequestBuilder().releaseYear(2100).build()).releaseYear())
+                .isEqualTo(2100);
         assertThat(fieldErrors(new MovieRequestBuilder().releaseYear(1887).build()))
                 .containsExactly(tuple("releaseYear", "must be between 1888 and 2100"));
         assertThat(fieldErrors(new MovieRequestBuilder().releaseYear(2101).build()))
@@ -251,7 +253,8 @@ class MovieRequestValidatorTest {
         List<MovieCreditInput> fiftyOne = new ArrayList<>(fifty);
         fiftyOne.add(new MovieCreditInput(PERSON_ID, null, CreditRole.DIRECTOR));
 
-        assertThat(MovieRequestValidator.validate(new MovieRequestBuilder().people(fifty).build()).people()).hasSize(50);
+        assertThat(MovieRequestValidator.validate(new MovieRequestBuilder().people(fifty).build()).people())
+                .hasSize(50);
         assertThat(fieldErrors(new MovieRequestBuilder().people(fiftyOne).build()))
                 .containsExactly(tuple("people", "size must be between 0 and 50"));
     }
@@ -290,7 +293,8 @@ class MovieRequestValidatorTest {
 
         assertThat(errors).hasSize(5);
         assertThat(errors).allSatisfy(error -> assertThat(error.message()).doesNotContainIgnoringCase(secret));
-        assertThat(catchThrowableOfType(CatalogValidationException.class, () -> MovieRequestValidator.validate(request)).getMessage())
+        assertThat(catchThrowableOfType(CatalogValidationException.class,
+                () -> MovieRequestValidator.validate(request)).getMessage())
                 .doesNotContainIgnoringCase(secret);
     }
 

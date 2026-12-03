@@ -1,5 +1,7 @@
 package com.vodplatform.catalog.service;
 
+import static com.vodplatform.catalog.persistence.ConstraintViolations.isViolationOf;
+
 import com.vodplatform.catalog.dto.MovieSummaryResponse;
 import com.vodplatform.catalog.dto.PageMeta;
 import com.vodplatform.catalog.exception.CatalogValidationException;
@@ -125,7 +127,7 @@ public class FranchiseService {
         try {
             return write.get();
         } catch (DataIntegrityViolationException exception) {
-            if (CatalogConstraints.isViolationOf(exception, CatalogConstraints.FRANCHISES_SLUG)) {
+            if (isViolationOf(exception, CatalogConstraints.FRANCHISES_SLUG)) {
                 throw new ApiException(HttpStatus.CONFLICT, "FRANCHISE_SLUG_CONFLICT",
                         "A franchise already uses this slug.");
             }

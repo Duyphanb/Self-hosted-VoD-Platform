@@ -11,6 +11,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import com.vodplatform.common.support.EpisodeFixtures;
 import com.vodplatform.encoding.exception.UploadCommitUnknownException;
@@ -44,6 +45,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.sql.DataSource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 /**
  * The upload transaction tests plus the PostgreSQL-only cases (the V5 in-flight index, its lock
@@ -226,17 +229,9 @@ class UploadPostgresTests extends UploadTransactionTests implements PostgresTest
             connection.setAutoCommit(false);
             doAnswer(
                             call -> {
-                                try (var statement =
-                                        connection.prepareStatement(
-                                                "insert into video_assets"
-                                                    + " (id,episode_id,raw_bucket,raw_object_key,status,"
-                                                    + "created_at,updated_at)"
-                                                    + " values"
-                                                    + " (?,?,'vod-raw','fixture-held','QUEUED',now(),now())")) {
-                                    statement.setObject(1, heldAsset);
-                                    statement.setObject(2, movie);
-                                    statement.executeUpdate();
-                                }
+                                var holderJdbc = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+                                DatabaseFixtures.insertAsset(holderJdbc, heldAsset, movie, "QUEUED", null,
+                                        "vod-raw", "fixture-held", null, null, null, null);
                                 inserted.countDown();
                                 return null;
                             })

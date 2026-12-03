@@ -103,7 +103,7 @@ class EncodingQueueLongHoldBrokerTests {
             assertThat(second.channel().isOpen()).isTrue();
             assertThat(observed).isEmpty();
         } catch (Exception failure) {
-            // Client exceptions can include connection details. Preserve assertion failures, but withhold those details.
+            // Client exceptions can expose connection details, so only preserve the assertion failures.
             throw new AssertionError("Worker long-hold broker test failed: " + failure.getClass().getSimpleName());
         } finally {
             persisted.countDown();

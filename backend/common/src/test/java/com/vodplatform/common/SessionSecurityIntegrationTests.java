@@ -18,6 +18,7 @@ import com.vodplatform.auth.persistence.AuthSessionRepository;
 import com.vodplatform.auth.service.AuthSessionService;
 import com.vodplatform.auth.service.SessionStateReader;
 import com.vodplatform.common.support.CookieAuthFixture;
+import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import java.sql.Connection;
 import java.sql.Timestamp;
@@ -126,15 +127,12 @@ class SessionSecurityIntegrationTests extends CookieAuthFixture implements Postg
             case "epoch" -> jdbc.update("update users set auth_epoch=1 where id=?", user);
             case "owner" -> {
                 UUID otherUser = UUID.randomUUID();
-                jdbc.update("""
-                        insert into users (id,email,password_hash,display_name,status,created_at,updated_at)
-                        values (?,?,'unused','Other viewer','ACTIVE',now(),now())
-                        """, otherUser, otherUser + "@example.com");
+                DatabaseFixtures.insertUser(jdbc, otherUser, otherUser + "@example.com", "unused", "Other viewer", null);
                 try {
                     jdbc.update("update auth_sessions set user_id=? where user_id=?", otherUser, user);
                     assertUnauthorized(authorization);
                 } finally {
-                    jdbc.update("delete from users where id=?", otherUser);
+                    DatabaseFixtures.removeUser(jdbc, otherUser);
                 }
                 return;
             }

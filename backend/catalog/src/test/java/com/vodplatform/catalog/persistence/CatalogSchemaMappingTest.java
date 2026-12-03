@@ -1,5 +1,6 @@
 package com.vodplatform.catalog.persistence;
 
+import static com.vodplatform.catalog.persistence.ConstraintViolations.isViolationOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
@@ -167,8 +168,8 @@ class CatalogSchemaMappingTest {
         Throwable failure = catchThrowable(() -> movieRepository.saveAndFlush(movie(2, "dat-rung-phuong-nam")));
 
         assertThat(failure).isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.TITLES_SLUG)).isTrue();
-        assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.PEOPLE_SLUG)).isFalse();
+        assertThat(isViolationOf(failure, CatalogConstraints.TITLES_SLUG)).isTrue();
+        assertThat(isViolationOf(failure, CatalogConstraints.PEOPLE_SLUG)).isFalse();
     }
 
     @Test
@@ -179,8 +180,8 @@ class CatalogSchemaMappingTest {
                 new Franchise("Dat Rung", "dat-rung", null, MovieStatus.DRAFT, CREATED_AT)));
 
         assertThat(failure).isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.FRANCHISES_SLUG)).isTrue();
-        assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.TITLES_SLUG)).isFalse();
+        assertThat(isViolationOf(failure, CatalogConstraints.FRANCHISES_SLUG)).isTrue();
+        assertThat(isViolationOf(failure, CatalogConstraints.TITLES_SLUG)).isFalse();
     }
 
     @Test
@@ -196,8 +197,8 @@ class CatalogSchemaMappingTest {
         Throwable failure = catchThrowable(() -> movieRepository.saveAndFlush(second));
 
         assertThat(failure).isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.TITLES_FRANCHISE_ORDER)).isTrue();
-        assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.TITLES_SLUG)).isFalse();
+        assertThat(isViolationOf(failure, CatalogConstraints.TITLES_FRANCHISE_ORDER)).isTrue();
+        assertThat(isViolationOf(failure, CatalogConstraints.TITLES_SLUG)).isFalse();
     }
 
     @Test
@@ -207,8 +208,8 @@ class CatalogSchemaMappingTest {
         Throwable failure = catchThrowable(() -> genreRepository.saveAndFlush(new Genre(uuid(12), "Hành Động", "hanh-dong-2")));
 
         assertThat(failure).isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.GENRES_NAME)).isTrue();
-        assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.GENRES_SLUG)).isFalse();
+        assertThat(isViolationOf(failure, CatalogConstraints.GENRES_NAME)).isTrue();
+        assertThat(isViolationOf(failure, CatalogConstraints.GENRES_SLUG)).isFalse();
     }
 
     @Test
@@ -218,8 +219,8 @@ class CatalogSchemaMappingTest {
         Throwable failure = catchThrowable(() -> genreRepository.saveAndFlush(new Genre(uuid(12), "Hai", "hai")));
 
         assertThat(failure).isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.GENRES_SLUG)).isTrue();
-        assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.GENRES_NAME)).isFalse();
+        assertThat(isViolationOf(failure, CatalogConstraints.GENRES_SLUG)).isTrue();
+        assertThat(isViolationOf(failure, CatalogConstraints.GENRES_NAME)).isFalse();
     }
 
     @Test
@@ -229,8 +230,8 @@ class CatalogSchemaMappingTest {
         Throwable failure = catchThrowable(() -> personRepository.saveAndFlush(new Person(uuid(22), "Tran Thanh", "tran-thanh")));
 
         assertThat(failure).isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.PEOPLE_SLUG)).isTrue();
-        assertThat(CatalogConstraints.isViolationOf(failure, CatalogConstraints.TITLES_SLUG)).isFalse();
+        assertThat(isViolationOf(failure, CatalogConstraints.PEOPLE_SLUG)).isTrue();
+        assertThat(isViolationOf(failure, CatalogConstraints.TITLES_SLUG)).isFalse();
     }
 
     @Test
@@ -250,7 +251,8 @@ class CatalogSchemaMappingTest {
                 where tc.table_schema = 'PUBLIC' and tc.constraint_type = '%s'
                 """.formatted(constraintType));
         Map<String, Set<String>> columnsByTable = new TreeMap<>();
-        rows.forEach(row -> columnsByTable.computeIfAbsent((String) row[0], table -> new TreeSet<>()).add((String) row[1]));
+        rows.forEach(row -> columnsByTable.computeIfAbsent((String) row[0], table -> new TreeSet<>())
+                .add((String) row[1]));
         return columnsByTable;
     }
 

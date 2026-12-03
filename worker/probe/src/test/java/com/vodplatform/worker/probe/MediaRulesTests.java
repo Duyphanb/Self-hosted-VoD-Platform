@@ -97,7 +97,8 @@ class MediaRulesTests {
     @Test
     void metadataRejectsValuesTheRulesNeverProduce() {
         assertThatThrownBy(() -> metadata(Duration.ZERO)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> metadata(Duration.ofSeconds(Integer.MAX_VALUE))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> metadata(Duration.ofSeconds(Integer.MAX_VALUE)))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new MediaMetadata(null, 1, 1, 0, false, "h264", null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new MediaMetadata(Duration.ofSeconds(1), 0, 1, 0, false, "h264", null))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -118,6 +119,7 @@ class MediaRulesTests {
     }
 
     private static List<String> codecs(AllowedDecoder.MediaType type) {
-        return Arrays.stream(AllowedDecoder.values()).filter(decoder -> decoder.type() == type).map(AllowedDecoder::codec).toList();
+        return Arrays.stream(AllowedDecoder.values()).filter(decoder -> decoder.type() == type)
+                .map(AllowedDecoder::codec).toList();
     }
 }

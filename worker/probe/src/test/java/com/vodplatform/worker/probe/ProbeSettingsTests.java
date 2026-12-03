@@ -13,7 +13,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ProbeSettingsTests {
     private static final List<String> NAMES = List.of(ProbeSettings.FFPROBE_PATH, ProbeSettings.FFPROBE_TIMEOUT_SECONDS,
-            ProbeSettings.MAX_DURATION_SECONDS, ProbeSettings.MAX_WIDTH, ProbeSettings.MAX_HEIGHT, ProbeSettings.MAX_STREAMS);
+            ProbeSettings.MAX_DURATION_SECONDS, ProbeSettings.MAX_WIDTH,
+            ProbeSettings.MAX_HEIGHT, ProbeSettings.MAX_STREAMS);
     @TempDir
     Path directory;
 

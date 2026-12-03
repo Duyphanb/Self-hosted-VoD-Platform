@@ -55,7 +55,8 @@ class FfprobeServiceTests {
     void theDeadlineWinsOverEveryOtherOutcome() {
         ProbeDiagnostics diagnostics = diagnostics("[matroska,webm @ 0x1] Number of tracks exceeds max_streams (8)");
 
-        assertCode(() -> FfprobeService.interpret(new MediaProcessRunner.Result(true, -1), json(VALID_JSON), diagnostics, POLICY),
+        assertCode(() -> FfprobeService.interpret(new MediaProcessRunner.Result(true, -1),
+                json(VALID_JSON), diagnostics, POLICY),
                 PROBE_TIMEOUT);
     }
 
@@ -80,7 +81,8 @@ class FfprobeServiceTests {
         CappedOutput oversized = new CappedOutput(FfprobeService.MAX_JSON_BYTES);
         byte[] chunk = " ".repeat(FfprobeService.MAX_JSON_BYTES + 1).getBytes(UTF_8);
         oversized.accept(chunk, chunk.length);
-        assertCode(() -> FfprobeService.interpret(new MediaProcessRunner.Result(false, 0), oversized, diagnostics(), POLICY),
+        assertCode(() -> FfprobeService.interpret(new MediaProcessRunner.Result(false, 0),
+                oversized, diagnostics(), POLICY),
                 PROBE_FAILED);
     }
 
@@ -103,7 +105,8 @@ class FfprobeServiceTests {
     }
 
     private static MediaMetadata interpret(int exitCode, String json, String... logLines) {
-        return FfprobeService.interpret(new MediaProcessRunner.Result(false, exitCode), json(json), diagnostics(logLines), POLICY);
+        return FfprobeService.interpret(new MediaProcessRunner.Result(false, exitCode),
+                json(json), diagnostics(logLines), POLICY);
     }
 
     private static ProbeDiagnostics diagnostics(String... lines) {

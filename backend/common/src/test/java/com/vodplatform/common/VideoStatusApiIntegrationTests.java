@@ -7,12 +7,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.vodplatform.catalog.persistence.Movie;
 import com.vodplatform.catalog.persistence.MovieRepository;
 import com.vodplatform.catalog.persistence.MovieSort;
 import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.service.MovieService;
 import com.vodplatform.common.support.BearerSessionFixture;
+import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import com.vodplatform.common.support.EpisodeFixtures;
 import jakarta.persistence.EntityManager;
@@ -122,18 +122,15 @@ class VideoStatusApiIntegrationTests implements PostgresTestDatabase {
     }
 
     private UUID movie(MovieStatus status, int second) {
-        UUID id = UUID.randomUUID();
-        movies.saveAndFlush(new Movie(id, "Fixture", "fixture-" + id, "Test movie", 2026,
-                null, status, T0.plusSeconds(second)));
+        UUID id = DatabaseFixtures.saveFilmTitle(movies, "Fixture", "fixture-", "Test movie", 2026,
+                status, T0.plusSeconds(second));
         entityManager.clear();
         return id;
     }
 
     private UUID asset(UUID movie, String status, Instant created) {
         UUID id = UUID.randomUUID();
-        jdbc.update("insert into video_assets (id,episode_id,raw_bucket,raw_object_key,status,created_at,updated_at) "
-                        + "values (?,?,'fixture',?,?,?,?)",
-                id, EpisodeFixtures.episode(jdbc, movie), id.toString(), status,
+        DatabaseFixtures.insertAsset(jdbc, id, EpisodeFixtures.episode(jdbc, movie), status, null,
                 Timestamp.from(created), Timestamp.from(created));
         return id;
     }

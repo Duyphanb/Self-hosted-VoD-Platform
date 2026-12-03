@@ -18,14 +18,16 @@ class EncodingQueuePropertiesTest {
 
     @Test
     void blankConnectionInputsFailWithFixedMessages() {
-        assertThatIllegalArgumentException().isThrownBy(() -> EncodingMessagingConfiguration.validateConnectionSettings(new MockEnvironment()))
+        assertThatIllegalArgumentException().isThrownBy(
+                () -> EncodingMessagingConfiguration.validateConnectionSettings(new MockEnvironment()))
                 .withMessage("RabbitMQ host must not be blank");
         for (String missing : new String[]{"username", "password"}) {
             MockEnvironment env = new MockEnvironment().withProperty("spring.rabbitmq.host", "127.0.0.1")
                     .withProperty("spring.rabbitmq.username", "test-only")
                     .withProperty("spring.rabbitmq.password", "test-only");
             env.setProperty("spring.rabbitmq." + missing, " ");
-            assertThatIllegalArgumentException().isThrownBy(() -> EncodingMessagingConfiguration.validateConnectionSettings(env))
+            assertThatIllegalArgumentException()
+                    .isThrownBy(() -> EncodingMessagingConfiguration.validateConnectionSettings(env))
                     .withMessage("RabbitMQ credentials must not be blank");
         }
     }

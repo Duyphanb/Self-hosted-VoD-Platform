@@ -128,7 +128,8 @@ class RabbitConfigurationTests {
                     assertEquals(PublishOutcome.Kind.UNAVAILABLE,
                             assertInstanceOf(PublishOutcome.Failed.class, outcome).kind());
                     assertEquals(Status.DOWN, assertTimeoutPreemptively(Duration.ofSeconds(3),
-                            () -> new RabbitHealthIndicator(context.getBean(RabbitTemplate.class)).health()).getStatus());
+                            () -> new RabbitHealthIndicator(context.getBean(RabbitTemplate.class)).health())
+                                    .getStatus());
                 });
     }
 

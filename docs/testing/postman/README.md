@@ -5,6 +5,7 @@ This folder contains the executable sprint collections and their shared environm
 - `vod-platform-sprint-2-auth.postman_collection.json` (described first below)
 - `vod-platform-sprint-3-catalog.postman_collection.json`
 - `vod-platform-sprint-4-upload.postman_collection.json`
+- `vod-platform-sprint-6-streaming.postman_collection.json`
 - `vod-platform-local.postman_environment.json`
 
 The Sprint 2 collection verifies registration, login, refresh-token rotation and rejection, authenticated profile access, and logout. It is intentionally not the comprehensive all-MVP collection owned by backlog Issue 10.3.
@@ -113,6 +114,44 @@ npx --yes newman@6.2.2 run docs/testing/postman/vod-platform-sprint-4-upload.pos
 The Postman app needs absolute file paths for form-data files: reselect the generated files in requests 04-10 before running the collection there.
 
 CI runs this collection in the full-stack step, after the Sprint 3 catalog collection, against the same disposable Compose project and administrator. `MAX_UPLOAD_SIZE_MB=1` is set for that step only, the fixtures are generated under `$RUNNER_TEMP`, the two movie IDs are passed with `--env-var`, and `--silent` keeps only the exit status. The accepted upload streams to the project's private raw bucket, which is removed with the project's volumes on exit.
+
+## Sprint 6 Streaming Collection
+
+[VoD Platform - Sprint 6 Streaming](vod-platform-sprint-6-streaming.postman_collection.json) exercises the episode
+playback and progress endpoints and Continue Watching through Nginx. It checks anonymous access, a hidden title,
+a visible episode without READY video, playback of the encoded asset, invalid progress, an outdated asset ID,
+server-normalized progress, isolation between two viewers, and the unfinished-to-finished list transition.
+The collection reads back persisted progress on the same asset. The backend PostgreSQL test
+[`unknownDurationsAndShorterReplacementNormalizeEveryResponse`](../../../backend/common/src/test/java/com/vodplatform/common/ProgressApiIntegrationTests.java)
+checks how reads normalize existing progress after a replacement.
+
+The CI [full-stack step](../../../.github/workflows/ci.yml) runs the collection on its disposable Compose project
+immediately after the worker smoke. The smoke waits up to 300 seconds for its encoding job and verifies the READY
+asset through the edge before writing four fixture UUIDs. The collection uses the same asset and needs no upload,
+admin session, or additional polling.
+
+To reproduce locally, start a disposable Compose project with a loopback edge in `CORS_ALLOWED_ORIGINS`.
+Set `NEWMAN_ADMIN_EMAIL` and `NEWMAN_ADMIN_PASSWORD` to synthetic credentials and run
+`deploy/tests/newman-catalog-admin.py` for that project's administrator. In Bash, set `COMPOSE_PROJECT_NAME` to that
+project and `base_url` to its loopback origin, then run from the repository root.
+
+```bash
+fixture_file=$(mktemp)
+trap 'rm -f "$fixture_file"' EXIT
+python3 deploy/tests/worker-stack-smoke.py --project "$COMPOSE_PROJECT_NAME" --base-url "$base_url" \
+  --streaming-fixtures "$fixture_file" &&
+mapfile -t streaming_ids < "$fixture_file" &&
+python3 deploy/tests/newman-safe.py docs/testing/postman/vod-platform-sprint-6-streaming.postman_collection.json \
+  -e docs/testing/postman/vod-platform-local.postman_environment.json --env-var "baseUrl=$base_url" \
+  --env-var "readyEpisodeId=${streaming_ids[0]}" --env-var "readyAssetId=${streaming_ids[1]}" \
+  --env-var "hiddenEpisodeId=${streaming_ids[2]}" --env-var "emptyEpisodeId=${streaming_ids[3]}"
+```
+
+In Postman, set the four environment variables to the file's IDs in the same order and run the collection from
+the start. The two viewers register and sign in with the shared synthetic password. Each auth request sends
+`Origin`. The cookie jar is disabled and each logout sends its own refresh cookie explicitly. The CI wrapper
+allows only static item and assertion names in failure diagnostics. Dispose of the test project and its volumes
+to remove the two users, their progress, and the media and catalog fixtures.
 
 ## Test Data and Secret Safety
 

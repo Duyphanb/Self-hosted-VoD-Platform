@@ -148,7 +148,10 @@ class RabbitEncodingJobPublisherTest {
     }
 
     private void complete(Consumer<CorrelationData> answer) {
-        doAnswer(call -> { answer.accept(call.getArgument(3)); return null; })
+        doAnswer(call -> {
+            answer.accept(call.getArgument(3));
+            return null;
+        })
                 .when(template).send(eq(""), eq("test-queue"), any(Message.class), any(CorrelationData.class));
     }
 

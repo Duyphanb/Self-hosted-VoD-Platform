@@ -86,7 +86,8 @@ class EncodingQueueBrokerTests {
                 }
                 assertThat(shutdown).isNotNull();
                 assertThat(shutdown.getReason()).isInstanceOf(com.rabbitmq.client.AMQP.Channel.Close.class);
-                assertThat(((com.rabbitmq.client.AMQP.Channel.Close) shutdown.getReason()).getReplyCode()).isEqualTo(406);
+                assertThat(((com.rabbitmq.client.AMQP.Channel.Close) shutdown.getReason()).getReplyCode())
+                        .isEqualTo(406);
             }
             assertBrokerMetadata(container, queue);
         } catch (Exception failure) {

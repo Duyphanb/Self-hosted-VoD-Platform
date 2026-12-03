@@ -61,8 +61,14 @@ class StorageRuntimeTests {
                     assertPattern(read, size);
                 }
                 denied(() -> backendClient.getObject(GetObjectArgs.builder().bucket("vod-raw").object(raw).build()));
-                denied(() -> { workerClient.removeObject(RemoveObjectArgs.builder().bucket("vod-raw").object(raw).build()); return null; });
-                denied(() -> { backendClient.removeObject(RemoveObjectArgs.builder().bucket("vod-hls").object(hls).build()); return null; });
+                denied(() -> {
+                    workerClient.removeObject(RemoveObjectArgs.builder().bucket("vod-raw").object(raw).build());
+                    return null;
+                });
+                denied(() -> {
+                    backendClient.removeObject(RemoveObjectArgs.builder().bucket("vod-hls").object(hls).build());
+                    return null;
+                });
                 denied(() -> workerClient.putObject(PutObjectArgs.builder().bucket("vod-hls").object("outside-attempt/file.ts")
                         .stream(new PatternStream(1), 1L, -1L).build()));
                 denied(() -> backendClient.putObject(PutObjectArgs.builder().bucket("vod-thumbnails").object("forbidden")
@@ -118,7 +124,8 @@ class StorageRuntimeTests {
         var valid = properties("BACKEND");
         var invalid = new StorageProperties(valid.endpoint(), valid.accessKey(), UUID.randomUUID().toString(),
                 valid.connectTimeoutMs(), valid.readTimeoutMs(), valid.writeTimeoutMs(), valid.hlsBucket());
-        try (var probe = config.storageHealthIndicator(valid); var wrongSecret = config.storageHealthIndicator(invalid)) {
+        try (var probe = config.storageHealthIndicator(valid);
+                var wrongSecret = config.storageHealthIndicator(invalid)) {
             assertEquals(Status.UP, probe.health().getStatus());
             assertEquals(Status.DOWN, wrongSecret.health().getStatus());
         }

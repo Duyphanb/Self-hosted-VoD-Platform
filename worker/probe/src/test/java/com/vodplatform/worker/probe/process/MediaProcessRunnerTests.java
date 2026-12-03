@@ -70,7 +70,10 @@ class MediaProcessRunnerTests {
         assertThat(result.succeeded()).isTrue();
         Map<String, String> environment = new HashMap<>();
         for (String line : new String(out.bytes(), UTF_8).split("\\R")) {
-            if (!line.isEmpty()) environment.put(line.substring(0, line.indexOf('=')), line.substring(line.indexOf('=') + 1));
+            if (!line.isEmpty()) {
+                int separator = line.indexOf('=');
+                environment.put(line.substring(0, separator), line.substring(separator + 1));
+            }
         }
         assertThat(environment).containsEntry("LANG", "C.UTF-8").containsEntry("HOME", directory.toString()).containsKey("PATH");
         // The JDK adds SystemRoot to every child environment on Windows, where CreateProcess needs it.
@@ -110,7 +113,8 @@ class MediaProcessRunnerTests {
         assertThat(result.succeeded()).isFalse();
         assertThat(tree).noneMatch(ProcessHandle::isAlive);
         assertThat(Duration.ofNanos(System.nanoTime() - started))
-                .isLessThan(Duration.ofSeconds(4).plus(MediaProcessRunner.KILL_WAIT).plus(MediaProcessRunner.DRAIN_GRACE));
+                .isLessThan(Duration.ofSeconds(4)
+                        .plus(MediaProcessRunner.KILL_WAIT).plus(MediaProcessRunner.DRAIN_GRACE));
     }
 
     @Test
@@ -133,7 +137,8 @@ class MediaProcessRunnerTests {
     @Test
     @DisabledOnOs(value = OS.WINDOWS, disabledReason = "A Windows child inherits every inheritable handle, the tool's pipes too")
     void aDetachedChildLeftByAToolThatExitedNormallyIsKilledWhenTheRunReturns() throws Exception {
-        // The child holds none of the pipes, so the run ends normally when the tool exits; the child must not outlive it.
+        // The child holds none of the pipes, so the run ends normally when the tool exits.
+        // The child must not outlive it.
         CompletableFuture<MediaProcessRunner.Result> run = CompletableFuture.supplyAsync(() -> run(
                 FakeMediaTool.command("spawn-detached-and-exit", directory.toString(), "1000"), GENEROUS));
         List<ProcessHandle> tree = handles(FakeMediaTool.awaitPids(directory, GENEROUS));
@@ -183,7 +188,8 @@ class MediaProcessRunnerTests {
     @Test
     void rejectsAnythingButAPlainArgumentListAndAPositiveTimeout() {
         CappedOutput sink = new CappedOutput(1);
-        assertThatThrownBy(() -> runner.run(List.of(), GENEROUS, sink, sink)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> runner.run(List.of(), GENEROUS, sink, sink))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> runner.run(Arrays.asList("ffprobe", null), GENEROUS, sink, sink))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> runner.run(List.of("ffprobe", "file:a\0b"), GENEROUS, sink, sink))

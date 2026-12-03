@@ -188,8 +188,14 @@ class WorkerJdbcPostgresTest {
                 var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var service = new WorkerJobStatus(fixture.worker());
             var start = new CountDownLatch(1);
-            var a = executor.submit(() -> { start.await(); return service.claim(fixture.attempt()).outcome(); });
-            var b = executor.submit(() -> { start.await(); return service.claim(fixture.attempt()).outcome(); });
+            var a = executor.submit(() -> {
+                start.await();
+                return service.claim(fixture.attempt()).outcome();
+            });
+            var b = executor.submit(() -> {
+                start.await();
+                return service.claim(fixture.attempt()).outcome();
+            });
             start.countDown();
             assertEquals(Set.of(ClaimOutcome.ACQUIRED, ClaimOutcome.UNRESOLVED),
                     Set.of(a.get(8, TimeUnit.SECONDS), b.get(8, TimeUnit.SECONDS)));

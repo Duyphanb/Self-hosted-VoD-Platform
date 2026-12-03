@@ -109,7 +109,8 @@ class TextNormalizerTest {
             String value,
             InvalidTextException.Reason reason
     ) {
-        InvalidTextException exception = catchThrowableOfType(InvalidTextException.class, () -> normalizer.apply(value));
+        InvalidTextException exception = catchThrowableOfType(
+                InvalidTextException.class, () -> normalizer.apply(value));
 
         assertThat(exception).as("rejection of %s", value.codePoints().boxed().toList()).isNotNull();
         assertThat(exception.getReason()).isEqualTo(reason);

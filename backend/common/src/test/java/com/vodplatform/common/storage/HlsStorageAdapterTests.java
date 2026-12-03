@@ -54,7 +54,8 @@ class HlsStorageAdapterTests {
         try (var client = new StorageConfiguration().minioClient(properties)) {
             var storage = new StorageConfiguration().objectStorage(client, properties);
             try (var object = storage.get("vod-hls", "key")) {
-                assertThat(object.size()).isEqualTo(known ? java.util.OptionalLong.of(body.length) : java.util.OptionalLong.empty());
+                assertThat(object.size())
+                        .isEqualTo(known ? java.util.OptionalLong.of(body.length) : java.util.OptionalLong.empty());
                 assertThat(object.readAllBytes()).isEqualTo(body);
             }
             assertThat(requests).hasValue(1);

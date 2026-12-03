@@ -6,9 +6,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.vodplatform.catalog.persistence.Movie;
 import com.vodplatform.catalog.persistence.MovieRepository;
 import com.vodplatform.catalog.persistence.MovieStatus;
+import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.MovieVisibilityRule;
 import com.vodplatform.common.support.BearerSessionFixture;
 import com.vodplatform.common.support.PostgresTestDatabase;
@@ -199,17 +199,14 @@ class PlaybackApiIntegrationTests implements PostgresTestDatabase {
     }
 
     private UUID movie() {
-        UUID id = UUID.randomUUID();
-        movies.saveAndFlush(new Movie(id, "Playback fixture", "playback-" + id, "Test movie", 2026,
-                null, MovieStatus.PUBLISHED, T0));
-        return id;
+        return DatabaseFixtures.saveFilmTitle(movies, "Playback fixture", "playback-", "Test movie", 2026,
+                MovieStatus.PUBLISHED, T0);
     }
 
     private UUID user() {
         UUID id = UUID.randomUUID();
-        jdbc.update("insert into users (id,email,password_hash,display_name,status,created_at,updated_at) "
-                + "values (?,?,'test-only-unused-hash','Playback fixture','ACTIVE',?,?)",
-                id, id + "@example.test", Timestamp.from(T0), Timestamp.from(T0));
+        DatabaseFixtures.insertUser(jdbc, id, id + "@example.test", "test-only-unused-hash",
+                "Playback fixture", Timestamp.from(T0));
         return id;
     }
 
@@ -220,19 +217,14 @@ class PlaybackApiIntegrationTests implements PostgresTestDatabase {
     }
 
     private void asset(UUID id, UUID movie, String status, Integer duration, Instant created) {
-        jdbc.update("insert into video_assets (id,episode_id,raw_bucket,raw_object_key,hls_bucket,"
-                        + "hls_master_object_key,status,duration_seconds,created_at,updated_at) "
-                        + "values (?,?,'private-raw',?,'private-hls',?,?,?,?,?)",
-                id, EpisodeFixtures.episode(jdbc, movie), "private/raw/" + id,
-                "unrelated/storage/prefix/" + id + "/different.m3u8",
-                status, duration, Timestamp.from(created), Timestamp.from(created));
+        DatabaseFixtures.insertAsset(jdbc, id, EpisodeFixtures.episode(jdbc, movie), status, duration,
+                "private-raw", "private/raw/" + id, "private-hls",
+                "unrelated/storage/prefix/" + id + "/different.m3u8", Timestamp.from(created), Timestamp.from(created));
     }
 
     private void progress(UUID user, UUID movie, int position, Integer duration, boolean finished) {
-        jdbc.update("insert into playback_progress (user_id,episode_id,current_seconds,duration_seconds,finished,"
-                        + "last_played_at,created_at,updated_at) values (?,?,?,?,?,?,?,?)",
-                user, EpisodeFixtures.episode(jdbc, movie), position, duration, finished, Timestamp.from(T0),
-                Timestamp.from(T0), Timestamp.from(T0));
+        DatabaseFixtures.insertProgress(jdbc, user, EpisodeFixtures.episode(jdbc, movie), position, duration,
+                finished, Timestamp.from(T0), Timestamp.from(T0));
     }
 
     private String bearer(UUID user, String role) {

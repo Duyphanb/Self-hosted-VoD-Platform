@@ -17,6 +17,7 @@ import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.service.MovieVisibility;
 import com.vodplatform.common.VodBackendApplication;
 import com.vodplatform.common.support.BearerSessionFixture;
+import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.EpisodeFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import java.sql.DriverManager;
@@ -150,10 +151,7 @@ class SearchApiIntegrationTests implements PostgresTestDatabase {
         assertThat(hit.path("title").path("id").asString()).isEqualTo(fields.toString());
         assertThat(hit.path("title").path("availability").asString()).isEqualTo("UNAVAILABLE");
         UUID asset = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO video_assets (id, episode_id, raw_bucket, raw_object_key, status, created_at, updated_at)
-                VALUES (?, ?, 'fixture', ?, 'QUEUED', now(), now())
-                """, asset, EpisodeFixtures.episode(jdbc, fields), asset.toString());
+        DatabaseFixtures.insertAsset(jdbc, asset, EpisodeFixtures.episode(jdbc, fields), "QUEUED", null, null, null);
         JsonNode processing = search(filtered, viewer, 0, 20).path("items").get(0).path("title");
         assertThat(processing.path("availability").asString()).isEqualTo("PROCESSING");
         assertIds(search(new SearchRequest("phim hai", "absent-genre", 2026, null), viewer, 0, 20));

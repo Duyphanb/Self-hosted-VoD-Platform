@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.vodplatform.common.support.BearerSessionFixture;
+import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import com.vodplatform.common.support.EpisodeFixtures;
 import com.vodplatform.progress.service.ProgressNormalizer;
@@ -63,7 +64,9 @@ class ContinueWatchingApiIntegrationTests implements PostgresTestDatabase {
     void cleanup() {
         for (UUID id : movies) EpisodeFixtures.removeTitle(jdbc, id);
         for (UUID id : genres) jdbc.update("delete from genres where id=?", id);
-        for (UUID id : users) jdbc.update("delete from users where id=?", id);
+        for (UUID id : users) {
+            DatabaseFixtures.removeUser(jdbc, id);
+        }
     }
 
     @Test
@@ -350,10 +353,7 @@ class ContinueWatchingApiIntegrationTests implements PostgresTestDatabase {
 
     private UUID extraEpisode(UUID title, int ordinal, String status) {
         UUID episode = UUID.randomUUID();
-        jdbc.update("""
-                insert into episodes (id,title_id,ordinal,display_label,status,created_at,updated_at)
-                values (?, ?, ?, ?, ?, now(), now())
-                """, episode, title, ordinal, Integer.toString(ordinal), status);
+        EpisodeFixtures.insertEpisode(jdbc, episode, title, ordinal, Integer.toString(ordinal), status, null);
         return episode;
     }
 
@@ -366,10 +366,8 @@ class ContinueWatchingApiIntegrationTests implements PostgresTestDatabase {
 
     private UUID movie(UUID id, String status) {
         movies.add(id);
-        jdbc.update("""
-                insert into titles(id,title,slug,description,release_year,status,created_at,updated_at,content_type)
-                values(?,'Continue fixture',?,'Continue fixture',2026,?,?,?,'MOVIE')
-                """, id, "continue-" + id, status, Timestamp.from(T0), Timestamp.from(T0));
+        DatabaseFixtures.insertTitle(jdbc, id, "Continue fixture", "continue-" + id, "Continue fixture",
+                status, "MOVIE", 2026, Timestamp.from(T0), Timestamp.from(T0));
         EpisodeFixtures.addFilmEpisode(jdbc, id);
         return id;
     }
@@ -379,10 +377,8 @@ class ContinueWatchingApiIntegrationTests implements PostgresTestDatabase {
     }
 
     private void rawAsset(UUID episode, UUID id, String state, Integer duration, Instant created) {
-        jdbc.update("""
-                insert into video_assets(id,episode_id,raw_bucket,raw_object_key,status,duration_seconds,created_at,updated_at)
-                values(?,?,'fixture',?,?,?,?,?)
-                """, id, episode, id.toString(), state, duration, Timestamp.from(created), Timestamp.from(created));
+        DatabaseFixtures.insertAsset(jdbc, id, episode, state, duration,
+                Timestamp.from(created), Timestamp.from(created));
     }
 
     private void progress(UUID owner, UUID movie, int position, boolean finished, Instant played) {
@@ -390,21 +386,14 @@ class ContinueWatchingApiIntegrationTests implements PostgresTestDatabase {
     }
 
     private void rawProgress(UUID owner, UUID episode, int position, boolean finished, Instant played) {
-        jdbc.update("""
-                insert into playback_progress(user_id,episode_id,current_seconds,duration_seconds,finished,
-                                              last_played_at,created_at,updated_at)
-                values(?,?,?,999,?,?,?,?)
-                """, owner, episode, position, finished, Timestamp.from(played), Timestamp.from(T0),
-                Timestamp.from(T0));
+        DatabaseFixtures.insertProgress(jdbc, owner, episode, position, 999, finished,
+                Timestamp.from(played), Timestamp.from(T0));
     }
 
     private UUID user() {
         UUID id = UUID.randomUUID();
         users.add(id);
-        jdbc.update("""
-                insert into users(id,email,password_hash,display_name,status,created_at,updated_at)
-                values(?,?,'unused','Continue fixture','ACTIVE',?,?)
-                """, id, id + "@example.test", Timestamp.from(T0), Timestamp.from(T0));
+        DatabaseFixtures.insertUser(jdbc, id, id + "@example.test", "unused", "Continue fixture", Timestamp.from(T0));
         return id;
     }
 

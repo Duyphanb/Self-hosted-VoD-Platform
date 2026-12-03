@@ -211,7 +211,8 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         assertThatExceptionOfType(AccessDeniedException.class).isThrownBy(() -> movieController.create(create));
         assertThatExceptionOfType(AccessDeniedException.class)
                 .isThrownBy(() -> movieController.update(EXISTING_MOVIE, update));
-        assertThatExceptionOfType(AccessDeniedException.class).isThrownBy(() -> movieController.archive(EXISTING_MOVIE));
+        assertThatExceptionOfType(AccessDeniedException.class)
+                .isThrownBy(() -> movieController.archive(EXISTING_MOVIE));
         assertThat(movieRepository.count()).isEqualTo(1);
         assertThat(movieRepository.findById(EXISTING_MOVIE).orElseThrow().getStatus()).isEqualTo(MovieStatus.PUBLISHED);
 
@@ -472,7 +473,8 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("invalidBodies")
-    void invalidBodiesAreValidationErrorsAndWriteNothing(String name, String body, String fieldErrors) throws Exception {
+    void invalidBodiesAreValidationErrorsAndWriteNothing(String name, String body, String fieldErrors)
+            throws Exception {
         persistPeopleGenresAndExistingMovie();
         String admin = bearerToken("ROLE_ADMIN");
         long genres = genreRepository.count();
@@ -708,7 +710,8 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         clearPersistenceContext();
 
         MovieVisibilityRule.assertHiddenLikeMissing(
-                new MovieVisibilityRule.Fixtures(fixtures.published(), movieId, fixtures.archived(), fixtures.missing()),
+                new MovieVisibilityRule.Fixtures(fixtures.published(), movieId, fixtures.archived(),
+                        fixtures.missing()),
                 id -> perform(get(VIEWER_TITLES + "/" + id), user));
         perform(get(MOVIES + "/" + movieId), admin).andExpect(jsonPath("$.status").value("DRAFT"));
 
