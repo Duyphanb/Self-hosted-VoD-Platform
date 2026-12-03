@@ -112,7 +112,7 @@ describe('AppLayout auth navigation', () => {
 function renderLayout() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter>
       <QueryClientProvider client={queryClient}>
         <AuthProvider redirectToLogin={vi.fn()}>
           <Routes>

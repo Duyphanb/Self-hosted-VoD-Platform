@@ -46,7 +46,7 @@ describe('MovieCard', () => {
 
 function renderCard(summary: MovieSummary) {
   return render(
-    <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter>
       <MovieCard movie={summary} />
     </MemoryRouter>
   );

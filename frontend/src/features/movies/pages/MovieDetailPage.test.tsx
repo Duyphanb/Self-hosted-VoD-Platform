@@ -540,7 +540,6 @@ function renderDetail({
   const redirectToLogin = vi.fn();
   const view = render(
     <MemoryRouter
-      future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       initialEntries={[path]}
     >
       <QueryClientProvider client={queryClient}>

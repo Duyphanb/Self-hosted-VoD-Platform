@@ -160,7 +160,7 @@ describe('GuestRoute', () => {
 
 function renderGuestRoutes() {
   return render(
-    <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }} initialEntries={['/']}>
+    <MemoryRouter initialEntries={['/']}>
       <TestProviders>
         <Routes>
           <Route element={<GuestRoute signedInPath="/titles" />}>
@@ -188,7 +188,6 @@ function switchStoredSession(response: AuthResponse) {
 function renderGuardRoutes(initialEntry: string, guard: ReactNode) {
   return render(
     <MemoryRouter
-      future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       initialEntries={[initialEntry]}
     >
       <TestProviders>

@@ -20,6 +20,8 @@ const EMAIL_LOCAL_ATOM_PATTERN = /^[a-z0-9!#$%&'*+/=?^_`{|}~\u0080-\uFFFF-]+$/i;
 const EMAIL_QUOTED_ATOM_PATTERN = /^[a-z0-9!#$%&'*.(),<>[\]:; @+/=?^_`{|}~\u0080-\uFFFF-]$/i;
 const EMAIL_DOMAIN_ATOM_PATTERN = /^[a-z0-9!#$%&'*+/=?^_`{|}~\u0080-\uFFFF-]$/i;
 const IPV4_DOMAIN_PATTERN = /^\[[0-9]{1,3}(?:\.[0-9]{1,3}){3}\]$/;
+// eslint-disable-next-line no-control-regex -- backslash, C0 and DEL are forbidden in redirect targets.
+const INVALID_REDIRECT_CHARACTERS = /[\\\u0000-\u001f\u007f]/;
 
 export function validateLoginForm(request: LoginRequest): AuthFieldErrors<LoginField> {
   const errors: AuthFieldErrors<LoginField> = {};
@@ -239,12 +241,19 @@ function validIpv6Address(address: string): boolean {
 function safeInternalPath(path: string): string {
   if (!path.startsWith('/')
     || path.startsWith('//')
-    // eslint-disable-next-line no-control-regex -- backslash, C0 and DEL are forbidden in redirect targets.
-    || /[\\\u0000-\u001f\u007f]/.test(path)) {
+    || INVALID_REDIRECT_CHARACTERS.test(path)) {
     return '/';
   }
-  const pathname = path.split(/[?#]/, 1)[0].replace(/\/+$/, '') || '/';
-  const normalizedPathname = pathname.toLowerCase();
+  const [pathname] = path.split(/[?#]/, 1);
+  if (/%2f/i.test(pathname)) return '/';
+  let decodedPathname: string;
+  try {
+    decodedPathname = decodeURIComponent(pathname);
+  } catch {
+    return '/';
+  }
+  if (INVALID_REDIRECT_CHARACTERS.test(decodedPathname)) return '/';
+  const normalizedPathname = decodedPathname.replace(/\/+$/, '').toLowerCase();
   if (normalizedPathname === '/login' || normalizedPathname === '/register') {
     return '/';
   }
