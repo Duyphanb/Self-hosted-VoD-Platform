@@ -18,6 +18,10 @@ HTML_ANCHOR = re.compile(r"<a\s+(?:id|name)=\"([^\"]+)\"")
 EXTERNAL = re.compile(r"^[a-z][a-z0-9+.-]*:")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 INLINE_CODE = re.compile(r"(?<![`\\])(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
+CODE_SPAN_BOUNDARY = re.compile(
+    r"(\n[ \t]*\n|^ {0,3}#{1,6}(?:[ \t]+[^\n]*|$)|\n(?=[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]))",
+    re.MULTILINE,
+)
 
 
 def heading_slug(heading):
@@ -78,11 +82,10 @@ def broken_links(source, anchor_cache):
     lines = [""] * len(text.splitlines())
     for number, line in outside_code_fences(text):
         lines[number - 1] = line
-    # Separate paragraphs and fenced blocks. Keep newlines in a code span for the diagnostic line numbers.
-    paragraphs = re.split(r"(\n[ \t]*\n)", "\n".join(lines))
-    for offset in range(0, len(paragraphs), 2):
-        paragraphs[offset] = INLINE_CODE.sub(lambda span: re.sub(r"[^\n]+", " ", span[0]), paragraphs[offset])
-    for number, line in enumerate("".join(paragraphs).splitlines(), 1):
+    # Headings and list items can interrupt a paragraph without a blank line.
+    blocks = CODE_SPAN_BOUNDARY.split("\n".join(lines))
+    prose = "".join(INLINE_CODE.sub(lambda span: re.sub(r"[^\n]+", " ", span[0]), block) for block in blocks)
+    for number, line in enumerate(prose.splitlines(), 1):
         for target in LINK.findall(line):
             if EXTERNAL.match(target) or target.startswith("//"):
                 continue
@@ -115,10 +118,14 @@ class MarkdownLinkTests(unittest.TestCase):
             path = Path(directory) / "fixture.md"
             path.write_text("`[literal](missing.md)` `` `[nested](missing.md)` `` "
                             "[`real`](also-missing.md) and `another example\n"
-                            "[wrapped](missing.md)` [real](wrapped-missing.md)\n", encoding="utf-8")
+                            "[wrapped](missing.md)` [real](wrapped-missing.md)\n"
+                            "\nUnmatched marker `\n## [Heading](heading-missing.md) `\n"
+                            "\n- Unmatched marker `\n- [Item](list-missing.md) `\n", encoding="utf-8")
             self.assertEqual(broken_links(path, {}), [
                 f"{path.relative_to(ROOT).as_posix()}:1: also-missing.md (no such file)",
                 f"{path.relative_to(ROOT).as_posix()}:2: wrapped-missing.md (no such file)",
+                f"{path.relative_to(ROOT).as_posix()}:5: heading-missing.md (no such file)",
+                f"{path.relative_to(ROOT).as_posix()}:8: list-missing.md (no such file)",
             ])
 
 

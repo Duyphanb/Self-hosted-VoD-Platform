@@ -321,17 +321,16 @@ Target:
 
 Deployment must preserve named volumes across releases.
 
-## CI/CD Direction
+## CI and deployment direction
 
-Future CI must:
+The [CI workflow](../../.github/workflows/ci.yml) runs these checks:
 
 - run backend tests
 - run worker tests
 - run frontend lint/build/tests
 - validate Docker builds for frontend, backend, and worker
-- avoid publishing images unless tests pass
 
-Future CD must:
+Image publication, if added, must run after the checks pass. Future CD must:
 
 - connect to VPS by SSH
 - pull images
