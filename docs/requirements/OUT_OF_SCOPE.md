@@ -90,8 +90,8 @@ Out of scope:
 
 Moved into scope (owner, 2026-11-03 and 2026-11-26):
 
-- **accent-insensitive search with admin-managed aliases**, through a versioned Java text normalizer rather than the `unaccent` extension (ADR-015, planned under #128; #261)
-- **a `pg_trgm` typo fallback (conditional):** only if the Issue 7.5 relevance fixture shows a benefit, and then only when the strict tiers find no visible title under the same filters (#263)
+- **accent-insensitive search with admin-managed aliases**, through a versioned Java text normalizer (ADR-015, delivered in #277/#279)
+- **a `pg_trgm` typo fallback:** selected by the Issue 7.5 relevance fixture and delivered in #279. It runs for eligible queries only when the strict tiers find no visible title under the same filters.
 
 Allowed focus:
 

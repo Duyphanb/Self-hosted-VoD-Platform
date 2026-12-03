@@ -2,7 +2,7 @@
 
 ## Operating Assumption
 
-The MVP targets a single Oracle Cloud Free Tier VPS, expected baseline: Ampere A1 ARM, 2 OCPU, 12 GB RAM, Ubuntu Linux, Docker Compose, Nginx, PostgreSQL, Redis, RabbitMQ, MinIO, backend, worker, and frontend.
+The MVP targets a single Oracle Cloud Free Tier VPS, expected baseline: Ampere A1 ARM, 2 OCPU, 12 GB RAM, Ubuntu Linux, Docker Compose, Nginx, PostgreSQL, RabbitMQ, MinIO, backend, worker, and frontend.
 
 ## Requirements
 
@@ -17,11 +17,11 @@ The MVP targets a single Oracle Cloud Free Tier VPS, expected baseline: Ampere A
 | NFR-007 | API security | Protected APIs must reject unauthenticated requests and enforce roles. | Auth and RBAC tests cover user-only, admin-only, and anonymous access. |
 | NFR-008 | Secret handling | Secrets must not be committed. | `.env.example` uses placeholders; real secrets are supplied through environment variables. |
 | NFR-009 | Data storage | Raw and processed media must be stored in object storage for MVP. | MinIO buckets store raw uploads and HLS artifacts; app containers do not rely on permanent local media files. |
-| NFR-010 | Search quality | Search must use real database-backed title metadata, ignore Vietnamese diacritics (including đ/Đ) and match admin-managed aliases ([ADR-015](../architecture/adr/ADR-015.md), planned). | Search tests seed real titles through the admin API and verify display-title and alias matches with and without diacritics, Japanese and romaji names, and description, genre, actor and director matches, with one result per visible title and no hidden title in items or counts (Issue 7.5 relevance fixture). |
+| NFR-010 | Search quality | Search must use real database-backed title metadata, ignore Vietnamese diacritics (including đ/Đ) and match admin-managed aliases ([ADR-015](../architecture/adr/ADR-015.md), delivered in #277/#279). | Search tests seed real titles through the admin API and verify display-title and alias matches with and without diacritics, Japanese and romaji names, and description, genre, actor and director matches, with one result per visible title and no hidden title in items or counts (Issue 7.5 relevance fixture). |
 | NFR-011 | Observability | Each runtime must expose enough diagnostics for demo operations. | Backend has health endpoint and structured logs; worker logs job lifecycle and failures. |
 | NFR-012 | Documentation accuracy | Docs must match implemented behavior. | README, OpenAPI, Postman, and deployment docs are reviewed before each release milestone. |
 | NFR-013 | Testability | Business rules must be covered by automated or documented manual tests. | Traceability file maps each MVP feature to planned test evidence before implementation. |
-| NFR-014 | Portability | Local and VPS deployment must use the same service names where practical. | Compose env vars use stable service aliases: `postgres`, `redis`, `rabbitmq`, `minio`, `backend`, `worker`, `frontend`, `nginx`. |
+| NFR-014 | Portability | Local and VPS deployment must use the same service names where practical. | Compose env vars use stable service aliases: `postgres`, `rabbitmq`, `minio`, `backend`, `worker`, `frontend`, `nginx`. |
 | NFR-015 | Error handling | API failures must be predictable and machine-readable. | Backend uses centralized ApiError responses; edge-generated API 413/502/503/504 preserves status and emits the same shape/requestId. Browsers may expose early body rejection as status 0; SPA checks inputs and reports an unknown upload result after ambiguous failures, without inferring acceptance from videoStatus or auto-resubmitting; deliberate re-upload is safe with in-flight 409 or extra storage after completion. |
 | NFR-016 | Browser UX | User-facing async states must be explicit. | Frontend screens for major flows include loading, error, empty, and success states. |
 | NFR-017 | Accessibility | The web UI targets WCAG 2.2 Level AA on guest, access, viewer and admin screens in the verified desktop browsers. | Each UI change provides all the evidence listed in [section 13 of the UI design brief](../design/UI-BRIEF.md#13-evidence-each-ui-pull-request-provides) for the changed screen states, including the automated scan, keyboard, text resize and reflow, applicable manual WCAG checks and screen-reader rows. Only tested full pages and complete processes may be described as meeting the target. |

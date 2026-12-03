@@ -25,6 +25,7 @@ Closes #
 - [ ] Independent AI review posted on this pull request; findings resolved or answered
 - [ ] Owner read the final diff
 - [ ] Issue acceptance criteria ticked, or a closeout comment links the evidence
+- [ ] ADR slice delivered here: its ADR status line names this pull request, its rows in `docs/INDEX.md` and `docs/architecture/README.md` say delivered, and no frozen document still calls it planned (or N/A)
 - [ ] This description reflects the final state (it becomes the squash commit message)
 
 AI involvement: <!-- agent and role, or "none" -->

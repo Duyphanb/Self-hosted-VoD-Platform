@@ -8,7 +8,7 @@ Status: Frozen for MVP implementation
 - Restrict admin media-management operations to `ROLE_ADMIN`.
 - Prevent unsafe uploads from reaching storage or FFmpeg.
 - Keep secrets outside the repository.
-- Keep MinIO, PostgreSQL, Redis, RabbitMQ, backend, and worker off the public internet.
+- Keep MinIO, PostgreSQL, RabbitMQ, backend, and worker off the public internet.
 - Avoid exposing internal errors, object keys, credentials, stack traces, or sensitive logs.
 
 ## Auth Model
@@ -112,16 +112,16 @@ Title and episode visibility is the catalog access rule referenced by playback, 
 The indexing transaction uses local catalog data and makes no provider calls. Provider-origin alias eligibility is applied
 when ADR-014 introduces provenance.
 
-### Planned: search and discovery (ADR-015)
+### Search and discovery (ADR-015)
 
-[ADR-015](adr/ADR-015.md) (#128) adds search on titles, title suggestions, similar titles and one personal Home row. Each rule takes effect with the slice that ships the feature:
+[ADR-015](adr/ADR-015.md) (#128) adds search on titles, title suggestions, similar titles and one personal Home row. Each rule takes effect with the slice that ships the feature. SR-2 (#279) shipped `POST /api/v1/search` with its input and log rules, and S3 (#287) the franchise-name rules. Suggestions and the search page's fragment state (SR-3, #264), similar titles (RC-1) and the personal row (RC-2) are planned:
 
 - **Eligibility.** Results, suggestions, similar titles and the personal row contain only visible titles, for every role, through the catalog's visibility check; counts exclude hidden titles before paging. A hidden franchise's name never matches, never appears as `matchedName` and never appears on a card. Suggestions name titles only, never genres or people, so a genre or person linked only to an unpublished title is never revealed ([ADR-015 D1, D10](adr/ADR-015.md#d1-what-search-returns-to-whom)).
 - **Caller-only signals.** `GET /api/v1/me/recommendations` reads only the caller's own ratings, history and progress, takes no user parameter, stores and logs nothing, uses no other account's data and answers with `Cache-Control: no-store`. Admin Preview creates no history, so it never seeds a recommendation ([ADR-015 D13](adr/ADR-015.md#d13-the-personal-row-rc-2-backlog-issue-814)).
 - **Input.** The search text travels only in a JSON request body (`POST /api/v1/search` and `/api/v1/search/suggestions`), never in a URL; bearer authentication in the header, not a cookie, keeps a cross-site `POST` without credentials. `q` is trimmed, holds 1-100 code points and no control character (400 `VALIDATION_ERROR` otherwise), and only ever reaches SQL as a bound parameter; full text uses `plainto_tsquery`, never `to_tsquery` on user input, and matching patterns are built from normalized keys that cannot contain `%`, `_` or `\` ([ADR-015 D6](adr/ADR-015.md#d6-query-input)).
 - **No search terms in logs.** Nginx's access logs record the path without its query string; Nginx appends the request line to every error at any severity, and any URL can carry a query string, so neither Nginx server writes a request-scoped error log (the access log carries the upstream fields for diagnosis); Tomcat's logging of requests it rejects while parsing is disabled; the SPA keeps search state in the URL fragment, which never reaches a server; the backend logs no request parameter, and SQL bind logging stays off ([ADR-015 D15](adr/ADR-015.md#d15-privacy-logs-and-caching)). `Referrer-Policy: no-referrer` stays.
 - **Provider data.** Search never calls a provider. Only the admin's own values and AniList-origin aliases are indexed, never a provider description, and filters and similar titles use only the admin's own data until ADR-014 (planned) allows a provider use ([ADR-015 D11](adr/ADR-015.md#d11-provider-data)).
-- **Planned evidence.** DRAFT and ARCHIVED titles absent from items, counts and `matchedName` for `ROLE_USER` and `ROLE_ADMIN`; a person and a genre linked only to a DRAFT title match and suggest nothing; two users' recommendations isolated; `no-store` on the personal row; a marker query absent from the Nginx access and error logs, also with the backend stopped; a hidden franchise's edits never change results or their order.
+- **Evidence.** Delivered: DRAFT and ARCHIVED titles absent from items, counts and `matchedName` for `ROLE_USER` and `ROLE_ADMIN`, and a person and a genre linked only to a DRAFT title match nothing (`SearchApiIntegrationTests`); a marker query absent from both Nginx servers' access and error logs, also with the backend stopped (`deploy/tests/search-log-privacy-smoke.py`); a hidden franchise's edits never change results or their order (`CatalogAdministrationIntegrationTests`). Planned: such a person or genre suggests nothing (SR-3); two users' recommendations isolated and `no-store` on the personal row (RC-2).
 
 ## HLS Access Control
 
@@ -142,7 +142,7 @@ Rules:
 - Native HLS playback (`video.src`), AirPlay and casting cannot send the header and are unsupported; supporting them needs a new ADR, not a URL token.
 - MinIO remains private; HLS is not served through direct MinIO or presigned playback URLs.
 
-Planned ([ADR-013](adr/ADR-013.md)): from S2 "current" and visibility are per episode (the episode and its title must be `PUBLISHED`). From S5 the only playable asset of an episode is the one the admin activated; a READY candidate gets the same 404 as any other non-current asset on the viewer routes.
+[ADR-013](adr/ADR-013.md): since S2 (#274), "current" and visibility are per episode (the episode and its title must be `PUBLISHED`), as the rules above state. Planned for S5: the only playable asset of an episode is the one the admin activated; a READY candidate gets the same 404 as any other non-current asset on the viewer routes.
 
 ### Planned: Admin Preview routes (ADR-013)
 
@@ -222,7 +222,7 @@ Sprint 5 must enforce the following before passing uploaded bytes to FFprobe/FFm
 
 Residual MVP risk accepted in ADR-010: a decoder exploit still shares the worker's network and can reach service credentials/process data. Since #106 those are only the worker's own [scoped identities](#service-identities-and-network-isolation), and the worker's network has no egress. MIME/signature/protocol checks do not isolate a decoder RCE. Stronger per-invocation namespace/network isolation (for example nsjail/bubblewrap/gVisor) is post-MVP; known decoder fixes are applied as soon as the selected source ships them. CVEs that Debian postpones between advisories are assessed per ADR-010 D25 (reachability, monthly review, 90-day expiry, switch to an artifact with the fix), and the D26 decoder allowlist reduces the reachable decoders.
 
-Planned negative fixtures (#123) cover:
+The negative fixtures of #123 (delivered in #201; see [Worker media tests](../testing/README.md#worker-media-tests-123)) cover:
 - a key/content family mismatch (EBML bytes under a `.mp4` key);
 - renamed HLS/ffconcat;
 - truncated media (moov at the end → `PROBE_FAILED`; faststart → output-validation failure);
@@ -256,7 +256,6 @@ Never commit:
 - database passwords
 - MinIO credentials
 - RabbitMQ credentials
-- Redis password
 - SSH keys
 - cloud credentials
 
@@ -269,7 +268,6 @@ Decision (#106, extending the #169 storage split): every application holds only 
 - PostgreSQL: Flyway migrates as a dedicated schema owner. The backend role has DML only on the application tables, with no DDL, `TRUNCATE`, temporary tables or migration-history access. The worker role can only read and update `encoding_jobs` and `video_assets` (the ADR-010 claim, finish and startup recovery). No application role is a superuser, creates roles or databases, bypasses RLS or holds a role membership, and `PUBLIC` has no database or schema access.
 - RabbitMQ: the backend and worker users have no management tag and are limited to the ADR-010 encoding queue, its DLX and DLQ on vhost `/`. Only the backend can publish jobs; neither can read the DLQ, which stays an operator task.
 - Silo: the scoped backend/worker policies of [#169](#object-storage-security).
-- Redis: the server always requires a password, and only the backend receives it.
 - Network: only Nginx/frontend share `vod_edge`; only Nginx/backend share the IPv4 `vod_proxy` link. Backend also joins `vod_internal` with the data stores, init jobs and worker; those peers have no egress or published ports. Frontend cannot reach backend, and private internal peers cannot supply trusted forwarded values.
 
 Production preflight rejects the published development identities and secrets, a user name reused by two identities of one service, a secret reused by any two identities, PostgreSQL role names that the init scripts cannot quote safely, and an application datasource URL that differs from the database Flyway migrates. It reports variable names only. The exact roles, grants, permission patterns and network membership are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md#service-identities-and-network); rotation is in the [deployment runbook](../deployment/README.md#service-identity-rotation). Applications held the bootstrap PostgreSQL and RabbitMQ identities before #106, so an existing deployment also rotates those after adopting the split.
@@ -333,8 +331,8 @@ Single VPS production demo must include:
 
 - HTTPS through Nginx
 - non-default production secrets
-- internal Docker network (`internal: true`) for backend, worker, PostgreSQL, Redis, RabbitMQ and MinIO; Nginx/frontend share only the edge network, while Nginx/backend share a dedicated IPv4 proxy link (#94/#106)
-- least-privilege service identities and an authenticated Redis, as in [Service Identities and Network Isolation](#service-identities-and-network-isolation)
+- internal Docker network (`internal: true`) for backend, worker, PostgreSQL, RabbitMQ and MinIO; Nginx/frontend share only the edge network, while Nginx/backend share a dedicated IPv4 proxy link (#94/#106)
+- least-privilege service identities, as in [Service Identities and Network Isolation](#service-identities-and-network-isolation)
 - only ports 80 and 443 publicly exposed
 - backups documented before demo data matters
 - no verbose error responses in production profile
@@ -364,5 +362,5 @@ Minimum security evidence:
 - upload rejects invalid MIME type, signature-family mismatch (renamed text, HLS/ffconcat playlists, legacy MOV without `ftyp`) and oversize files
 - worker negative fixtures (#123) fail safely with the ADR-010 D28 codes, open no referenced file, never reach READY with partial or cover-art-only output, and leave no process or job directory behind after a deadline kill
 - auth failures do not reveal whether email or password was wrong
-- each service identity can perform only its own data-store operations, Redis refuses unauthenticated clients, and Nginx cannot reach an internal service (#106)
+- each service identity can perform only its own data-store operations, and Nginx cannot reach an internal service (#106)
 - `.env.example` contains no real secret values

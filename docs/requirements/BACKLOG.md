@@ -117,11 +117,11 @@ Create the baseline Flyway migration `V1__init_schema.sql` following ERD.md. Inc
 ### Issue 1.5: Docker Compose Local Stack
 
 **Description:**  
-Create `docker-compose.yml` for local development with PostgreSQL, Redis, RabbitMQ, MinIO, backend, worker, frontend, Nginx. Use service names from INFRASTRUCTURE.md. Add health checks where applicable. Backend and worker should wait for dependent services.
+Create `docker-compose.yml` for local development with PostgreSQL, RabbitMQ, MinIO, backend, worker, frontend, Nginx. Use service names from INFRASTRUCTURE.md. Add health checks where applicable. Backend and worker should wait for dependent services.
 
 **Acceptance Criteria:**
 - `docker compose up` starts all services
-- PostgreSQL, Redis, RabbitMQ, MinIO are healthy
+- PostgreSQL, RabbitMQ, MinIO are healthy
 - Backend health endpoint returns 200
 - Frontend is accessible through Nginx on port 80
 - MinIO buckets (`vod-raw`, `vod-hls`, `vod-thumbnails`) are created via init container
@@ -138,7 +138,7 @@ Create `docker-compose.prod.yml` with resource limits, restart policies, named v
 
 **Acceptance Criteria:**
 - Production Compose defines resource limits per service
-- Named volumes are used for PostgreSQL, Redis, MinIO data
+- Named volumes are used for PostgreSQL, RabbitMQ and MinIO data
 - Restart policy is `unless-stopped` or `always`
 - Nginx is configured for HTTPS placeholder (Let's Encrypt setup deferred to Phase 5)
 - File aligns with NFR-002 resource constraints
@@ -1164,7 +1164,7 @@ Verified against `main` at `5c2c863` on 2026-11-26, except the manual close-and-
 **Related Stories:** US-005, US-006, US-007, US-012
 **Related NFRs:** NFR-010, NFR-013, NFR-016
 
-**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (content model, merged under [#244](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/244)) and ADR-015 (search and discovery, planned under [#128](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/128)), both written for the owner's decisions of 2026-11-25/26 ([#258](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/258)). ADR-013 is merged; until ADR-015 merges, the frozen ADRs and API contract govern search; the issues below summarize the plan and the ADRs govern when they differ.
+**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (content model, merged in #267) and [ADR-015](../architecture/adr/ADR-015.md) (search and discovery, merged in #271) record the owner's decisions of 2026-11-25/26 ([#258](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/258)). The ADRs and the frozen [API contract](../architecture/API-CONTRACT.yaml) govern the issues below.
 
 Also in this sprint, outside the numbered items: the decision record [#258](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/258), the UI brief and UI overhaul phase 1 ([#200](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/200)), the frontend dev proxy ([#121](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/121)), the code health audit ([#239](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/239)), the Sprint 6 Newman collection ([#254](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/254)) and the Chrome playback smoke on pull requests ([#255](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/255), delivered by #266).
 
@@ -1242,7 +1242,7 @@ A versioned Java text normalizer (exact and accent-folded keys, Vietnamese đ/Đ
 - `GET`/`PUT /api/v1/admin/titles/{titleId}/aliases` (at most 20 aliases)
 - Normalizer unit tests (diacritics, đ/Đ, Turkish I, NFD vs precomposed, half-width kana, ガ vs カ, sequel markers); PostgreSQL race tests end equal to a full rebuild
 
-**Dependencies:** ADR-015 merged (#128), Issue 7.1
+**Dependencies:** ADR-015 merged in #271, Issue 7.1
 
 ---
 
@@ -1251,11 +1251,11 @@ A versioned Java text normalizer (exact and accent-folded keys, Vietnamese đ/Đ
 **GitHub:** [#263](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/263)
 
 **Description:**  
-Implement `GET /api/v1/search` on titles per ADR-015: ranked tiers, one card per PUBLISHED title (a title with nothing playable yet stays, labelled "Đang xử lý" or "Chưa có tập" like the catalog list; ADR-015 maps the labels to title availability), a deterministic total order and stable paging. Filters use only the admin's own data; TMDB-imported genres, cast or year join a filter only after ADR-014 records that TMDB's terms allow that use.
+Shipped in #279. `POST /api/v1/search` accepts a JSON body per ADR-015 and returns ranked titles with deterministic ordering and stable paging. Each PUBLISHED match has one card. A title with nothing playable stays visible with its catalog availability label ("Đang xử lý" or "Chưa có tập"). Filters use the admin's own data. TMDB-imported genres, cast or year join a filter only after ADR-014 records that TMDB's terms allow that use.
 
 **Acceptance Criteria:**
-- Endpoint requires a valid access token; `q` trimmed, at most 100 code points, 400 when blank or too long; `genre`, `year` and `type` filters; visibility applied through joins before rank and count
-- Relevance fixture created through the admin API: Vietnamese with and without diacritics, Japanese exact and partial, romaji aliases, special characters, and one case each where the description, a genre, an actor or a director supplies the only match (NFR-010); a typo set decides whether a `pg_trgm` fallback ships, and then only when the strict tiers find no visible title under the same filters
+- Endpoint requires a valid access token and the JSON body defined in ADR-015 D6, including its `q` trimming and length rules and `genre`, `year` and `type` filters. Visibility applies before rank and count.
+- Relevance fixture created through the admin API covers Vietnamese with and without diacritics, Japanese exact and partial, romaji aliases, special characters, and description-only, genre-only, actor-only and director-only matches (NFR-010). The fixture selected the `pg_trgm` fallback for queries with no visible strict match under the same filters (ADR-015 D8).
 - Results contain only PUBLISHED titles for every role, with 200 and an empty result when nothing visible matches; tests cover DRAFT and ARCHIVED titles for ROLE_USER and ROLE_ADMIN; hidden titles never appear in items, counts or `matchedName`; tied scores keep the total order across pages
 - Issue 7.3 owns the franchise-name index rows; franchise-name matching in this endpoint and its published and hidden tests belong to whichever of this issue and Issue 7.3 lands later, so this issue ships independently after Issue 7.2
 - `EXPLAIN (ANALYZE, BUFFERS)` recorded on the fixture; query strings absent from the Nginx logs
@@ -1269,7 +1269,7 @@ Implement `GET /api/v1/search` on titles per ADR-015: ranked tiers, one card per
 **GitHub:** [#264](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/264)
 
 **Description:**  
-Title suggestions (`GET /api/v1/search/suggestions`) and the search page with a suggestion combobox, in the new design system and Vietnamese strings.
+Title suggestions (`POST /api/v1/search/suggestions` with a JSON body per ADR-015 D10) and the search page with a suggestion combobox, in the new design system and Vietnamese strings.
 
 **Acceptance Criteria:**
 - Endpoint requires a valid access token and applies the `q` rules of Issue 7.5; at most 5 suggestions, each a visible title, with `matchedName` only when an alias or a visible franchise name won the match, from the name tiers only; no person or genre suggestions and no fuzzy matches
@@ -1389,13 +1389,13 @@ Implement rating service with create/update operation per API-CONTRACT.yaml (Rat
 **Level (ADR-013):** aggregate rating per title, in the title APIs.
 
 **Description:**  
-Update movie detail and list APIs to include aggregate rating (average, count). Optionally cache in Redis for performance.
+Update movie detail and list APIs to include aggregate rating (average, count). Add a cache only for a measured need, in a separately approved change that meets the ADR-011 D9 conditions (#234).
 
 **Acceptance Criteria:**
 - Movie detail API includes aggregate rating (average, count)
 - Movie list API includes aggregate rating per movie
 - Rating calculation uses `ratings` table
-- Optional Redis caching for aggregate rating
+- No cache dependency unless separately approved under ADR-011 D9
 - Unit tests cover rating aggregation logic
 
 **Dependencies:** Issue 8.3
@@ -2330,10 +2330,10 @@ The sprint order intentionally addresses high-priority risks from RISKREGISTER.m
 1. Backend and worker use Spring Boot 4.x with Java 21 (ADR-002, amended 2026-10-18); frontend uses React 18 with TypeScript.
 2. Docker Compose is used for local and VPS deployment; no Kubernetes.
 3. One video quality per asset: 720p today, a 1080p default for new encodes after the target-VM gate (#124, #233); several audio tracks per asset are in scope (ADR-016, planned); an extra rendition only on #233 evidence.
-4. PostgreSQL full-text search with a Java accent-folding normalizer and aliases is sufficient (ADR-015, planned); Elasticsearch only if a relevance fixture shows otherwise.
+4. PostgreSQL full-text search with a Java accent-folding normalizer and aliases shipped in #277/#279 (ADR-015). Reconsider Elasticsearch only if a relevance fixture shows PostgreSQL falls short.
 5. MinIO buckets are private; HLS delivered through authenticated backend proxy.
 6. Worker concurrency is 1 for MVP stability.
-7. Redis is used for cache only and holds no playback progress (ADR-011 D9); PostgreSQL is source of truth.
+7. No Redis service is deployed (#234); PostgreSQL is source of truth. Future cache features must meet ADR-011 D9.
 8. Authentication follows ADR-012, delivered in Sprint 6: an in-memory access token, an HttpOnly refresh cookie and server-side sessions with bounded revocation; no token in `localStorage`.
 9. GitHub Issues will be created based on this backlog; issue numbers referenced in commits.
 10. Test media is generated at test time with FFmpeg lavfi (#123); no third-party sample media is committed. Demo media stays local to the owner.

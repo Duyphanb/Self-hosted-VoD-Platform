@@ -250,7 +250,7 @@ sequenceDiagram
 
 Progress is committed to PostgreSQL before the response; there is no Redis buffer or flush job ([ADR-011 D9](adr/ADR-011.md#playback-progress-d9-d14)). The playback API, the progress `GET` and continue-watching read the same rows and normalize them against the current asset in the same way, so a reload resumes from the last accepted update. The player sends at most one save at a time, so a save delayed by a token refresh cannot overwrite a newer one; between tabs or devices the last save to arrive wins.
 
-Planned ([ADR-013](adr/ADR-013.md)): from S2 the playback and progress routes take an `episodeId` (`/api/v1/episodes/{episodeId}/...`) and every check above applies to the episode and its current asset. From S5 the save first locks the episode row `FOR SHARE` and also requires the request's `activationGeneration`; see the next diagram.
+[ADR-013](adr/ADR-013.md): since S2 (#274) the playback and progress routes take an `episodeId`, as drawn above, and every check applies to the episode and its current asset. Planned for S5: the save first locks the episode row `FOR SHARE` and also requires the request's `activationGeneration`; see the next diagram.
 
 ## Asset Activation and Admin Preview (planned, ADR-013 S5)
 
@@ -349,7 +349,9 @@ sequenceDiagram
 The host-only cookie has `Path=/api/v1/auth` and a `Max-Age` equal to the remaining absolute session lifetime.
 An authentication-state outage keeps the cookie and leaves the request retryable. See [ADR-012](adr/ADR-012.md).
 
-## Search (planned, ADR-015)
+## Search (ADR-015)
+
+SR-2's POST search API is delivered (#279), including franchise matching from S3 (#287). The UI and suggestion calls in the diagram are planned for SR-3 (#264).
 
 ```mermaid
 sequenceDiagram
@@ -379,7 +381,7 @@ sequenceDiagram
     Nginx->>Backend: Forward request
     Backend->>PostgreSQL: One read-only REPEATABLE READ transaction
     PostgreSQL-->>Backend: Best tier per visible title (names, franchise name, full text), filters, count, page
-    opt typo fallback adopted by the SR-2 fixture and no strict match
+    opt no strict match and eligible query
         Backend->>PostgreSQL: Trigram similarity on names, at most 20 titles
     end
     Backend->>PostgreSQL: Title summaries for the page, in the same transaction
@@ -388,4 +390,4 @@ sequenceDiagram
     Frontend-->>User: Results, empty state, approximate notice or error state
 ```
 
-There is no search cache. The Redis cache drawn here before ADR-015 would keep serving an archived title until its entry expired (#128), and PostgreSQL answers the whole query in milliseconds for the planned catalog size. The search tables are rebuilt inside each catalog write transaction that changes an indexed value, so a read never sees a catalog change without its search rows ([ADR-015 D5](adr/ADR-015.md#d5-keeping-the-search-data-correct), [D15](adr/ADR-015.md#d15-privacy-logs-and-caching)).
+There is no search cache. The Redis cache drawn here before ADR-015 would keep serving an archived title until its entry expired (#128), and the 500-title performance benchmark is pending (#129). The search tables are rebuilt inside each catalog write transaction that changes an indexed value, so a read never sees a catalog change without its search rows ([ADR-015 D5](adr/ADR-015.md#d5-keeping-the-search-data-correct), [D15](adr/ADR-015.md#d15-privacy-logs-and-caching)).
