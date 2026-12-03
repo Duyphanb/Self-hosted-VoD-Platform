@@ -86,7 +86,6 @@ def new_environment(port):
     for prefix in ("RABBITMQ", "RABBITMQ_BACKEND", "RABBITMQ_WORKER"):
         env[prefix + "_USERNAME"] = "audit_" + secrets.token_hex(8)
         env[prefix + "_PASSWORD"] = secrets.token_urlsafe(32)
-    env["REDIS_PASSWORD"] = secrets.token_urlsafe(32)
     for prefix in ("MINIO", "MINIO_BACKEND", "MINIO_WORKER"):
         env[prefix + "_ACCESS_KEY"] = "audit_" + secrets.token_hex(12)
         env[prefix + "_SECRET_KEY"] = secrets.token_urlsafe(48)
@@ -420,7 +419,7 @@ def main():
         if started.returncode:
             raise RehearsalError("Disposable stack startup failed (details withheld)")
         ids = {}
-        for service in ("postgres", "redis", "rabbitmq", "minio", "backend", "frontend", "nginx"):
+        for service in ("postgres", "rabbitmq", "minio", "backend", "frontend", "nginx"):
             ids[service] = command(compose + ["ps", "-q", service], env=env).stdout.strip()
             if not re.fullmatch(r"[0-9a-f]{64}", ids[service]):
                 raise RehearsalError("A rehearsal service is missing")

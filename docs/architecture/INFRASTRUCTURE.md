@@ -17,7 +17,6 @@ Nginx is the only public edge in both local Compose and VPS runtime.
 | `backend` | Java 21 Spring Boot | Core API, auth, upload, HLS proxy, progress, admin APIs | Internal behind Nginx |
 | `worker` | Java 21 Spring Boot with FFmpeg/FFprobe from Debian trixie packages ([ADR-010 D25](adr/ADR-010.md#sprint-5-worker-media-decisions-d25-d28)) | Video processing | Internal only |
 | `postgres` | PostgreSQL | Source-of-truth database | Internal only |
-| `redis` | Redis | Cache (reserved; no consumer yet, [ADR-011 D9](adr/ADR-011.md#playback-progress-d9-d14)) | Internal only |
 | `rabbitmq` | RabbitMQ 4.4 (Docker official alpine image, digest pinned; see Broker runtime image) | Encoding job queue | Internal only |
 | `minio` | PGSTY Silo (MinIO-compatible, digest pinned) | Private object storage | Internal only; console disabled |
 
@@ -42,7 +41,6 @@ Compose service names are stable DNS names:
 - `backend`
 - `worker`
 - `postgres`
-- `redis`
 - `rabbitmq`
 - `minio`
 
@@ -72,7 +70,6 @@ Docker pool overlap. See the [proxy network runbook](../deployment/README.md#pro
 | Nginx HTTPS | 443 | not required locally | 443 |
 | Backend | 8080 | none | none |
 | PostgreSQL | 5432 | none | none |
-| Redis | 6379 | none | none |
 | RabbitMQ | 5672 | none | none |
 | RabbitMQ management | 15672 | none by default | none |
 | Silo S3 API (`minio`) | 9000 | none | none |
@@ -88,7 +85,7 @@ Required named volumes:
 - `minio_data`
 - `worker_temp` (Issue 5.8)
 
-Redis persistence is not required for MVP because Redis is only a cache. Playback progress is written directly to PostgreSQL and never passes through Redis (ADR-011 D9). The production overlay still mounts `redis_data` and keeps the default RDB snapshots; that is harmless while no component uses Redis. The first change that adds a Redis client must make the server explicitly ephemeral in the same change (`--save ""`, no data volume, `maxmemory` with an eviction policy), so a restored snapshot can never be mistaken for current data.
+Redis is absent from both Compose stacks (#234). Playback progress is committed directly to PostgreSQL, and search uses PostgreSQL only. See [ADR-011 D9](adr/ADR-011.md#playback-progress-d9-d14) for the conditions for reintroducing a cache and the [upgrade note](../deployment/README.md#redis-removal-upgrade-234) for legacy volumes.
 
 `worker_temp` is the worker's only configured writable volume under its read-only root (Issue 5.8). Compose mounts this named, disk-backed volume (never tmpfs) on `/tmp`, so it holds `WORKER_TEMP_DIR` (`/tmp/vod-worker`, owned by the worker's uid 10001) and the JVM's `java.io.tmpdir` (`/tmp`, where embedded Tomcat keeps its base directory). A new volume copies the image's `/tmp` on first use. Keeping `WORKER_TEMP_DIR` below `/tmp` is an operator requirement. Most other paths are on the read-only root, where the worker refuses to start, but Docker keeps its implicit writable `/dev/shm` tmpfs even with `read_only: true`, and the worker does not reject a path there; that path would put job files in memory instead of on disk. `worker-stack-smoke.py` asserts the deployed value is below `/tmp`. The volume shares the Docker data root's filesystem, so the two-step free-disk check and watchdog of ADR-010 D27 measure the real free space, and the reserve also protects the co-located PostgreSQL and Silo data. The volume needs no backup: it holds only owned `job-*` working copies, which the startup sweep removes, plus JVM scratch files. Backend `TEMP_UPLOAD_DIR` is separate and stays in the backend container layer.
 
@@ -106,7 +103,7 @@ Key layout: raw `{movieId}/{videoAssetId}.{ext}`; HLS `video-assets/{videoAssetI
 
 ## Environment Configuration
 
-All runtime configuration comes from environment variables. `.env.example` is the safe template and must not contain real secrets.
+All runtime configuration comes from environment variables. `.env.example` is the safe template for the Compose `--env-file` and must not contain real secrets. It lists only variables that a Compose file interpolates or that Compose itself reads (`COMPOSE_PROJECT_NAME`); `deploy/tests/test_env_example.py` enforces this (#234).
 
 Required configuration groups:
 
@@ -115,13 +112,12 @@ Required configuration groups:
 - `SPRING_*`
 - `JWT_*`
 - `POSTGRES_*`
-- `REDIS_*`
 - `RABBITMQ_*`
 - `MINIO_*`
 - upload size, MIME allowlist and `TEMP_UPLOAD_DIR`
 - `FFMPEG_PATH`, `FFPROBE_PATH`, `WORKER_TEMP_DIR`, `WORKER_CONCURRENCY`, `WORKER_PREFETCH`, `HLS_SEGMENT_SECONDS`, `HLS_TARGET_HEIGHT`, `HLS_VIDEO_MAXRATE_KBPS` and `WORKER_FFMPEG_THREADS`
 - the worker media safeguards `WORKER_FFPROBE_TIMEOUT_SECONDS`, `WORKER_FFMPEG_TIMEOUT_*`, `WORKER_MAX_*`, `WORKER_OUTPUT_BUDGET_KBPS` and `WORKER_DISK_RESERVE_MB`
-- `NGINX_HTTP_PORT`, `NGINX_HTTPS_PORT`, `PUBLIC_DOMAIN`, `LETSENCRYPT_EMAIL`
+- `NGINX_HTTP_PORT` and `NGINX_HTTPS_PORT`; the HTTPS work (#250) adds its domain and certificate variables when a Compose file reads them
 - production JVM options: optional `BACKEND_JAVA_TOOL_OPTIONS` and `WORKER_JAVA_TOOL_OPTIONS` overrides of the overlay's `JAVA_TOOL_OPTIONS` defaults (#124; see the [deployment preflight](../deployment/README.md#production-credential-preflight))
 
 Frontend public runtime values should point at Nginx paths:
@@ -169,7 +165,7 @@ The worker's direct JDBC data source uses the scoped PostgreSQL worker identity,
 
 ### Service identities and network
 
-Issue #106 extends the #169 storage split to PostgreSQL, RabbitMQ and Redis, and splits the network. Bootstrap identities stay with the servers, their one-shot initialization and explicit operator maintenance; each application receives only its own identity. Production requires every value below, rejects the published development defaults, a user name that another identity of the same service reuses, and a secret that any other identity reuses, within or across services (including the storage secrets and `JWT_SECRET`). Preflight reports variable names only. The decision is recorded in [SECURITY.md](SECURITY.md#service-identities-and-network-isolation); rotation is in the [deployment runbook](../deployment/README.md#service-identity-rotation).
+Issue #106 extends the #169 storage split to PostgreSQL and RabbitMQ, and splits the network. Bootstrap identities stay with the servers, their one-shot initialization and explicit operator maintenance; each application receives only its own identity. Production requires every value below, rejects the published development defaults, a user name that another identity of the same service reuses, and a secret that any other identity reuses, within or across services (including the storage secrets and `JWT_SECRET`). Preflight reports variable names only. The decision is recorded in [SECURITY.md](SECURITY.md#service-identities-and-network-isolation); rotation is in the [deployment runbook](../deployment/README.md#service-identity-rotation).
 
 | Identity | Variables | Used by | Rights |
 |---|---|---|---|
@@ -180,19 +176,16 @@ Issue #106 extends the #169 storage split to PostgreSQL, RabbitMQ and Redis, and
 | RabbitMQ bootstrap administrator | `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD` | broker definitions, operator maintenance | `administrator` tag, full access to vhost `/` |
 | Backend broker user | `RABBITMQ_BACKEND_USERNAME`, `RABBITMQ_BACKEND_PASSWORD` | `backend` | No tag. On `/`: configure `<queue>`, `<queue>.dlx`, `<queue>.dlq`; write `amq.default`, `<queue>.dlx`, `<queue>.dlq`; read `<queue>`, `<queue>.dlx` |
 | Worker broker user | `RABBITMQ_WORKER_USERNAME`, `RABBITMQ_WORKER_PASSWORD` | `worker` | As the backend user without `amq.default`, so it cannot publish jobs |
-| Redis password | `REDIS_PASSWORD` | `redis` (`requirepass`), `backend` | The worker and the init jobs never receive it |
 
 No PostgreSQL role has a superuser, role-creation, database-creation, replication or RLS-bypass attribute or a role membership. Role names are lowercase letters, digits and `_`, do not start with `pg_` and have at most 63 characters, because the scripts quote them into SQL.
 
 `deploy/postgres-init.sh` runs as the bootstrap superuser after PostgreSQL is healthy and before Flyway. It creates or updates the three login roles and their passwords, refuses to continue while a configured role holds a membership in any other role (for example `pg_read_all_data` or a sibling application role, whose privileges the revocations below would not remove), revokes `PUBLIC` access to every connectable database and to schema `public`, grants `CONNECT` on the application database to the three roles only, and transfers the relations that the bootstrap user created before #106 to the owner; linked sequences and indexes follow their tables. Passwords reach psql through the environment (`\getenv`), the session turns statement logging off, and a failure names only its step. Flyway then migrates as the owner with `deploy/flyway/afterMigrate.sql`, a Compose-only callback that runs after every migrate, including a run with nothing pending. It revokes every table and sequence privilege from the two application roles and grants exactly the rights above, so the migrate that creates a table also grants it. Both steps are idempotent, and rerunning `postgres-init` updates the role passwords. The CI `Flyway schema migration` job migrates without the callback, so the committed schema snapshot is unchanged. The backend and worker default `SPRING_DATASOURCE_URL` to `jdbc:postgresql://${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}`, the expression `FLYWAY_URL` uses; production rejects an explicit URL that differs.
 
-Planned ([ADR-015 D16](adr/ADR-015.md#d16-extensions-and-deployment)): search needs no PostgreSQL extension. Only if the Issue 7.5 relevance fixture adopts the typo fallback does `postgres-init.sh` also run `CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public` in the application database as the bootstrap superuser and check its schema and version; the owner keeps `CONNECT` only, and the migration's own `CREATE EXTENSION IF NOT EXISTS` is then a no-op.
+Search SR-2 (PR #279, V10) requires `pg_trgm` 1.6 in schema `public` ([ADR-015 D16](adr/ADR-015.md#d16-extensions-and-deployment)). `postgres-init.sh` runs `CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public` as the bootstrap superuser, including on existing volumes, and checks its schema and version before Flyway; the restricted owner keeps `CONNECT` only. V10 runs the same `CREATE EXTENSION IF NOT EXISTS` and check, which installs the extension only where a superuser migrates (Testcontainers); on Compose its `CREATE` is a no-op. V10 adds no trigram index.
 
 `deploy/rabbitmq-entrypoint.sh` renders the three users and their permissions as definitions on a tmpfs readable only by the broker user, and configures `load_definitions`. RabbitMQ imports them at every boot, which overwrites the configured users' passwords, tags and permissions, and then skips its own default-user seeding. A changed broker secret therefore needs a broker restart. Import never deletes a user; remove a retired one with `rabbitmqctl delete_user`. The permission patterns are anchored to the configured queue name, which the script validates with the `EncodingQueueTopology` rule. AMQP requires `read` on a queue declared with a dead-letter exchange and `write` on that exchange, so both users can consume or purge the source queue and route to the DLX, which ADR-010's identical declarations need. The split keeps the worker from publishing jobs and both users away from every other entity, the DLQ contents, other virtual hosts and management. DLQ inspection stays an operator task.
 
-`deploy/redis-entrypoint.sh` passes `requirepass` to `redis-server` on stdin, so the secret never appears in argv or the Compose command. It rejects a blank password and one with whitespace or quotes, and the health check authenticates through `REDISCLI_AUTH`. The backend has no Redis client yet; the first Redis consumer must authenticate with `REDIS_PASSWORD`.
-
-`service-identity-smoke.py` upgrades a database migrated the pre-#106 way on a fresh disposable project. It checks ownership and the exact grants, idempotent reruns, the allowed and denied operations of each role, a password rotation, Redis authentication and the network membership. With `--running-stack`, CI checks the healthy full stack: JDBC sessions use only application roles, broker connections only application users, Redis requires its password, and Nginx reaches the backend but no internal service by name or address. `rabbitmq-publisher-smoke.py` declares the topology as the worker user and runs `EncodingBrokerPermissionTests`: both users declare it, the backend publishes, the worker consumes and dead-letters, and every other probed operation is refused with 403. `production-config-smoke.sh` and `test_production_config_check.py` cover the preflight rules.
+`service-identity-smoke.py` upgrades a database migrated the pre-#106 way on a fresh disposable project. It checks ownership and the exact grants, idempotent reruns, the allowed and denied operations of each role, a password rotation and the network membership. With `--running-stack`, CI checks the healthy full stack: JDBC sessions use only application roles, broker connections only application users, and Nginx reaches the backend but no internal service by name or address. `rabbitmq-publisher-smoke.py` declares the topology as the worker user and runs `EncodingBrokerPermissionTests`: both users declare it, the backend publishes, the worker consumes and dead-letters, and every other probed operation is refused with 403. `production-config-smoke.sh` and `test_production_config_check.py` cover the preflight rules.
 
 The #94 running-stack probes also prove frontend cannot reach backend by name or either address,
 and a `vod_internal` peer cannot forge forwarded origin (403 with GET/POST positive controls).
@@ -289,7 +282,7 @@ proxy address (Nginx's `/32` on `vod_proxy`); the backend port must never be pub
 Before placing a load balancer or CDN ahead of Nginx, configure `real_ip` and review the
 `X-Forwarded-For` trust boundary (#51, #136). HSTS stays deferred at the edge; Spring's HSTS is disabled.
 
-Planned ([ADR-015 D15](adr/ADR-015.md#d15-privacy-logs-and-caching), with Issue 7.5 / #263): the edge and the SPA's static server log requests with a format that records the path (`$uri`) but never the query string, the full request line or the Referer (`$request`, `$request_uri`, `$args`, `$http_referer`), in every location including the named error locations; the static server may instead turn its access log off. Nginx appends the request line, query included, to every error it logs for a request, at any severity, and any URL can carry a query string, so each Nginx `server` block sends its error log to `/dev/null` and every location inherits it; the access log adds the upstream's address, status, connect time and response time, so a refused or timed-out upstream still shows up per request with its request ID. Errors outside any request stay in the main error log. The backend also disables Tomcat's logging of requests it rejects while parsing, which would include the request target (ADR-015 D15).
+Delivered by PR #279 ([ADR-015 D15](adr/ADR-015.md#d15-privacy-logs-and-caching), Issue 7.5 / #263): the edge logs requests with a format that records the path (`$uri`) but never the query string, the full request line or the Referer (`$request`, `$request_uri`, `$args`, `$http_referer`), in every location including the named error locations; the SPA's static server turns its access log off. Nginx appends the request line, query included, to every error it logs for a request, at any severity, and any URL can carry a query string, so each Nginx `server` block sends its error log to `/dev/null` and every location inherits it; the access log adds the upstream's address, status, connect time and response time, so a refused or timed-out upstream still shows up per request with its request ID. Errors outside any request stay in the main error log. The backend also disables Tomcat's logging of requests it rejects while parsing, which would include the request target (ADR-015 D15).
 
 HLS MIME baseline:
 

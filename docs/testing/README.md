@@ -38,6 +38,15 @@ The regular CI `Skeleton build checks` job runs all three checks. The manual syn
 upload headroom remain the public-deployment gate in
 [#180](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/180).
 
+## Configuration and document guards (#234, #283)
+
+The same `unittest discover` run includes two static guards. `test_env_example.py` fails when
+`.env.example` lists a variable that no Compose file interpolates (only `COMPOSE_PROJECT_NAME`,
+which Compose reads itself, is exempt). `test_doc_links.py` fails when a relative Markdown link
+names a missing file or heading anchor, or when an ADR lacks a `Status:` line or an ADR index row.
+Neither can tell whether a status line is still true: the pull request template asks the author of a
+delivered ADR slice to update the status line and the index rows in the same pull request.
+
 ## Service identity checks (#106)
 
 These checks prove that each service can do only its own operations
@@ -46,10 +55,9 @@ These checks prove that each service can do only its own operations
 Compose project and removes it on exit. It migrates a database the pre-#106 way, then runs
 `postgres-init` and Flyway and checks ownership, exact grants, idempotent reruns, the refusal
 of a configured role that holds another role's membership, the allowed
-and denied statements of the owner, backend and worker roles, a password rotation, Redis
-authentication and network membership. With `--running-stack` it inspects an already healthy
+and denied statements of the owner, backend and worker roles, a password rotation and network membership. With `--running-stack` it inspects an already healthy
 full stack instead: JDBC sessions use only application roles, broker connections only
-application users, Redis refuses unauthenticated clients, and Nginx reaches the backend but no
+application users, and Nginx reaches the backend but no
 internal service. Its negative network probes start at once after their positive controls; each
 still waits its full resolver or connect timeout (#285).
 `python deploy/tests/rabbitmq-publisher-smoke.py --project <name>` runs the

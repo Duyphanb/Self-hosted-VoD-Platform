@@ -173,7 +173,7 @@ validate_storage_secret "MINIO_WORKER_SECRET_KEY" "$MINIO_WORKER_SECRET_KEY"
 [ "$MINIO_BACKEND_SECRET_KEY" != "$MINIO_WORKER_SECRET_KEY" ] || fail "Scoped storage credentials must be independent"
 
 # #106: the schema owner, backend and worker identities are independent from the
-# bootstrap superuser/administrator and from each other; Redis requires a password.
+# bootstrap superuser/administrator and from each other.
 reject_published_default "POSTGRES_OWNER_USER" "${POSTGRES_OWNER_USER:-}" "vod_owner"
 reject_published_default "POSTGRES_OWNER_PASSWORD" "${POSTGRES_OWNER_PASSWORD:-}" "change-me-db-owner"
 reject_published_default "POSTGRES_BACKEND_USER" "${POSTGRES_BACKEND_USER:-}" "vod_backend"
@@ -184,14 +184,9 @@ reject_published_default "RABBITMQ_BACKEND_USERNAME" "${RABBITMQ_BACKEND_USERNAM
 reject_published_default "RABBITMQ_BACKEND_PASSWORD" "${RABBITMQ_BACKEND_PASSWORD:-}" "change-me-mq-backend"
 reject_published_default "RABBITMQ_WORKER_USERNAME" "${RABBITMQ_WORKER_USERNAME:-}" "vod_worker"
 reject_published_default "RABBITMQ_WORKER_PASSWORD" "${RABBITMQ_WORKER_PASSWORD:-}" "change-me-mq-worker"
-reject_published_default "REDIS_PASSWORD" "${REDIS_PASSWORD:-}" "change-me-redis"
 validate_postgres_role "POSTGRES_OWNER_USER" "$POSTGRES_OWNER_USER"
 validate_postgres_role "POSTGRES_BACKEND_USER" "$POSTGRES_BACKEND_USER"
 validate_postgres_role "POSTGRES_WORKER_USER" "$POSTGRES_WORKER_USER"
-# deploy/redis-entrypoint.sh writes the password into a Redis configuration line.
-case "$REDIS_PASSWORD" in
-  *[[:space:]]*|*\"*|*\'*) fail "REDIS_PASSWORD must not contain whitespace or quotes" ;;
-esac
 require_independent POSTGRES_USER POSTGRES_OWNER_USER POSTGRES_BACKEND_USER POSTGRES_WORKER_USER
 require_independent RABBITMQ_USERNAME RABBITMQ_BACKEND_USERNAME RABBITMQ_WORKER_USERNAME
 # No secret may serve two identities, within or across services.
@@ -199,7 +194,7 @@ require_independent \
   POSTGRES_PASSWORD POSTGRES_OWNER_PASSWORD POSTGRES_BACKEND_PASSWORD POSTGRES_WORKER_PASSWORD \
   RABBITMQ_PASSWORD RABBITMQ_BACKEND_PASSWORD RABBITMQ_WORKER_PASSWORD \
   MINIO_SECRET_KEY MINIO_BACKEND_SECRET_KEY MINIO_WORKER_SECRET_KEY \
-  REDIS_PASSWORD JWT_SECRET
+  JWT_SECRET
 
 # The applications must use the database that Flyway migrates (#106 comment).
 [ -n "${FLYWAY_URL:-}" ] || fail "FLYWAY_URL must be set"

@@ -219,7 +219,7 @@ tab loads the V8 SPA. Old `/movies/...` bookmarks redirect to the new routes.
 
 ## Search Foundation (Flyway V9)
 
-Follow the [fenced procedure](#episode-cutover-flyway-v8) with V8 as the restore version and V9 as the new release.
+Follow the [fenced procedure](#episode-cutover-upgrade-flyway-v8) with V8 as the restore version and V9 as the new release.
 Fence the existing episode upload path, stop the edge and writers, drain the worker and verify the V8 backup.
 Run `$C run --rm --no-deps flyway` as the existing Compose Flyway owner. Verify V9 history, schema and runtime
 grants at the restore checkpoint. The migration creates title aliases and two projection tables with no extension or
@@ -274,6 +274,31 @@ V11 migration in an isolated PostgreSQL fixture. The maintenance window still re
 
 An admin page loaded before V11 sends no `contentType` when it saves a title. V11 requires it on that `PUT`, so the
 save gets 400 `VALIDATION_ERROR` and changes nothing; reload open admin pages after the edge reopens.
+
+## Redis Removal Upgrade (#234)
+
+No platform component ever read or wrote Redis: playback progress is committed to PostgreSQL and search reads only
+PostgreSQL ([ADR-011 D9](../architecture/adr/ADR-011.md#playback-progress-d9-d14)). From #234 on, the Compose files
+define no `redis` service, so the upgrade retires the old container and leaves its volume in place. Set `C` to the
+Compose command of the deployment, as in [Production Credential Preflight](#production-credential-preflight).
+
+1. Before switching the checkout, use the **old** Compose files. Record the volumes of the Redis container with
+   `docker inspect --format '{{json .Mounts}}' "$($C ps -aq redis)"`. The production overlay mounts the named volume
+   `<project>_redis_data`; the local stack keeps `/data` in an anonymous volume that the Redis image declares.
+2. Stop and remove only that container: `$C stop redis`, then `$C rm -f redis`. Never add `-v` or `--volumes`.
+3. If the checkout is already switched, the old container is an orphan of the project. Find it with
+   `docker ps -a --filter label=com.docker.compose.project=<project> --filter label=com.docker.compose.service=redis`,
+   record its volumes as in step 1, and remove only that container with `docker rm -f <container-id>`. Do not use
+   `--remove-orphans`, which removes every orphan of the project.
+4. Delete `REDIS_HOST`, `REDIS_PORT` and `REDIS_PASSWORD` from the private environment file. Nothing reads them any
+   more, and the production preflight no longer requires `REDIS_PASSWORD`.
+5. Start the new release with its normal preflight and startup, then check the aggregate health through the edge.
+
+The recorded volumes stay. No script in this repository deletes them, and Compose keeps them without `-v`. They hold
+no platform data. To reclaim the space, first get the owner's explicit decision, then check that no container uses the
+volume (`docker ps -a --filter volume=<volume-name>` lists nothing) and run `docker volume rm <volume-name>` with the
+exact recorded name. Never use `docker compose down -v` or `docker volume prune` for this. A rollback switches back
+to the previous checkout and restores the Redis settings in the environment file; nothing depends on the Redis data.
 
 ## First Administrator
 
@@ -448,7 +473,6 @@ provide non-empty, non-default values for:
 - `POSTGRES_BACKEND_PASSWORD`
 - `POSTGRES_WORKER_USER`
 - `POSTGRES_WORKER_PASSWORD`
-- `REDIS_PASSWORD`
 - `RABBITMQ_USERNAME`
 - `RABBITMQ_PASSWORD`
 - `RABBITMQ_BACKEND_USERNAME`
@@ -469,14 +493,13 @@ for the servers, the one-shot `postgres-init` job, broker definitions and
 explicit operator maintenance (#106). Flyway migrates as the schema owner
 (`POSTGRES_OWNER_*`); the backend and worker receive only their own
 `POSTGRES_BACKEND_*`/`POSTGRES_WORKER_*` and `RABBITMQ_BACKEND_*`/`RABBITMQ_WORKER_*`
-identities, and only the backend receives `REDIS_PASSWORD`. The roles, grants
+identities. The roles, grants
 and permission patterns are in
 [Service identities and network](../architecture/INFRASTRUCTURE.md#service-identities-and-network).
 User names must differ from the other identities of the same service, and no
 secret may be reused by any other identity, including the storage secrets and
 `JWT_SECRET`. PostgreSQL role names use lowercase letters, digits and `_`, do
-not start with `pg_` and have at most 63 characters. `REDIS_PASSWORD` must not
-contain whitespace or quotes. Leave `SPRING_DATASOURCE_URL` unset: the
+not start with `pg_` and have at most 63 characters. Leave `SPRING_DATASOURCE_URL` unset: the
 backend and worker derive it from `POSTGRES_HOST`, `POSTGRES_PORT` and
 `POSTGRES_DB` exactly as Flyway does, and preflight rejects an explicit URL
 that differs.
@@ -511,7 +534,7 @@ dependency gates. The one intended production exception is the explicit root
 maintenance shell below, after preflight and the target storage server have
 been verified; it must not start applications or replace the normal init path.
 
-The preflight validates the configuration being supplied; it does not itself rotate persisted credentials. A subsequent `minio-init` run updates the configured scoped storage secrets and re-enables those users. Use [Service Identity Rotation](#service-identity-rotation) for PostgreSQL, RabbitMQ and Redis, and the storage procedure below for Silo.
+The preflight validates the configuration being supplied; it does not itself rotate persisted credentials. A subsequent `minio-init` run updates the configured scoped storage secrets and re-enables those users. Use [Service Identity Rotation](#service-identity-rotation) for PostgreSQL and RabbitMQ, and the storage procedure below for Silo.
 
 Run the repository regression check before a deployment:
 
@@ -523,11 +546,11 @@ The script uses synthetic test-only values. It verifies that local Compose
 still accepts its development defaults and publishes the edge on loopback only,
 missing production values fail during configuration, published defaults and a
 loopback-bound edge fail the runtime preflight, invalid storage key/secret formats fail with variable names only, and non-default values pass.
-It also checks that every PostgreSQL, RabbitMQ, Redis and storage identity is
-independent, that unsafe role names and Redis passwords fail, that a datasource
+It also checks that every PostgreSQL, RabbitMQ and storage identity is
+independent, that unsafe role names fail, that a datasource
 URL differing from Flyway's fails, and that each service receives only its own
 identity. `python3 deploy/tests/service-identity-smoke.py --project <name>`
-proves on a fresh disposable stack that each PostgreSQL role and Redis client
+proves on a fresh disposable stack that each PostgreSQL role
 can do only its own operations; see [Testing Docs](../testing/README.md#service-identity-checks-106).
 
 The smoke also checks that the JVM options reach both the preflight and the JVMs, and that the preflight rejects an
@@ -575,9 +598,6 @@ briefly; the durable queue keeps its persistent jobs, and the relay retries jobs
 whose publication was not confirmed ([Encoding Recovery](#encoding-recovery)).
 Verify the backend through aggregate `/actuator/health` and the worker through
 its internal health endpoint (step 3 of the storage rotation).
-
-**Redis.** After preflight, `$C up -d redis backend` recreates the server with
-the new `requirepass` and the backend with the new password.
 
 **Retired identities.** Changing a user name leaves the old identity in place.
 For RabbitMQ, run `$C exec rabbitmq rabbitmqctl delete_user "$OLD_USER"` after

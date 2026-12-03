@@ -3,9 +3,9 @@
 
 Without --running-stack it owns the project and removes it, including on failure. It upgrades a
 database migrated the pre-#106 way (bootstrap superuser), then proves each PostgreSQL role can do
-only its own operations, rotates a role password, and checks Redis authentication. With
+only its own operations and rotates a role password. With
 --running-stack it probes a healthy full stack the caller started and owns: the applications hold
-only their scoped database and broker sessions, Redis requires its password, and the edge
+only their scoped database and broker sessions, and the edge
 reaches the backend but no internal service.
 
 Credentials are generated in memory and reach containers only through the environment; command
@@ -110,15 +110,6 @@ SELECT c.relname || ':' || pg_get_userbyid(c.relowner) || ':' || coalesce(
  ORDER BY c.relname;
 '''
 
-REDIS_CHECKS = r'''
-failed() { printf 'SMOKE_CHECK:%s\n' "$1" >&2; exit 1; }
-[ "$(redis-cli ping 2>&1)" != PONG ] || failed redis-unauthenticated-ping-denied
-[ "$(REDISCLI_AUTH=audit-wrong-password redis-cli ping 2>&1)" != PONG ] || failed redis-wrong-password-denied
-[ "$(REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping 2>&1)" = PONG ] || failed redis-password-accepted
-case "$(tr '\0' ' ' < /proc/1/cmdline)" in *"$REDIS_PASSWORD"*) failed redis-password-absent-from-argv ;; esac
-printf 'redis checks passed\n'
-'''
-
 # Runs a network probe inside a container and prints the probe's own exit status, so the smoke can tell a refused
 # or unresolvable target from a probe that never started or did not complete (#285).
 PROBE_SCRIPT = '"$@"; printf "\\nprobe-exit:%s\\n" "$?"'
@@ -136,13 +127,13 @@ def require_project(project):
 def generated_environment():
     """Fresh credentials for this run only. Role names are valid lowercase identifiers."""
     env = {key: value for key, value in os.environ.items()
-           if not key.startswith(("POSTGRES_", "REDIS_", "RABBITMQ_", "MINIO_", "SPRING_", "FLYWAY_", "AUDIT_"))}
+           if not key.startswith(("POSTGRES_", "RABBITMQ_", "MINIO_", "SPRING_", "FLYWAY_", "AUDIT_"))}
     token = secrets.token_hex(6)
     env.update({"POSTGRES_DB": "audit_platform_" + token, "POSTGRES_USER": "audit_bootstrap_" + token,
                 "POSTGRES_OWNER_USER": "audit_owner_" + token, "POSTGRES_BACKEND_USER": "audit_backend_" + token,
                 "POSTGRES_WORKER_USER": "audit_worker_" + token})
     for name in ("POSTGRES_PASSWORD", "POSTGRES_OWNER_PASSWORD", "POSTGRES_BACKEND_PASSWORD",
-                 "POSTGRES_WORKER_PASSWORD", "REDIS_PASSWORD"):
+                 "POSTGRES_WORKER_PASSWORD"):
         env[name] = secrets.token_urlsafe(32)
     return env
 
@@ -279,32 +270,17 @@ class Smoke:
                          "-ec", ROLE_CHECKS, label="rotation checks")
         print("PASS backend password rotation through postgres-init", flush=True)
 
-    def redis_checks(self):
-        self.compose_run("up", "-d", "--wait", "--wait-timeout", "60", "--no-build", "redis", label="redis up")
-        self.compose_run("exec", "-T", "redis", "sh", "-ec", REDIS_CHECKS, label="redis checks")
-        # A client on the internal network without the password is refused too.
-        remote = self.compose_run("run", "--rm", "--no-deps", "--entrypoint", "redis-cli", "redis", "-h", "redis",
-                                  "ping", check=False, label="remote redis")
-        if remote.stdout.strip() == "PONG":
-            raise SmokeError("Check failed: redis-remote-unauthenticated-denied")
-        print("PASS Redis requires its password; the secret is absent from argv", flush=True)
-
     def static_checks(self):
         config = json.loads(self.compose_run("config", "--format", "json", label="config", record=False).stdout)
         try:
             validate_proxy_topology(config)
         except (ValueError, KeyError):
             raise SmokeError("Check failed: proxy-network-topology") from None
-        services = config["services"]
-        redis = services["redis"]
-        visible = json.dumps([redis.get("entrypoint"), redis.get("command")])
-        if self.env["REDIS_PASSWORD"] in visible:
-            raise SmokeError("Check failed: redis-password-absent-from-command")
         print("PASS edge/proxy/internal topology and Nginx-only forwarded trust", flush=True)
 
     def running_stack_checks(self):
         """Probes in a caller-started full stack after its aggregate health is UP: the apps hold
-        only their scoped sessions, Redis requires its password, and Nginx reaches only the backend."""
+        only their scoped sessions, and Nginx reaches only the backend."""
         inspect = self.run(["docker", "network", "inspect", "--format", "{{.Internal}}",
                             self.project + "_vod_internal", self.project + "_vod_edge",
                             self.project + "_vod_proxy"], label="network inspect")
@@ -326,9 +302,7 @@ class Smoke:
         if backend["RABBITMQ_USERNAME"] not in users or not users <= {
                 backend["RABBITMQ_USERNAME"], worker["RABBITMQ_USERNAME"]}:
             raise SmokeError("Check failed: applications-use-their-broker-users")
-        self.compose_run("exec", "-T", "redis", "sh", "-ec", REDIS_CHECKS, label="redis checks")
-        print("PASS the running applications use only their scoped identities; Redis requires its password",
-              flush=True)
+        print("PASS the running applications use only their scoped identities", flush=True)
         def from_edge(*command):
             return self.probe("nginx", command, label="edge probe")
 
@@ -338,7 +312,7 @@ class Smoke:
                 and from_edge("nc", "-z", "-w", "3", self.address("backend", "vod_proxy"), "8080")):
             raise SmokeError("Check failed: edge-reaches-backend")
         # Docker DNS answers only for attached networks, so a resolvable name means a shared network.
-        internal_names = ("postgres", "redis", "rabbitmq", "minio", "worker", "flyway", "minio-init", "postgres-init")
+        internal_names = ("postgres", "rabbitmq", "minio", "worker", "flyway", "minio-init", "postgres-init")
         if any_probe_succeeds(from_edge, [("getent", "hosts", name) for name in internal_names]):
             raise SmokeError("Check failed: edge-cannot-resolve-internal-services")
         # Not even by address: the edge has no route into the internal network.
@@ -394,7 +368,7 @@ class Smoke:
         return inspected
 
     def assert_no_leaks(self):
-        self.compose_run("logs", "--no-color", "postgres", "redis", label="service logs")
+        self.compose_run("logs", "--no-color", "postgres", label="service logs")
         combined = "".join(self.outputs)
         if any(value in combined for value in secret_values(self.env)):
             raise SmokeError("Check failed: credentials-absent-from-output")
@@ -422,7 +396,6 @@ def main():
         try:
             smoke.static_checks()
             smoke.database_checks()
-            smoke.redis_checks()
             smoke.assert_no_leaks()
         except BaseException as error:  # Preserve the first failure through cleanup.
             failure = error

@@ -14,8 +14,8 @@ python_command=$(command -v python3 || command -v python)
 run_token=$("$python_command" -c 'import secrets; print(secrets.token_hex(12))')
 # Generate independent credentials once; repeated negative cases reuse this fixture.
 # None of their entropy is exposed in the Docker project name.
-credential_tokens=$("$python_command" -c 'import secrets; print(" ".join(secrets.token_hex(24) for _ in range(15)))')
-read -r root_access_token root_secret_token backend_access_token backend_secret_token worker_access_token worker_secret_token postgres_secret_token rabbitmq_secret_token jwt_secret_token owner_db_token backend_db_token worker_db_token backend_mq_token worker_mq_token redis_token <<EOF
+credential_tokens=$("$python_command" -c 'import secrets; print(" ".join(secrets.token_hex(24) for _ in range(14)))')
+read -r root_access_token root_secret_token backend_access_token backend_secret_token worker_access_token worker_secret_token postgres_secret_token rabbitmq_secret_token jwt_secret_token owner_db_token backend_db_token worker_db_token backend_mq_token worker_mq_token <<EOF
 $credential_tokens
 EOF
 unset credential_tokens
@@ -29,7 +29,7 @@ worker_java_tool_options_default="-XX:MaxRAMPercentage=30 -XX:+ExitOnOutOfMemory
 # value_<NAME> shell variables and exported only inside subshells.
 credential_names="POSTGRES_USER POSTGRES_PASSWORD POSTGRES_OWNER_USER POSTGRES_OWNER_PASSWORD
 POSTGRES_BACKEND_USER POSTGRES_BACKEND_PASSWORD POSTGRES_WORKER_USER POSTGRES_WORKER_PASSWORD
-REDIS_PASSWORD RABBITMQ_USERNAME RABBITMQ_PASSWORD RABBITMQ_BACKEND_USERNAME RABBITMQ_BACKEND_PASSWORD
+RABBITMQ_USERNAME RABBITMQ_PASSWORD RABBITMQ_BACKEND_USERNAME RABBITMQ_BACKEND_PASSWORD
 RABBITMQ_WORKER_USERNAME RABBITMQ_WORKER_PASSWORD MINIO_ACCESS_KEY MINIO_SECRET_KEY
 MINIO_BACKEND_ACCESS_KEY MINIO_BACKEND_SECRET_KEY MINIO_WORKER_ACCESS_KEY MINIO_WORKER_SECRET_KEY JWT_SECRET"
 required_names="$credential_names NGINX_HTTP_PORT"
@@ -47,7 +47,6 @@ set_synthetic_values() {
   set_value POSTGRES_BACKEND_PASSWORD "ci-db-backend-$backend_db_token"
   set_value POSTGRES_WORKER_USER "ci_worker_$run_token"
   set_value POSTGRES_WORKER_PASSWORD "ci-db-worker-$worker_db_token"
-  set_value REDIS_PASSWORD "ci-redis-$redis_token"
   set_value RABBITMQ_USERNAME "ci_rabbitmq_$run_token"
   set_value RABBITMQ_PASSWORD "ci-rabbitmq-$rabbitmq_secret_token"
   set_value RABBITMQ_BACKEND_USERNAME "ci_mq_backend_$run_token"
@@ -81,7 +80,6 @@ set_published_defaults() {
   set_value POSTGRES_BACKEND_PASSWORD "change-me-db-backend"
   set_value POSTGRES_WORKER_USER "vod_worker"
   set_value POSTGRES_WORKER_PASSWORD "change-me-db-worker"
-  set_value REDIS_PASSWORD "change-me-redis"
   set_value RABBITMQ_USERNAME "vod_app"
   set_value RABBITMQ_PASSWORD "change-me"
   set_value RABBITMQ_BACKEND_USERNAME "vod_backend"
@@ -266,8 +264,10 @@ assert services["worker"]["environment"]["SPRING_DATASOURCE_USERNAME"] == init["
 broker = services["rabbitmq"]["environment"]
 assert services["backend"]["environment"]["RABBITMQ_USERNAME"] == broker["RABBITMQ_BACKEND_USERNAME"], "backend broker user"
 assert services["worker"]["environment"]["RABBITMQ_USERNAME"] == broker["RABBITMQ_WORKER_USERNAME"], "worker broker user"
-assert services["backend"]["environment"]["REDIS_PASSWORD"] == services["redis"]["environment"]["REDIS_PASSWORD"], "redis"
-assert "REDIS_PASSWORD" not in services["worker"]["environment"], "Worker must not receive the Redis password"
+assert "redis" not in services and "redis_data" not in config.get("volumes", {})
+for service in services.values():
+    assert not any(name.startswith("REDIS_") for name in service.get("environment", {}))
+    assert "redis" not in service.get("depends_on", {})
 for bootstrap in ("POSTGRES_PASSWORD", "RABBITMQ_DEFAULT_PASS"):
     source = init if bootstrap == "POSTGRES_PASSWORD" else broker
     for service_name in ("backend", "worker", "flyway"):
@@ -312,7 +312,6 @@ expect_default_rejection "POSTGRES_BACKEND_USER" "vod_backend"
 expect_default_rejection "POSTGRES_BACKEND_PASSWORD" "change-me-db-backend"
 expect_default_rejection "POSTGRES_WORKER_USER" "vod_worker"
 expect_default_rejection "POSTGRES_WORKER_PASSWORD" "change-me-db-worker"
-expect_default_rejection "REDIS_PASSWORD" "change-me-redis"
 expect_default_rejection "RABBITMQ_USERNAME" "vod_app"
 expect_default_rejection "RABBITMQ_PASSWORD" "change-me"
 expect_default_rejection "RABBITMQ_BACKEND_USERNAME" "vod_backend"
@@ -353,8 +352,7 @@ for collision in \
   POSTGRES_OWNER_PASSWORD:POSTGRES_PASSWORD POSTGRES_BACKEND_PASSWORD:POSTGRES_PASSWORD \
   POSTGRES_WORKER_PASSWORD:POSTGRES_PASSWORD POSTGRES_WORKER_PASSWORD:POSTGRES_BACKEND_PASSWORD \
   RABBITMQ_BACKEND_PASSWORD:RABBITMQ_PASSWORD RABBITMQ_WORKER_PASSWORD:RABBITMQ_PASSWORD \
-  RABBITMQ_WORKER_PASSWORD:POSTGRES_WORKER_PASSWORD REDIS_PASSWORD:POSTGRES_BACKEND_PASSWORD \
-  JWT_SECRET:REDIS_PASSWORD
+  RABBITMQ_WORKER_PASSWORD:POSTGRES_WORKER_PASSWORD JWT_SECRET:MINIO_WORKER_SECRET_KEY
 do
   later_name=${collision%%:*}
   earlier_name=${collision#*:}
@@ -386,10 +384,6 @@ do
     expect_format_rejection "$variable_name" "$invalid_role" \
       "must be a lowercase PostgreSQL role name (a-z, 0-9, _), not starting with pg_"
   done
-done
-for invalid_redis_password in 'redis secret' 'redis"secret' "redis'secret"
-do
-  expect_format_rejection REDIS_PASSWORD "$invalid_redis_password" "must not contain whitespace or quotes"
 done
 printf '%s\n' "Credential format checks passed"
 
@@ -494,7 +488,7 @@ assert_log_contains \
 set_published_defaults
 : > "$log_file"
 if run_production_compose up --no-build --wait --wait-timeout 30 \
-  postgres redis rabbitmq minio > "$log_file" 2>&1
+  postgres rabbitmq minio > "$log_file" 2>&1
 then
   printf '%s\n' "Infrastructure started after a failed production preflight" >&2
   exit 1
@@ -503,7 +497,7 @@ fi
 # `up --wait` reports only the dependency exit code, not the service's diagnostic.
 run_production_compose logs --no-color production-config-check >> "$log_file" 2>&1
 assert_log_contains "Production configuration rejected"
-for service_name in postgres redis rabbitmq minio
+for service_name in postgres rabbitmq minio
 do
   if [ -n "$(run_production_compose ps --status running -q "$service_name")" ]; then
     printf '%s\n' "$service_name started before the production preflight passed" >&2
@@ -577,7 +571,6 @@ expected = {
                "FLYWAY_PASSWORD": values["POSTGRES_OWNER_PASSWORD"],
                "FLYWAY_PLACEHOLDERS_BACKEND_ROLE": values["POSTGRES_BACKEND_USER"],
                "FLYWAY_PLACEHOLDERS_WORKER_ROLE": values["POSTGRES_WORKER_USER"]},
-    "redis": {"REDIS_PASSWORD": values["REDIS_PASSWORD"]},
     "rabbitmq": dict(broker_users, RABBITMQ_DEFAULT_USER=values["RABBITMQ_USERNAME"],
                      RABBITMQ_DEFAULT_PASS=values["RABBITMQ_PASSWORD"]),
     "minio": {"MINIO_ROOT_USER": values["MINIO_ACCESS_KEY"], "MINIO_ROOT_PASSWORD": values["MINIO_SECRET_KEY"]},
@@ -591,7 +584,6 @@ expected = {
         "JWT_SECRET": values["JWT_SECRET"],
         "CORS_ALLOWED_ORIGINS": values["CORS_ALLOWED_ORIGINS"],
         "AUTH_COOKIE_SECURE": values["AUTH_COOKIE_SECURE"],
-        "REDIS_PASSWORD": values["REDIS_PASSWORD"],
         "RABBITMQ_USERNAME": values["RABBITMQ_BACKEND_USERNAME"],
         "RABBITMQ_PASSWORD": values["RABBITMQ_BACKEND_PASSWORD"],
         "MINIO_ACCESS_KEY": values["MINIO_BACKEND_ACCESS_KEY"],
@@ -621,17 +613,16 @@ for service_name in ("backend", "worker"):
 
 # #106: each service receives only its own secrets, never a bootstrap/root or sibling secret.
 secret_names = ("POSTGRES_PASSWORD", "POSTGRES_OWNER_PASSWORD", "POSTGRES_BACKEND_PASSWORD", "POSTGRES_WORKER_PASSWORD",
-                "REDIS_PASSWORD", "RABBITMQ_PASSWORD", "RABBITMQ_BACKEND_PASSWORD", "RABBITMQ_WORKER_PASSWORD",
+                "RABBITMQ_PASSWORD", "RABBITMQ_BACKEND_PASSWORD", "RABBITMQ_WORKER_PASSWORD",
                 "MINIO_SECRET_KEY", "MINIO_BACKEND_SECRET_KEY", "MINIO_WORKER_SECRET_KEY", "JWT_SECRET")
 allowed_secrets = {
     "postgres": {"POSTGRES_PASSWORD"},
     "postgres-init": {"POSTGRES_PASSWORD", "POSTGRES_OWNER_PASSWORD", "POSTGRES_BACKEND_PASSWORD", "POSTGRES_WORKER_PASSWORD"},
     "flyway": {"POSTGRES_OWNER_PASSWORD"},
-    "redis": {"REDIS_PASSWORD"},
     "rabbitmq": {"RABBITMQ_PASSWORD", "RABBITMQ_BACKEND_PASSWORD", "RABBITMQ_WORKER_PASSWORD"},
     "minio": {"MINIO_SECRET_KEY"},
     "minio-init": {"MINIO_SECRET_KEY", "MINIO_BACKEND_SECRET_KEY", "MINIO_WORKER_SECRET_KEY"},
-    "backend": {"POSTGRES_BACKEND_PASSWORD", "REDIS_PASSWORD", "RABBITMQ_BACKEND_PASSWORD", "MINIO_BACKEND_SECRET_KEY",
+    "backend": {"POSTGRES_BACKEND_PASSWORD", "RABBITMQ_BACKEND_PASSWORD", "MINIO_BACKEND_SECRET_KEY",
                 "JWT_SECRET"},
     "worker": {"POSTGRES_WORKER_PASSWORD", "RABBITMQ_WORKER_PASSWORD", "MINIO_WORKER_SECRET_KEY"},
     "frontend": set(),
@@ -639,6 +630,10 @@ allowed_secrets = {
     "production-config-check": set(secret_names),
 }
 assert set(allowed_secrets) == set(services), "Every service needs an explicit secret allowance"
+assert "redis_data" not in config.get("volumes", {})
+for service in services.values():
+    assert not any(name.startswith("REDIS_") for name in service.get("environment", {}))
+    assert "redis" not in service.get("depends_on", {})
 for service_name, allowed in allowed_secrets.items():
     configured = set((services[service_name].get("environment") or {}).values())
     for secret_name in secret_names:
@@ -665,7 +660,7 @@ for service_name, service in services.items():
         assert attached == {"vod_internal"}, service_name
         assert not service.get("ports"), service_name
 
-for service_name in ("postgres", "postgres-init", "redis", "rabbitmq", "minio", "flyway", "minio-init", "nginx"):
+for service_name in ("postgres", "postgres-init", "rabbitmq", "minio", "flyway", "minio-init", "nginx"):
     dependency = services[service_name]["depends_on"]["production-config-check"]
     assert dependency["condition"] == "service_completed_successfully", service_name
 assert services["flyway"]["depends_on"]["postgres-init"]["condition"] == "service_completed_successfully", "flyway"

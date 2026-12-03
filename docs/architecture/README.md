@@ -27,14 +27,14 @@ Choose the contract sections relevant to the task; this list is not a required r
 | [ADR-004](adr/ADR-004.md) | MinIO-compatible storage / PGSTY Silo |
 | [ADR-005](adr/ADR-005.md) | RabbitMQ encoding queue |
 | [ADR-006](adr/ADR-006.md) | FFprobe / FFmpeg / HLS |
-| [ADR-007](adr/ADR-007.md) | Body-based refresh tokens (superseded by ADR-012 once Issue 6.9 lands) |
+| [ADR-007](adr/ADR-007.md) | Body-based refresh tokens (superseded by ADR-012, Issue 6.9 shipped in #237) |
 | [ADR-008](adr/ADR-008.md) | Case-insensitive email identity |
 | [ADR-009](adr/ADR-009.md) | Catalog visibility, archive retention and slugs |
-| [ADR-010](adr/ADR-010.md) | Upload transport, video asset lifecycle, encoding handoff and cleanup |
-| [ADR-011](adr/ADR-011.md) | Authenticated HLS playback, player behaviour and playback progress |
-| [ADR-012](adr/ADR-012.md) | Browser session: HttpOnly refresh cookie, in-memory access token, sessions and bounded revocation |
-| [ADR-013](adr/ADR-013.md) | Content model: franchises, titles, episodes and asset activation (planned slices S1-S5) |
-| [ADR-015](adr/ADR-015.md) | Search and discovery: normalizer, aliases, search tables, tiers, suggestions, similar titles, the personal Home row and the Home row order (planned slices SR-1 to SR-4, RC-1, RC-2) |
+| [ADR-010](adr/ADR-010.md) | Upload transport, video asset lifecycle, encoding handoff and cleanup (Sprint 4-5 and the ADR-013 S2 rules delivered; S5 activation planned) |
+| [ADR-011](adr/ADR-011.md) | Authenticated HLS playback, player behaviour and playback progress (Sprint 6 and the ADR-013 S2 rules delivered; D17 and S5 planned; Redis removed by #234) |
+| [ADR-012](adr/ADR-012.md) | Browser session: HttpOnly refresh cookie, in-memory access token, sessions and bounded revocation (Issue 6.9 delivered in #237, Issue 6.10 in #251) |
+| [ADR-013](adr/ADR-013.md) | Content model: franchises, titles, episodes and asset activation (S1-S3 delivered in #272/#274/#287; S4-S5 planned) |
+| [ADR-015](adr/ADR-015.md) | Search and discovery: normalizer, aliases, search tables, tiers, suggestions, similar titles, the personal Home row and the Home row order (SR-1/SR-2 delivered in #277/#279; SR-3/SR-4/RC-1/RC-2 planned) |
 
 ## Purpose
 

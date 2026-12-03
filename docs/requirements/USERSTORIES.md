@@ -193,7 +193,7 @@ As a developer, I want to run the full stack locally so that I can test the comp
 
 Acceptance criteria:
 
-- Docker Compose starts frontend, backend, worker, PostgreSQL, Redis, RabbitMQ, MinIO, and Nginx when those components exist.
+- Docker Compose starts frontend, backend, worker, PostgreSQL, RabbitMQ, MinIO, and Nginx when those components exist.
 - `.env.example` documents required variables.
 - Local smoke test proves health checks and basic connectivity.
 

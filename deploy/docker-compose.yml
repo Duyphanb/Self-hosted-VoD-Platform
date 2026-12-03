@@ -21,24 +21,6 @@ services:
     networks:
       - vod_internal
 
-  redis:
-    image: redis:7-alpine
-    # #106: the password reaches redis-server as stdin configuration, never argv.
-    entrypoint: ["/bin/sh", "/init/redis-entrypoint.sh"]
-    command: ["redis-server", "--appendonly", "no"]
-    environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-change-me-redis}
-    volumes:
-      - ./redis-entrypoint.sh:/init/redis-entrypoint.sh:ro
-    healthcheck:
-      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -qx PONG"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 5s
-    networks:
-      - vod_internal
-
   rabbitmq:
     # RabbitMQ 4.4.0 / Erlang 29.1.2 / Alpine 3.24, Docker official multi-arch index (amd64, arm64);
     # community support ends 2027-07-31 (#74). Bump with the broker update procedure in
@@ -181,9 +163,6 @@ services:
       JWT_REFRESH_TOKEN_TTL_DAYS: ${JWT_REFRESH_TOKEN_TTL_DAYS:-7}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost,http://localhost:5173}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
-      REDIS_HOST: ${REDIS_HOST:-redis}
-      REDIS_PORT: ${REDIS_PORT:-6379}
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-change-me-redis}
       RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
       RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
       RABBITMQ_USERNAME: ${RABBITMQ_BACKEND_USERNAME:-vod_backend}
@@ -207,8 +186,6 @@ services:
       flyway:
         condition: service_completed_successfully
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy

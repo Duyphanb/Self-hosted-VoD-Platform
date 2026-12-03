@@ -50,7 +50,7 @@ class ScriptFixture:
     def run(self, script, arguments=(), **environment):
         # Never inherit a developer's service settings; each test states its own.
         env = {name: value for name, value in os.environ.items()
-               if not name.startswith(("POSTGRES_", "RABBITMQ_", "REDIS_", "PG"))}
+               if not name.startswith(("POSTGRES_", "RABBITMQ_", "PG"))}
         env.update(PATH=str(self.path) + os.pathsep + os.environ["PATH"], AUDIT=self.audit.as_posix(), LC_ALL="C")
         env.update(environment)
         return subprocess.run([SHELL, str(script), *arguments], env=env, stdin=subprocess.DEVNULL,
@@ -59,39 +59,6 @@ class ScriptFixture:
     def read(self, name):
         target = self.audit / name
         return target.read_text(encoding="utf-8") if target.exists() else None
-
-
-@unittest.skipUnless(SHELL, "POSIX shell is required for identity script tests")
-class RedisEntrypointTests(unittest.TestCase):
-    def start(self, password):
-        fixture = ScriptFixture(self)
-        fixture.tool("docker-entrypoint.sh", RECORDING_ENTRYPOINT)
-        environment = {} if password is None else {"REDIS_PASSWORD": password}
-        result = fixture.run(REPOSITORY / "deploy/redis-entrypoint.sh", ("redis-server", "--appendonly", "no"),
-                             **environment)
-        return fixture, result
-
-    def test_password_reaches_redis_on_stdin_and_never_in_arguments(self):
-        for password in ("fixture-redis-secret", "base64+/=", "dollar$sign`tick\\slash#hash"):
-            with self.subTest(password=password):
-                fixture, result = self.start(password)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(fixture.read("args").splitlines(), ["redis-server", "--appendonly", "no", "-"])
-                self.assertEqual(fixture.read("stdin"), "requirepass " + password + "\n")
-                self.assertNotIn(password, result.stdout + result.stderr)
-
-    def test_blank_whitespace_and_quoted_passwords_fail_before_redis_starts(self):
-        unsafe = "must not contain whitespace or quotes"
-        cases = {None: "must not be blank", "": "must not be blank", "   ": "must not be blank",
-                 "two words": unsafe, "tab\there": unsafe, 'double"quote': unsafe, "single'quote": unsafe}
-        for password, reason in cases.items():
-            with self.subTest(password=repr(password)):
-                fixture, result = self.start(password)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("Redis startup rejected: REDIS_PASSWORD " + reason, result.stderr)
-                self.assertIsNone(fixture.read("args"))
-                if password and password.strip():
-                    self.assertNotIn(password, result.stdout + result.stderr)
 
 
 @unittest.skipUnless(SHELL, "POSIX shell is required for identity script tests")

@@ -117,11 +117,11 @@ Create the baseline Flyway migration `V1__init_schema.sql` following ERD.md. Inc
 ### Issue 1.5: Docker Compose Local Stack
 
 **Description:**  
-Create `docker-compose.yml` for local development with PostgreSQL, Redis, RabbitMQ, MinIO, backend, worker, frontend, Nginx. Use service names from INFRASTRUCTURE.md. Add health checks where applicable. Backend and worker should wait for dependent services.
+Create `docker-compose.yml` for local development with PostgreSQL, RabbitMQ, MinIO, backend, worker, frontend, Nginx. Use service names from INFRASTRUCTURE.md. Add health checks where applicable. Backend and worker should wait for dependent services.
 
 **Acceptance Criteria:**
 - `docker compose up` starts all services
-- PostgreSQL, Redis, RabbitMQ, MinIO are healthy
+- PostgreSQL, RabbitMQ, MinIO are healthy
 - Backend health endpoint returns 200
 - Frontend is accessible through Nginx on port 80
 - MinIO buckets (`vod-raw`, `vod-hls`, `vod-thumbnails`) are created via init container
@@ -138,7 +138,7 @@ Create `docker-compose.prod.yml` with resource limits, restart policies, named v
 
 **Acceptance Criteria:**
 - Production Compose defines resource limits per service
-- Named volumes are used for PostgreSQL, Redis, MinIO data
+- Named volumes are used for PostgreSQL, RabbitMQ and MinIO data
 - Restart policy is `unless-stopped` or `always`
 - Nginx is configured for HTTPS placeholder (Let's Encrypt setup deferred to Phase 5)
 - File aligns with NFR-002 resource constraints
@@ -1389,13 +1389,13 @@ Implement rating service with create/update operation per API-CONTRACT.yaml (Rat
 **Level (ADR-013):** aggregate rating per title, in the title APIs.
 
 **Description:**  
-Update movie detail and list APIs to include aggregate rating (average, count). Optionally cache in Redis for performance.
+Update movie detail and list APIs to include aggregate rating (average, count). Add a cache only for a measured need, in a separately approved change that meets the ADR-011 D9 conditions (#234).
 
 **Acceptance Criteria:**
 - Movie detail API includes aggregate rating (average, count)
 - Movie list API includes aggregate rating per movie
 - Rating calculation uses `ratings` table
-- Optional Redis caching for aggregate rating
+- No cache dependency unless separately approved under ADR-011 D9
 - Unit tests cover rating aggregation logic
 
 **Dependencies:** Issue 8.3
@@ -2333,7 +2333,7 @@ The sprint order intentionally addresses high-priority risks from RISKREGISTER.m
 4. PostgreSQL full-text search with a Java accent-folding normalizer and aliases is sufficient (ADR-015, planned); Elasticsearch only if a relevance fixture shows otherwise.
 5. MinIO buckets are private; HLS delivered through authenticated backend proxy.
 6. Worker concurrency is 1 for MVP stability.
-7. Redis is used for cache only and holds no playback progress (ADR-011 D9); PostgreSQL is source of truth.
+7. No Redis service is deployed (#234); PostgreSQL is source of truth. Future cache features must meet ADR-011 D9.
 8. Authentication follows ADR-012, delivered in Sprint 6: an in-memory access token, an HttpOnly refresh cookie and server-side sessions with bounded revocation; no token in `localStorage`.
 9. GitHub Issues will be created based on this backlog; issue numbers referenced in commits.
 10. Test media is generated at test time with FFmpeg lavfi (#123); no third-party sample media is committed. Demo media stays local to the owner.
