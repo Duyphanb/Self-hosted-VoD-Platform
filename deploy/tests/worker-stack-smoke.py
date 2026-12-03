@@ -332,7 +332,7 @@ def write_streaming_fixtures(stack, path, ready_episode, ready_asset):
         ))
     statements.append("COMMIT;")
     stack.sql("\n".join(statements))
-    path.write_text("".join(f"{value}\n" for value in fixtures.values()), encoding="ascii")
+    path.write_text("".join(f"{value}\n" for value in fixtures.values()), encoding="ascii", newline="\n")
 
 
 def main():

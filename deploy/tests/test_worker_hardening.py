@@ -6,7 +6,10 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
+from unittest.mock import Mock
+import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("worker_stack_smoke", Path(__file__).with_name("worker-stack-smoke.py"))
@@ -73,6 +76,23 @@ class HardeningChecks(unittest.TestCase):
 
 
 class SmokeHelpers(unittest.TestCase):
+    def test_streaming_fixture_ids_are_lf_delimited_in_bash_argument_order(self):
+        stack = Mock(spec=["sql"])
+        ready_episode, ready_asset = uuid.uuid4(), uuid.uuid4()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "streaming-ids"
+            SMOKE.write_streaming_fixtures(stack, path, ready_episode, ready_asset)
+            content = path.read_bytes()
+
+        self.assertNotIn(b"\r", content)
+        ids = content.split(b"\n")
+        self.assertEqual(len(ids), 5)
+        self.assertEqual(ids[-1], b"")
+        self.assertEqual([uuid.UUID(value.decode("ascii")) for value in ids[:2]],
+                         [ready_episode, ready_asset])
+        self.assertEqual(len({uuid.UUID(value.decode("ascii")) for value in ids[:-1]}), 4)
+        stack.sql.assert_called_once()
+
     def test_multipart_body_has_one_file_part(self):
         content_type, body = SMOKE.multipart("file", "clip.mp4", "video/mp4", b"\x00media")
         boundary = content_type.split("boundary=", 1)[1]
