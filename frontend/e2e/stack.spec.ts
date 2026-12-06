@@ -1,3 +1,4 @@
+import { vi as strings } from '../src/strings/vi';
 import { test, expect, type Page } from '@playwright/test';
 
 test('real Compose session: sign in, reload, two tabs, sign out and offline retry', async ({
@@ -13,14 +14,14 @@ test('real Compose session: sign in, reload, two tabs, sign out and offline retr
   const profile = await registered.json();
   const signIn = async (tab: Page) => {
     await tab.goto('/login');
-    await tab.getByLabel('Email', { exact: true }).fill(email);
-    await tab.getByLabel('Password', { exact: true }).fill(password);
-    await tab.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(tab.getByRole('button', { name: 'Account menu', exact: true })).toBeVisible();
+    await tab.getByLabel(strings.auth.email, { exact: true }).fill(email);
+    await tab.getByLabel(strings.auth.password, { exact: true }).fill(password);
+    await tab.getByRole('button', { name: strings.auth.signIn, exact: true }).click();
+    await expect(tab.getByRole('button', { name: strings.layout.accountMenu, exact: true })).toBeVisible();
   };
   const verifyMemory = async (tab: Page) => {
     await tab.goto('/account');
-    await expect(tab.getByText('Signed in as Browser Viewer.', { exact: true })).toBeVisible();
+    await expect(tab.getByText(`${strings.layout.signedInAs} Browser Viewer.`, { exact: true })).toBeVisible();
     const marker = await tab.evaluate(() => JSON.parse(localStorage.getItem('vod.auth.marker.v2')!));
     expect(marker.userId).toBe(profile.id);
     expect(Object.keys(marker).sort()).toEqual(['generation', 'logoutPending', 'userId', 'version']);
@@ -42,28 +43,28 @@ test('real Compose session: sign in, reload, two tabs, sign out and offline retr
   const other = await context.newPage();
   await verifyMemory(other);
   await signOut(page);
-  await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: strings.auth.signIn, exact: true })).toBeVisible();
   await other.bringToFront();
-  await expect(other.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(other.getByRole('link', { name: strings.auth.signIn, exact: true })).toBeVisible();
   expect((await context.cookies()).some(cookie => cookie.name === 'vod_refresh')).toBe(false);
   await signIn(page);
   // Keep the SPA reachable, but make its logout endpoint unreachable, including after reload.
   await context.route('**/api/v1/auth/logout', route => route.abort('internetdisconnected'));
   await signOut(page);
-  await expect(page.getByRole('alert')).toContainText('Sign-out is not confirmed.');
+  await expect(page.getByRole('alert')).toContainText(strings.auth.signOutUnconfirmed);
   await page.reload();
-  await expect(page.getByRole('alert')).toContainText('Sign-out is not confirmed.');
+  await expect(page.getByRole('alert')).toContainText(strings.auth.signOutUnconfirmed);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('vod.auth.marker.v2')!).logoutPending)).toBe(true);
   await context.unroute('**/api/v1/auth/logout');
   // Reconciliation leaves logout pending; only this explicit action retries it.
-  await page.getByRole('button', { name: 'Retry sign-out', exact: true }).click();
+  await page.getByRole('button', { name: strings.auth.retrySignOut, exact: true }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect((await context.cookies()).some(cookie => cookie.name === 'vod_refresh')).toBe(false);
   await page.reload();
-  await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: strings.auth.signIn, exact: true })).toBeVisible();
 });
 
 async function signOut(page: Page) {
-  await page.getByRole('button', { name: 'Account menu' }).click();
-  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: strings.layout.accountMenu }).click();
+  await page.getByRole('menuitem', { name: strings.auth.signOut }).click();
 }

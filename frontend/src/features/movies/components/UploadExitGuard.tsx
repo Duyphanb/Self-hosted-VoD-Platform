@@ -1,3 +1,4 @@
+import { vi } from '../../../strings/vi';
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { useBlocker } from 'react-router-dom';
 import { Dialog } from '../../../components/Dialog';
@@ -46,11 +47,11 @@ function UploadExitDialog({ sending, onStay, onLeave, returnFocus }: {
       onEscape={onStay} returnFocus={returnFocus}
     >
       <div className="grid gap-4">
-        <h2 id="leave-upload-heading">Upload in progress</h2>
-      <p className="mt-3" id="leave-upload-description">Wait for the upload result before leaving. Cancelling does not roll back server work.</p>
+        <h2 id="leave-upload-heading">{vi.upload.inProgress}</h2>
+      <p className="mt-3" id="leave-upload-description">{vi.upload.waitBeforeLeaving}</p>
       <div className="mt-4 flex flex-wrap gap-3">
-        <Button variant="secondary" onClick={onStay} ref={stayRef} type="button">Stay on page</Button>
-        {sending ? <Button variant="secondary" onClick={onLeave} type="button">Cancel upload and leave</Button> : null}
+        <Button variant="secondary" onClick={onStay} ref={stayRef} type="button">{vi.catalog.stay}</Button>
+        {sending ? <Button variant="secondary" onClick={onLeave} type="button">{vi.upload.cancelAndLeave}</Button> : null}
       </div>
       </div>
     </Dialog>

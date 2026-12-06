@@ -1,3 +1,4 @@
+import { vi as strings } from '../../strings/vi';
 import * as authApi from './authApi';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -45,12 +46,12 @@ describe('LoginPage', () => {
   it('validates fields before sending a login request', async () => {
     renderAuthRoutes('/login');
 
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'invalid' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.change(screen.getByLabelText(strings.auth.email), { target: { value: 'invalid' } });
+    fireEvent.click(screen.getByRole('button', { name: strings.auth.signIn }));
 
-    expect(await screen.findByText('Enter a valid email address.')).toHaveAttribute('role', 'alert');
-    expect(screen.getByText('Password is required.')).toHaveAttribute('role', 'alert');
-    expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true');
+    expect(await screen.findByText(strings.auth.invalidEmail)).toHaveAttribute('role', 'alert');
+    expect(screen.getByText(strings.auth.passwordRequired)).toHaveAttribute('role', 'alert');
+    expect(screen.getByLabelText(strings.auth.email)).toHaveAttribute('aria-invalid', 'true');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -62,9 +63,9 @@ describe('LoginPage', () => {
     renderAuthRoutes({ pathname: '/login', state: { from: '/library?tab=recent#latest' } });
     fillLoginForm();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Signing in');
-    expect(screen.getByRole('button', { name: 'Signing in…' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: strings.auth.signIn }));
+    expect(await screen.findByRole('status')).toHaveTextContent(strings.auth.signInProgress);
+    expect(screen.getByRole('button', { name: strings.auth.signingIn })).toBeDisabled();
     resolveLogin?.(jsonResponse(authResponse));
 
     expect(await screen.findByText('/library?tab=recent#latest')).toBeInTheDocument();
@@ -80,23 +81,23 @@ describe('LoginPage', () => {
       .mockResolvedValueOnce(jsonResponse(authResponse));
     const view = renderAuthRoutes({ pathname: '/login', state: { from: '//evil.example' } });
     fillLoginForm();
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.click(screen.getByRole('button', { name: strings.auth.signIn }));
 
-    expect(await screen.findByText('Invalid email or password')).toHaveAttribute('role', 'alert');
+    expect(await screen.findByText(strings.errors.byCode.INVALID_CREDENTIALS)).toHaveAttribute('role', 'alert');
 
     view.unmount();
     renderAuthRoutes({ pathname: '/login', state: { from: '//evil.example' } });
     fillLoginForm();
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.click(screen.getByRole('button', { name: strings.auth.signIn }));
     expect(await screen.findByText('/')).toBeInTheDocument();
   });
 
   it('uses accessible labels and login autocomplete values', () => {
     renderAuthRoutes('/login');
 
-    expect(screen.getByLabelText('Email')).toHaveAttribute('autocomplete', 'email');
-    expect(screen.getByLabelText('Password')).toHaveAttribute('autocomplete', 'current-password');
-    expect(screen.getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/register');
+    expect(screen.getByLabelText(strings.auth.email)).toHaveAttribute('autocomplete', 'email');
+    expect(screen.getByLabelText(strings.auth.password)).toHaveAttribute('autocomplete', 'current-password');
+    expect(screen.getByRole('link', { name: strings.auth.createAnAccount })).toHaveAttribute('href', '/register');
   });
 
   it.each([
@@ -108,7 +109,7 @@ describe('LoginPage', () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(authResponse));
     renderAuthRoutes({ pathname: '/login', state: { from } });
     fillLoginForm();
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.click(screen.getByRole('button', { name: strings.auth.signIn }));
 
     expect(await screen.findByText('/')).toBeInTheDocument();
   });
@@ -122,7 +123,7 @@ describe('LoginPage', () => {
     renderAuthRoutes('/login');
 
     await waitFor(() => expect(authApi.refresh).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: strings.auth.signIn })).toBeEnabled();
     expect(screen.getByRole('status')).toHaveTextContent('');
   });
 });
@@ -142,23 +143,23 @@ describe('RegisterPage', () => {
 
   it('validates registration boundaries before sending a request', async () => {
     renderAuthRoutes('/register');
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'viewer@example.com' } });
-    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'V' } });
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: '1234567' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    fireEvent.change(screen.getByLabelText(strings.auth.email), { target: { value: 'viewer@example.com' } });
+    fireEvent.change(screen.getByLabelText(strings.auth.displayName), { target: { value: 'V' } });
+    fireEvent.change(screen.getByLabelText(strings.auth.password), { target: { value: '1234567' } });
+    fireEvent.click(screen.getByRole('button', { name: strings.auth.createAccount }));
 
-    expect(await screen.findByText('Display name must be at least 2 characters.')).toBeInTheDocument();
-    expect(screen.getByText('Password must be at least 8 characters.')).toBeInTheDocument();
+    expect(await screen.findByText(strings.auth.displayNameMinimum(2))).toBeInTheDocument();
+    expect(screen.getByText(strings.auth.passwordMinimum(8))).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it.each(['  ', '\u00a0\u2007\u202f', '\u0000Viewer', 'Viewer\u009f', ' A ', '😀', ` ${'A'.repeat(100)} `])('shows inline errors for invalid name %j without HTTP', async (displayName) => {
     renderAuthRoutes('/register');
     fillRegistrationForm();
-    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: displayName } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Display name/);
-    expect(screen.getByLabelText('Display name')).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(screen.getByLabelText(strings.auth.displayName), { target: { value: displayName } });
+    fireEvent.click(screen.getByRole('button', { name: strings.auth.createAccount }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/tên hiển thị/iu);
+    expect(screen.getByLabelText(strings.auth.displayName)).toHaveAttribute('aria-invalid', 'true');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -166,9 +167,9 @@ describe('RegisterPage', () => {
     fetchMock.mockResolvedValue(jsonResponse(user, 201));
     renderAuthRoutes('/register');
     fillRegistrationForm();
-    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: '\u00a0 Tên  Việt\u200b\u202e\ufeff \u202f' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
-    await screen.findByText('Account created for viewer@example.com.');
+    fireEvent.change(screen.getByLabelText(strings.auth.displayName), { target: { value: '\u00a0 Tên  Việt\u200b\u202e\ufeff \u202f' } });
+    fireEvent.click(screen.getByRole('button', { name: strings.auth.createAccount }));
+    await screen.findByText(`${strings.auth.accountCreatedFor} viewer@example.com.`);
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/register', expect.objectContaining({
       body: JSON.stringify({ email: 'viewer@example.com', password: 'strong-password', displayName: 'Tên  Việt\u200b\u202e\ufeff' })
     }));
@@ -178,11 +179,11 @@ describe('RegisterPage', () => {
     fetchMock.mockResolvedValue(jsonResponse(user, 201));
     renderAuthRoutes('/register');
     fillRegistrationForm();
-    const input = screen.getByLabelText('Display name');
+    const input = screen.getByLabelText(strings.auth.displayName);
     expect(input).not.toHaveAttribute('maxlength');
     fireEvent.change(input, { target: { value: ` ${'😀'.repeat(98)} ` } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
-    await screen.findByText('Account created for viewer@example.com.');
+    fireEvent.click(screen.getByRole('button', { name: strings.auth.createAccount }));
+    await screen.findByText(`${strings.auth.accountCreatedFor} viewer@example.com.`);
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/register', expect.objectContaining({
       body: JSON.stringify({ email: 'viewer@example.com', password: 'strong-password', displayName: '😀'.repeat(98) })
     }));
@@ -192,11 +193,11 @@ describe('RegisterPage', () => {
     fetchMock.mockResolvedValue(jsonResponse(user, 201));
     renderAuthRoutes('/register');
     fillRegistrationForm();
-    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    fireEvent.click(screen.getByRole('button', { name: strings.auth.createAccount }));
 
     await waitFor(() => expect(screen.getByRole('status'))
-      .toHaveTextContent('Account created for viewer@example.com.'));
-    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+      .toHaveTextContent(`${strings.auth.accountCreatedFor} viewer@example.com.`));
+    expect(screen.getByRole('link', { name: strings.auth.signIn })).toHaveAttribute('href', '/login');
     expect(JSON.parse(window.localStorage.getItem('vod.auth.marker.v2')!).userId).toBeNull();
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/register', expect.objectContaining({
       method: 'POST',
@@ -207,10 +208,10 @@ describe('RegisterPage', () => {
       })
     }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create another account' }));
-    expect(screen.getByLabelText('Email')).toHaveValue('');
-    expect(screen.getByLabelText('Display name')).toHaveValue('');
-    expect(screen.getByLabelText('Password')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: strings.auth.anotherAccount }));
+    expect(screen.getByLabelText(strings.auth.email)).toHaveValue('');
+    expect(screen.getByLabelText(strings.auth.displayName)).toHaveValue('');
+    expect(screen.getByLabelText(strings.auth.password)).toHaveValue('');
   });
 
   it('maps backend validation errors and duplicate-email errors', async () => {
@@ -220,28 +221,28 @@ describe('RegisterPage', () => {
     }, 400));
     renderAuthRoutes('/register');
     fillRegistrationForm();
-    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
-    expect(await screen.findByText('must be unique for this test')).toHaveAttribute('role', 'alert');
+    fireEvent.click(screen.getByRole('button', { name: strings.auth.createAccount }));
+    expect(await screen.findByText(strings.errors.invalidField(strings.errors.fieldLabels.displayName))).toHaveAttribute('role', 'alert');
 
     fetchMock.mockResolvedValueOnce(jsonResponse(
       apiError(409, 'EMAIL_ALREADY_EXISTS', 'An account with this email already exists'),
       409
     ));
-    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
-    expect(await screen.findByText('An account with this email already exists')).toHaveAttribute('role', 'alert');
+    fireEvent.click(screen.getByRole('button', { name: strings.auth.createAccount }));
+    expect(await screen.findByText(strings.errors.byCode.EMAIL_ALREADY_EXISTS)).toHaveAttribute('role', 'alert');
   });
 
   it('shows pending state and registration autocomplete values', async () => {
     fetchMock.mockReturnValue(new Promise<Response>(() => undefined));
     renderAuthRoutes('/register');
 
-    expect(screen.getByLabelText('Email')).toHaveAttribute('autocomplete', 'email');
-    expect(screen.getByLabelText('Display name')).toHaveAttribute('autocomplete', 'name');
-    expect(screen.getByLabelText('Password')).toHaveAttribute('autocomplete', 'new-password');
+    expect(screen.getByLabelText(strings.auth.email)).toHaveAttribute('autocomplete', 'email');
+    expect(screen.getByLabelText(strings.auth.displayName)).toHaveAttribute('autocomplete', 'name');
+    expect(screen.getByLabelText(strings.auth.password)).toHaveAttribute('autocomplete', 'new-password');
     fillRegistrationForm();
-    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Creating account');
-    expect(screen.getByRole('button', { name: 'Creating account…' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: strings.auth.createAccount }));
+    expect(await screen.findByRole('status')).toHaveTextContent(strings.auth.accountCreationProgress);
+    expect(screen.getByRole('button', { name: strings.auth.creatingAccount })).toBeDisabled();
   });
 });
 
@@ -268,14 +269,14 @@ function LocationProbe() {
 }
 
 function fillLoginForm() {
-  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'viewer@example.com' } });
-  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'strong-password' } });
+  fireEvent.change(screen.getByLabelText(strings.auth.email), { target: { value: 'viewer@example.com' } });
+  fireEvent.change(screen.getByLabelText(strings.auth.password), { target: { value: 'strong-password' } });
 }
 
 function fillRegistrationForm() {
-  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'viewer@example.com' } });
-  fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Viewer' } });
-  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'strong-password' } });
+  fireEvent.change(screen.getByLabelText(strings.auth.email), { target: { value: 'viewer@example.com' } });
+  fireEvent.change(screen.getByLabelText(strings.auth.displayName), { target: { value: 'Viewer' } });
+  fireEvent.change(screen.getByLabelText(strings.auth.password), { target: { value: 'strong-password' } });
 }
 
 function apiError(status: number, code: string, message: string) {

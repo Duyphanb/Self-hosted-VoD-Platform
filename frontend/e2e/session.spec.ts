@@ -1,3 +1,4 @@
+import { vi as strings } from '../src/strings/vi';
 import { test, expect, type Page, type BrowserContext, type APIRequestContext } from '@playwright/test';
 const markerKey = 'vod.auth.marker.v2';
 
@@ -53,9 +54,9 @@ test.beforeEach(async ({ request }) => {
 test('browsers without Web Locks keep a visible single-tab fallback', async ({ page, context }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true }));
   await signIn(page);
-  await expect(page.getByRole('note')).toContainText('one tab at a time');
+  await expect(page.getByRole('note')).toContainText(strings.auth.singleTab);
   await assertCookieAndMemory(context, [page], 'alice');
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await page.getByRole('button', { name: strings.auth.signOut, exact: true }).click();
   await identity(page, 'signed-out');
   await expect.poll(async () => (await context.cookies()).some(c => c.name === 'vod_refresh')).toBe(false);
 });
@@ -126,7 +127,7 @@ test('logout racing refresh leaves both tabs signed out and clears the cookie', 
   await control(request, { hold: 'refresh' });
   await page.getByRole('button', { name: 'Refresh session' }).click();
   await expect.poll(async () => (await state(request)).active).toBe(1);
-  await other.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await other.getByRole('button', { name: strings.auth.signOut, exact: true }).click();
   await identity(other, 'signed-out');
   await control(request, { release: true });
   await identity(page, 'signed-out');
@@ -189,8 +190,8 @@ test('unconfirmed sign-out survives reload and retries logout rather than refres
 }) => {
   await signIn(page);
   await control(request, { logoutStatus: 'drop' });
-  const retrySignOut = page.getByRole('button', { name: 'Retry sign-out' });
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const retrySignOut = page.getByRole('button', { name: strings.auth.retrySignOut });
+  await page.getByRole('button', { name: strings.auth.signOut, exact: true }).click();
   await expect(retrySignOut).toBeVisible();
   await expect.poll(async () => (await state(request)).counts.logout ?? 0).toBeGreaterThan(0);
   await expect.poll(async () => (await state(request)).active).toBe(0);
@@ -224,10 +225,10 @@ test('two pending tabs do not retry failed logout on wake-ups', async ({ page, c
   await other.goto('/');
   await identity(other, 'alice');
   await control(request, { logoutStatus: 503 });
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await page.getByRole('button', { name: strings.auth.signOut, exact: true }).click();
   for (const tab of [page, other]) {
     await identity(tab, 'signed-out');
-    await expect(tab.getByRole('button', { name: 'Retry sign-out' })).toBeVisible();
+    await expect(tab.getByRole('button', { name: strings.auth.retrySignOut })).toBeVisible();
   }
   await expect.poll(async () => (await state(request)).counts.logout).toBe(1);
   await expect.poll(async () => (await state(request)).active).toBe(0);
@@ -257,8 +258,8 @@ test('two pending tabs do not retry failed logout on wake-ups', async ({ page, c
   await expect.poll(async () => (await state(request)).active).toBe(0);
   expect(await other.evaluate(key => localStorage.getItem(key), markerKey)).toBe(pending);
   await control(request, { logoutStatus: null });
-  await page.getByRole('button', { name: 'Retry sign-out' }).click();
-  for (const tab of [page, other]) await expect(tab.getByRole('button', { name: 'Retry sign-out' })).toHaveCount(0);
+  await page.getByRole('button', { name: strings.auth.retrySignOut }).click();
+  for (const tab of [page, other]) await expect(tab.getByRole('button', { name: strings.auth.retrySignOut })).toHaveCount(0);
   expect((await state(request)).counts.logout).toBe(before + 2);
   expect((await context.cookies()).some(cookie => cookie.name === 'vod_refresh')).toBe(false);
 });
@@ -267,10 +268,10 @@ test('bootstrap outage is retryable and keeps the persistent identity', async ({
   await signIn(page);
   await control(request, { refreshStatus: 503 });
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Retry sign-in' })).toBeVisible();
+  await expect(page.getByRole('button', { name: strings.auth.retrySignIn })).toBeVisible();
   expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).userId, markerKey)).toBe('alice');
   await control(request, { refreshStatus: null });
-  await page.getByRole('button', { name: 'Retry sign-in' }).click();
+  await page.getByRole('button', { name: strings.auth.retrySignIn }).click();
   await identity(page, 'alice');
 });
 
@@ -282,7 +283,7 @@ test('blocked localStorage keeps a visible single-tab memory session', async ({ 
   }));
   const page = await context.newPage();
   await signIn(page);
-  await expect(page.getByRole('note')).toContainText('Site data is blocked');
+  await expect(page.getByRole('note')).toContainText(strings.auth.storageBlocked);
   await page.getByRole('button', { name: 'Refresh session' }).click();
   await identity(page, 'alice');
   expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
@@ -300,16 +301,16 @@ test.describe('session recovery', () => {
       });
       await signIn(page);
       await control(request, { logoutStatus: 503 });
-      await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+      await page.getByRole('button', { name: strings.auth.signOut, exact: true }).click();
       await identity(page, 'signed-out');
-      await expect(page.getByRole('alert')).toContainText('Sign-out is not confirmed.');
+      await expect(page.getByRole('alert')).toContainText(strings.auth.signOutUnconfirmed);
       await expect.poll(async () => (await state(request)).active).toBe(0);
       const refreshesBeforeReload = (await state(request)).counts.refresh ?? 0;
 
       await page.reload();
       await expect(page.getByTestId('initializing')).toHaveText('false');
       await identity(page, 'signed-out');
-      await expect(page.getByRole('note')).toContainText('Sign in again after a reload.');
+      await expect(page.getByRole('note')).toContainText(strings.auth.storageBlocked);
       expect((await state(request)).counts.refresh ?? 0).toBe(refreshesBeforeReload);
       const cookieIdentity = await page.evaluate(() => fetch('/api/v1/auth/probe').then(result => result.json()));
       expect(cookieIdentity.userId).toBe('alice');

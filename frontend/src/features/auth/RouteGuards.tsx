@@ -1,3 +1,4 @@
+import { vi } from '../../strings/vi';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { LoadingState } from '../../components/StateViews';
 import { useAuth } from './AuthContext';
@@ -17,7 +18,7 @@ export function GuestRoute({ signedInPath }: { signedInPath: string }) {
   const { isAuthenticated, isInitializing } = useAuth();
 
   if (isInitializing) {
-    return <LoadingState label="Checking authentication…" />;
+    return <LoadingState label={vi.auth.checking} />;
   }
   if (isAuthenticated) {
     return <Navigate replace to={signedInPath} />;
@@ -30,7 +31,7 @@ function AuthRouteGuard({ requireAdmin }: { requireAdmin: boolean }) {
   const location = useLocation();
 
   if (isInitializing) {
-    return <LoadingState label="Checking authentication…" />;
+    return <LoadingState label={vi.auth.checking} />;
   }
 
   if (!isAuthenticated) {

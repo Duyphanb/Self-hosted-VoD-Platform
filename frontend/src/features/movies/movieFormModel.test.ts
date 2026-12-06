@@ -1,3 +1,4 @@
+import { vi as strings } from '../../strings/vi';
 import { describe, expect, it } from 'vitest';
 import { ApiRequestError } from '../../lib/api/client';
 import { slugify } from '../../lib/slug';
@@ -78,7 +79,7 @@ describe('movie form model', () => {
   });
 
   it('requires deliberately selected person IDs, supported roles and distinct person/role pairs', () => {
-    const credit = { key: 'one', personId, name: 'Person', role: 'ACTOR' };
+    const credit = { key: 'one', personId, name: strings.credits.person, role: 'ACTOR' };
     expect(validateMovieForm(valid({ people: [credit, { ...credit, key: 'two', role: 'DIRECTOR' }] }))).toEqual({});
     expect(validateMovieForm(valid({ people: [credit, { ...credit, key: 'two', personId: personId.toUpperCase() }] }))['people[1]']).toBeDefined();
     expect(validateMovieForm(valid({ people: [{ ...credit, personId: '' }] }))['people[0].personId']).toBeDefined();
@@ -119,7 +120,7 @@ describe('movie form model', () => {
   it('prefills edit values without mutating input and preserves UNKNOWN values for explicit correction', () => {
     const movie: MovieDetail = {
       id: movieId, title: 'Movie', slug: 'movie', description: 'Description', releaseYear: 2020,
-      maturityRating: 'UNKNOWN', genres: ['Drama'], people: [{ personId, name: 'Person', role: 'UNKNOWN' }],
+      maturityRating: 'UNKNOWN', genres: ['Drama'], people: [{ personId, name: strings.credits.person, role: 'UNKNOWN' }],
       status: 'ARCHIVED', contentType: 'MOVIE', partLabel: null, videoStatus: null, posterUrl: null, averageRating: null,
       userRating: null, inWatchlist: false, playbackProgress: null, episode: null
     };
@@ -149,7 +150,7 @@ describe('movie form model', () => {
 
 describe('server field-error mapping', () => {
   it('maps known scalar, genre and credit fields while keeping unknown fields in the summary', () => {
-    const values = valid({ people: [{ key: 'row', personId, name: 'Person', role: 'ACTOR' }] });
+    const values = valid({ people: [{ key: 'row', personId, name: strings.credits.person, role: 'ACTOR' }] });
     expect(mapMovieFormError(apiError(400, 'VALIDATION_ERROR', [
       { field: 'title', message: 'Title rejected' },
       { field: 'genres[0]', message: 'Genre rejected' },
@@ -160,24 +161,33 @@ describe('server field-error mapping', () => {
       { field: 'future', message: 'New field rejected' },
       { field: '__proto__', message: 'Untrusted field' }
     ]), values)).toEqual({
-      fields: { title: 'Title rejected', 'genres[0]': 'Genre rejected', 'people[0].personId': 'Several people have this name; pick one.', 'people[0].name': 'Name rejected' },
-      general: ['people[9].name: Out of range', 'genres[01]: Noncanonical index', 'future: New field rejected', '__proto__: Untrusted field']
+      fields: {
+        title: strings.errors.invalidField(strings.errors.fieldLabels.title),
+        'genres[0]': strings.errors.invalidField(strings.errors.fieldLabels.genres),
+        'people[0].personId': strings.credits.ambiguous,
+        'people[0].name': strings.errors.invalidField(strings.errors.fieldLabels['people.name'])
+      },
+      general: [
+        strings.errors.invalidField(strings.errors.fieldLabels['people.name']),
+        strings.errors.invalidField(strings.errors.fieldLabels.genres),
+        strings.errors.unknownField, strings.errors.unknownField
+      ]
     });
   });
 
   it('maps slug conflicts and preserves request IDs for troubleshooting', () => {
-    expect(mapMovieFormError(apiError(409, 'TITLE_SLUG_CONFLICT'))).toEqual({ fields: { slug: 'This slug is already used' }, general: [] });
+    expect(mapMovieFormError(apiError(409, 'TITLE_SLUG_CONFLICT'))).toEqual({ fields: { slug: strings.catalog.slugUsed }, general: [] });
     expect(mapMovieFormError(new ApiRequestError(409, {
       timestamp: '2026-10-28T00:00:00Z', status: 409, code: 'TITLE_SLUG_CONFLICT', message: 'Conflict', requestId: 'slug-request'
-    }))).toEqual({ fields: { slug: 'This slug is already used' }, general: ['Request ID: slug-request'] });
+    }))).toEqual({ fields: { slug: strings.catalog.slugUsed }, general: [strings.common.requestIdText("slug-request")] });
     const failure = new ApiRequestError(500, {
       timestamp: '2026-10-28T00:00:00Z', status: 500, code: 'INTERNAL_ERROR', message: 'Try again', requestId: 'request-id'
     });
-    expect(mapMovieFormError(failure)).toEqual({ fields: {}, general: ['Try again', 'Request ID: request-id'] });
+    expect(mapMovieFormError(failure)).toEqual({ fields: {}, general: [strings.errors.byCode.INTERNAL_ERROR, strings.common.requestIdText("request-id")] });
   });
 
   it('keeps unexpected transport failures in the summary', () => {
-    expect(mapMovieFormError(new TypeError('Failed to fetch')).general).toEqual(['The request could not be completed. Please try again.']);
+    expect(mapMovieFormError(new TypeError('Failed to fetch')).general).toEqual([strings.common.saveFailed]);
   });
 });
 

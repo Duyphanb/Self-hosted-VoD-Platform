@@ -1,25 +1,26 @@
+import { vi } from '../strings/vi';
 import { useEffect, useRef, type RefObject } from 'react';
 import { matchPath, useLocation, useNavigationType } from 'react-router-dom';
 
 const titles = [
-  ['/', 'Home'],
-  ['/login', 'Sign in'],
-  ['/register', 'Register'],
-  ['/forbidden', 'Access forbidden'],
-  ['/titles', 'Movies'],
-  ['/titles/:id', 'Movie details'],
-  ['/watch/:id', 'Watch'],
-  ['/movies/:id/watch', 'Watch'],
-  ['/account', 'Account'],
-  ['/continue-watching', 'Continue watching'],
-  ['/admin/titles', 'Manage movies'],
-  ['/admin/titles/new', 'New movie'],
-  ['/admin/titles/:id/edit', 'Edit movie'],
-  ['/admin/titles/:id/video', 'Upload video'],
-  ['/admin/franchises', 'Loạt phim'],
-  ['/admin/franchises/:id', 'Loạt phim'],
-  ['/admin/titles/:id/episodes', 'Tập phim'],
-  ['/admin/titles/:id/episodes/:episodeId/video', 'Tải video lên']
+  ['/', vi.layout.home],
+  ['/login', vi.auth.signIn],
+  ['/register', vi.auth.register],
+  ['/forbidden', vi.layout.accessForbidden],
+  ['/titles', vi.catalog.titles],
+  ['/titles/:id', vi.catalog.details],
+  ['/watch/:id', vi.layout.watch],
+  ['/movies/:id/watch', vi.layout.watch],
+  ['/account', vi.common.account],
+  ['/continue-watching', vi.progress.continueWatching],
+  ['/admin/titles', vi.layout.adminTitles],
+  ['/admin/titles/new', vi.catalog.newTitle],
+  ['/admin/titles/:id/edit', vi.catalog.editTitle],
+  ['/admin/titles/:id/video', vi.upload.heading],
+  ['/admin/franchises', vi.admin.franchises],
+  ['/admin/franchises/:id', vi.admin.franchises],
+  ['/admin/titles/:id/episodes', vi.admin.episodes],
+  ['/admin/titles/:id/episodes/:episodeId/video', vi.upload.heading]
 ];
 
 /** Moves focus to the page's focus target: a marked element, else its heading, else the main region itself. */
@@ -90,7 +91,7 @@ export function useRoutePresentation(main: RefObject<HTMLElement>) {
   }, [main]);
 
   useEffect(() => {
-    const title = titles.find(([path]) => matchPath({ path, end: true }, pathname))?.[1] ?? 'Page not found';
+    const title = titles.find(([path]) => matchPath({ path, end: true }, pathname))?.[1] ?? vi.layout.notFound;
     document.title = `${title} · Yuumé`;
     if (previous.current === pathname) return;
     previous.current = pathname;

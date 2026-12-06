@@ -1,3 +1,4 @@
+import { vi as strings } from '../../../strings/vi';
 import { titlePayloadFixture } from '../../../test/titleWireFixture';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -14,7 +15,7 @@ const movieId = '6f1c0f55-2d4a-4b64-9a43-1d0f3c7b8e21';
 const actorId = '0b8f3a52-6a3e-4d0c-9a4b-3f2e1d0c9b8a';
 const directorId = '1c9e4b63-7b4f-4e1d-8b5c-4a3f2e1d0c9b';
 const admin: UserProfile = {
-  id: '3fcf25c2-f096-4462-ae63-4ba4702a9078', email: 'admin@example.com', displayName: 'Admin', roles: ['ROLE_USER', 'ROLE_ADMIN']
+  id: '3fcf25c2-f096-4462-ae63-4ba4702a9078', email: 'admin@example.com', displayName: strings.layout.admin, roles: ['ROLE_USER', 'ROLE_ADMIN']
 };
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -26,61 +27,61 @@ describe('AdminMovieFormPage through the data router', () => {
 
   it('starts a new movie as Draft and suggests a Vietnamese slug until it is manually edited', async () => {
     renderForm();
-    await screen.findByLabelText('Title');
-    expect(screen.getByText('Create movie', { selector: 'button' })).toHaveAccessibleName('Create movie');
-    expect(screen.getByLabelText('Title')).toHaveValue('');
-    expect(screen.getByLabelText('Description')).toHaveValue('');
-    expect(screen.getByLabelText('Release year (optional)')).toHaveValue('');
-    expect(screen.getByLabelText('Maturity rating')).toHaveValue('');
-    expect(screen.getByLabelText('Status')).toHaveValue('DRAFT');
-    expect(screen.queryByLabelText('Person 1')).not.toBeInTheDocument();
-    change('Title', 'Đất Rừng Phương Nam');
-    expect(screen.getByLabelText('Slug')).toHaveValue('dat-rung-phuong-nam');
-    change('Title', 'Đất Rừng Phương Nam II');
-    expect(screen.getByLabelText('Slug')).toHaveValue('dat-rung-phuong-nam-ii');
-    change('Slug', 'owner-selected-slug');
-    change('Title', 'A different title');
-    expect(screen.getByLabelText('Slug')).toHaveValue('owner-selected-slug');
+    await screen.findByLabelText(strings.catalog.title);
+    expect(screen.getByText(strings.catalog.createTitle, { selector: 'button' })).toHaveAccessibleName(strings.catalog.createTitle);
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('');
+    expect(screen.getByLabelText(strings.catalog.description)).toHaveValue('');
+    expect(screen.getByLabelText(strings.catalog.optionalYear)).toHaveValue('');
+    expect(screen.getByLabelText(strings.catalog.maturity)).toHaveValue('');
+    expect(screen.getByLabelText(strings.catalog.status)).toHaveValue('DRAFT');
+    expect(screen.queryByLabelText(strings.credits.personAt(1))).not.toBeInTheDocument();
+    change(strings.catalog.title, 'Đất Rừng Phương Nam');
+    expect(screen.getByLabelText(strings.admin.slug)).toHaveValue('dat-rung-phuong-nam');
+    change(strings.catalog.title, 'Đất Rừng Phương Nam II');
+    expect(screen.getByLabelText(strings.admin.slug)).toHaveValue('dat-rung-phuong-nam-ii');
+    change(strings.admin.slug, 'owner-selected-slug');
+    change(strings.catalog.title, 'A different title');
+    expect(screen.getByLabelText(strings.admin.slug)).toHaveValue('owner-selected-slug');
     expect(mutations()).toHaveLength(0);
   });
 
   it('validates required fields, focuses a linked error summary and makes no mutation', async () => {
     renderForm();
-    fireEvent.click(await screen.findByText('Create movie', { selector: 'button' }));
+    fireEvent.click(await screen.findByText(strings.catalog.createTitle, { selector: 'button' }));
     const summary = errorSummary();
     expect(summary).toHaveFocus();
-    expect(summary).toHaveTextContent('Title is required.');
-    expect(summary).toHaveTextContent('Description is required.');
-    expect(summary).toHaveTextContent('Choose 1–10 genres.');
-    expect(screen.getByLabelText('Title')).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByLabelText('Description')).toHaveAttribute('aria-invalid', 'true');
-    fireEvent.click(within(summary).getByRole('link', { name: 'Title is required.' }));
-    expect(screen.getByLabelText('Title')).toHaveFocus();
+    expect(summary).toHaveTextContent(strings.catalog.requiredText(strings.catalog.title));
+    expect(summary).toHaveTextContent(strings.catalog.requiredText(strings.catalog.description));
+    expect(summary).toHaveTextContent(strings.catalog.genreRange);
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(strings.catalog.description)).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.click(within(summary).getByRole('link', { name: strings.catalog.requiredText(strings.catalog.title) }));
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveFocus();
     expect(mutations()).toHaveLength(0);
   });
 
   it('shows a blur validation error without taking focus from the next field', async () => {
     renderForm();
-    const title = await screen.findByLabelText('Title');
+    const title = await screen.findByLabelText(strings.catalog.title);
     title.focus();
-    screen.getByLabelText('Slug').focus();
+    screen.getByLabelText(strings.admin.slug).focus();
     fireEvent.blur(title);
-    expect(screen.getByLabelText('Title')).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByLabelText('Slug')).toHaveFocus();
-    expect(screen.queryByRole('heading', { name: 'The movie could not be saved' })).not.toBeInTheDocument();
-    change('Title', 'A valid title');
-    expect(screen.getByLabelText('Title')).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(strings.admin.slug)).toHaveFocus();
+    expect(screen.queryByRole('heading', { name: strings.catalog.titleSaveFailed })).not.toBeInTheDocument();
+    change(strings.catalog.title, 'A valid title');
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveAttribute('aria-invalid', 'false');
   });
 
   it('creates a movie with a full replacement payload, invalidates movie caches and shows success', async () => {
     const { queryClient, router } = renderForm();
     queryClient.setQueryData(movieKeys.detail(movieId), movieDetail());
     await fillCreate({ title: '  Đất Rừng Phương Nam  ', description: '  A story.\nThe next line.  ' });
-    fireEvent.click(screen.getByText('Create movie', { selector: 'button' }));
+    fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
 
-    expect(await screen.findByText('Movie created')).toHaveAttribute('role', 'status');
+    expect(await screen.findByText(strings.catalog.created)).toHaveAttribute('role', 'status');
     expect(router.state.location.pathname).toBe('/admin/titles');
-    expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: strings.catalog.discardPrompt })).not.toBeInTheDocument();
     const [[input, init]] = mutations();
     expect(new URL(String(input), 'http://localhost').pathname).toBe('/api/v1/admin/titles');
     expect(init?.method).toBe('POST');
@@ -102,35 +103,35 @@ describe('AdminMovieFormPage through the data router', () => {
       { field: 'otherField', message: 'An unexpected field error' }
     ], 'form-request-90') : undefined);
     renderForm({ path: `/admin/titles/${movieId}/edit` });
-    fireEvent.click(await screen.findByText('Save changes', { selector: 'button' }));
+    fireEvent.click(await screen.findByText(strings.common.saveChanges, { selector: 'button' }));
     await waitFor(() => expect(errorSummary()).toHaveFocus());
     const summary = errorSummary();
-    expect(summary).toHaveTextContent('Title was rejected');
-    expect(summary).toHaveTextContent('otherField: An unexpected field error');
-    expect(summary).toHaveTextContent('Request ID: form-request-90');
-    expect(screen.getByLabelText('Title')).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByLabelText('Add genre')).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByLabelText('Person 1')).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByLabelText('Person 1')).toHaveAccessibleDescription('Several people have this name; pick one.');
-    fireEvent.click(within(summary).getByRole('link', { name: 'Several people have this name; pick one.' }));
-    expect(screen.getByLabelText('Person 1')).toHaveFocus();
+    expect(summary).toHaveTextContent(strings.errors.invalidField(strings.errors.fieldLabels.title));
+    expect(summary).toHaveTextContent(strings.errors.unknownField);
+    expect(summary).toHaveTextContent(strings.common.requestIdText("form-request-90"));
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(strings.catalog.addGenre)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(strings.credits.personAt(1))).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(strings.credits.personAt(1))).toHaveAccessibleDescription(strings.credits.ambiguous);
+    fireEvent.click(within(summary).getByRole('link', { name: strings.credits.ambiguous }));
+    expect(screen.getByLabelText(strings.credits.personAt(1))).toHaveFocus();
   });
 
   it('maps a duplicate slug conflict to the slug field and lets the admin correct it', async () => {
     serve((_url, init) => init?.method === 'POST' ? apiError(409, 'TITLE_SLUG_CONFLICT') : undefined);
     renderForm();
     await fillCreate();
-    fireEvent.click(screen.getByText('Create movie', { selector: 'button' }));
-    await waitFor(() => expect(screen.getByLabelText('Slug')).toHaveAttribute('aria-invalid', 'true'));
+    fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
+    await waitFor(() => expect(screen.getByLabelText(strings.admin.slug)).toHaveAttribute('aria-invalid', 'true'));
     expect(errorSummary()).toHaveFocus();
-    expect(screen.getByLabelText('Slug')).toHaveAccessibleDescription('This slug is already used');
-    act(() => screen.getByLabelText('Slug').focus());
-    act(() => screen.getByLabelText('Title').focus());
-    expect(screen.getByLabelText('Slug')).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByLabelText('Slug')).toHaveAccessibleDescription('This slug is already used');
-    expect(errorSummary()).toHaveTextContent('This slug is already used');
-    change('Slug', 'a-unique-slug');
-    expect(screen.getByLabelText('Slug')).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.getByLabelText(strings.admin.slug)).toHaveAccessibleDescription(strings.catalog.slugUsed);
+    act(() => screen.getByLabelText(strings.admin.slug).focus());
+    act(() => screen.getByLabelText(strings.catalog.title).focus());
+    expect(screen.getByLabelText(strings.admin.slug)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(strings.admin.slug)).toHaveAccessibleDescription(strings.catalog.slugUsed);
+    expect(errorSummary()).toHaveTextContent(strings.catalog.slugUsed);
+    change(strings.admin.slug, 'a-unique-slug');
+    expect(screen.getByLabelText(strings.admin.slug)).toHaveAttribute('aria-invalid', 'false');
     expect(mutations()).toHaveLength(1);
   });
 
@@ -139,33 +140,33 @@ describe('AdminMovieFormPage through the data router', () => {
       { field: 'people[1].personId', message: 'must identify an existing person' }
     ]) : undefined);
     renderForm({ path: `/admin/titles/${movieId}/edit` });
-    fireEvent.click(await screen.findByText('Save changes', { selector: 'button' }));
-    const secondPerson = screen.getByLabelText('Person 2');
+    fireEvent.click(await screen.findByText(strings.common.saveChanges, { selector: 'button' }));
+    const secondPerson = screen.getByLabelText(strings.credits.personAt(2));
     await waitFor(() => expect(secondPerson).toHaveAttribute('aria-invalid', 'true'));
 
-    act(() => screen.getByLabelText('Person 1').focus());
-    act(() => screen.getByLabelText('Role 1').focus());
+    act(() => screen.getByLabelText(strings.credits.personAt(1)).focus());
+    act(() => screen.getByLabelText(strings.credits.roleAt(1)).focus());
     expect(secondPerson).toHaveAttribute('aria-invalid', 'true');
-    change('Person 1', 'A different person to select');
+    change(strings.credits.personAt(1), 'A different person to select');
     expect(secondPerson).toHaveAttribute('aria-invalid', 'true');
-    expect(secondPerson).toHaveAccessibleDescription('must identify an existing person');
-    expect(errorSummary()).toHaveTextContent('must identify an existing person');
+    expect(secondPerson).toHaveAccessibleDescription(strings.credits.unknownPerson);
+    expect(errorSummary()).toHaveTextContent(strings.credits.unknownPerson);
   });
 
   it('does not invalidate a newly added untouched credit or show a failed-save summary', async () => {
     renderForm();
     await fillCreate();
-    const add = screen.getByText('Add credit', { selector: 'button' });
+    const add = screen.getByText(strings.credits.add, { selector: 'button' });
     act(() => add.focus());
     fireEvent.click(add);
-    const person = screen.getByLabelText('Person 1');
+    const person = screen.getByLabelText(strings.credits.personAt(1));
     act(() => person.focus());
     expect(person).toHaveAttribute('aria-invalid', 'false');
-    expect(screen.queryByRole('heading', { name: 'The movie could not be saved' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Pick an existing person or explicitly create a new person.')).not.toBeInTheDocument();
-    change('Person 1', 'A new person');
-    act(() => screen.getByText("Create new person 'A new person'", { selector: 'button' }).focus());
-    expect(screen.queryByRole('heading', { name: 'The movie could not be saved' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: strings.catalog.titleSaveFailed })).not.toBeInTheDocument();
+    expect(screen.queryByText(strings.credits.choosePerson)).not.toBeInTheDocument();
+    change(strings.credits.personAt(1), 'A new person');
+    act(() => screen.getByText(strings.credits.create("A new person"), { selector: 'button' }).focus());
+    expect(screen.queryByRole('heading', { name: strings.catalog.titleSaveFailed })).not.toBeInTheDocument();
     expect(mutations()).toHaveLength(0);
   });
 
@@ -173,24 +174,24 @@ describe('AdminMovieFormPage through the data router', () => {
     serve((url, init) => url.pathname === `/api/v1/admin/titles/${movieId}` && !init?.method
       ? json(movieDetail({ status: 'ARCHIVED' })) : undefined);
     const { router } = renderForm({ path: `/admin/titles/${movieId.toUpperCase()}/edit` });
-    await screen.findByText('Save changes', { selector: 'button' });
-    expect(screen.getByLabelText('Title')).toHaveValue('Existing movie');
-    expect(screen.getByLabelText('Slug')).toHaveValue('existing-movie');
-    expect(screen.getByLabelText('Description')).toHaveValue('An existing description.');
-    expect(screen.getByLabelText('Release year (optional)')).toHaveValue('2020');
-    expect(screen.getByLabelText('Maturity rating')).toHaveValue('T16');
-    expect(screen.getByLabelText('Status')).toHaveValue('ARCHIVED');
-    expect(screen.getByText('This movie is archived. Choose Draft or Published to restore it.')).toBeInTheDocument();
-    expect(screen.getByLabelText('Person 1')).toHaveValue('Existing actor');
-    expect(screen.getByLabelText('Role 1')).toHaveValue('ACTOR');
-    expect(screen.getByLabelText('Person 2')).toHaveValue('Existing director');
-    change('Title', 'Retitled movie');
-    expect(screen.getByLabelText('Slug')).toHaveValue('existing-movie');
-    change('Status', status);
-    change('Release year (optional)', '');
-    fireEvent.click(screen.getByLabelText('Move credit 2 up'));
-    fireEvent.click(screen.getByText('Save changes', { selector: 'button' }));
-    expect(await screen.findByText('Changes saved')).toHaveAttribute('role', 'status');
+    await screen.findByText(strings.common.saveChanges, { selector: 'button' });
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('Existing movie');
+    expect(screen.getByLabelText(strings.admin.slug)).toHaveValue('existing-movie');
+    expect(screen.getByLabelText(strings.catalog.description)).toHaveValue('An existing description.');
+    expect(screen.getByLabelText(strings.catalog.optionalYear)).toHaveValue('2020');
+    expect(screen.getByLabelText(strings.catalog.maturity)).toHaveValue('T16');
+    expect(screen.getByLabelText(strings.catalog.status)).toHaveValue('ARCHIVED');
+    expect(screen.getByText(strings.catalog.archivedHelp)).toBeInTheDocument();
+    expect(screen.getByLabelText(strings.credits.personAt(1))).toHaveValue('Existing actor');
+    expect(screen.getByLabelText(strings.credits.roleAt(1))).toHaveValue('ACTOR');
+    expect(screen.getByLabelText(strings.credits.personAt(2))).toHaveValue('Existing director');
+    change(strings.catalog.title, 'Retitled movie');
+    expect(screen.getByLabelText(strings.admin.slug)).toHaveValue('existing-movie');
+    change(strings.catalog.status, status);
+    change(strings.catalog.optionalYear, '');
+    fireEvent.click(screen.getByLabelText(strings.credits.moveUp(2)));
+    fireEvent.click(screen.getByText(strings.common.saveChanges, { selector: 'button' }));
+    expect(await screen.findByText(strings.catalog.updated)).toHaveAttribute('role', 'status');
     expect(router.state.location.pathname).toBe('/admin/titles');
     const [[input, init]] = mutations();
     expect(new URL(String(input), 'http://localhost').pathname).toBe(`/api/v1/admin/titles/${movieId}`);
@@ -208,15 +209,15 @@ describe('AdminMovieFormPage through the data router', () => {
     serve((_url, init) => init?.method === 'POST' ? held.promise : undefined);
     renderForm();
     await fillCreate();
-    const form = screen.getByText('Create movie', { selector: 'button' }).closest('form');
+    const form = screen.getByText(strings.catalog.createTitle, { selector: 'button' }).closest('form');
     if (!form) throw new Error('Movie form is missing');
     fireEvent.submit(form);
     fireEvent.submit(form);
     await waitFor(() => expect(mutations()).toHaveLength(1));
-    expect(screen.getByText('Saving…', { selector: 'button' })).toBeDisabled();
-    expect(screen.getByLabelText('Title')).toBeDisabled();
+    expect(screen.getByText(strings.common.saving, { selector: 'button' })).toBeDisabled();
+    expect(screen.getByLabelText(strings.catalog.title)).toBeDisabled();
     held.release(json(movieDetail()));
-    expect(await screen.findByText('Movie created')).toBeInTheDocument();
+    expect(await screen.findByText(strings.catalog.created)).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
@@ -226,21 +227,21 @@ describe('AdminMovieFormPage through the data router', () => {
     const { router, queryClient } = renderForm({ entries: ['/account', '/admin/titles/new'] });
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
     await fillCreate();
-    fireEvent.click(screen.getByText('Create movie', { selector: 'button' }));
-    if (departure === 'header') chooseAccountAction('Admin');
-    else if (departure === 'sign-out') chooseAccountAction('Sign out');
+    fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
+    if (departure === 'header') chooseAccountAction(strings.layout.admin);
+    else if (departure === 'sign-out') chooseAccountAction(strings.auth.signOut);
     else await act(async () => { await router.navigate(-1); });
 
-    const dialog = await screen.findByRole('dialog', { name: 'Saving movie…' });
-    expect(within(dialog).queryByRole('button', { name: /Discard/ })).not.toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: strings.catalog.savingTitle });
+    expect(within(dialog).queryByRole('button', { name: strings.catalog.discard })).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/admin/titles/new');
-    expect(screen.getByLabelText('Title')).toHaveValue('New movie title');
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('New movie title');
     expect(mutations()).toHaveLength(1);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Stay on page' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: strings.catalog.stay }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/admin/titles/new');
     held.release(json(movieDetail(), 201));
-    expect(await screen.findByText('Movie created')).toBeInTheDocument();
+    expect(await screen.findByText(strings.catalog.created)).toBeInTheDocument();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: movieKeys.all });
   });
 
@@ -250,7 +251,7 @@ describe('AdminMovieFormPage through the data router', () => {
     const view = renderForm();
     const invalidate = vi.spyOn(view.queryClient, 'invalidateQueries');
     await fillCreate();
-    fireEvent.click(screen.getByText('Create movie', { selector: 'button' }));
+    fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
     await waitFor(() => expect(mutations()).toHaveLength(1));
     const signal = mutations()[0][1]?.signal;
     view.unmount();
@@ -266,14 +267,14 @@ describe('AdminMovieFormPage through the data router', () => {
     }) : undefined);
     renderForm();
     await fillCreate();
-    fireEvent.click(screen.getByText('Add credit', { selector: 'button' }));
-    await searchPerson('Person 1', 'Existing');
-    const results = await screen.findByRole('listbox', { name: 'People for credit 1' });
+    fireEvent.click(screen.getByText(strings.credits.add, { selector: 'button' }));
+    await searchPerson(strings.credits.personAt(1), 'Existing');
+    const results = await screen.findByRole('listbox', { name: strings.credits.peopleFor(1) });
     const person = await within(results).findByRole('button', { name: /Existing actor/ });
     fireEvent.click(person);
-    change('Role 1', 'DIRECTOR');
-    fireEvent.click(screen.getByText('Create movie', { selector: 'button' }));
-    expect(await screen.findByText('Movie created')).toBeInTheDocument();
+    change(strings.credits.roleAt(1), 'DIRECTOR');
+    fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
+    expect(await screen.findByText(strings.catalog.created)).toBeInTheDocument();
     expect(JSON.parse(String(mutations()[0][1]?.body)).people).toEqual([{ personId: actorId, role: 'DIRECTOR' }]);
     expect(fetchMock.mock.calls.some(([input]) => {
       const url = new URL(String(input), 'http://localhost');
@@ -287,12 +288,15 @@ describe('AdminMovieFormPage through the data router', () => {
       ? json({ id: actorId, name: 'New person', slug: 'new-person' }, 201) : undefined);
     renderForm();
     await fillCreate();
-    fireEvent.click(screen.getByText('Add credit', { selector: 'button' }));
-    change('Person 1', 'New person');
-    fireEvent.click(screen.getByText("Create new person 'New person'", { selector: 'button' }));
-    await waitFor(() => expect(screen.queryByText(/Create new person|Creating person/, { selector: 'button' })).not.toBeInTheDocument());
-    fireEvent.click(screen.getByText('Create movie', { selector: 'button' }));
-    expect(await screen.findByText('Movie created')).toBeInTheDocument();
+    fireEvent.click(screen.getByText(strings.credits.add, { selector: 'button' }));
+    change(strings.credits.personAt(1), 'New person');
+    fireEvent.click(screen.getByText(strings.credits.create("New person"), { selector: 'button' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: strings.credits.create('New person') })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: strings.credits.creating })).not.toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
+    expect(await screen.findByText(strings.catalog.created)).toBeInTheDocument();
     const requests = mutations();
     expect(requests).toHaveLength(2);
     expect(new URL(String(requests[0][0]), 'http://localhost').pathname).toBe('/api/v1/admin/people');
@@ -305,10 +309,10 @@ describe('AdminMovieFormPage through the data router', () => {
     const held = deferredResponse();
     serve((url) => url.pathname === `/api/v1/admin/titles/${movieId}` ? held.promise : undefined);
     renderForm({ path: `/admin/titles/${movieId}/edit` });
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Loading movie…'));
-    expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(strings.catalog.loadingTitle));
+    expect(screen.queryByLabelText(strings.catalog.title)).not.toBeInTheDocument();
     held.release(json(movieDetail()));
-    expect(await screen.findByLabelText('Title')).toHaveValue('Existing movie');
+    expect(await screen.findByLabelText(strings.catalog.title)).toHaveValue('Existing movie');
   });
 
   it('keeps an unsaved edit draft through a failed background refresh and a successful Retry', async () => {
@@ -316,21 +320,21 @@ describe('AdminMovieFormPage through the data router', () => {
     serve((url, init) => url.pathname === `/api/v1/admin/titles/${movieId}` && !init?.method && failRefresh
       ? apiError(500, 'INTERNAL_ERROR') : undefined);
     const { queryClient } = renderForm({ path: `/admin/titles/${movieId}/edit` });
-    await screen.findByLabelText('Title');
-    change('Title', 'An unsaved title');
-    change('Description', 'An unsaved description.');
+    await screen.findByLabelText(strings.catalog.title);
+    change(strings.catalog.title, 'An unsaved title');
+    change(strings.catalog.description, 'An unsaved description.');
     failRefresh = true;
     await act(async () => {
       await queryClient.refetchQueries({ queryKey: movieKeys.adminDetail(movieId), exact: true });
     });
-    expect(await screen.findByRole('heading', { name: 'Movie could not be refreshed; your changes are kept' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Title')).toHaveValue('An unsaved title');
-    expect(screen.getByLabelText('Description')).toHaveValue('An unsaved description.');
+    expect(await screen.findByRole('heading', { name: strings.catalog.titleRefreshFailed })).toBeInTheDocument();
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('An unsaved title');
+    expect(screen.getByLabelText(strings.catalog.description)).toHaveValue('An unsaved description.');
     failRefresh = false;
-    fireEvent.click(screen.getByText('Retry', { selector: 'button' }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Movie could not be refreshed; your changes are kept' })).not.toBeInTheDocument());
-    expect(screen.getByLabelText('Title')).toHaveValue('An unsaved title');
-    expect(screen.getByLabelText('Description')).toHaveValue('An unsaved description.');
+    fireEvent.click(screen.getByText(strings.common.retry, { selector: 'button' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: strings.catalog.titleRefreshFailed })).not.toBeInTheDocument());
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('An unsaved title');
+    expect(screen.getByLabelText(strings.catalog.description)).toHaveValue('An unsaved description.');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
@@ -352,16 +356,16 @@ describe('AdminMovieFormPage through the data router', () => {
     const { queryClient } = renderForm({ path: `/titles/${movieId}` });
     await screen.findByRole('heading', { level: 1, name: 'Existing movie' });
     queryClient.setQueryDefaults(movieKeys.detail(movieId), { staleTime: Infinity });
-    fireEvent.click(screen.getByText('Edit movie', { selector: 'a' }));
+    fireEvent.click(screen.getByText(strings.catalog.editTitle, { selector: 'a' }));
     await waitFor(() => expect(detailReads).toBe(1));
-    expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
-    expect(screen.getByText('Loading movie…')).toBeInTheDocument();
+    expect(screen.queryByLabelText(strings.catalog.title)).not.toBeInTheDocument();
+    expect(screen.getByText(strings.catalog.loadingTitle)).toBeInTheDocument();
     freshResponse.release(json(freshMovie));
-    expect(await screen.findByLabelText('Description')).toHaveValue(freshMovie.description);
-    expect(screen.getByLabelText('Remove genre Comedy')).toBeInTheDocument();
-    change('Title', 'Retitled after a fresh GET');
-    fireEvent.click(screen.getByText('Save changes', { selector: 'button' }));
-    expect(await screen.findByText('Changes saved')).toBeInTheDocument();
+    expect(await screen.findByLabelText(strings.catalog.description)).toHaveValue(freshMovie.description);
+    expect(screen.getByLabelText(strings.catalog.removeGenre("Comedy"))).toBeInTheDocument();
+    change(strings.catalog.title, 'Retitled after a fresh GET');
+    fireEvent.click(screen.getByText(strings.common.saveChanges, { selector: 'button' }));
+    expect(await screen.findByText(strings.catalog.updated)).toBeInTheDocument();
     expect(JSON.parse(String(mutations()[0][1]?.body))).toMatchObject({ description: freshMovie.description, genres: ['Comedy'] });
   });
 
@@ -380,33 +384,33 @@ describe('AdminMovieFormPage through the data router', () => {
       return json(serverMovie);
     });
     renderForm({ path: `/admin/titles/${movieId}/edit` });
-    await screen.findByLabelText('Title');
-    fireEvent.click(screen.getByText('Cancel', { selector: 'a' }));
-    fireEvent.click(await screen.findByLabelText('Archive Existing movie'));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive' }));
+    await screen.findByLabelText(strings.catalog.title);
+    fireEvent.click(screen.getByText(strings.common.cancel, { selector: 'a' }));
+    fireEvent.click(await screen.findByLabelText(strings.catalog.archiveAction("Existing movie")));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: strings.catalog.archive }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    fireEvent.click(await screen.findByLabelText('Edit Existing movie'));
-    expect(await screen.findByLabelText('Status')).toHaveValue('ARCHIVED');
-    expect(screen.getByText('This movie is archived. Choose Draft or Published to restore it.')).toBeInTheDocument();
-    change('Description', 'Metadata update while the movie stays archived.');
-    fireEvent.click(screen.getByText('Save changes', { selector: 'button' }));
-    expect(await screen.findByText('Changes saved')).toBeInTheDocument();
+    fireEvent.click(await screen.findByLabelText(strings.catalog.editAction("Existing movie")));
+    expect(await screen.findByLabelText(strings.catalog.status)).toHaveValue('ARCHIVED');
+    expect(screen.getByText(strings.catalog.archivedHelp)).toBeInTheDocument();
+    change(strings.catalog.description, 'Metadata update while the movie stays archived.');
+    fireEvent.click(screen.getByText(strings.common.saveChanges, { selector: 'button' }));
+    expect(await screen.findByText(strings.catalog.updated)).toBeInTheDocument();
     expect(JSON.parse(String(mutations()[0][1]?.body)).status).toBe('ARCHIVED');
     expect(serverMovie.status).toBe('ARCHIVED');
   });
 
   it('keeps a published film published when its type is changed and changed back', async () => {
     renderForm({ path: `/admin/titles/${movieId}/edit` });
-    expect(await screen.findByLabelText('Status')).toHaveValue('PUBLISHED');
+    expect(await screen.findByLabelText(strings.catalog.status)).toHaveValue('PUBLISHED');
     change('Loại nội dung', 'TV_SEASON');
-    expect(screen.getByLabelText('Status')).toHaveValue('PUBLISHED');
-    fireEvent.click(screen.getByText('Save changes', { selector: 'button' }));
+    expect(screen.getByLabelText(strings.catalog.status)).toHaveValue('PUBLISHED');
+    fireEvent.click(screen.getByText(strings.common.saveChanges, { selector: 'button' }));
     await waitFor(() => expect(errorSummary()).toHaveFocus());
-    expect(screen.getByLabelText('Status')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(strings.catalog.status)).toHaveAttribute('aria-invalid', 'true');
     expect(mutations()).toHaveLength(0);
 
     change('Loại nội dung', 'MOVIE');
-    fireEvent.click(screen.getByText('Save changes', { selector: 'button' }));
+    fireEvent.click(screen.getByText(strings.common.saveChanges, { selector: 'button' }));
     await waitFor(() => expect(mutations()).toHaveLength(1));
     expect(JSON.parse(String(mutations()[0][1]?.body)).status).toBe('PUBLISHED');
   });
@@ -431,17 +435,17 @@ describe('AdminMovieFormPage through the data router', () => {
       return json(serverMovie);
     });
     const { queryClient } = renderForm({ path: `/admin/titles/${movieId}/edit` });
-    await screen.findByLabelText('Title');
-    change('Title', 'The saved title');
-    fireEvent.click(screen.getByText('Save changes', { selector: 'button' }));
-    expect(await screen.findByText('Changes saved')).toBeInTheDocument();
+    await screen.findByLabelText(strings.catalog.title);
+    change(strings.catalog.title, 'The saved title');
+    fireEvent.click(screen.getByText(strings.common.saveChanges, { selector: 'button' }));
+    expect(await screen.findByText(strings.catalog.updated)).toBeInTheDocument();
     expect(queryClient.getQueryData<MovieDetail>(movieKeys.adminDetail(movieId))?.title).toBe('The saved title');
     const previousReads = delayedReads.length;
-    fireEvent.click(await screen.findByLabelText('Edit The saved title'));
+    fireEvent.click(await screen.findByLabelText(strings.catalog.editAction("The saved title")));
     await waitFor(() => expect(delayedReads.length).toBeGreaterThan(previousReads));
-    expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(strings.catalog.title)).not.toBeInTheDocument();
     for (const response of delayedReads) response.release(json(serverMovie));
-    expect(await screen.findByLabelText('Title')).toHaveValue('The saved title');
+    expect(await screen.findByLabelText(strings.catalog.title)).toHaveValue('The saved title');
     expect(queryClient.getQueryData<MovieDetail>(movieKeys.adminDetail(movieId))?.title).toBe('The saved title');
   });
 
@@ -450,27 +454,27 @@ describe('AdminMovieFormPage through the data router', () => {
     serve((url, init) => url.pathname === `/api/v1/admin/titles/${movieId}` && !init?.method
       ? json(movieDetail({ status: currentStatus })) : undefined);
     const { queryClient } = renderForm({ path: `/admin/titles/${movieId}/edit` });
-    await screen.findByLabelText('Title');
-    change('Title', 'Unsaved archived title');
+    await screen.findByLabelText(strings.catalog.title);
+    change(strings.catalog.title, 'Unsaved archived title');
     currentStatus = 'PUBLISHED';
     await act(async () => {
       await queryClient.refetchQueries({ queryKey: movieKeys.adminDetail(movieId), exact: true });
     });
     await waitFor(() => expect(queryClient.getQueryData<MovieDetail>(movieKeys.adminDetail(movieId))?.status).toBe('PUBLISHED'));
-    expect(screen.getByLabelText('Title')).toHaveValue('Unsaved archived title');
-    const status = screen.getByLabelText('Status');
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('Unsaved archived title');
+    const status = screen.getByLabelText(strings.catalog.status);
     expect(status).toHaveValue('ARCHIVED');
-    expect(within(status).getByRole('option', { name: 'Archived (current)' })).toBeInTheDocument();
-    expect(screen.getByText('This movie is archived. Choose Draft or Published to restore it.')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Save changes', { selector: 'button' }));
-    expect(await screen.findByText('Changes saved')).toBeInTheDocument();
+    expect(within(status).getByRole('option', { name: strings.catalog.archivedCurrent })).toBeInTheDocument();
+    expect(screen.getByText(strings.catalog.archivedHelp)).toBeInTheDocument();
+    fireEvent.click(screen.getByText(strings.common.saveChanges, { selector: 'button' }));
+    expect(await screen.findByText(strings.catalog.updated)).toBeInTheDocument();
     expect(JSON.parse(String(mutations()[0][1]?.body))).toMatchObject({ title: 'Unsaved archived title', status: 'ARCHIVED' });
   });
 
   it('rejects an invalid edit UUID without calling any API', async () => {
     renderForm({ path: '/admin/titles/not-a-uuid/edit' });
-    expect(await screen.findByRole('heading', { name: 'Movie not found' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to movies' })).toHaveAttribute('href', '/admin/titles');
+    expect(await screen.findByRole('heading', { name: strings.catalog.titleMissing })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: strings.catalog.backToTitles })).toHaveAttribute('href', '/admin/titles');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -479,74 +483,74 @@ describe('AdminMovieFormPage through the data router', () => {
       ? apiError(status, 'TITLE_NOT_FOUND')
       : undefined);
     renderForm({ path: `/admin/titles/${movieId}/edit` });
-    expect(await screen.findByRole('heading', { name: 'Movie not found' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: strings.catalog.titleMissing })).toBeInTheDocument();
+    expect(screen.queryByLabelText(strings.catalog.title)).not.toBeInTheDocument();
   });
 
   it('shows Forbidden when detail access is denied by the server', async () => {
     serve((url) => url.pathname === `/api/v1/admin/titles/${movieId}` ? apiError(403, 'FORBIDDEN') : undefined);
     renderForm({ path: `/admin/titles/${movieId}/edit` });
-    expect(await screen.findByRole('heading', { name: 'Access forbidden' })).toBeInTheDocument();
-    expect(screen.queryByText('Save changes', { selector: 'button' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: strings.layout.accessForbidden })).toBeInTheDocument();
+    expect(screen.queryByText(strings.common.saveChanges, { selector: 'button' })).not.toBeInTheDocument();
   });
 
   it('shows Forbidden when saving is denied, without an unsaved changes prompt', async () => {
     serve((_url, init) => init?.method === 'POST' ? apiError(403, 'FORBIDDEN') : undefined);
     renderForm();
     await fillCreate();
-    fireEvent.click(screen.getByText('Create movie', { selector: 'button' }));
-    expect(await screen.findByRole('heading', { name: 'Access forbidden' })).toBeInTheDocument();
+    fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
+    expect(await screen.findByRole('heading', { name: strings.layout.accessForbidden })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('shows Movie not found when the edit PUT reports that the movie disappeared', async () => {
     serve((_url, init) => init?.method === 'PUT' ? apiError(404, 'MOVIE_NOT_FOUND') : undefined);
     renderForm({ path: `/admin/titles/${movieId}/edit` });
-    fireEvent.click(await screen.findByText('Save changes', { selector: 'button' }));
-    expect(await screen.findByRole('heading', { name: 'Movie not found' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'The movie could not be saved' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByText(strings.common.saveChanges, { selector: 'button' }));
+    expect(await screen.findByRole('heading', { name: strings.catalog.titleMissing })).toBeInTheDocument();
+    expect(screen.queryByLabelText(strings.catalog.title)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: strings.catalog.titleSaveFailed })).not.toBeInTheDocument();
   });
 
   it('shows Forbidden when explicit person creation is denied by the server', async () => {
     serve((url, init) => url.pathname === '/api/v1/admin/people' && init?.method === 'POST'
       ? apiError(403, 'FORBIDDEN') : undefined);
     renderForm();
-    fireEvent.click(await screen.findByText('Add credit', { selector: 'button' }));
-    change('Person 1', 'Someone');
-    fireEvent.click(screen.getByText("Create new person 'Someone'", { selector: 'button' }));
-    expect(await screen.findByRole('heading', { name: 'Access forbidden' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByText(strings.credits.add, { selector: 'button' }));
+    change(strings.credits.personAt(1), 'Someone');
+    fireEvent.click(screen.getByText(strings.credits.create("Someone"), { selector: 'button' }));
+    expect(await screen.findByRole('heading', { name: strings.layout.accessForbidden })).toBeInTheDocument();
+    expect(screen.queryByLabelText(strings.catalog.title)).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('surfaces a forbidden genre editor request as Forbidden for the whole page', async () => {
     serve((url) => url.pathname === '/api/v1/admin/genres' ? apiError(403, 'FORBIDDEN') : undefined);
     renderForm();
-    expect(await screen.findByRole('heading', { name: 'Access forbidden' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: strings.layout.accessForbidden })).toBeInTheDocument();
+    expect(screen.queryByLabelText(strings.catalog.title)).not.toBeInTheDocument();
   });
 
   it('surfaces a forbidden people search as Forbidden for the whole page', async () => {
     serve((url) => url.pathname === '/api/v1/admin/people' ? apiError(403, 'FORBIDDEN') : undefined);
     renderForm();
-    fireEvent.click(await screen.findByText('Add credit', { selector: 'button' }));
-    await searchPerson('Person 1', 'Someone');
-    expect(await screen.findByRole('heading', { name: 'Access forbidden' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByText(strings.credits.add, { selector: 'button' }));
+    await searchPerson(strings.credits.personAt(1), 'Someone');
+    expect(await screen.findByRole('heading', { name: strings.layout.accessForbidden })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('registers beforeunload only while there are unsaved changes', async () => {
     renderForm();
-    await screen.findByLabelText('Title');
+    await screen.findByLabelText(strings.catalog.title);
     const clean = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(clean);
     expect(clean.defaultPrevented).toBe(false);
-    change('Title', 'Unsaved movie');
+    change(strings.catalog.title, 'Unsaved movie');
     const dirty = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(dirty);
     expect(dirty.defaultPrevented).toBe(true);
-    change('Title', '');
+    change(strings.catalog.title, '');
     const reverted = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(reverted);
     expect(reverted.defaultPrevented).toBe(false);
@@ -554,81 +558,81 @@ describe('AdminMovieFormPage through the data router', () => {
 
   it('warns on Cancel, traps focus, keeps edits on Escape and discards only after confirmation', async () => {
     const { router } = renderForm();
-    await screen.findByLabelText('Title');
-    change('Title', 'Keep this draft');
-    const cancel = screen.getByText('Cancel', { selector: 'a' });
+    await screen.findByLabelText(strings.catalog.title);
+    change(strings.catalog.title, 'Keep this draft');
+    const cancel = screen.getByText(strings.common.cancel, { selector: 'a' });
     cancel.focus();
     fireEvent.click(cancel);
-    const dialog = await screen.findByRole('dialog', { name: 'Discard changes?' });
+    const dialog = await screen.findByRole('dialog', { name: strings.catalog.discardPrompt });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
-    const keep = within(dialog).getByRole('button', { name: 'Keep editing' });
-    const discard = within(dialog).getByRole('button', { name: 'Discard changes' });
+    const keep = within(dialog).getByRole('button', { name: strings.catalog.keepEditing });
+    const discard = within(dialog).getByRole('button', { name: strings.catalog.discard });
     expect(keep).toHaveFocus();
     fireEvent.keyDown(keep, { key: 'Tab', shiftKey: true });
     expect(discard).toHaveFocus();
     fireEvent.keyDown(discard, { key: 'Tab' });
     expect(keep).toHaveFocus();
-    act(() => screen.getByLabelText('Title').focus());
+    act(() => screen.getByLabelText(strings.catalog.title).focus());
     expect(keep).toHaveFocus();
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Title')).toHaveValue('Keep this draft');
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('Keep this draft');
     expect(cancel).toHaveFocus();
     fireEvent.click(cancel);
-    fireEvent.click(await screen.findByText('Discard changes', { selector: 'button' }));
+    fireEvent.click(await screen.findByText(strings.catalog.discard, { selector: 'button' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/admin/titles'));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Movies' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titles })).toBeInTheDocument();
   });
 
   it('warns for header navigation and allows the confirmed destination', async () => {
     const { router } = renderForm();
-    await screen.findByLabelText('Title');
-    change('Title', 'Unsaved movie');
-    const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
-    fireEvent.click(within(nav).getByRole('link', { name: 'Movies' }));
-    expect(await screen.findByRole('dialog', { name: 'Discard changes?' })).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Discard changes', { selector: 'button' }));
+    await screen.findByLabelText(strings.catalog.title);
+    change(strings.catalog.title, 'Unsaved movie');
+    const nav = screen.getByRole('navigation', { name: strings.layout.mainNav });
+    fireEvent.click(within(nav).getByRole('link', { name: strings.catalog.titles }));
+    expect(await screen.findByRole('dialog', { name: strings.catalog.discardPrompt })).toBeInTheDocument();
+    fireEvent.click(screen.getByText(strings.catalog.discard, { selector: 'button' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/titles'));
-    expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(strings.catalog.title)).not.toBeInTheDocument();
   });
 
   it('asks before a deliberate sign-out discards a draft and does not log out when editing continues', async () => {
     serve((url) => url.pathname === '/api/v1/auth/logout' ? new Response(null, { status: 204 }) : undefined);
     renderForm();
-    await screen.findByLabelText('Title');
-    change('Title', 'Keep this draft until sign-out is confirmed');
-    chooseAccountAction('Sign out');
-    const dialog = await screen.findByRole('dialog', { name: 'Discard changes?' });
+    await screen.findByLabelText(strings.catalog.title);
+    change(strings.catalog.title, 'Keep this draft until sign-out is confirmed');
+    chooseAccountAction(strings.auth.signOut);
+    const dialog = await screen.findByRole('dialog', { name: strings.catalog.discardPrompt });
     const logoutRequests = () => fetchMock.mock.calls.filter(([input]) => new URL(String(input), 'http://localhost').pathname === '/api/v1/auth/logout');
     expect(logoutRequests()).toHaveLength(0);
-    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' })); });
-    expect(screen.getByLabelText('Title')).toHaveValue('Keep this draft until sign-out is confirmed');
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: strings.catalog.keepEditing })); });
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('Keep this draft until sign-out is confirmed');
     expect(logoutRequests()).toHaveLength(0);
-    chooseAccountAction('Sign out');
-    fireEvent.click(await screen.findByText('Discard changes', { selector: 'button' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    chooseAccountAction(strings.auth.signOut);
+    fireEvent.click(await screen.findByText(strings.catalog.discard, { selector: 'button' }));
+    expect(await screen.findByRole('heading', { level: 1, name: strings.auth.signIn })).toBeInTheDocument();
     expect(logoutRequests()).toHaveLength(1);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('blocks browser Back while dirty and proceeds after the admin confirms', async () => {
     const { router } = renderForm({ entries: ['/account', '/admin/titles/new'] });
-    await screen.findByLabelText('Title');
-    change('Title', 'Unsaved movie');
+    await screen.findByLabelText(strings.catalog.title);
+    change(strings.catalog.title, 'Unsaved movie');
     await act(async () => { await router.navigate(-1); });
-    expect(await screen.findByRole('dialog', { name: 'Discard changes?' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(await screen.findByRole('dialog', { name: strings.catalog.discardPrompt })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: strings.catalog.keepEditing }));
     expect(router.state.location.pathname).toBe('/admin/titles/new');
-    expect(screen.getByLabelText('Title')).toHaveValue('Unsaved movie');
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('Unsaved movie');
     await act(async () => { await router.navigate(-1); });
-    fireEvent.click(await screen.findByText('Discard changes', { selector: 'button' }));
-    expect(await screen.findByRole('heading', { name: 'Account' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByText(strings.catalog.discard, { selector: 'button' }));
+    expect(await screen.findByRole('heading', { name: strings.common.account })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/account');
   });
 
   it('leaves a clean form without a discard prompt', async () => {
     const { router } = renderForm();
-    fireEvent.click(await screen.findByText('Cancel', { selector: 'a' }));
+    fireEvent.click(await screen.findByText(strings.common.cancel, { selector: 'a' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/admin/titles'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -640,39 +644,39 @@ describe('AdminMovieFormPage through the data router', () => {
       : init?.method === 'PUT' ? json(movieDetail({ title: 'Saved from filtered list' })) : undefined);
     const { router } = renderForm({ entries: ['/account', listPath] });
     fireEvent.click(mode === 'new'
-      ? await screen.findByText('New movie', { selector: 'a' })
-      : await screen.findByLabelText('Edit Existing movie'));
-    expect(await screen.findByText('Cancel', { selector: 'a' })).toHaveAttribute('href', listPath);
+      ? await screen.findByText(strings.catalog.newTitle, { selector: 'a' })
+      : await screen.findByLabelText(strings.catalog.editAction("Existing movie")));
+    expect(await screen.findByText(strings.common.cancel, { selector: 'a' })).toHaveAttribute('href', listPath);
     if (mode === 'new') await fillCreate();
-    else change('Title', 'Saved from filtered list');
-    fireEvent.click(screen.getByText(mode === 'new' ? 'Create movie' : 'Save changes', { selector: 'button' }));
-    expect(await screen.findByText(mode === 'new' ? 'Movie created' : 'Changes saved')).toBeInTheDocument();
+    else change(strings.catalog.title, 'Saved from filtered list');
+    fireEvent.click(screen.getByText(mode === 'new' ? strings.catalog.createTitle : strings.common.saveChanges, { selector: 'button' }));
+    expect(await screen.findByText(mode === 'new' ? strings.catalog.created : strings.catalog.updated)).toBeInTheDocument();
     expect(`${router.state.location.pathname}${router.state.location.search}`).toBe(listPath);
-    expect(screen.getByRole('heading', { level: 1, name: 'Movies' })).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: strings.catalog.titles })).toHaveFocus();
     await act(async () => { await router.navigate(-1); });
     expect(`${router.state.location.pathname}${router.state.location.search}`).toBe(listPath);
-    expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(strings.catalog.title)).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('does not silently drop a typed genre that has not been added before saving', async () => {
     renderForm();
     await fillCreate();
-    change('Add genre', 'Uncommitted genre');
-    fireEvent.click(screen.getByText('Create movie', { selector: 'button' }));
-    expect(errorSummary()).toHaveTextContent('Add or clear the genre you typed before saving.');
+    change(strings.catalog.addGenre, 'Uncommitted genre');
+    fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
+    expect(errorSummary()).toHaveTextContent(strings.catalog.unresolvedGenre);
     expect(mutations()).toHaveLength(0);
   });
 
   it('drops the previous admin draft when another admin signs in', async () => {
     renderForm();
-    await screen.findByLabelText('Title');
-    change('Title', 'First admin private draft');
+    await screen.findByLabelText(strings.catalog.title);
+    change(strings.catalog.title, 'First admin private draft');
     const otherAdmin = { ...admin, id: 'b5f7c0f4-1d2e-4c3b-9a8f-7e6d5c4b3a21', displayName: 'Another admin' };
     persist(otherAdmin, 'other');
     act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'vod.auth.marker.v2' })));
-    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue(''));
-    expect(screen.getByLabelText('Slug')).toHaveValue('');
+    await waitFor(() => expect(screen.getByLabelText(strings.catalog.title)).toHaveValue(''));
+    expect(screen.getByLabelText(strings.admin.slug)).toHaveValue('');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
@@ -689,11 +693,11 @@ function renderForm({ path = '/admin/titles/new', entries, user = admin }: { pat
 }
 
 async function fillCreate({ title = 'New movie title', description = 'A description.' }: { title?: string; description?: string } = {}) {
-  await screen.findByLabelText('Title');
-  change('Title', title);
-  change('Description', description);
-  change('Add genre', 'Drama');
-  fireEvent.click(screen.getByText('Add genre', { selector: 'button' }));
+  await screen.findByLabelText(strings.catalog.title);
+  change(strings.catalog.title, title);
+  change(strings.catalog.description, description);
+  change(strings.catalog.addGenre, 'Drama');
+  fireEvent.click(screen.getByText(strings.catalog.addGenre, { selector: 'button' }));
 }
 
 // Keep real timers for router/Query waits. Fake only this interaction so the 250ms
@@ -711,7 +715,7 @@ async function searchPerson(label: string, value: string) {
 
 function change(label: string, value: string) { fireEvent.change(screen.getByLabelText(label), { target: { value } }); }
 function errorSummary(): HTMLElement {
-  const summary = screen.getByText('The movie could not be saved', { selector: 'h2' }).closest<HTMLElement>('[role="alert"]');
+  const summary = screen.getByText(strings.catalog.titleSaveFailed, { selector: 'h2' }).closest<HTMLElement>('[role="alert"]');
   if (!summary) throw new Error('Error summary is missing');
   return summary;
 }
@@ -721,7 +725,7 @@ function persist(user: UserProfile, prefix = '') {
   writeAuthSession(createAuthSession(response), window.localStorage);
 }
 function chooseAccountAction(name: string) {
-  fireEvent.click(screen.getByRole('button', { name: 'Account menu' }));
+  fireEvent.click(screen.getByRole('button', { name: strings.layout.accountMenu }));
   fireEvent.click(screen.getByRole('menuitem', { name }));
 }
 

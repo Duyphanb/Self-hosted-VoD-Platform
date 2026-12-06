@@ -1,7 +1,9 @@
-import { catalogAdminCopy } from '../features/movies/catalogAdminCopy';
+import { vi } from '../strings/vi';
 import { useEffect, useRef, type PropsWithChildren, type RefObject } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { AccountMenu } from './AccountMenu';
+
+const catalogAdminCopy = vi.admin;
 
 export function ShellHeader({ initializing, authenticated, isAdmin, pending, signOut }: {
   initializing: boolean;
@@ -39,16 +41,16 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sig
         >
           Yuumé
         </Link>
-        <nav aria-busy={initializing} aria-label="Primary navigation" className="flex flex-wrap gap-1 text-metadata">
+        <nav aria-busy={initializing} aria-label={vi.layout.mainNav} className="flex flex-wrap gap-1 text-metadata">
           {!initializing && (authenticated ? (
             <>
-              <NavLink className={link} end to="/titles">Movies</NavLink>
-              <NavLink className={link} to="/continue-watching">Continue watching</NavLink>
+              <NavLink className={link} end to="/titles">{vi.catalog.titles}</NavLink>
+              <NavLink className={link} to="/continue-watching">{vi.progress.continueWatching}</NavLink>
             </>
           ) : !pending && (
             <>
-              <NavLink className={link} to="/login">Sign in</NavLink>
-              <NavLink className={link} to="/register">Register</NavLink>
+              <NavLink className={link} to="/login">{vi.auth.signIn}</NavLink>
+              <NavLink className={link} to="/register">{vi.auth.register}</NavLink>
             </>
           ))}
         </nav>
@@ -87,14 +89,14 @@ export function AdminShell({ mainRef, children }: ShellProps) {
   return (
     <div className="shell-frame grid min-w-0 gap-6 py-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-0">
       <nav
-        aria-label="Administration"
+        aria-label={vi.layout.administration}
         className="flex flex-wrap self-start border-b border-line pb-3 lg:border-b-0 lg:pr-6"
       >
         <NavLink
           className="yuume-nav-link min-h-9 rounded-control px-3 py-2 text-metadata aria-[current=page]:bg-selected-bg"
           to="/admin/titles"
         >
-          Content
+          {vi.layout.content}
         </NavLink>
         <NavLink
           className="yuume-nav-link min-h-9 rounded-control px-3 py-2 text-metadata aria-[current=page]:bg-selected-bg"

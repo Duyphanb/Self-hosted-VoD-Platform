@@ -1,3 +1,4 @@
+import { vi as strings } from '../src/strings/vi';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
@@ -75,7 +76,7 @@ async function openPlayerAndWaitForSegment(page: Page, request: APIRequestContex
 }
 
 function playerAlert(page: Page) {
-  return page.getByRole('alert').filter({ hasNotText: 'Sign-in could not be restored' });
+  return page.getByRole('alert').filter({ hasNotText: strings.auth.restoreFailed });
 }
 
 test.beforeEach(async ({ request }) => {
@@ -100,7 +101,7 @@ test('every HLS request carries the bearer token, with no cookie and no token in
   const video = page.getByLabel('Fixture movie');
   expect(await video.evaluate((element: HTMLVideoElement) => element.paused)).toBe(true);
   expect(await video.evaluate((element: HTMLVideoElement) => element.src.startsWith('blob:'))).toBe(true);
-  await expect(page.getByRole('status')).toHaveText('Loading video…');
+  await expect(page.getByRole('status')).toHaveText(strings.player.loadingVideo);
 });
 
 test('a manifest 401 refreshes once and retries with the new token', async ({ page, request }) => {
@@ -133,7 +134,7 @@ test('a manifest 401 on the retry ends the session', async ({ page, request }) =
 
   await openPlayer(page);
 
-  await expect(playerAlert(page)).toContainText('Your session has ended.');
+  await expect(playerAlert(page)).toContainText(strings.player.signInAgain);
   await expect(page.getByTestId('identity')).toHaveText('signed-out');
   expect(await attempts(request, MANIFEST_A)).toEqual(['alice-1 -> 401', 'alice-2 -> 401']);
 });
@@ -144,7 +145,7 @@ test('a segment 401 on the retry ends the session after exactly two sends', asyn
 
   await control(request, { segmentsUnauthorized: true, releaseSegments: true });
 
-  await expect(playerAlert(page)).toContainText('Your session has ended.');
+  await expect(playerAlert(page)).toContainText(strings.player.signInAgain);
   await expect(page.getByTestId('identity')).toHaveText('signed-out');
   await page.waitForTimeout(PAST_NEXT_RETRY_MS);
   expect(await allAttempts(request, SEGMENT_A)).toEqual(['alice-1 -> 401', 'alice-2 -> 401']);
@@ -156,7 +157,7 @@ test('a refresh 503 after a segment 401 stops at once and keeps the session', as
 
   await openPlayer(page);
 
-  await expect(playerAlert(page)).toContainText('The video could not be loaded.');
+  await expect(playerAlert(page)).toContainText(strings.player.fetchError);
   await expect(page.getByTestId('identity')).toHaveText('alice');
   await page.waitForTimeout(PAST_NEXT_RETRY_MS);
   expect(await allAttempts(request, SEGMENT_A)).toEqual(['alice-1 -> 401']);
@@ -173,7 +174,7 @@ test('a segment 503 is retried with the hls.js backoff and does not stop the pla
 
   await expect.poll(() => allAttempts(request, SEGMENT_A)).toEqual(['alice-1 -> 503', 'alice-1 -> held']);
   await expect(playerAlert(page)).toHaveCount(0);
-  await expect(page.getByRole('status')).toHaveText('Loading video…');
+  await expect(page.getByRole('status')).toHaveText(strings.player.loadingVideo);
 });
 
 test('a refresh 503 keeps the session and Retry recovers', async ({ page, request }) => {
@@ -182,10 +183,10 @@ test('a refresh 503 keeps the session and Retry recovers', async ({ page, reques
 
   await openPlayer(page);
 
-  await expect(playerAlert(page)).toContainText('The video could not be loaded.');
+  await expect(playerAlert(page)).toContainText(strings.player.fetchError);
   await expect(page.getByTestId('identity')).toHaveText('alice');
   await control(request, { refreshStatus: null });
-  await playerAlert(page).getByRole('button', { name: 'Retry' }).click();
+  await playerAlert(page).getByRole('button', { name: strings.common.retry }).click();
 
   await expect.poll(() => attempts(request, MANIFEST_A)).toEqual([
     'alice-1 -> 401',
@@ -221,7 +222,7 @@ test('a 404 without a current asset shows that the video is no longer available'
 
   await control(request, { currentAsset: 'none', playbackStatus: 409, releaseSegments: true });
 
-  await expect(playerAlert(page)).toContainText('This video is no longer available.');
+  await expect(playerAlert(page)).toContainText(strings.player.unavailable);
   await page.waitForTimeout(PAST_NEXT_RETRY_MS);
   expect(await allAttempts(request, SEGMENT_A)).toEqual(['alice-1 -> 404']);
   expect(await serverCount(request, 'playback')).toBe(2);
@@ -237,7 +238,7 @@ test('another account signing in destroys the player and sends no request with i
   await page.getByRole('button', { name: 'Sign in Bob', exact: true }).click();
 
   await expect(page.getByTestId('identity')).toHaveText('bob');
-  await expect(playerAlert(page)).toContainText('a different account signed in');
+  await expect(playerAlert(page)).toContainText(strings.player.accountChanged);
   await control(request, { releaseSegments: true });
   const requests = await hlsRequests(request);
   expect(requests.some(entry => entry.label.startsWith('bob'))).toBe(false);

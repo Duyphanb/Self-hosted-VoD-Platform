@@ -1,3 +1,4 @@
+import { vi as strings } from '../src/strings/vi';
 import { expect, test, type Page } from '@playwright/test';
 import axe from 'axe-core';
 
@@ -67,14 +68,14 @@ async function fixtures(page: Page) {
 async function signIn(page: Page) {
   await fixtures(page);
   await page.goto('/login');
-  await page.getByLabel('Email').fill('admin@example.test');
-  await page.getByLabel('Password').fill('Fixture-password!');
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+  await page.getByLabel(strings.auth.email).fill('admin@example.test');
+  await page.getByLabel(strings.auth.password).fill('Fixture-password!');
+  await page.getByRole('button', { name: strings.auth.signIn, exact: true }).click();
+  await expect(page.getByRole('button', { name: strings.layout.accountMenu })).toBeVisible();
   // The fixtures' bootstrap refresh can sign in before the form is sent, so the menu may show while the login request
   // still runs. Its navigation then moves focus to the new page, so keyboard steps wait for that first.
   await expect(page).toHaveURL(/\/titles$/);
-  await expect(page.getByRole('heading', { name: 'Movies', level: 1 })).toBeFocused();
+  await expect(page.getByRole('heading', { name: strings.catalog.titles, level: 1 })).toBeFocused();
 }
 
 async function scan(page: Page) {
@@ -99,10 +100,10 @@ test('cold login redirect and the retry banner keep Skip to content first', asyn
     }));
   });
   await page.goto('/account');
-  await expect(page).toHaveTitle('Sign in · Yuumé');
-  await expect(page.getByRole('alert')).toContainText('Sign-out is not confirmed.');
+  await expect(page).toHaveTitle(strings.auth.signIn + ' · Yuumé');
+  await expect(page.getByRole('alert')).toContainText(strings.auth.signOutUnconfirmed);
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  await expect(page.getByRole('link', { name: strings.layout.skip })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('main')).toBeFocused();
   await scan(page);
@@ -119,23 +120,24 @@ test('a session restored under the open login form keeps the typed email and its
     await route.fallback();
   });
   await page.goto('/login');
-  const email = page.getByLabel('Email');
+  const email = page.getByLabel(strings.auth.email);
   await email.fill('admin@example.test');
   release();
-  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+  await expect(page.getByRole('button', { name: strings.layout.accountMenu })).toBeVisible();
   await expect(email).toHaveValue('admin@example.test');
   await expect(email).toBeFocused();
 });
 
 test('guest pages supply titles and clean accessibility scans', async ({ page }) => {
   for (const [path, title, heading] of [
-    ['/', 'Home', 'Your self-hosted video library'],
-    ['/login', 'Sign in', 'Sign in'],
-    ['/register', 'Register', 'Create account'],
-    ['/forbidden', 'Access forbidden', 'Access forbidden'],
-    ['/missing-fixture', 'Page not found', 'Page not found']
+    ['/', strings.layout.home, strings.layout.homeTitle],
+    ['/login', strings.auth.signIn, strings.auth.signIn],
+    ['/register', strings.auth.register, strings.auth.createAccount],
+    ['/forbidden', strings.layout.accessForbidden, strings.layout.accessForbidden],
+    ['/missing-fixture', strings.layout.notFound, strings.layout.notFound]
   ]) {
     await page.goto(path);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
     await expect(page).toHaveTitle(`${title} · Yuumé`);
     await expect(page.getByRole('link', { name: 'Yuumé', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
@@ -145,36 +147,36 @@ test('guest pages supply titles and clean accessibility scans', async ({ page })
 
 test('keyboard menu and dialogs preserve focus across viewer and admin shells', async ({ page }) => {
   await signIn(page);
-  const trigger = page.getByRole('button', { name: 'Account menu' });
-  await page.getByRole('link', { name: 'Movies', exact: true }).focus();
+  const trigger = page.getByRole('button', { name: strings.layout.accountMenu });
+  await page.getByRole('link', { name: strings.catalog.titles, exact: true }).focus();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Continue watching', exact: true })).toBeFocused();
+  await expect(page.getByRole('link', { name: strings.progress.continueWatching, exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(trigger).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('menuitem', { name: 'Account' })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: strings.common.account })).toBeFocused();
   // The open menu is scanned in its own test.
   await page.keyboard.press('End');
-  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: strings.auth.signOut })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
   await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('menuitem', { name: 'Admin' })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: strings.layout.admin })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveTitle('Manage movies · Yuumé');
-  await expect(page.getByRole('heading', { name: 'Movies', level: 1 })).toBeFocused();
+  await expect(page).toHaveTitle(strings.layout.adminTitles + ' · Yuumé');
+  await expect(page.getByRole('heading', { name: strings.catalog.titles, level: 1 })).toBeFocused();
   // A heading that takes focus after keyboard navigation shows the focus ring (no focus:outline-none).
-  await expect(page.getByRole('heading', { name: 'Movies', level: 1 })).not.toHaveCSS('outline-style', 'none');
-  await expect(page.getByRole('link', { name: 'Content', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { name: strings.catalog.titles, level: 1 })).not.toHaveCSS('outline-style', 'none');
+  await expect(page.getByRole('link', { name: strings.layout.content, exact: true })).toHaveAttribute('aria-current', 'page');
   await scan(page);
-  const archive = page.getByRole('button', { name: `Archive ${title.title}`, exact: true });
+  const archive = page.getByRole('button', { name: strings.catalog.archiveAction(title.title), exact: true });
   await archive.focus();
   await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog', { name: /Archive/ });
-  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  const dialog = page.getByRole('dialog', { name: strings.catalog.archiveTitle(title.title) });
+  await expect(dialog.getByRole('button', { name: strings.common.cancel })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
-  await expect(dialog.getByRole('button', { name: 'Archive' })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: strings.catalog.archive })).toBeFocused();
   await scan(page);
   await page.keyboard.press('Escape');
   await expect(archive).toBeFocused();
@@ -183,14 +185,14 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   page.on('request', request => {
     if (new URL(request.url()).pathname === '/api/v1/auth/logout') logoutRequests += 1;
   });
-  await page.getByRole('link', { name: `Edit ${title.title}`, exact: true }).click();
-  await page.getByLabel('Title', { exact: true }).fill('Edited fixture');
+  await page.getByRole('link', { name: strings.catalog.editAction(title.title), exact: true }).click();
+  await page.getByLabel(strings.catalog.title, { exact: true }).fill('Edited fixture');
   await trigger.focus();
   await page.keyboard.press('ArrowUp');
-  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: strings.auth.signOut })).toBeFocused();
   await page.keyboard.press('Enter');
-  const guard = page.getByRole('dialog', { name: 'Discard changes?' });
-  await expect(guard.getByRole('button', { name: 'Keep editing' })).toBeFocused();
+  const guard = page.getByRole('dialog', { name: strings.catalog.discardPrompt });
+  await expect(guard.getByRole('button', { name: strings.catalog.keepEditing })).toBeFocused();
   await scan(page);
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
@@ -199,9 +201,9 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
 
 test('the open account menu passes the accessibility scan', async ({ page }) => {
   await signIn(page);
-  await page.getByRole('button', { name: 'Account menu' }).focus();
+  await page.getByRole('button', { name: strings.layout.accountMenu }).focus();
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('menuitem', { name: 'Account' })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: strings.common.account })).toBeFocused();
   await scan(page);
 });
 
@@ -222,13 +224,13 @@ test('archive confirmation scans clean while pending and after a recoverable err
     } });
   });
   await page.goto('/admin/titles');
-  await page.getByRole('button', { name: `Archive ${title.title}`, exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: /Archive/ });
-  await dialog.getByRole('button', { name: 'Archive', exact: true }).click();
-  await expect(dialog.getByRole('button', { name: 'Archiving…' })).toBeVisible();
+  await page.getByRole('button', { name: strings.catalog.archiveAction(title.title), exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: strings.catalog.archiveTitle(title.title) });
+  await dialog.getByRole('button', { name: strings.catalog.archive, exact: true }).click();
+  await expect(dialog.getByRole('button', { name: strings.catalog.archivingShort })).toBeVisible();
   await scan(page);
   release();
-  await expect(dialog.getByText('Movie could not be archived')).toBeVisible();
+  await expect(dialog.getByText(strings.catalog.archiveFailed)).toBeVisible();
   await scan(page);
 });
 
@@ -242,9 +244,9 @@ test('the shell refocuses the page when the loading heading is replaced', async 
     await gate;
     await route.fulfill({ json: detail });
   });
-  await page.getByRole('link', { name: 'Movies', exact: true }).click();
+  await page.getByRole('link', { name: strings.catalog.titles, exact: true }).click();
   await page.getByRole('link', { name: title.title }).first().click();
-  await expect(page.getByRole('heading', { name: 'Movie details', level: 1 })).toBeFocused();
+  await expect(page.getByRole('heading', { name: strings.catalog.details, level: 1 })).toBeFocused();
   release();
   await expect(page.getByRole('heading', { name: title.title, level: 1 })).toBeFocused();
 });
@@ -264,9 +266,9 @@ test('a pending save keeps the movie form and its save button at full opacity', 
     await route.fulfill({ json: detail });
   });
   await page.goto(`/admin/titles/${titleId}/edit`);
-  await page.getByLabel('Title', { exact: true }).fill('Edited fixture');
-  await page.getByRole('button', { name: 'Save changes' }).click();
-  const saving = page.getByRole('button', { name: 'Saving…' });
+  await page.getByLabel(strings.catalog.title, { exact: true }).fill('Edited fixture');
+  await page.getByRole('button', { name: strings.common.saveChanges }).click();
+  const saving = page.getByRole('button', { name: strings.common.saving });
   await expect(saving).toBeDisabled();
   // UI-BRIEF section 4: disabled text uses the disabled-text token and is never dimmed with opacity.
   await expect(saving).toHaveCSS('opacity', '1');
@@ -280,13 +282,13 @@ test('a pending save keeps the movie form and its save button at full opacity', 
 test('the franchise and episode admin pages render through fixture APIs and scan clean', async ({ page }) => {
   await signIn(page);
   await page.goto('/admin/franchises');
-  await expect(page).toHaveTitle('Loạt phim · Yuumé');
-  await expect(page.getByRole('heading', { name: 'Loạt phim', level: 1 })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Loạt phim', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page).toHaveTitle(strings.admin.franchises + ' · Yuumé');
+  await expect(page.getByRole('heading', { name: strings.admin.franchises, level: 1 })).toBeVisible();
+  await expect(page.getByRole('link', { name: strings.admin.franchises, exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('link', { name: franchise.name })).toBeVisible();
   await scan(page);
-  await page.getByRole('button', { name: 'Thêm loạt phim' }).click();
-  await expect(page.getByRole('group', { name: 'Thêm loạt phim' })).toBeVisible();
+  await page.getByRole('button', { name: strings.admin.newFranchise }).click();
+  await expect(page.getByRole('group', { name: strings.admin.newFranchise })).toBeVisible();
   await scan(page);
 
   await page.goto(`/admin/franchises/${franchiseId}`);
@@ -295,8 +297,8 @@ test('the franchise and episode admin pages render through fixture APIs and scan
   await scan(page);
 
   await page.goto(`/admin/titles/${titleId}/episodes`);
-  await expect(page).toHaveTitle('Tập phim · Yuumé');
-  await expect(page.getByRole('heading', { name: 'Tập phim', level: 1 })).toBeVisible();
+  await expect(page).toHaveTitle(strings.admin.episodes + ' · Yuumé');
+  await expect(page.getByRole('heading', { name: strings.admin.episodes, level: 1 })).toBeVisible();
   await expect(page.getByText(adminEpisode.name)).toBeVisible();
   await scan(page);
 });
@@ -306,46 +308,46 @@ test('the admin rail stays outside the main region and hands focus to the destin
   await page.goto('/admin/titles/new');
   await expect(page.locator('main nav')).toHaveCount(0);
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  await expect(page.getByRole('link', { name: strings.layout.skip })).toBeFocused();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Content', exact: true })).not.toBeFocused();
-  await page.getByRole('link', { name: 'Content', exact: true }).focus();
+  await expect(page.getByRole('link', { name: strings.layout.content, exact: true })).not.toBeFocused();
+  await page.getByRole('link', { name: strings.layout.content, exact: true }).focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveTitle('Manage movies · Yuumé');
-  await expect(page.getByRole('heading', { name: 'Movies', level: 1 })).toBeFocused();
+  await expect(page).toHaveTitle(strings.layout.adminTitles + ' · Yuumé');
+  await expect(page.getByRole('heading', { name: strings.catalog.titles, level: 1 })).toBeFocused();
 });
 
 test('the account menu leaves focus on its trigger or on the page when the menu goes away', async ({ page }) => {
   await signIn(page);
   await page.route('**/api/v1/auth/logout', route => route.fulfill({ status: 204 }));
-  const trigger = page.getByRole('button', { name: 'Account menu' });
+  const trigger = page.getByRole('button', { name: strings.layout.accountMenu });
   await page.goto('/account');
   await trigger.focus();
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('menuitem', { name: 'Account' })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: strings.common.account })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(trigger).toBeFocused();
   await page.goto('/no-such-page');
   await trigger.focus();
   await page.keyboard.press('ArrowUp');
-  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: strings.auth.signOut })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: strings.auth.signIn, exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
 });
 
 test('viewer routes and admin form and upload shells render through fixture APIs', async ({ page }) => {
   await signIn(page);
   for (const [path, documentTitle, heading] of [
-    ['/titles', 'Movies', 'Movies'],
-    [`/titles/${titleId}`, 'Movie details', title.title],
-    [`/watch/${episodeId}`, 'Watch', title.title],
-    ['/continue-watching', 'Continue watching', 'Continue watching'],
-    ['/account', 'Account', 'Account'],
-    ['/admin/titles/new', 'New movie', 'New movie'],
-    [`/admin/titles/${titleId}/edit`, 'Edit movie', 'Edit movie'],
-    [`/admin/titles/${titleId}/video`, 'Upload video', 'Upload video']
+    ['/titles', strings.catalog.titles, strings.catalog.titles],
+    [`/titles/${titleId}`, strings.catalog.details, title.title],
+    [`/watch/${episodeId}`, strings.layout.watch, title.title],
+    ['/continue-watching', strings.progress.continueWatching, strings.progress.continueWatching],
+    ['/account', strings.common.account, strings.common.account],
+    ['/admin/titles/new', strings.catalog.newTitle, strings.catalog.newTitle],
+    [`/admin/titles/${titleId}/edit`, strings.catalog.editTitle, strings.catalog.editTitle],
+    [`/admin/titles/${titleId}/video`, strings.upload.heading, strings.upload.heading]
   ]) {
     await page.goto(path);
     await expect(page).toHaveTitle(`${documentTitle} · Yuumé`);
@@ -366,7 +368,7 @@ test('shell reflows, keeps focus and selected indicators, and captures desktop f
   }
   await page.setViewportSize({ width: 320, height: 840 });
   await assertReflow(page);
-  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+  await expect(page.getByRole('button', { name: strings.layout.accountMenu })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 800 });
   const resizeStyle = await page.addStyleTag({ content: 'html { font-size: 200%; }' });
   await assertReflow(page);
@@ -379,11 +381,11 @@ test('shell reflows, keeps focus and selected indicators, and captures desktop f
     content: '* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; }'
   });
   await assertReflow(page);
-  const selected = page.getByRole('link', { name: 'Content', exact: true });
+  const selected = page.getByRole('link', { name: strings.layout.content, exact: true });
   // Owner decision 2026-11-29: no underlines; the current link carries a 2 px accent ring instead.
   await expect(selected).toHaveCSS('text-decoration-line', 'none');
   await expect(selected).toHaveCSS('box-shadow', /0px 0px 0px 2px inset/);
-  await expect(page.getByRole('link', { name: 'Movies', exact: true })).toHaveCSS('box-shadow', 'none');
+  await expect(page.getByRole('link', { name: strings.catalog.titles, exact: true })).toHaveCSS('box-shadow', 'none');
   await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' });
   await page.keyboard.press('Tab');
   await selected.focus();

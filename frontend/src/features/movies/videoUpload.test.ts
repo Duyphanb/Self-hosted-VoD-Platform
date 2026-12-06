@@ -1,9 +1,10 @@
+import { vi as strings } from '../../strings/vi';
 import { describe, expect, it } from 'vitest';
 import {
   ApiRequestError, AuthenticationSupersededError, UploadAuthenticationSupersededError,
   UploadTransportError
 } from '../../lib/api/client';
-import { MAX_UPLOAD_SIZE_BYTES } from './uploadLimits';
+import { MAX_UPLOAD_SIZE_MB, MAX_UPLOAD_SIZE_BYTES } from './uploadLimits';
 import { checkVideoFile, classifyUploadFailure, uploadPercent, VIDEO_FILE_ACCEPT, VIDEO_MIME_BY_EXTENSION } from './videoUpload';
 
 function file(name = 'movie.mp4', type = 'video/mp4', size = 8): File {
@@ -44,8 +45,8 @@ describe('upload file pre-checks', () => {
   });
 
   it('rejects empty and oversized files but permits the exact 2048 MiB boundary without allocating the body', () => {
-    expect(checkVideoFile(file('empty.mp4', 'video/mp4', 0))).toEqual({ valid: false, message: 'The selected file is empty.' });
-    expect(checkVideoFile(file('large.mp4', 'video/mp4', MAX_UPLOAD_SIZE_BYTES + 1))).toMatchObject({ valid: false, message: expect.stringContaining('2048 MiB') });
+    expect(checkVideoFile(file('empty.mp4', 'video/mp4', 0))).toEqual({ valid: false, message: strings.upload.emptyFile });
+    expect(checkVideoFile(file('large.mp4', 'video/mp4', MAX_UPLOAD_SIZE_BYTES + 1))).toMatchObject({ valid: false, message: strings.upload.fileTooLarge(MAX_UPLOAD_SIZE_MB) });
     expect(checkVideoFile(file('boundary.mp4', 'video/mp4', MAX_UPLOAD_SIZE_BYTES))).toEqual({ valid: true, declaredType: 'video/mp4' });
   });
 });
@@ -64,14 +65,15 @@ describe('upload failure classification', () => {
   it('allows manual retry after the upload was refused before multipart parsing', () => {
     expect(classifyUploadFailure(apiFailure(503, 'AUTH_STATE_UNAVAILABLE'))).toMatchObject({
       kind: 'notAccepted',
-      message: expect.stringContaining('Select Upload to retry manually'),
+      message: expect.stringContaining(strings.upload.retryManually),
       requestId: 'request-175'
     });
   });
 
   it.each([[503, 'UPLOAD_STORAGE_UNAVAILABLE'], [500, 'UPLOAD_DATABASE_ERROR']])('permits manual retry only for exact %s/%s', (status, code) => {
     expect(classifyUploadFailure(apiFailure(status as number, code as string))).toMatchObject({
-      kind: 'notAccepted', message: expect.stringContaining('not accepted (no committed asset/job pair)'), requestId: 'request-175', serverMessage: 'Safe server detail'
+      kind: 'notAccepted', message: code === 'UPLOAD_DATABASE_ERROR' ? strings.upload.databaseUnavailable : strings.upload.storageUnavailable,
+      requestId: 'request-175'
     });
   });
 
@@ -82,7 +84,7 @@ describe('upload failure classification', () => {
   ])('treats %s/%s as unknown irrespective of transfer phase', (status, code) => {
     expect(classifyUploadFailure(apiFailure(status as number, code as string))).toMatchObject({
       kind: 'unknown',
-      message: 'Upload result unknown'
+      message: strings.upload.unknownOutcome
     });
   });
 
@@ -94,25 +96,25 @@ describe('upload failure classification', () => {
   });
 
   it.each([
-    [400, 'UNSUPPORTED_VIDEO_TYPE', 'rejected', 'content does not match'],
-    [400, 'VALIDATION_ERROR', 'rejected', 'server rejected'],
-    [401, 'UNAUTHORIZED', 'sessionExpired', 'session expired'], [403, 'FORBIDDEN', 'forbidden', 'permission'],
-    [404, 'MOVIE_NOT_FOUND', 'notFound', 'Movie not found'],
-    [409, 'VIDEO_UPLOAD_IN_PROGRESS', 'inProgress', 'already in progress'],
-    [413, 'PAYLOAD_TOO_LARGE', 'tooLarge', '2048 MiB'], [422, 'OTHER', 'rejected', 'server rejected']
+    [400, 'UNSUPPORTED_VIDEO_TYPE', 'rejected', strings.upload.invalidVideo],
+    [400, 'VALIDATION_ERROR', 'rejected', strings.upload.rejected],
+    [401, 'UNAUTHORIZED', 'sessionExpired', strings.upload.sessionExpired], [403, 'FORBIDDEN', 'forbidden', strings.upload.permissionDenied],
+    [404, 'MOVIE_NOT_FOUND', 'notFound', strings.catalog.titleMissing],
+    [409, 'VIDEO_UPLOAD_IN_PROGRESS', 'inProgress', strings.upload.alreadySending],
+    [413, 'PAYLOAD_TOO_LARGE', 'tooLarge', strings.upload.requestTooLarge(MAX_UPLOAD_SIZE_MB)], [422, 'OTHER', 'rejected', strings.upload.rejected]
   ])('maps HTTP %s/%s to %s', (status, code, kind, wording) => {
     expect(classifyUploadFailure(apiFailure(status as number, code as string))).toMatchObject({ kind, message: expect.stringContaining(wording as string) });
   });
 
   it('renders container non-ApiError 400 safely without a request ID or raw body', () => {
     expect(classifyUploadFailure(new ApiRequestError(400, '<html>container rejection</html>'))).toEqual({
-      kind: 'rejected', message: 'The server rejected the upload request. Check the selected file.', requestId: null, serverMessage: null
+      kind: 'rejected', message: strings.upload.rejected, requestId: null
     });
   });
 
   it.each(['network', 'timeout'] as const)('maps status-zero %s by transport bodySent only', (kind) => {
-    expect(classifyUploadFailure(new UploadTransportError(kind, false))).toEqual({ kind: 'incomplete', message: 'File too large or connection lost', requestId: null, serverMessage: null });
-    expect(classifyUploadFailure(new UploadTransportError(kind, true))).toMatchObject({ kind: 'unknown', message: 'Upload result unknown', requestId: null });
+    expect(classifyUploadFailure(new UploadTransportError(kind, false))).toEqual({ kind: 'incomplete', message: strings.upload.tooLargeOrOffline, requestId: null });
+    expect(classifyUploadFailure(new UploadTransportError(kind, true))).toMatchObject({ kind: 'unknown', message: strings.upload.unknownOutcome, requestId: null });
   });
 
   it('calls a user abort cancelled only when it settles before the body was sent', () => {
@@ -122,7 +124,7 @@ describe('upload failure classification', () => {
   });
 
   it('makes superseded authentication terminal before or after the transport body was sent', () => {
-    expect(classifyUploadFailure(new AuthenticationSupersededError())).toMatchObject({ kind: 'sessionChanged', message: 'Your session changed. Select Upload to try again.' });
+    expect(classifyUploadFailure(new AuthenticationSupersededError())).toMatchObject({ kind: 'sessionChanged', message: strings.upload.sessionChanged });
     expect(classifyUploadFailure(new UploadAuthenticationSupersededError(false))).toMatchObject({ kind: 'sessionChanged' });
     expect(classifyUploadFailure(new UploadAuthenticationSupersededError(true))).toMatchObject({ kind: 'unknown' });
   });

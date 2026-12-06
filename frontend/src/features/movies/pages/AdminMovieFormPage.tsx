@@ -1,3 +1,4 @@
+import { vi } from '../../../strings/vi';
 import { Field, Select, TextArea, TextInput } from '../../../components/Primitives';
 import { useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -19,8 +20,10 @@ import { createEmptyMovieForm, mapMovieFormError, movieDetailToForm, toMoviePayl
   type MovieFormErrors, type MovieFormValues } from '../movieFormModel';
 import { CONTENT_TYPES, MATURITY_RATINGS, movieKeys, type MovieDetail } from '../moviesApi';
 import { franchiseKey, listFranchises } from '../catalogAdminApi';
-import { catalogAdminCopy as catalog, contentTypeLabels } from '../catalogAdminCopy';
 import { useAdminMovieDetail } from '../adminMovieQueries';
+
+const catalog = vi.admin;
+const contentTypeLabels = vi.contentTypes;
 
 export function AdminMovieFormPage() {
   const movieId = useParams().movieId;
@@ -36,15 +39,15 @@ function EditMovieRequest({ movieId }: { movieId: string }) {
   if (initialMovie === null && isFetchedAfterMount && isSuccess && !isFetching) setInitialMovie(data);
   const failed = isError && !(error instanceof AuthenticationSupersededError);
   if (!isCanonicalUuid(movieId) || (failed && error instanceof ApiRequestError && [400, 404].includes(error.status))) {
-    return <NotFoundPage title="Movie not found" description="The movie could not be found." link={{ to: '/admin/titles', label: 'Back to movies' }} />;
+    return <NotFoundPage title={vi.catalog.titleMissing} description={vi.catalog.titleMissingDescription} link={{ to: '/admin/titles', label: vi.catalog.backToTitles }} />;
   }
   if (failed && error instanceof ApiRequestError && error.status === 403) return <ForbiddenPage />;
-  if (failed && initialMovie === null) return <ErrorState error={error} headingLevel={1} isRetrying={isFetching} onRetry={() => void refetch()} title="Movie could not be loaded" />;
-  if (initialMovie === null) return <><h1 className="text-3xl font-semibold">Edit movie</h1><LoadingState label="Loading movie…" /></>;
+  if (failed && initialMovie === null) return <ErrorState error={error} headingLevel={1} isRetrying={isFetching} onRetry={() => void refetch()} title={vi.catalog.titleLoadFailed} />;
+  if (initialMovie === null) return <><h1 className="text-3xl font-semibold">{vi.catalog.editTitle}</h1><LoadingState label={vi.catalog.loadingTitle} /></>;
   // Initial state is captured once: background refetches must not overwrite an unsaved draft.
   return (
     <div className="grid gap-6">
-      {failed ? <ErrorState error={error} isRetrying={isFetching} onRetry={() => void refetch()} title="Movie could not be refreshed; your changes are kept" /> : null}
+      {failed ? <ErrorState error={error} isRetrying={isFetching} onRetry={() => void refetch()} title={vi.catalog.titleRefreshFailed} /> : null}
       <MovieForm
         initialValues={movieDetailToForm(initialMovie)}
         movieId={movieId}
@@ -145,7 +148,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
     if (inFlight.current) return;
     setHasSubmitted(true);
     const validation = validateMovieForm(values);
-    if (genreDraft) validation.genres = 'Add or clear the genre you typed before saving.';
+    if (genreDraft) validation.genres = vi.catalog.unresolvedGenre;
     setClientErrors(validation);
     setServerErrors({});
     setGeneralErrors([]);
@@ -155,12 +158,12 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
       await mutation.mutateAsync(toMoviePayload(values));
       if (!mounted.current) return;
       allowNavigation.current = true;
-      navigate(returnTo, { replace: true, state: { message: movieId ? 'Changes saved' : 'Movie created' } });
+      navigate(returnTo, { replace: true, state: { message: movieId ? vi.catalog.updated : vi.catalog.created } });
     } catch (error) {
       if (!mounted.current) return;
       if (error instanceof ApiRequestError && error.status === 403) setForbidden(true);
       else if (error instanceof ApiRequestError && error.status === 404 && movieId) setMissing(true);
-      else if (error instanceof AuthenticationSupersededError) setGeneralErrors(['Your session changed. Review the form and save again.']);
+      else if (error instanceof AuthenticationSupersededError) setGeneralErrors([vi.catalog.sessionChanged]);
       else {
         const failure = mapMovieFormError(error, values);
         setServerErrors(failure.fields);
@@ -173,7 +176,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   };
 
   if (forbidden) return <ForbiddenPage />;
-  if (missing) return <NotFoundPage title="Movie not found" description="The movie could not be found." link={{ to: '/admin/titles', label: 'Back to movies' }} />;
+  if (missing) return <NotFoundPage title={vi.catalog.titleMissing} description={vi.catalog.titleMissingDescription} link={{ to: '/admin/titles', label: vi.catalog.backToTitles }} />;
 
   const field = (name: 'title' | 'slug' | 'description' | 'releaseYear' | 'maturityRating' | 'status', label: string, control?: ReactNode) => (
     <div>
@@ -186,14 +189,14 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   return (
     <section className="max-w-3xl">
       <UnsavedMovieChanges allowNavigation={allowNavigation} dirty={dirty} pending={pending} />
-      <h1 className="text-3xl font-semibold text-white">{movieId ? 'Edit movie' : 'New movie'}</h1>
+      <h1 className="text-3xl font-semibold text-white">{movieId ? vi.catalog.editTitle : vi.catalog.newTitle}</h1>
       {movieId && <Link className={secondaryButtonClass} to={`/admin/titles/${movieId}/episodes`}>
         {catalog.episodes}
       </Link>}
       <form className="mt-6 grid gap-6" noValidate onSubmit={(event) => void submit(event)}>
         {hasSubmitted && (Object.keys(errors).length || generalErrors.length) ? (
           <div className="rounded-lg border border-rose-500 bg-rose-950/40 p-4" ref={summaryRef} role="alert" tabIndex={-1}>
-            <h2 className="font-semibold">The movie could not be saved</h2>
+            <h2 className="font-semibold">{vi.catalog.titleSaveFailed}</h2>
             <ul className="mt-2 list-inside list-disc">
               {Object.entries(errors).map(([name, message]) => <li key={name}><a className="font-semibold" href={`#${fieldId(name)}`} onClick={(event) => { event.preventDefault(); document.getElementById(fieldId(name))?.focus(); }}>{message}</a></li>)}
               {generalErrors.map((message, index) => <li key={index}>{message}</li>)}
@@ -201,10 +204,10 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
           </div>
         ) : null}
         <fieldset className="grid gap-6" disabled={pending}>
-          <legend className="mb-4 text-xl font-semibold">Basics</legend>
-          {field('title', 'Title')}
-          {field('slug', 'Slug')}
-          {field('description', 'Description', (
+          <legend className="mb-4 text-xl font-semibold">{vi.catalog.formBasics}</legend>
+          {field('title', vi.catalog.title)}
+          {field('slug', vi.admin.slug)}
+          {field('description', vi.catalog.description, (
             <TextArea
               aria-describedby={errors.description
                 ? 'movie-description-error movie-description-count'
@@ -218,14 +221,16 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
               value={values.description}
             />
           ))}
-          <p className="-mt-4 text-sm text-slate-400" id="movie-description-count">{[...trimCatalogText(values.description)].length} / 5000 characters</p>
-          {field('releaseYear', 'Release year (optional)')}
+          <p className="-mt-4 text-sm text-slate-400" id="movie-description-count">
+            {vi.catalog.characterCount([...trimCatalogText(values.description)].length, 5000)}
+          </p>
+          {field('releaseYear', vi.catalog.optionalYear)}
           <Field id="movie-contentType" label={catalog.titleType} error={errors.contentType}>{props =>
             // The status is never changed for the admin: switching the type back must not leave a film unpublished.
             <Select {...props} value={values.contentType ?? 'MOVIE'}
               onChange={event => update({ contentType: event.target.value })}>
               {CONTENT_TYPES.map(type => <option key={type} value={type}>{contentTypeLabels[type]}</option>)}
-              {values.contentType === 'UNKNOWN' && <option value="UNKNOWN">Không xác định</option>}
+              {values.contentType === 'UNKNOWN' && <option value="UNKNOWN">{vi.common.unknown}</option>}
             </Select>}
           </Field>
           <Field id="movie-partLabel" label={catalog.partLabel} error={errors.partLabel}>{props =>
@@ -250,8 +255,8 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
           </Field>}
         </fieldset>
         <fieldset className="grid gap-6" disabled={pending}>
-          <legend className="mb-4 text-xl font-semibold">Classification</legend>
-          {field('maturityRating', 'Maturity rating', <Select
+          <legend className="mb-4 text-xl font-semibold">{vi.catalog.formClassification}</legend>
+          {field('maturityRating', vi.catalog.maturity, <Select
             aria-describedby={errors.maturityRating ? 'movie-maturityRating-error' : undefined}
             aria-invalid={Boolean(errors.maturityRating)}
             id="movie-maturityRating"
@@ -260,19 +265,19 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
             onChange={(event) => update({ maturityRating: event.target.value })}
             value={values.maturityRating}
           >
-            <option value="">Not classified</option>{MATURITY_RATINGS.map((rating) => <option key={rating} value={rating}>{rating}</option>)}
-            {values.maturityRating === 'UNKNOWN' ? <option value="UNKNOWN">Unknown — choose a classification</option> : null}
+            <option value="">{vi.catalog.unclassified}</option>{MATURITY_RATINGS.map((rating) => <option key={rating} value={rating}>{rating}</option>)}
+            {values.maturityRating === 'UNKNOWN' ? <option value="UNKNOWN">{vi.catalog.unknownMaturity}</option> : null}
           </Select>)}
           <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('genres'); }}><GenreEditor disabled={pending} errors={errors} onChange={(genres) => update({ genres })} onDraftChange={setGenreDraft} onForbidden={() => setForbidden(true)} value={values.genres} /></div>
         </fieldset>
         <fieldset className="grid gap-6" disabled={pending}>
-          <legend className="mb-4 text-xl font-semibold">Credits</legend>
+          <legend className="mb-4 text-xl font-semibold">{vi.catalog.formCredits}</legend>
           <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('people'); }}><CreditsEditor disabled={pending} errors={errors} onChange={(people) => update({ people })} onForbidden={() => setForbidden(true)} value={values.people} /></div>
         </fieldset>
         <fieldset className="grid gap-4" disabled={pending}>
-          <legend className="mb-4 text-xl font-semibold">Publishing</legend>
-          {initialStatus === 'ARCHIVED' ? <p>This movie is archived. Choose Draft or Published to restore it.</p> : null}
-          {field('status', 'Status', <Select
+          <legend className="mb-4 text-xl font-semibold">{vi.catalog.formPublishing}</legend>
+          {initialStatus === 'ARCHIVED' ? <p>{vi.catalog.archivedHelp}</p> : null}
+          {field('status', vi.catalog.status, <Select
             aria-describedby={errors.status ? 'movie-status-error' : undefined}
             aria-invalid={Boolean(errors.status)}
             id="movie-status"
@@ -281,18 +286,18 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
             onChange={(event) => update({ status: event.target.value })}
             value={values.status}
           >
-            <option value="DRAFT">Draft</option><option value="PUBLISHED" disabled={!film}>Published</option>
-            {initialStatus === 'ARCHIVED' ? <option value="ARCHIVED">Archived (current)</option> : null}
-            {values.status === 'UNKNOWN' ? <option value="UNKNOWN">Unknown — choose a status</option> : null}
+            <option value="DRAFT">{vi.catalog.draft}</option><option value="PUBLISHED" disabled={!film}>{vi.catalog.published}</option>
+            {initialStatus === 'ARCHIVED' ? <option value="ARCHIVED">{vi.catalog.archivedCurrent}</option> : null}
+            {values.status === 'UNKNOWN' ? <option value="UNKNOWN">{vi.catalog.unknownStatus}</option> : null}
           </Select>)}
           {!film && <p className="text-metadata text-text-muted">{catalog.publishGuard}</p>}
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
           {/* The disabled tokens keep the pending label readable; opacity would dim it below 3:1. */}
           <button className={`${primaryButtonClass} disabled:cursor-wait`} disabled={pending} type="submit">
-            {pending ? 'Saving…' : movieId ? 'Save changes' : 'Create movie'}
+            {pending ? vi.common.saving : movieId ? vi.common.saveChanges : vi.catalog.createTitle}
           </button>
-          {pending ? <span role="status">Saving movie…</span> : <Link className={secondaryButtonClass} to={returnTo}>Cancel</Link>}
+          {pending ? <span role="status">{vi.catalog.savingTitle}</span> : <Link className={secondaryButtonClass} to={returnTo}>{vi.common.cancel}</Link>}
         </div>
       </form>
     </section>

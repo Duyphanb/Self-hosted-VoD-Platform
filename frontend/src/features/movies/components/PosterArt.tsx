@@ -1,3 +1,4 @@
+import { vi } from '../../../strings/vi';
 import type { MovieSummary } from '../moviesApi';
 
 // The light endpoint of every gradient preserves white text contrast (PosterArt.test.tsx).
@@ -32,7 +33,9 @@ export function PosterArt({ movie, className = '', showTitle = true }: PosterArt
       {showTitle && <span className="line-clamp-5 break-words text-lg font-semibold leading-tight text-white">
         {movie.title}
       </span>}
-      <span className="text-xs font-medium text-white">{movie.releaseYear ?? ''}</span>
+      <span className="text-xs font-medium text-white">
+        {movie.releaseYear === null ? '' : vi.common.formatYear(movie.releaseYear)}
+      </span>
     </div>
   );
 }

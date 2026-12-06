@@ -1,3 +1,4 @@
+import { vi as strings } from '../strings/vi';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -31,35 +32,35 @@ describe('AppLayout auth navigation', () => {
   it('shows guest links without protected or admin navigation', async () => {
     renderLayout();
 
-    expect(await screen.findByRole('link', { name: 'Sign in' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Register' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Movies' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Continue watching' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Account' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: strings.auth.signIn })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: strings.auth.register })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: strings.catalog.titles })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: strings.progress.continueWatching })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: strings.common.account })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: strings.layout.admin })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: strings.auth.signOut })).not.toBeInTheDocument();
   });
 
   it('hides admin navigation from a regular authenticated user', async () => {
     persistUser(regularUser);
     renderLayout();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Account menu' }));
-    expect(screen.getByRole('menuitem', { name: 'Account' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Movies' })).toHaveAttribute('href', '/titles');
-    expect(screen.getByRole('link', { name: 'Continue watching' })).toHaveAttribute('href', '/continue-watching');
-    expect(screen.queryByRole('menuitem', { name: 'Admin' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeEnabled();
+    fireEvent.click(await screen.findByRole('button', { name: strings.layout.accountMenu }));
+    expect(screen.getByRole('menuitem', { name: strings.common.account })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: strings.catalog.titles })).toHaveAttribute('href', '/titles');
+    expect(screen.getByRole('link', { name: strings.progress.continueWatching })).toHaveAttribute('href', '/continue-watching');
+    expect(screen.queryByRole('menuitem', { name: strings.layout.admin })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: strings.auth.signIn })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: strings.auth.signOut })).toBeEnabled();
   });
 
   it('shows admin navigation only to ROLE_ADMIN', async () => {
     persistUser({ ...regularUser, roles: ['ROLE_USER', 'ROLE_ADMIN'] });
     renderLayout();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Account menu' }));
-    expect(screen.getByRole('menuitem', { name: 'Admin' })).toHaveAttribute('href', '/admin/titles');
-    expect(screen.getByRole('link', { name: 'Movies' })).toHaveAttribute('href', '/titles');
+    fireEvent.click(await screen.findByRole('button', { name: strings.layout.accountMenu }));
+    expect(screen.getByRole('menuitem', { name: strings.layout.admin })).toHaveAttribute('href', '/admin/titles');
+    expect(screen.getByRole('link', { name: strings.catalog.titles })).toHaveAttribute('href', '/titles');
   });
 
   it('sends one cookie logout and keeps a stable disabled control while logout is pending', async () => {
@@ -70,13 +71,13 @@ describe('AppLayout auth navigation', () => {
     }));
     renderLayout();
 
-    const trigger = await screen.findByRole('button', { name: 'Account menu' });
+    const trigger = await screen.findByRole('button', { name: strings.layout.accountMenu });
     fireEvent.click(trigger);
-    const signOut = screen.getByRole('menuitem', { name: 'Sign out' });
+    const signOut = screen.getByRole('menuitem', { name: strings.auth.signOut });
     fireEvent.click(signOut);
     fireEvent.click(signOut);
 
-    const pendingControl = await screen.findByRole('button', { name: 'Signing out…' });
+    const pendingControl = await screen.findByRole('button', { name: strings.auth.signingOut });
     expect(pendingControl).toBe(trigger);
     // aria-disabled keeps focus on the control while signing out; a click opens nothing.
     expect(pendingControl).toHaveAttribute('aria-disabled', 'true');
@@ -85,11 +86,11 @@ describe('AppLayout auth navigation', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(window.localStorage.getItem('vod.auth.session.v1')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: strings.auth.signIn })).not.toBeInTheDocument();
     expectLogoutRequest(fetchMock.mock.calls[0]);
 
     resolveLogout?.(new Response(null, { status: 204 }));
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('link', { name: strings.auth.signIn })).toBeInTheDocument());
   });
 
   it('stays signed out and reports an accessible error when revocation fails', async () => {
@@ -97,14 +98,14 @@ describe('AppLayout auth navigation', () => {
     fetchMock.mockRejectedValue(new TypeError('network unavailable'));
     renderLayout();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Account menu' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    fireEvent.click(await screen.findByRole('button', { name: strings.layout.accountMenu }));
+    fireEvent.click(screen.getByRole('menuitem', { name: strings.auth.signOut }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Sign-out is not confirmed.'
+      strings.auth.signOutUnconfirmed
     );
-    expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: strings.auth.signIn })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: strings.auth.signOut })).not.toBeInTheDocument();
     expect(window.localStorage.getItem('vod.auth.session.v1')).toBeNull();
   });
 });

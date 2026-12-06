@@ -1,3 +1,4 @@
+import { vi as strings } from '../../../strings/vi';
 import { filmEpisodeId, titlePayloadFixture } from '../../../test/titleWireFixture';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -48,30 +49,30 @@ describe('MovieDetailPage through AppRoutes', () => {
     // The first authenticated query can settle after 1s when all jsdom workers start in parallel.
     const title = await screen.findByRole('heading', { level: 1, name: movie.title }, { timeout: 5_000 });
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(fieldValue('Release year')).toHaveTextContent('2019');
-    expect(fieldValue('Maturity rating')).toHaveTextContent('T16');
-    expect(screen.getByText('T16', { selector: 'abbr' })).toHaveAttribute('title', 'Ages 16 and over');
-    expect(fieldValue('Genres')).toHaveTextContent('Drama');
-    expect(fieldValue('Genres')).toHaveTextContent('Thriller');
-    expect(fieldValue('Availability')).toHaveTextContent('Not available');
-    expect(fieldValue('Average rating')).toHaveTextContent(/^4\.3\s*\/\s*5$/);
-    expect(headingSection('Description')).toHaveTextContent(movie.description);
-    expect(headingSection('Directors')).toHaveTextContent('Director First');
-    expect(headingSection('Cast')).toHaveTextContent('Actor First');
-    expect(headingSection('Cast')).toHaveTextContent('Actor Second');
-    expect(headingSection('Cast').textContent?.indexOf('Actor First'))
-      .toBeLessThan(headingSection('Cast').textContent?.indexOf('Actor Second') ?? -1);
+    expect(fieldValue(strings.catalog.releaseYear)).toHaveTextContent('2019');
+    expect(fieldValue(strings.catalog.maturity)).toHaveTextContent('T16');
+    expect(screen.getByText('T16', { selector: 'abbr' })).toHaveAttribute('title', strings.catalog.age16);
+    expect(fieldValue(strings.catalog.genres)).toHaveTextContent('Drama');
+    expect(fieldValue(strings.catalog.genres)).toHaveTextContent('Thriller');
+    expect(fieldValue(strings.catalog.availability)).toHaveTextContent(strings.catalog.unavailable);
+    expect(fieldValue(strings.catalog.averageRating)).toHaveTextContent(strings.catalog.rating(4.3));
+    expect(headingSection(strings.catalog.description)).toHaveTextContent(movie.description);
+    expect(headingSection(strings.catalog.directors)).toHaveTextContent('Director First');
+    expect(headingSection(strings.catalog.cast)).toHaveTextContent('Actor First');
+    expect(headingSection(strings.catalog.cast)).toHaveTextContent('Actor Second');
+    expect(headingSection(strings.catalog.cast).textContent?.indexOf('Actor First'))
+      .toBeLessThan(headingSection(strings.catalog.cast).textContent?.indexOf('Actor Second') ?? -1);
 
     const ordered = [
       title,
-      screen.getByText('Release year'),
-      screen.getByText('Maturity rating'),
-      screen.getByText('Genres'),
-      screen.getByText('Availability'),
-      screen.getByText('Average rating'),
-      screen.getByRole('heading', { name: 'Description' }),
-      screen.getByRole('heading', { name: 'Directors' }),
-      screen.getByRole('heading', { name: 'Cast' })
+      screen.getByText(strings.catalog.releaseYear),
+      screen.getByText(strings.catalog.maturity),
+      screen.getByText(strings.catalog.genres),
+      screen.getByText(strings.catalog.availability),
+      screen.getByText(strings.catalog.averageRating),
+      screen.getByRole('heading', { name: strings.catalog.description }),
+      screen.getByRole('heading', { name: strings.catalog.directors }),
+      screen.getByRole('heading', { name: strings.catalog.cast })
     ];
     for (let index = 1; index < ordered.length; index += 1) {
       expect(ordered[index - 1].compareDocumentPosition(ordered[index]) & Node.DOCUMENT_POSITION_FOLLOWING)
@@ -82,17 +83,17 @@ describe('MovieDetailPage through AppRoutes', () => {
     expect(init?.method ?? 'GET').toBe('GET');
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token');
     expect(init?.signal).toBeInstanceOf(AbortSignal);
-    expect(screen.getByRole('link', { name: 'Back to movies' })).toHaveAttribute('href', '/titles');
+    expect(screen.getByRole('link', { name: strings.catalog.backToTitles })).toHaveAttribute('href', '/titles');
   });
 
   const availabilityCases = [
-    ['READY', 'Ready', true],
-    ['UPLOADED', 'Processing', false],
-    ['QUEUED', 'Processing', false],
-    ['PROCESSING', 'Processing', false],
-    ['FAILED', 'Not available', false],
-    [null, 'Not available', false],
-    ['TRANSCODING_V2', 'Not available', false]
+    ['READY', strings.catalog.ready, true],
+    ['UPLOADED', strings.catalog.processing, false],
+    ['QUEUED', strings.catalog.processing, false],
+    ['PROCESSING', strings.catalog.processing, false],
+    ['FAILED', strings.catalog.unavailable, false],
+    [null, strings.catalog.unavailable, false],
+    ['TRANSCODING_V2', strings.catalog.unavailable, false]
   ] as const;
   const viewers = [
     ['viewer', regularUser],
@@ -105,21 +106,23 @@ describe('MovieDetailPage through AppRoutes', () => {
     renderDetail({ user });
 
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
-    expect(fieldValue('Availability')).toHaveTextContent(label);
+    expect(fieldValue(strings.catalog.availability)).toHaveTextContent(label);
     if (user.roles.includes('ROLE_ADMIN')) {
-      expect(fieldValue('Video status')).toHaveTextContent(videoStatus === 'TRANSCODING_V2' ? 'UNKNOWN' : videoStatus ?? 'None');
+      expect(fieldValue(strings.catalog.videoStatus)).toHaveTextContent(videoStatus === 'TRANSCODING_V2'
+        ? strings.videoStatuses.UNKNOWN
+        : videoStatus === null ? strings.common.none : strings.videoStatuses[videoStatus]);
     }
     if (canWatch) {
-      const watch = screen.getByRole('link', { name: 'Watch' });
+      const watch = screen.getByRole('link', { name: strings.layout.watch });
       expect(watch).toHaveAttribute('href', `/watch/${filmEpisodeId(movieId)}`);
       watch.focus();
       expect(watch).toHaveFocus();
       fireEvent.click(watch);
       // The watch page (Issue 6.7) owns this route; its own tests cover what it shows.
-      expect(await screen.findByRole('region', { name: 'Watch movie' })).toBeInTheDocument();
+      expect(await screen.findByRole('region', { name: strings.player.watchTitle })).toBeInTheDocument();
     } else {
-      expect(screen.queryByRole('link', { name: 'Watch' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Watch' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: strings.layout.watch })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: strings.layout.watch })).not.toBeInTheDocument();
     }
   });
 
@@ -134,16 +137,16 @@ describe('MovieDetailPage through AppRoutes', () => {
     renderDetail();
 
     await screen.findByRole('heading', { level: 1, name: movie.title });
-    expect(fieldValue('Release year')).toHaveTextContent('Not specified');
-    expect(fieldValue('Maturity rating')).toHaveTextContent('Not classified');
-    expect(fieldValue('Genres')).toHaveTextContent('No genres listed');
-    expect(fieldValue('Average rating')).toHaveTextContent('No ratings yet');
-    expect(headingSection('Directors')).toHaveTextContent('Not listed');
-    expect(headingSection('Cast')).toHaveTextContent('Not listed');
-    expect(screen.queryByText('Your rating')).not.toBeInTheDocument();
-    expect(screen.queryByText('In your watchlist')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Playback progress' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Other credits' })).not.toBeInTheDocument();
+    expect(fieldValue(strings.catalog.releaseYear)).toHaveTextContent(strings.common.unspecified);
+    expect(fieldValue(strings.catalog.maturity)).toHaveTextContent(strings.catalog.unclassified);
+    expect(fieldValue(strings.catalog.genres)).toHaveTextContent(strings.catalog.genreUnlisted);
+    expect(fieldValue(strings.catalog.averageRating)).toHaveTextContent(strings.catalog.noRatings);
+    expect(headingSection(strings.catalog.directors)).toHaveTextContent(strings.catalog.unlisted);
+    expect(headingSection(strings.catalog.cast)).toHaveTextContent(strings.catalog.unlisted);
+    expect(screen.queryByText(strings.catalog.yourRating)).not.toBeInTheDocument();
+    expect(screen.queryByText(strings.catalog.inWatchlist)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: strings.catalog.playbackProgress })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: strings.catalog.otherCredits })).not.toBeInTheDocument();
   });
 
   it('shows personal rating, watchlist membership and saved progress when present', async () => {
@@ -161,14 +164,14 @@ describe('MovieDetailPage through AppRoutes', () => {
     renderDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
-    expect(fieldValue('Your rating')).toHaveTextContent(/4\s*\/\s*5/);
-    expect(screen.getByText('In your watchlist')).toBeInTheDocument();
-    const progress = headingSection('Playback progress');
+    expect(fieldValue(strings.catalog.yourRating)).toHaveTextContent(strings.catalog.rating(4));
+    expect(screen.getByText(strings.catalog.inWatchlist)).toBeInTheDocument();
+    const progress = headingSection(strings.catalog.playbackProgress);
     expect(progress).toHaveTextContent('754');
-    expect(progress).toHaveTextContent('5400');
-    expect(progress).toHaveTextContent('In progress');
-    expect(progress).toHaveTextContent('Last played');
-    expect(progress).toHaveTextContent('2026-10-27T09:15:00Z');
+    expect(progress).toHaveTextContent(strings.catalog.seconds(5400));
+    expect(progress).toHaveTextContent(strings.catalog.inProgress);
+    expect(progress).toHaveTextContent(strings.catalog.lastPlayed);
+    expect(progress).toHaveTextContent(strings.common.formatDateTime('2026-10-27T09:15:00Z'));
   });
 
   it('keeps zero progress and completed state when optional progress fields are absent', async () => {
@@ -179,12 +182,12 @@ describe('MovieDetailPage through AppRoutes', () => {
     renderDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
-    const progress = headingSection('Playback progress');
-    expect(progress).toHaveTextContent(/0\s*seconds/);
-    expect(progress).toHaveTextContent('Completed');
+    const progress = headingSection(strings.catalog.playbackProgress);
+    expect(progress).toHaveTextContent(strings.catalog.seconds(0));
+    expect(progress).toHaveTextContent(strings.catalog.completed);
     expect(progress).not.toHaveTextContent('null');
     expect(progress).not.toHaveTextContent('undefined');
-    expect(progress).not.toHaveTextContent('Last played');
+    expect(progress).not.toHaveTextContent(strings.catalog.lastPlayed);
   });
 
   it('shows unknown maturity and credit roles without dropping the credited person', async () => {
@@ -196,10 +199,10 @@ describe('MovieDetailPage through AppRoutes', () => {
     renderDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
-    expect(fieldValue('Maturity rating')).toHaveTextContent('Unknown');
-    expect(headingSection('Other credits')).toHaveTextContent('A Future Credit');
-    expect(headingSection('Directors')).not.toHaveTextContent('A Future Credit');
-    expect(headingSection('Cast')).not.toHaveTextContent('A Future Credit');
+    expect(fieldValue(strings.catalog.maturity)).toHaveTextContent(strings.common.unknown);
+    expect(headingSection(strings.catalog.otherCredits)).toHaveTextContent('A Future Credit');
+    expect(headingSection(strings.catalog.directors)).not.toHaveTextContent('A Future Credit');
+    expect(headingSection(strings.catalog.cast)).not.toHaveTextContent('A Future Credit');
   });
 
   it('keeps both unknown roles for one person without duplicate-key warnings through a refetch', async () => {
@@ -213,10 +216,10 @@ describe('MovieDetailPage through AppRoutes', () => {
     const { queryClient } = renderDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
-    expect(within(headingSection('Other credits')).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(headingSection(strings.catalog.otherCredits)).getAllByRole('listitem')).toHaveLength(2);
     await act(async () => { await queryClient.invalidateQueries({ queryKey: movieKeys.detail(movieId) }); });
 
-    const credits = within(headingSection('Other credits')).getAllByRole('listitem');
+    const credits = within(headingSection(strings.catalog.otherCredits)).getAllByRole('listitem');
     expect(credits.map((credit) => credit.textContent)).toEqual(['A Future Credit', 'A Future Credit']);
     expect(consoleError.mock.calls.filter((args) => args.some((argument) => String(argument).includes('same key')))).toHaveLength(0);
   });
@@ -227,14 +230,14 @@ describe('MovieDetailPage through AppRoutes', () => {
 
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
     const main = screen.getByRole('main');
-    expect(within(main).queryByRole('heading', { name: 'Movie administration' })).not.toBeInTheDocument();
-    expect(within(main).queryByText('Movie status')).not.toBeInTheDocument();
-    expect(within(main).queryByText('Slug')).not.toBeInTheDocument();
-    expect(within(main).queryByText('Video status')).not.toBeInTheDocument();
-    expect(within(main).queryByRole('link', { name: 'Edit movie' })).not.toBeInTheDocument();
+    expect(within(main).queryByRole('heading', { name: strings.catalog.adminSection })).not.toBeInTheDocument();
+    expect(within(main).queryByText(strings.catalog.movieStatus)).not.toBeInTheDocument();
+    expect(within(main).queryByText(strings.admin.slug)).not.toBeInTheDocument();
+    expect(within(main).queryByText(strings.catalog.videoStatus)).not.toBeInTheDocument();
+    expect(within(main).queryByRole('link', { name: strings.catalog.editTitle })).not.toBeInTheDocument();
     expect(main).not.toHaveTextContent('the-long-night');
-    expect(main).not.toHaveTextContent('PUBLISHED');
-    expect(main).not.toHaveTextContent('UPLOADED');
+    expect(main).not.toHaveTextContent(strings.catalogStatuses.PUBLISHED);
+    expect(main).not.toHaveTextContent(strings.videoStatuses.UPLOADED);
   });
 
   it.each(['DRAFT', 'ARCHIVED'] as const)('shows the admin panel and visibility banner for %s', async (status) => {
@@ -242,13 +245,13 @@ describe('MovieDetailPage through AppRoutes', () => {
     renderDetail({ user: admin });
 
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
-    const panel = headingSection('Movie administration');
-    expect(fieldValue('Movie status')).toHaveTextContent(status === 'DRAFT' ? 'Draft' : 'Archived');
-    expect(fieldValue('Slug')).toHaveTextContent('the-long-night');
-    expect(fieldValue('Video status')).toHaveTextContent('FAILED');
-    expect(within(panel).getByRole('link', { name: 'Edit movie' }))
+    const panel = headingSection(strings.catalog.adminSection);
+    expect(fieldValue(strings.catalog.movieStatus)).toHaveTextContent(strings.catalogStatuses[status]);
+    expect(fieldValue(strings.admin.slug)).toHaveTextContent('the-long-night');
+    expect(fieldValue(strings.catalog.videoStatus)).toHaveTextContent(strings.videoStatuses.FAILED);
+    expect(within(panel).getByRole('link', { name: strings.catalog.editTitle }))
       .toHaveAttribute('href', `/admin/titles/${movieId}/edit`);
-    expect(screen.getByText(/not visible to viewers/i)).toBeInTheDocument();
+    expect(screen.getByText(strings.catalog.hidden(strings.catalogStatuses[status]))).toBeInTheDocument();
   });
 
   it.each(['DRAFT', 'ARCHIVED'] as const)('keeps Ready availability but hides Watch for an admin viewing %s', async (status) => {
@@ -256,11 +259,11 @@ describe('MovieDetailPage through AppRoutes', () => {
     renderDetail({ user: admin });
 
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
-    expect(fieldValue('Availability')).toHaveTextContent(/^Ready$/);
-    expect(fieldValue('Video status')).toHaveTextContent('READY');
-    expect(screen.getByText(/not visible to viewers/i)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Watch' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Watch' })).not.toBeInTheDocument();
+    expect(fieldValue(strings.catalog.availability)).toHaveTextContent(new RegExp(`^${strings.catalog.ready}$`, 'u'));
+    expect(fieldValue(strings.catalog.videoStatus)).toHaveTextContent(strings.videoStatuses.READY);
+    expect(screen.getByText(strings.catalog.hidden(strings.catalogStatuses[status]))).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: strings.layout.watch })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: strings.layout.watch })).not.toBeInTheDocument();
   });
 
   it('shows a published admin movie without a visibility warning and handles no video asset', async () => {
@@ -268,9 +271,10 @@ describe('MovieDetailPage through AppRoutes', () => {
     renderDetail({ user: admin });
 
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
-    expect(fieldValue('Movie status')).toHaveTextContent('Published');
-    expect(fieldValue('Video status')).toHaveTextContent('None');
-    expect(screen.queryByText(/not visible to viewers/i)).not.toBeInTheDocument();
+    expect(fieldValue(strings.catalog.movieStatus)).toHaveTextContent(strings.catalog.published);
+    expect(fieldValue(strings.catalog.videoStatus)).toHaveTextContent(strings.common.none);
+    expect(screen.queryByText((_, element) => element?.textContent === strings.catalog.hidden(strings.catalogStatuses.DRAFT)
+      || element?.textContent === strings.catalog.hidden(strings.catalogStatuses.ARCHIVED))).not.toBeInTheDocument();
   });
 
   it('normalizes an upper-case UUID for the request and query cache', async () => {
@@ -281,39 +285,39 @@ describe('MovieDetailPage through AppRoutes', () => {
     expect(requestPaths()).toEqual([`/api/v1/titles/${movieId}`]);
     expect(queryClient.getQueryData(movieKeys.detail(movieId))).toMatchObject({ id: movieId });
     expect(queryClient.getQueryData(movieKeys.detail(movieId.toUpperCase()))).toBeUndefined();
-    expect(screen.getByRole('link', { name: 'Watch' })).toHaveAttribute('href', `/watch/${filmEpisodeId(movieId)}`);
+    expect(screen.getByRole('link', { name: strings.layout.watch })).toHaveAttribute('href', `/watch/${filmEpisodeId(movieId)}`);
   });
 
   it.each(['not-a-uuid', '1234', `${movieId}x`, '6f1c0f55-2d4a-4b64-9a43-1d0f3c7b8e2g'])(
     'shows movie not found without a request for invalid id %s', async (id) => {
       renderDetail({ path: `/titles/${id}` });
 
-      expect(await screen.findByRole('heading', { level: 1, name: 'Movie not found' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titleMissing })).toBeInTheDocument();
       expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-      expect(screen.getByRole('link', { name: 'Back to movies' })).toHaveAttribute('href', '/titles');
+      expect(screen.getByRole('link', { name: strings.catalog.backToTitles })).toHaveAttribute('href', '/titles');
       expect(fetchMock).not.toHaveBeenCalled();
-      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: strings.common.retry })).not.toBeInTheDocument();
     }
   );
 
   it.each([
     [400, 'VALIDATION_ERROR', 'Invalid movieId'],
-    [404, 'MOVIE_NOT_FOUND', 'Movie not found']
+    [404, 'MOVIE_NOT_FOUND', strings.catalog.titleMissing]
   ] as const)('uses the same movie not-found state for HTTP %s', async (status, code, message) => {
     fetchMock.mockResolvedValue(apiError(status, code, message));
     renderDetail({ queryClient: createQueryClient() });
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Movie not found' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to movies' })).toHaveAttribute('href', '/titles');
-    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titleMissing })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: strings.catalog.backToTitles })).toHaveAttribute('href', '/titles');
+    expect(screen.queryByRole('button', { name: strings.common.retry })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('keeps missing and non-published movies indistinguishable when the API answers 404', async () => {
-    fetchMock.mockResolvedValue(apiError(404, 'MOVIE_NOT_FOUND', 'Movie not found'));
+    fetchMock.mockResolvedValue(apiError(404, 'MOVIE_NOT_FOUND', strings.catalog.titleMissing));
     renderDetail();
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Movie not found' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titleMissing })).toBeInTheDocument();
     expect(screen.getByRole('main')).not.toHaveTextContent('The Long Night');
     expect(screen.getByRole('main')).not.toHaveTextContent(/DRAFT|ARCHIVED|the-long-night/);
   });
@@ -323,13 +327,13 @@ describe('MovieDetailPage through AppRoutes', () => {
     fetchMock.mockReturnValue(response.promise);
     renderDetail();
 
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Loading movie…'));
-    expect(screen.getByRole('heading', { level: 1, name: 'Movie details' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(strings.catalog.loadingTitle));
+    expect(screen.getByRole('heading', { level: 1, name: strings.catalog.details })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(screen.queryByRole('link', { name: 'Watch' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: strings.layout.watch })).not.toBeInTheDocument();
     response.release(jsonResponse(movieDetail()));
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
-    expect(screen.queryByText('Loading movie…')).not.toBeInTheDocument();
+    expect(screen.queryByText(strings.catalog.loadingTitle)).not.toBeInTheDocument();
   });
 
   it('shows other API failures with Retry and keeps focus while retrying', async () => {
@@ -339,35 +343,35 @@ describe('MovieDetailPage through AppRoutes', () => {
     renderDetail();
 
     const alert = await screen.findByRole('alert');
-    expect(within(alert).getByRole('heading', { level: 1, name: 'Movie could not be loaded' })).toBeInTheDocument();
-    expect(alert).toHaveTextContent('Please try again');
+    expect(within(alert).getByRole('heading', { level: 1, name: strings.catalog.titleLoadFailed })).toBeInTheDocument();
+    expect(alert).toHaveTextContent(strings.errors.byCode.INTERNAL_ERROR);
     expect(alert).toHaveTextContent('detail-request');
-    const retry = screen.getByRole('button', { name: 'Retry' });
+    const retry = screen.getByRole('button', { name: strings.common.retry });
     retry.focus();
     fireEvent.click(retry);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    expect(document.activeElement).toHaveAttribute('aria-label', 'Movie details');
+    expect(document.activeElement).toHaveAttribute('aria-label', strings.catalog.details);
     response.release(jsonResponse(movieDetail()));
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(document.activeElement).toHaveAttribute('aria-label', 'Movie details');
+    expect(document.activeElement).toHaveAttribute('aria-label', strings.catalog.details);
   });
 
   it.each([403, 429])('does not treat HTTP %s as movie not found', async (status) => {
     fetchMock.mockResolvedValue(apiError(status, 'REQUEST_REJECTED', 'Request could not be completed'));
     renderDetail();
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Movie could not be loaded' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Movie not found' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titleLoadFailed })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: strings.common.retry })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: strings.catalog.titleMissing })).not.toBeInTheDocument();
   });
 
   it('handles a malformed success response as a retryable error', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ ...movieDetail(), people: null }));
     renderDetail();
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Movie could not be loaded' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titleLoadFailed })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: strings.common.retry })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'The Long Night' })).not.toBeInTheDocument();
   });
 
@@ -376,26 +380,26 @@ describe('MovieDetailPage through AppRoutes', () => {
       .mockResolvedValueOnce(jsonResponse(movieDetail()));
     renderDetail();
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Movie could not be loaded' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titleLoadFailed })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: strings.common.retry }));
     expect(await screen.findByRole('heading', { level: 1, name: 'The Long Night' })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('removes cached metadata and Watch when a refetch says the movie is no longer visible', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(movieDetail({ videoStatus: 'READY' })))
-      .mockResolvedValueOnce(apiError(404, 'MOVIE_NOT_FOUND', 'Movie not found'));
+      .mockResolvedValueOnce(apiError(404, 'MOVIE_NOT_FOUND', strings.catalog.titleMissing));
     const { queryClient } = renderDetail();
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
-    expect(screen.getByRole('link', { name: 'Watch' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: strings.layout.watch })).toBeInTheDocument();
 
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: movieKeys.detail(movieId) });
     });
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Movie not found' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titleMissing })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'The Long Night' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Watch' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: strings.layout.watch })).not.toBeInTheDocument();
   });
 
   it('does not show the previous movie or its Watch link while another id loads', async () => {
@@ -410,7 +414,7 @@ describe('MovieDetailPage through AppRoutes', () => {
       `/api/v1/titles/${movieId}`, `/api/v1/titles/${nextMovieId}`
     ]));
     expect(screen.queryByRole('heading', { name: 'The Long Night' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Watch' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: strings.layout.watch })).not.toBeInTheDocument();
     response.release(jsonResponse(movieDetail({ id: nextMovieId, title: 'The Next Movie' })));
     expect(await screen.findByRole('heading', { level: 1, name: 'The Next Movie' })).toBeInTheDocument();
   });
@@ -428,10 +432,10 @@ describe('MovieDetailPage through AppRoutes', () => {
     const { container } = renderDetail({ user: admin });
 
     await screen.findByRole('heading', { level: 1, name: movie.title });
-    expect(headingSection('Description')).toHaveTextContent(movie.description);
-    expect(fieldValue('Genres')).toHaveTextContent('<b>Drama</b>');
-    expect(fieldValue('Slug')).toHaveTextContent(movie.slug);
-    expect(headingSection('Cast')).toHaveTextContent('<svg onload=alert(3)>');
+    expect(headingSection(strings.catalog.description)).toHaveTextContent(movie.description);
+    expect(fieldValue(strings.catalog.genres)).toHaveTextContent('<b>Drama</b>');
+    expect(fieldValue(strings.admin.slug)).toHaveTextContent(movie.slug);
+    expect(headingSection(strings.catalog.cast)).toHaveTextContent('<svg onload=alert(3)>');
     expect(container.querySelector('img, script, svg, b')).toBeNull();
     // Every link stays an ordinary same-origin http URL, so no javascript:, data: or other scheme gets in.
     expect(container.querySelectorAll('a').length).toBeGreaterThan(0);
@@ -444,7 +448,7 @@ describe('MovieDetailPage through AppRoutes', () => {
   it('requires sign-in before fetching a detail route and preserves the intended URL', async () => {
     renderDetail({ user: null, path: `/titles/${movieId}?source=catalog#cast` });
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: strings.auth.signIn })).toBeInTheDocument();
     expect(screen.getByTestId('location-state')).toHaveTextContent(`/titles/${movieId}?source=catalog#cast`);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -474,7 +478,7 @@ describe('MovieDetailPage through AppRoutes', () => {
       .mockResolvedValueOnce(apiError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token is invalid or expired'));
     const { redirectToLogin } = renderDetail();
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: strings.auth.signIn })).toBeInTheDocument();
     // The provider clears its session on refresh 401; the route guard preserves
     // this URL for sign-in without a second document-level redirect.
     expect(redirectToLogin).not.toHaveBeenCalled();
@@ -493,7 +497,7 @@ describe('MovieDetailPage through AppRoutes', () => {
     await waitFor(() => expect(queryClient.getQueryState(movieKeys.detail(movieId))?.error)
       .toBeInstanceOf(AuthenticationSupersededError));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText('Loading movie…')).toBeInTheDocument();
+    expect(screen.getByText(strings.catalog.loadingTitle)).toBeInTheDocument();
     announceStoredSession();
 
     expect(await screen.findByRole('heading', { level: 1, name: 'The Long Night' })).toBeInTheDocument();
@@ -510,23 +514,23 @@ describe('MovieDetailPage through AppRoutes', () => {
     })))
       .mockReturnValueOnce(nextUserResponse.promise);
     renderDetail({ user: admin });
-    await screen.findByRole('heading', { level: 2, name: 'Movie administration' });
+    await screen.findByRole('heading', { level: 2, name: strings.catalog.adminSection });
 
     persistSession(otherUser, 'other');
     announceStoredSession();
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole('heading', { name: 'The Long Night' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Movie administration' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Your rating')).not.toBeInTheDocument();
-    expect(screen.queryByText('In your watchlist')).not.toBeInTheDocument();
-    expect(screen.getByText('Loading movie…')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: strings.catalog.adminSection })).not.toBeInTheDocument();
+    expect(screen.queryByText(strings.catalog.yourRating)).not.toBeInTheDocument();
+    expect(screen.queryByText(strings.catalog.inWatchlist)).not.toBeInTheDocument();
+    expect(screen.getByText(strings.catalog.loadingTitle)).toBeInTheDocument();
 
-    nextUserResponse.release(apiError(404, 'MOVIE_NOT_FOUND', 'Movie not found'));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Movie not found' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Movie administration' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Your rating')).not.toBeInTheDocument();
-    expect(screen.queryByText('In your watchlist')).not.toBeInTheDocument();
+    nextUserResponse.release(apiError(404, 'MOVIE_NOT_FOUND', strings.catalog.titleMissing));
+    expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titleMissing })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: strings.catalog.adminSection })).not.toBeInTheDocument();
+    expect(screen.queryByText(strings.catalog.yourRating)).not.toBeInTheDocument();
+    expect(screen.queryByText(strings.catalog.inWatchlist)).not.toBeInTheDocument();
     expect(authorizationOf(1)).toBe('Bearer other-access-token');
   });
 });

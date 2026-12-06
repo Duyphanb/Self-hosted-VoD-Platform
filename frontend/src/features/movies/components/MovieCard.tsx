@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { vi } from '../../../strings/vi';
 import type { MovieSummary } from '../moviesApi';
 import { PosterArt } from './PosterArt';
 
@@ -23,7 +24,7 @@ export function MovieCard({ movie }: { movie: MovieSummary }) {
           {movie.title}
         </h2>
         {movie.releaseYear !== null ? (
-          <p className="text-xs text-slate-300">{movie.releaseYear}</p>
+          <p className="text-xs text-slate-300">{vi.common.formatYear(movie.releaseYear)}</p>
         ) : null}
         {genres.length > 0 ? (
           <p className="line-clamp-2 break-words text-xs text-slate-400">{genres.join(' · ')}</p>

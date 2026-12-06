@@ -1,7 +1,8 @@
+import { vi } from '../../strings/vi';
 import type { MovieSummary } from './moviesApi';
 
 export interface VideoAvailability {
-  label: 'Ready' | 'Processing' | 'Not available';
+  label: typeof vi.catalog.ready | typeof vi.catalog.processing | typeof vi.catalog.unavailable;
   canWatch: boolean;
 }
 
@@ -9,12 +10,12 @@ export interface VideoAvailability {
 export function videoAvailability(videoStatus: MovieSummary['videoStatus']): VideoAvailability {
   switch (videoStatus) {
     case 'READY':
-      return { label: 'Ready', canWatch: true };
+      return { label: vi.catalog.ready, canWatch: true };
     case 'UPLOADED':
     case 'QUEUED':
     case 'PROCESSING':
-      return { label: 'Processing', canWatch: false };
+      return { label: vi.catalog.processing, canWatch: false };
     default:
-      return { label: 'Not available', canWatch: false };
+      return { label: vi.catalog.unavailable, canWatch: false };
   }
 }

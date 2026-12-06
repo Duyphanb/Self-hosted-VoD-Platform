@@ -1,3 +1,4 @@
+import { vi } from '../../strings/vi';
 import { Banner } from '../../components/Primitives';
 import { Button } from '../../components/Button';
 import { useQueryClient } from '@tanstack/react-query';
@@ -381,13 +382,13 @@ export function AuthProvider({ children, storage, redirectToLogin = defaultRedir
     <ApiClientContext.Provider value={client}>
       {!storageAvailable && (
         <Banner>
-          Site data is blocked. Sign-in is available only in this tab. Sign in again after a reload.
+          {vi.auth.storageBlocked}
         </Banner>
       )}
-      {!navigator.locks?.request && <Banner>This browser supports sign-in in one tab at a time.</Banner>}
+      {!navigator.locks?.request && <Banner>{vi.auth.singleTab}</Banner>}
       {(pending || restoreFailed) && <Banner role="alert">
-        <p>{pending ? 'Sign-out is not confirmed.' : 'Sign-in could not be restored. Please retry.'}</p>
-        <Button variant="secondary" onClick={retry}>{pending ? 'Retry sign-out' : 'Retry sign-in'}</Button>
+        <p>{pending ? vi.auth.signOutUnconfirmed : vi.auth.restoreFailed}</p>
+        <Button variant="secondary" onClick={retry}>{pending ? vi.auth.retrySignOut : vi.auth.retrySignIn}</Button>
       </Banner>}
       {children}
     </ApiClientContext.Provider>

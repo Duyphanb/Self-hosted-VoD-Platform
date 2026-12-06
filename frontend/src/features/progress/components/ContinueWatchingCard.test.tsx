@@ -1,3 +1,4 @@
+import { vi as strings } from '../../../strings/vi';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
@@ -13,7 +14,7 @@ describe('ContinueWatchingCard', () => {
       renderCard({ currentSeconds: 599, durationSeconds: 600 });
 
       const card = screen.getByRole('link');
-      expect(card).toHaveTextContent('1 min left');
+      expect(card).toHaveTextContent(strings.progress.minutesLeft(1));
       expect(barWidthPercent()).toBeCloseTo(99.83, 2);
       expect(barWidthPercent()).toBeLessThan(100);
     });
@@ -21,7 +22,7 @@ describe('ContinueWatchingCard', () => {
     it('shows the first second of a two-hour movie as a bar that is not empty', () => {
       renderCard({ currentSeconds: 1, durationSeconds: 7200 });
 
-      expect(screen.getByRole('link')).toHaveTextContent('Resume at 0:01');
+      expect(screen.getByRole('link')).toHaveTextContent(strings.progress.resumeAt('0:01'));
       expect(barWidthPercent()).toBeGreaterThan(0);
       expect(barWidthPercent()).toBeCloseTo(0.0139, 4);
     });
@@ -34,7 +35,7 @@ describe('ContinueWatchingCard', () => {
       renderCard({ currentSeconds: 30, durationSeconds: 0 });
 
       const card = screen.getByRole('link');
-      expect(card).toHaveTextContent('Resume at 0:30');
+      expect(card).toHaveTextContent(strings.progress.resumeAt('0:30'));
       expect(card).not.toHaveTextContent('left');
       expect(card.querySelector('[style]')).toBeNull();
     });
@@ -43,7 +44,7 @@ describe('ContinueWatchingCard', () => {
       renderCard({ currentSeconds: 600, durationSeconds: 600 });
 
       const card = screen.getByRole('link');
-      expect(card).toHaveTextContent('Resume at 10:00');
+      expect(card).toHaveTextContent(strings.progress.resumeAt('10:00'));
       expect(card).not.toHaveTextContent('left');
       expect(card.querySelector<HTMLElement>('[style]')?.style.width).toBe('100%');
     });
@@ -52,7 +53,7 @@ describe('ContinueWatchingCard', () => {
       renderCard({ currentSeconds: 900, durationSeconds: 600 });
 
       const card = screen.getByRole('link');
-      expect(card).toHaveTextContent('Resume at 10:00');
+      expect(card).toHaveTextContent(strings.progress.resumeAt('10:00'));
       expect(card.querySelector<HTMLElement>('[style]')?.style.width).toBe('100%');
     });
   });

@@ -1,3 +1,4 @@
+import { vi } from '../../../strings/vi';
 import { useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
@@ -14,9 +15,11 @@ import {
   episodeKey, episodePath, episodesPath, franchiseKey, franchisesPath, getFranchise, listFranchises, loadAll,
   movedOrder, writeCatalog, type AdminEpisode, type EpisodeInput, type FranchiseInput
 } from '../catalogAdminApi';
-import { catalogAdminCopy as copy, catalogStatusLabels as statuses } from '../catalogAdminCopy';
 import { useAdminMovieDetail } from '../adminMovieQueries';
 import { movieKeys, type MovieStatus } from '../moviesApi';
+
+const copy = vi.admin;
+const statuses = vi.catalogStatuses;
 
 function useCatalogMutation() {
   const queryClient = useQueryClient();

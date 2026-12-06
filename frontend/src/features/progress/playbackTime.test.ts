@@ -1,3 +1,4 @@
+import { vi as strings } from '../../strings/vi';
 import { describe, expect, it } from 'vitest';
 import { formatPlaybackPosition, formatTimeLeft } from './playbackTime';
 
@@ -25,15 +26,15 @@ describe('formatPlaybackPosition', () => {
 
 describe('formatTimeLeft', () => {
   it.each([
-    [1, '1 min left'],
-    [60, '1 min left'],
-    [61, '2 min left'],
-    [2700, '45 min left'],
-    [3540, '59 min left'],
-    [3600, '1 h left'],
-    [3601, '1 h 1 min left'],
-    [3900, '1 h 5 min left'],
-    [7200, '2 h left']
+    [1, strings.progress.minutesLeft(1)],
+    [60, strings.progress.minutesLeft(1)],
+    [61, strings.progress.minutesLeft(2)],
+    [2700, strings.progress.minutesLeft(45)],
+    [3540, strings.progress.minutesLeft(59)],
+    [3600, strings.progress.wholeHoursLeft(1)],
+    [3601, strings.progress.hoursLeft(1, 1)],
+    [3900, strings.progress.hoursLeft(1, 5)],
+    [7200, strings.progress.wholeHoursLeft(2)]
   ])('shows %i seconds left as "%s", rounded up to whole minutes', (seconds, expected) => {
     expect(formatTimeLeft(seconds)).toBe(expected);
   });
