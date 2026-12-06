@@ -22,7 +22,7 @@ Closes #
 
 ## Review
 
-- [ ] Independent review (a different agent and model from the author) posted on this pull request; findings resolved or answered
+- [ ] Independent review posted on this pull request (for AI-authored changes, a different agent and model); findings resolved or answered
 - [ ] Owner read the final diff
 - [ ] Issue acceptance criteria ticked, or a closeout comment links the evidence
 - [ ] ADR slice delivered here: its ADR status line names this pull request, its rows in `docs/INDEX.md` and `docs/architecture/README.md` say delivered, and no frozen document still calls it planned (or N/A)
