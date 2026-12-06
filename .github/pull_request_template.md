@@ -12,9 +12,9 @@ Closes #
 - In scope:
 - Out of scope:
 
-## Contract and schema impact
+## Contract, schema and dependency impact
 
-<!-- Frozen docs or ADRs changed, new Flyway migration, or "None". -->
+<!-- Frozen docs or ADRs changed, new Flyway migration, new direct dependency or build plugin (coordinate, version, publisher, reason, owner approval), or "None". Never include credentials. -->
 
 ## Verification
 
@@ -22,10 +22,8 @@ Closes #
 
 ## Review
 
-- [ ] Independent AI review posted on this pull request; findings resolved or answered
+- [ ] Independent review (a different agent and model from the author) posted on this pull request; findings resolved or answered
 - [ ] Owner read the final diff
 - [ ] Issue acceptance criteria ticked, or a closeout comment links the evidence
 - [ ] ADR slice delivered here: its ADR status line names this pull request, its rows in `docs/INDEX.md` and `docs/architecture/README.md` say delivered, and no frozen document still calls it planned (or N/A)
 - [ ] This description reflects the final state (it becomes the squash commit message)
-
-AI involvement: <!-- agent and role, or "none" -->
