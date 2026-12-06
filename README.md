@@ -4,11 +4,13 @@ This repository contains the foundation for a self-hosted Video-on-Demand platfo
 
 Current status: Phase 3 implementation. Sprint 1 (foundation) and Sprint 2 (authentication: registration, login, refresh-token rotation, logout, role-based access and profile endpoints, with the frontend auth pages) are delivered; see the [Sprint 2 closeout evidence](docs/testing/SPRINT-2-CLOSEOUT.md) and the `v0.1.0` and `v0.2.0` releases. Sprint 3 (movie catalog: admin movie, genre and people management, user-facing list and detail pages) is delivered; see the [Sprint 3 closeout evidence](docs/testing/SPRINT-3-CLOSEOUT.md). #14 is merged; [ADR-010](docs/architecture/adr/ADR-010.md) records the owner-approved Sprint 4 upload/asset/handoff/cleanup design and [ADR index](docs/architecture/README.md#adr-index) maps the decisions. Sprint 4 (upload: admin upload endpoint and UI, raw storage in Silo, a QUEUED encoding job with RabbitMQ handoff, and the guarded Nginx edge) is delivered; see the [Sprint 4 closeout evidence](docs/testing/SPRINT-4-CLOSEOUT.md). Sprint 5 (worker: RabbitMQ consumer, FFprobe and FFmpeg single-quality HLS encoding into the private `vod-hls` bucket, READY/FAILED status, startup recovery and a hardened non-root container) is delivered; see the [Sprint 5 closeout evidence](docs/testing/SPRINT-5-CLOSEOUT.md). Sprint 6 (streaming: playback info, the authenticated backend HLS proxy, the hls.js player and watch page, progress saved directly to PostgreSQL with resume, Continue Watching, and browser sessions with an HttpOnly refresh cookie and bounded server-side revocation) is delivered; see the [Sprint 6 closeout evidence](docs/testing/SPRINT-6-CLOSEOUT.md). A real Chrome smoke verifies upload -> transcode -> HLS playback across an access-token expiry on the Compose stack. The A1/VPS measurements (production encode deadlines, upload path and playback capacity) are tracked in #124, #180 and #233.
 
+Sprint 7 (content model and search) is in progress. Delivered so far: the title and episode model with franchise and series administration ([ADR-013](docs/architecture/adr/ADR-013.md) S1-S3, PRs #272, #274 and #287), title aliases and the backend search API ([ADR-015](docs/architecture/adr/ADR-015.md) SR-1 and SR-2, PRs #277 and #279), and the first part of the UI overhaul (#200: theme, primitives and shells, PR #278). Not yet delivered: the rest of #200, search suggestions and the search page (#264), the 500-title seed and timings (#129), viewer series pages (S4) and asset activation (S5).
+
 ## Stack
 
 - Java 21, Spring Boot 4.x, Maven multi-module
 - React 18, TypeScript, Vite, Tailwind CSS, TanStack Query
-- PostgreSQL, Redis, RabbitMQ, PGSTY Silo (MinIO-compatible object storage)
+- PostgreSQL, RabbitMQ, PGSTY Silo (MinIO-compatible object storage)
 - FFmpeg, FFprobe, HLS, Nginx
 - Docker Compose for local development and the Oracle Cloud Free Tier VPS demo baseline
 
@@ -50,11 +52,11 @@ Bash:
 cp .env.example .env
 ```
 
-The committed `.env.example` contains placeholders only. Before sharing the stack or using persistent data, replace at least `JWT_SECRET`, `REDIS_PASSWORD`, every `POSTGRES_*_PASSWORD` and `RABBITMQ_*_PASSWORD`, `MINIO_SECRET_KEY`, and the independent `MINIO_BACKEND_*`/`MINIO_WORKER_*` credentials in the ignored `.env` file, each with its own value. Storage root keys are reserved for bootstrap and explicit operator maintenance; [scoped application policies](docs/architecture/INFRASTRUCTURE.md#storage-identities-and-policies) are provisioned by minio-init.
+The committed `.env.example` contains placeholders only. Before sharing the stack or using persistent data, replace at least `JWT_SECRET`, every `POSTGRES_*_PASSWORD` and `RABBITMQ_*_PASSWORD`, `MINIO_SECRET_KEY`, and the independent `MINIO_BACKEND_*`/`MINIO_WORKER_*` credentials in the ignored `.env` file, each with its own value. Storage root keys are reserved for bootstrap and explicit operator maintenance; [scoped application policies](docs/architecture/INFRASTRUCTURE.md#storage-identities-and-policies) are provisioned by minio-init.
 
-Each service receives only its own identity (#106): `POSTGRES_USER` and `RABBITMQ_USERNAME` are the bootstrap superuser and broker administrator, `postgres-init` provisions the `POSTGRES_OWNER_*` role for Flyway and the `POSTGRES_BACKEND_*`/`POSTGRES_WORKER_*` roles for the applications, the broker loads the `RABBITMQ_BACKEND_*`/`RABBITMQ_WORKER_*` users, and only the backend receives `REDIS_PASSWORD`. Leave `SPRING_DATASOURCE_URL` unset; the backend and worker derive it from `POSTGRES_HOST`, `POSTGRES_PORT` and `POSTGRES_DB`, as Flyway does. See [Service identities and network](docs/architecture/INFRASTRUCTURE.md#service-identities-and-network).
+Each service receives only its own identity (#106): `POSTGRES_USER` and `RABBITMQ_USERNAME` are the bootstrap superuser and broker administrator, `postgres-init` provisions the `POSTGRES_OWNER_*` role for Flyway and the `POSTGRES_BACKEND_*`/`POSTGRES_WORKER_*` roles for the applications, and the broker loads the `RABBITMQ_BACKEND_*`/`RABBITMQ_WORKER_*` users. Leave `SPRING_DATASOURCE_URL` unset; the backend and worker derive it from `POSTGRES_HOST`, `POSTGRES_PORT` and `POSTGRES_DB`, as Flyway does. See [Service identities and network](docs/architecture/INFRASTRUCTURE.md#service-identities-and-network).
 
-Do not commit `.env`. Rerunning `minio-init` overwrites and re-enables the configured scoped storage users, including their secrets; changing an access key leaves the old user valid until explicitly removed. PostgreSQL, RabbitMQ and Redis credentials follow the [service identity rotation](docs/deployment/README.md#service-identity-rotation) procedure. Follow the [storage identity rotation and revocation runbook](docs/deployment/README.md#storage-identity-rotation-and-revocation) for existing volumes.
+Do not commit `.env`. Rerunning `minio-init` overwrites and re-enables the configured scoped storage users, including their secrets; changing an access key leaves the old user valid until explicitly removed. PostgreSQL and RabbitMQ credentials follow the [service identity rotation](docs/deployment/README.md#service-identity-rotation) procedure. Follow the [storage identity rotation and revocation runbook](docs/deployment/README.md#storage-identity-rotation-and-revocation) for existing volumes.
 
 ### 2. Build and start
 
@@ -72,7 +74,7 @@ docker compose --env-file .env -f deploy/docker-compose.yml ps -a
 
 Expected result for the full stack:
 
-- `postgres`, `redis`, `rabbitmq`, `minio`, `backend`, `worker`, `frontend`, and `nginx` are running and healthy.
+- `postgres`, `rabbitmq`, `minio`, `backend`, `worker`, `frontend`, and `nginx` are running and healthy.
 - `postgres-init`, `flyway` and `minio-init` have exited successfully with status code 0.
 
 ### 4. Verify the public routes
@@ -106,7 +108,6 @@ These service ports are not published to the host. Nginx and the frontend share 
 | Service | Internal port |
 |---|---:|
 | PostgreSQL | 5432 |
-| Redis | 6379 |
 | RabbitMQ | 5672 |
 | Silo S3 API (`minio`) | 9000 |
 | Backend | 8080 |
@@ -221,6 +222,6 @@ The last command is destructive and cannot recover data from the deleted Docker 
 
 ## Current Scope
 
-The complete upload -> RabbitMQ -> transcode -> HLS playback flow is implemented. The required CI stack smoke encodes an upload to READY HLS and fetches it through Nginx, and the Chrome playback smoke (`workflow_dispatch`, see [docs/testing/README.md](docs/testing/README.md)) plays it in Google Chrome. A healthy stack alone does not prove that flow; those smokes do.
+The complete upload -> RabbitMQ -> transcode -> HLS playback flow is implemented. The required CI stack smoke encodes an upload to READY HLS and fetches it through Nginx, and the required `chrome-playback` check (on pull requests and pushes to `main`, also manually dispatchable; see [docs/testing/README.md](docs/testing/README.md)) plays it in Google Chrome. A healthy stack alone does not prove that flow; those smokes do.
 
 The production Compose overlay is a baseline for the later VPS deployment phase. Object-storage backup/restore and digest rollback are documented; HTTPS provisioning and public deployment remain deferred to Phase 5.

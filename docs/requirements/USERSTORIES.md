@@ -139,7 +139,7 @@ As a user, I want to search films and series so that I can quickly find relevant
 Acceptance criteria:
 
 - Search supports title names and aliases, description, genre, actor, and director, with one result per title.
-- PostgreSQL full-text search is used, accent-insensitive for Vietnamese (including đ/Đ), with Japanese text and romaji aliases (ADR-015, planned).
+- PostgreSQL full-text search supports Vietnamese accent folding (including đ/Đ), Japanese text and romaji aliases (ADR-015, delivered in #277/#279).
 - Title suggestions, at most five, are available for the frontend.
 - Search uses real persisted title metadata and never reveals unpublished titles or the names linked only to them.
 - Empty query and no-results behavior are defined.
@@ -193,7 +193,7 @@ As a developer, I want to run the full stack locally so that I can test the comp
 
 Acceptance criteria:
 
-- Docker Compose starts frontend, backend, worker, PostgreSQL, Redis, RabbitMQ, MinIO, and Nginx when those components exist.
+- Docker Compose starts frontend, backend, worker, PostgreSQL, RabbitMQ, MinIO, and Nginx when those components exist.
 - `.env.example` documents required variables.
 - Local smoke test proves health checks and basic connectivity.
 

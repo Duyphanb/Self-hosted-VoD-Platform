@@ -102,7 +102,6 @@ def new_environment():
     for prefix in ("RABBITMQ", "RABBITMQ_BACKEND", "RABBITMQ_WORKER"):
         env[prefix + "_USERNAME"] = "audit_" + secrets.token_hex(8)
         env[prefix + "_PASSWORD"] = secrets.token_urlsafe(32)
-    env["REDIS_PASSWORD"] = secrets.token_urlsafe(32)
     for prefix in ("MINIO", "MINIO_BACKEND", "MINIO_WORKER"):
         env[prefix + "_ACCESS_KEY"] = "audit_" + secrets.token_hex(12)
         env[prefix + "_SECRET_KEY"] = secrets.token_urlsafe(48)

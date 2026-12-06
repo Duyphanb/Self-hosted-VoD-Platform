@@ -173,7 +173,7 @@ Indexes:
 | `maturity_rating` | varchar(20) | null | Optional content rating; the API accepts `P`, `K`, `T13`, `T16`, `T18` (no DB check) |
 | `poster_object_key` | varchar(512) | null | Deferred thumbnail/poster object key |
 | `status` | varchar(20) | not null, check | `DRAFT`, `PUBLISHED`, `ARCHIVED` |
-| `content_type` | varchar(20) | not null, check | `MOVIE`, `TV_SEASON`, `OVA`, `ONA`, `SPECIAL`; V8 backfilled `MOVIE`, no default. Until S3 the API creates only `MOVIE` |
+| `content_type` | varchar(20) | not null, check | `MOVIE`, `TV_SEASON`, `OVA`, `ONA`, `SPECIAL`; V8 backfilled `MOVIE`, no default. S3 allows other types to be created as drafts; publication of non-`MOVIE` titles is blocked until S4 |
 | `part_label` | varchar(100) | null | Optional label for a franchise strip, such as "Season 2" |
 | `created_at` | timestamptz | not null | Creation timestamp |
 | `updated_at` | timestamptz | not null | Last update timestamp |
@@ -378,7 +378,7 @@ Constraints and indexes:
 
 ## Search Design
 
-Search follows [ADR-015](adr/ADR-015.md). Flyway V9 (SR-1) dropped `titles.search_vector`, which no code ever wrote, and its GIN index; catalog tables carry no search column. Search owns `title_search_names` and `title_search_documents`, which application code rebuilds from the catalog sources in each catalog write transaction under the catalog-write lock, and which a startup reconciler repairs before the backend serves requests. There are no database triggers. See [search and aliases](#planned-adr-015-search-and-aliases).
+Search follows [ADR-015](adr/ADR-015.md). Flyway V9 (SR-1) dropped `titles.search_vector`, which no code ever wrote, and its GIN index; catalog tables carry no search column. Search owns `title_search_names` and `title_search_documents`, which application code rebuilds from the catalog sources in each catalog write transaction under the catalog-write lock, and which a startup reconciler repairs before the backend serves requests. There are no database triggers. See [search and aliases](#search-and-aliases-adr-015).
 
 ## Deletion Rules
 
@@ -397,11 +397,9 @@ Search follows [ADR-015](adr/ADR-015.md). Flyway V9 (SR-1) dropped `titles.searc
 - Retain current raw/HLS, newest FAILED raw, all in-flight objects and media on archive. Superseded terminal media is manually purged with DB rows retained as history; keys in those rows may dangle.
 - Delete only exact owned raw keys or DB-derived validated attempt prefixes ending in `/`, never bucket roots/current/non-terminal assets. [ADR-010](adr/ADR-010.md#hls-objects-and-cleanup-d22-d23) is the frozen rule; the [deployment runbook](../deployment/README.md#media-purge-and-orphan-audit) defines candidate review, dry-run and orphan audit.
 
-## Planned (ADR-013): content model
+## Content model (ADR-013)
 
-The tables above reflect the S1 rename (V7) and the S2 episode cutover (V8). The diagram below shows the planned content model from
-[ADR-013](adr/ADR-013.md) (#244). Each schema slice adds a Flyway migration and regenerates the snapshot
-in the same pull request.
+S1 (V7), S2 (V8) and S3 (V11) are delivered. The diagram from [ADR-013](adr/ADR-013.md) (#244) includes the planned S5 activation relation (labelled below); all other relations shown exist in the delivered schema. Each schema slice adds a Flyway migration and regenerates the snapshot in the same pull request.
 
 ```mermaid
 erDiagram
@@ -410,7 +408,7 @@ erDiagram
     titles ||--o{ title_credits : credited
     titles ||--o{ episodes : contains
     episodes ||--o{ video_assets : has
-    episodes |o--o| video_assets : activates
+    episodes |o--o| video_assets : "activates (S5 planned)"
     video_assets ||--o{ encoding_jobs : processed_by
     episodes ||--o{ playback_progress : tracked_for
     episodes ||--o{ watch_history : watched_as
@@ -431,12 +429,12 @@ kept. Their indexes and constraints follow under the new names (`ix_video_assets
 the view `current_episode_assets` and the progress index on (`user_id`, `last_played_at` DESC, `episode_id` DESC). User
 foreign keys keep `ON DELETE CASCADE`.
 
-**S3, franchises (Flyway V11).**
+**S3, franchises (Flyway V11, delivered).**
 
 - New `franchises`: `id` uuid PK, `name` varchar(255) not null, `slug` varchar(255) unique not null (ADR-009 slug rule), `description` text null, `poster_object_key` varchar(512) null, `status` (`DRAFT`, `PUBLISHED`, `ARCHIVED`), `created_at`, `updated_at`.
 - `titles` gains `franchise_id uuid` (FK -> `franchises.id` restrict delete) and `franchise_order int` (check `> 0`), both null or both set, with `ux_titles_franchise_order UNIQUE (franchise_id, franchise_order) DEFERRABLE INITIALLY IMMEDIATE`.
 
-**S5, activation.**
+**S5, activation (planned).**
 
 - `episodes` gains `active_video_asset_id uuid` null and `activation_generation bigint NOT NULL DEFAULT 0`, with the foreign key (`id`, `active_video_asset_id`) -> `video_assets` (`episode_id`, `id`), which needs the new unique constraint `ux_video_assets_episode_id_id` on `video_assets` (`episode_id`, `id`).
 - `video_assets` gains `timeline_id uuid` null (null until the asset is first activated; every activation sets it: `SAME` copies the active asset's timeline, `NEW` creates one) and `retired_at timestamptz` null (the asset's HLS objects may be gone; it can never be activated or previewed; the purge procedure sets it before deleting objects).
@@ -444,13 +442,13 @@ foreign keys keep `ON DELETE CASCADE`.
 - Seeding: each episode's current asset (the READY asset with greatest `created_at`, `id`) becomes active with a new timeline and generation 1; every other READY asset is retired, because an earlier manual purge left no record; a preflight stops when a progress row's episode has no READY asset.
 - The worker role keeps its grants on `encoding_jobs` and `video_assets` and writes none of these columns.
 
-**Later, owned by other decisions.** `titles.description` becomes nullable with the metadata foundation of ADR-014 (planned); `title_relations` waits for a consumer; search, metadata, subtitle, marker and image tables belong to their own ADRs and reference these tables.
+**Later, owned by other decisions.** `titles.description` becomes nullable with the metadata foundation of ADR-014 (planned); `title_relations` waits for a consumer; delivered search tables are described below; future metadata, subtitle, marker and image tables belong to their own ADRs.
 
-## Planned (ADR-015): search and aliases
+## Search and aliases (ADR-015)
 
-Search schema follows [ADR-015](adr/ADR-015.md). Flyway V9 adds the SR-1 tables after the ADR-013 title and episode cutover.
+Search schema follows [ADR-015](adr/ADR-015.md). Flyway V9 added the SR-1 tables after the ADR-013 title and episode cutover.
 
-**SR-1, aliases and search tables.**
+**SR-1, aliases and search tables (delivered).**
 
 - New `title_aliases` (catalog):
 
@@ -481,10 +479,10 @@ Search schema follows [ADR-015](adr/ADR-015.md). Flyway V9 adds the SR-1 tables 
   B-tree indexes on `exact_key`, `folded_key`, `compact_key`, `title_id` and `alias_id`. The alias index also supports cascading deletes.
 - New `title_search_documents` (search, derived): `title_id` uuid PK (FK -> `titles.id` on delete cascade), `document` tsvector not null, `index_version` int not null, `rebuilt_at` timestamptz not null; GIN index on `document`. Built with `pg_catalog.simple` from folded text: display title, part label (from ADR-013 S2) and aliases (weight A), genres and credited people (B), release year (C), the admin's own description (D); only the admin's own values and AniList-origin aliases are included (ADR-015 D11); provider descriptions never are.
 - `titles.search_vector` and its GIN index are dropped.
-- Every title has its rows whatever its status; visibility applies at query time. No extension is required.
+- Every title has its rows whatever its status; visibility applies at query time. SR-1 itself needed no extension; V10 requires `pg_trgm`.
 
-**S3, franchise names (Flyway V11).** `title_search_names` gains `franchise_id uuid` (FK -> `franchises.id` on delete cascade) and the source `FRANCHISE_NAME`; `title_id` becomes nullable, with a check that exactly one of `title_id` and `franchise_id` is set. One row per franchise, joined to its titles at query time while the franchise is `PUBLISHED`.
+**S3, franchise names (Flyway V11, delivered).** `title_search_names` gains `franchise_id uuid` (FK -> `franchises.id` on delete cascade) and the source `FRANCHISE_NAME`; `title_id` becomes nullable, with a check that exactly one of `title_id` and `franchise_id` is set. One row per franchise, joined to its titles at query time while the franchise is `PUBLISHED`.
 
 **ME-1 (ADR-014, planned).** `title_aliases` gains the provenance columns that ADR-014 defines.
 
-**Only if SR-2 adopts the typo fallback.** The `pg_trgm` extension, created by `deploy/postgres-init.sh` as the bootstrap superuser, and any trigram index on `folded_key`.
+**SR-2, typo fallback (V10, delivered).** The `pg_trgm` extension (version 1.6 in schema `public`) is required and created by `deploy/postgres-init.sh` as the bootstrap superuser before restricted Flyway. V10 does not add a trigram index.

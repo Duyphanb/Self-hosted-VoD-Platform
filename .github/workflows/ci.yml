@@ -200,18 +200,17 @@ jobs:
           MINIO_BACKEND_SECRET_KEY="$(python3 -c 'import secrets; print("audit_" + secrets.token_hex(12))')"
           MINIO_WORKER_ACCESS_KEY="$(python3 -c 'import secrets; print("audit_" + secrets.token_hex(12))')"
           MINIO_WORKER_SECRET_KEY="$(python3 -c 'import secrets; print("audit_" + secrets.token_hex(12))')"
-          # #106: each PostgreSQL, RabbitMQ and Redis identity gets its own generated secret. User
+          # #106: each PostgreSQL and RabbitMQ identity gets its own generated secret. User
           # names keep the Compose defaults; the smokes use the bootstrap superuser by that name.
           POSTGRES_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
           POSTGRES_OWNER_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
           POSTGRES_BACKEND_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
           POSTGRES_WORKER_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-          REDIS_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
           RABBITMQ_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
           RABBITMQ_BACKEND_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
           RABBITMQ_WORKER_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
           export MINIO_BACKEND_ACCESS_KEY MINIO_BACKEND_SECRET_KEY MINIO_WORKER_ACCESS_KEY MINIO_WORKER_SECRET_KEY
-          export JWT_SECRET MINIO_ACCESS_KEY MINIO_SECRET_KEY REDIS_PASSWORD
+          export JWT_SECRET MINIO_ACCESS_KEY MINIO_SECRET_KEY
           export POSTGRES_PASSWORD POSTGRES_OWNER_PASSWORD POSTGRES_BACKEND_PASSWORD POSTGRES_WORKER_PASSWORD
           export RABBITMQ_PASSWORD RABBITMQ_BACKEND_PASSWORD RABBITMQ_WORKER_PASSWORD
           python3 deploy/tests/storage-runtime-smoke.py --project "$COMPOSE_PROJECT_NAME"

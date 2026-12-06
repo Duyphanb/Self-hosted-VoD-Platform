@@ -10,7 +10,7 @@ The VoD Platform is a modular monolith plus worker system.
 - `worker` is a separate runtime for media processing only.
 - `frontend` is the React web client served through Nginx in the MVP runtime.
 - PostgreSQL is the source of truth for domain data.
-- Redis is used only as a cache. It holds no durable state and no playback progress ([ADR-011 D9](adr/ADR-011.md#playback-progress-d9-d14)); no component uses it before a cache feature is added.
+- No cache service is deployed (#234). PostgreSQL serves search and all durable user state, including playback progress ([ADR-011 D9](adr/ADR-011.md#playback-progress-d9-d14)).
 - RabbitMQ is used only for asynchronous video encoding jobs.
 - MinIO is private object storage for raw video and generated HLS artifacts.
 - Nginx is the single public edge for local Compose and VPS runtime traffic.
@@ -31,7 +31,7 @@ Browser
 Rules:
 
 - Nginx is the public edge for HLS requests and forwards them to backend.
-- Backend validates the JWT and movie/video access for HLS playlist and segment requests.
+- Backend validates the JWT and episode/video access for HLS playlist and segment requests.
 - Backend reads the HLS object from MinIO and streams it back through Nginx.
 - The frontend HLS player must send the same bearer access token on HLS requests, in the `Authorization` header only. It is hls.js only, with no native HLS playback; [ADR-011](adr/ADR-011.md) defines token refresh during playback and the player behaviour.
 - No public MinIO, direct object-storage, signed URL, or presigned playback path exists in MVP.
@@ -50,8 +50,7 @@ Nginx
   |-- /hls/*             -> backend HLS proxy
 
 backend
-  |-- PostgreSQL         -> users, movies, playback, jobs, ratings
-  |-- Redis              -> cache (reserved; no consumer yet)
+  |-- PostgreSQL         -> users, titles, episodes, playback, jobs, ratings
   |-- RabbitMQ           -> encoding job publish
   |-- MinIO              -> raw upload and HLS read proxy
 
@@ -75,18 +74,18 @@ worker
 
 ## Backend Internal Modules
 
-Planned backend modules:
+Backend modules (implemented unless marked planned):
 
 - `auth`: registration, login, refresh, logout, current user
 - `user`: profile and account metadata
-- `catalog`: movie, genre, people, credits
+- `catalog`: franchise, title, episode, genre, people, credits and aliases
 - `upload`: video upload validation and raw object storage
-- `encoding`: video asset status, job publish, admin retry
+- `encoding`: video asset status and job publication. Admin retry is planned for [Issue 9.3](../requirements/BACKLOG.md#issue-93-backend-encoding-retry-api).
 - `playback`: playback info and access checks
 - `stream`: authenticated HLS playlist/segment proxy
 - `progress`: playback progress save and read, completion rule, continue watching, and the watch-history write
-- `library`: watchlist, watch history, rating
-- `search`: PostgreSQL full-text search and suggestions; planned in [ADR-015](adr/ADR-015.md): the search normalizer, the search-owned name and document tables kept current by catalog writes, title suggestions, similar titles and the personal Home row
+- `library` (planned; module skeleton only): watchlist, watch history, rating
+- `search`: delivered PostgreSQL name tiers, full-text search and typo fallback; the search-owned name and document tables stay current with catalog writes. Title suggestions, similar titles and the personal Home row remain planned in [ADR-015](adr/ADR-015.md).
 - `shared`: API error model and `ApiException`, generic API exception handling, the single app-wide `Clock`, reusable validation constraints; no JPA or security; feature modules may depend on it, and it depends on no feature module
 - `common`: Spring Boot assembly module: application entry point, configuration, Flyway migration scripts, health endpoints and full-context integration tests; it depends on each implemented backend module
 
@@ -94,7 +93,7 @@ The `shared` module and the assembly role of `common` were approved by the repos
 
 ## Worker Internal Modules
 
-Planned worker modules:
+Implemented worker modules:
 
 - `queue`: versioned IDs-only RabbitMQ consumer, prefetch 1, AUTO acknowledgement after terminal persistence and poison DLQ routing
 - `probe`: FFprobe command execution and result parsing
@@ -105,13 +104,13 @@ Planned worker modules:
 
 Worker concurrency is fixed at 1 for MVP.
 
-Exactly one worker replica may run, with no overlap on recreation. Listener startup follows temp sweep and conditional failure of orphaned PROCESSING pairs. [ADR-010](adr/ADR-010.md) defines claim/finish, deadlines, recovery and topology. Catalog obtains derived `videoStatus` through a catalog-defined port or set-based SQL, avoiding an encoding/catalog dependency cycle and N+1 reads; the worker does not write `movies`.
+Exactly one worker replica may run, with no overlap on recreation. Listener startup follows temp sweep and conditional failure of orphaned PROCESSING pairs. [ADR-010](adr/ADR-010.md) defines claim/finish, deadlines, recovery and topology. Catalog obtains derived `videoStatus` through a catalog-defined port or set-based SQL, avoiding an encoding/catalog dependency cycle and N+1 reads; the worker does not write `titles`.
 
 ## Primary Data Flows
 
 ### Upload And Queue
 
-1. Admin submits a video upload to `/api/v1/admin/episodes/{episodeId}/video` (the movie path until ADR-013 S2).
+1. Admin submits a video upload to `/api/v1/admin/episodes/{episodeId}/video`.
 2. Nginx streams only this route unbuffered; backend authorizes headers before parsing, spools to dedicated temp disk and validates size, non-empty file, declared MIME and signature family.
 3. Backend generates a new asset ID and stores `{titleId}/{videoAssetId}.{ext}` in private `vod-raw`, streaming with known length.
 4. In one transaction serialized per episode (episode row lock), insert the new asset and attempt-1 job as `QUEUED`, with `published_at NULL`. The partial unique in-flight index rejects a concurrent loser with 409 `VIDEO_UPLOAD_IN_PROGRESS`; an uncommitted failure compensates only this request's raw key.
@@ -131,17 +130,16 @@ Exactly one worker replica may run, with no overlap on recreation. Listener star
 ### Playback And Progress
 
 1. User requests `/api/v1/episodes/{episodeId}/playback`.
-2. Backend verifies JWT and movie visibility first (404), then queries current: greatest `(created_at, id)` READY asset. No current returns 409 `VIDEO_NOT_READY`.
+2. Backend verifies JWT and title/episode visibility first (404), then queries current: greatest `(created_at, id)` READY asset. No current returns 409 `VIDEO_NOT_READY`.
 3. Backend returns playback metadata, resume position, and canonical HLS manifest path under `/hls/*`.
 4. Frontend player requests the manifest and segments through Nginx, sending the bearer token.
-5. Backend authorizes each HLS request against the visible movie and current READY asset, returning 404 for non-current IDs, and derives storage keys from the stored attempt master key. A replacement may interrupt an old stream.
+5. Backend authorizes each HLS request against the visible title/episode and current READY asset, returning 404 for non-current IDs, and derives storage keys from the stored attempt master key. A replacement may interrupt an old stream.
 6. Frontend sends progress to `/api/v1/episodes/{episodeId}/progress` every 10 seconds while playing, and on pause, seek, end and page hide.
 7. Backend commits each update to PostgreSQL before responding: a forward-only upsert of `playback_progress` plus the `watch_history` write, with the position clamped to the current asset and `finished` derived by the server ([ADR-011 D9-D12](adr/ADR-011.md#playback-progress-d9-d14)).
 
 ## Consistency Model
 
 - PostgreSQL is authoritative for users, roles, catalog data, playback progress, watchlist, history, ratings, video assets, and encoding jobs.
-- Redis is a cache only; durable user state, including playback progress, is written directly to PostgreSQL and never to Redis.
 - RabbitMQ is the only encoding job handoff between backend and worker.
 - MinIO stores raw and HLS media objects; object keys are referenced from PostgreSQL.
 - Encoding is asynchronous; an uploaded video is not playable until status is `READY`.
@@ -156,7 +154,7 @@ Public browser traffic uses only:
 - Nginx `/api/v1/*` to backend JSON APIs
 - Nginx `/hls/*` to backend HLS proxy
 
-The frontend must not call PostgreSQL, Redis, RabbitMQ, MinIO, or internal Docker service URLs.
+The frontend must not call PostgreSQL, RabbitMQ, MinIO, or internal Docker service URLs.
 
 ## Constraints
 
