@@ -2269,7 +2269,7 @@ The measurement owners stay as they are: #124 (encode calibration, gate G1/G2 wi
 - **Upload limit promotion and retirement of the one-shot route:** Issue MU.7 closes at 2048 MiB, #180 runs the separate test-only 8 GiB qualification, and only when both are done does this item raise the deployed limit and retire the one-shot route; if the 8 GiB row fails, the 2048 MiB limit and the one-shot route stay
 - **Image lane switched on:** after #233's lane qualification passes: #232 instrumentation, sustained and overlapping load, restart recovery, at most 5 % encode slowdown and the full playback thresholds; the sequential single-slot path stays the fallback
 - **Remux adoption:** only if Issue 9.14 shows a gain on the target VM
-- HTTPS preparation (#250), the deployment children of #136, and the security gates already in this milestone (for example #51, #54, #72, #138, #139 and #141-#143) before the VPS demo; the local release does not wait for the target VM; public access remains a separate owner decision
+- HTTPS preparation (#250), the deployment children of #136, and the security gates already in this milestone (for example #51, #54, #72, #138, #139, #141-#143 and #291) before the VPS demo; the local release does not wait for the target VM; public access remains a separate owner decision
 
 Conditional items with no issue until their trigger:
 
@@ -2371,7 +2371,7 @@ After Sprint 10 and the Metadata and Upload milestone, and as the Pre-production
 2. Create manual E2E test checklist and execute
 3. The isolated Oracle A1 qualification environment (no public access) is set up earlier, at about the end of Sprint 9, once the disk layout (#137), the harnesses (#190 and #232 code, the #124 candidate profile) and backup capture (Issue 9.12) are ready; the Pre-production gate measurements and the R2 restore drill run there
 4. Test backup, restore and rollback and write the operations runbook and the disaster-recovery document
-5. Close the security gates of the Pre-production gate (for example #51, #54, #72, #138, #139 and #141-#143) and configure HTTPS with Let's Encrypt (#250)
+5. Close the security gates of the Pre-production gate (for example #51, #54, #72, #138, #139, #141-#143 and #291) and configure HTTPS with Let's Encrypt (#250)
 6. Deploy the VPS demo over HTTPS only after the #124, #180, #190 and #233 evidence, the applicable security gates, the #136 children, tested recovery and HTTPS are in place, and verify its stability; if the optional 8 GiB promotion failed, the demo runs with the 2048 MiB limit; public access stays a separate owner decision, and the site is never indexed by search engines
 7. Keep the deployment children of #136 current
 8. Enter Phase 6 - Portfolio finalization (README polish, demo video, architecture diagram)
