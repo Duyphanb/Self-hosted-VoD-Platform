@@ -9,6 +9,7 @@ import com.vodplatform.catalog.service.ValidatedMovie.GenreInput;
 import com.vodplatform.catalog.text.SlugNormalizer;
 import com.vodplatform.catalog.text.TextNormalizer;
 import com.vodplatform.shared.error.ApiFieldError;
+import com.vodplatform.shared.validation.UnicodeText;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -169,7 +170,10 @@ final class MovieRequestValidator {
                 errors.add(new ApiFieldError(field + ".role", NOT_NULL));
             }
             if (credit.personId() != null) {
-                // The personId identifies the person; the contract ignores the name.
+                // A supplied name is not used for resolution, but must still be well-formed Unicode.
+                if (credit.name() != null && UnicodeText.containsUnpairedSurrogate(credit.name())) {
+                    errors.add(new ApiFieldError(field + ".name", UnicodeText.UNPAIRED_SURROGATE));
+                }
                 people.add(new CreditInput(index, credit.personId(), null, credit.role()));
             } else if (credit.name() == null) {
                 errors.add(new ApiFieldError(field, PERSON_ID_OR_NAME));

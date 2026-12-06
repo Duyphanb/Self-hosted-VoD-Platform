@@ -6,6 +6,10 @@ info:
   description: >
     Frozen MVP public contract for the modular monolith plus worker architecture.
     Browser traffic enters through Nginx. JSON APIs use /api/v1/*.
+    String fields in JSON bodies, including list elements and nested properties, reject
+    JSON numbers and booleans with 400 MALFORMED_REQUEST rather than coercing them to text.
+    Free-text input must contain well-formed Unicode: unpaired UTF-16 surrogates return
+    400 VALIDATION_ERROR with a field error; valid supplementary characters remain accepted.
     HLS uses /hls/* through the authenticated backend proxy.
     Refresh tokens travel only in the HttpOnly vod_refresh cookie scoped to /api/v1/auth
     (ADR-012 D1-D3); access tokens are returned in JSON and sent in the Authorization header.
@@ -2141,7 +2145,8 @@ components:
     MovieCreditInput:
       description: >
         Either personId or name is required. When personId is present it identifies
-        the person and name is ignored; an unknown personId returns 400 with field
+        the person and name is ignored for resolution (but must be well-formed Unicode);
+        an unknown personId returns 400 with field
         people[i].personId. With name only, the name is normalized as in
         UpsertPersonRequest and compared case-insensitively (diacritics significant)
         against the stored names of all people: no match creates a person, exactly

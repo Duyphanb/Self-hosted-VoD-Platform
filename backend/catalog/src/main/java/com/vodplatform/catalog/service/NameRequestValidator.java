@@ -7,6 +7,7 @@ import com.vodplatform.catalog.service.ValidatedMovie.GenreInput;
 import com.vodplatform.catalog.text.SlugNormalizer;
 import com.vodplatform.catalog.text.TextNormalizer;
 import com.vodplatform.shared.error.ApiFieldError;
+import com.vodplatform.shared.validation.UnicodeText;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -79,6 +80,7 @@ public final class NameRequestValidator {
         if (term == null) {
             return null;
         }
+        rejectUnpairedSurrogate(SEARCH_TERM, term);
         if (TextFields.length(term) > SEARCH_TERM_MAX_LENGTH) {
             throw new CatalogValidationException(
                     List.of(new ApiFieldError(SEARCH_TERM, TextFields.size(0, SEARCH_TERM_MAX_LENGTH))));
@@ -100,6 +102,7 @@ public final class NameRequestValidator {
         if (genre == null) {
             return null;
         }
+        rejectUnpairedSurrogate(GENRE_FILTER, genre);
         int length = TextFields.length(genre);
         if (length < 1 || length > GENRE_FILTER_MAX_LENGTH) {
             throw new CatalogValidationException(
@@ -111,5 +114,11 @@ public final class NameRequestValidator {
                     List.of(new ApiFieldError(GENRE_FILTER, MovieRequestValidator.GENRE_WITHOUT_SLUG)));
         }
         return slug;
+    }
+
+    private static void rejectUnpairedSurrogate(String field, String value) {
+        if (UnicodeText.containsUnpairedSurrogate(value)) {
+            throw new CatalogValidationException(List.of(new ApiFieldError(field, UnicodeText.UNPAIRED_SURROGATE)));
+        }
     }
 }
