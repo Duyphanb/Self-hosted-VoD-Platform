@@ -718,7 +718,7 @@ set -eu
 PROJECT=vod-platform
 VOLUME="${PROJECT}_minio_data"
 BACKUP=/srv/vod/backups/storage-2026-10-28
-IMAGE='docker.io/pgsty/silo:RELEASE.2026-10-26T00-00-00Z@sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7'
+IMAGE='docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329'
 # First verify the source volume exists; a typo must not create an empty source.
 docker volume inspect "$VOLUME" >/dev/null
 # Stop all readers/writers, then the store, using the same project as the deployment.
@@ -756,6 +756,39 @@ volumes:
     external: true
     name: ${RESTORE_VOLUME:?Set the new restored volume name}
 ```
+
+`deploy/tests/storage-upgrade-rehearsal.py` exercises this overlay, unchanged, for both a previous-image and a
+new-image backup ([ADR-004 compatibility evidence](../architecture/adr/ADR-004.md#compatibility-evidence-and-limits)).
+
+### Silo 20261112 Upgrade (#291)
+
+From #291 on, both storage services pin `RELEASE.2026-11-12T00-00-00Z`; the previous pin
+`RELEASE.2026-10-26T00-00-00Z` is affected by the November advisories recorded in
+[Dependency Security](../testing/DEPENDENCY-SECURITY.md#november-2026-advisories-291). Set `C` to the Compose command
+of the deployment, as in [Production Credential Preflight](#production-credential-preflight).
+
+1. On the **old** checkout, confirm the store has only what this repository configures: one server (`server /data`)
+   and no batch jobs, replication, Object Lock or added pools. If it has any of these, stop and first apply the
+   upstream [20261109 upgrade checklist](https://silo.pgsty.com/blog/release/silo-20261109/#upgrade) and the
+   [20261112 release notes](https://github.com/pgsty/silo/releases/tag/RELEASE.2026-11-12T00-00-00Z). In a root
+   maintenance container, record each bucket's object count and total size (`mc ls --recursive --summarize`).
+2. Fence the edge and take the offline backup above with `IMAGE` set to the image that wrote the data,
+   `docker.io/pgsty/silo:RELEASE.2026-10-26T00-00-00Z@sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7`,
+   and record that digest with the backup.
+3. Switch to the reviewed release. With `nginx`, `backend` and `worker` still stopped, start only the store and the
+   one-shot init: `$C up -d --wait --no-build minio`, then `$C run --rm minio-init`, which must print
+   `Private storage and scoped identities initialized`. `$C exec -T minio silo --version` must report
+   `RELEASE.2026-11-12T00-00-00Z (commit-id=44e848fedf8cec3d8c0da4b1aa8422390a2b7a8b)`.
+4. In a root maintenance container ([revocation](#incident-response-and-retired-users) shows how to open one), check
+   that all three buckets stay private (`mc anonymous get`), that the policy memberships hold only the configured
+   identities (`mc admin policy entities`), and that the object counts and sizes match step 1. Then
+   start the remaining services with the normal startup and check aggregate health and a playback through the edge.
+5. If a check fails before the edge reopens, stop the store, restore the step 2 backup into a new volume and start
+   it with the restore overlay pinned to the **old** image. Never start 20261026 on the upgraded volume. The old
+   image is still affected by the advisories, so a rollback keeps the edge fenced until a fixed image passes.
+
+The rehearsal script exercised the backup, upgrade, init and both restores on disposable data. It does not cover
+the edge or playback, and it does not replace a backup of the real store.
 
 ### Temporary Local Console
 

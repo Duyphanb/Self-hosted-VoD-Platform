@@ -1,0 +1,422 @@
+#!/usr/bin/env python3
+"""Rehearse a Silo image bump on a disposable, populated vod-auth-audit-* Compose project (#291).
+
+Seeds the previous image with media-shaped objects and IAM state, takes the offline backup from the deployment
+runbook, starts the image pinned in deploy/docker-compose.yml on the same volume, then restores each backup into
+a new volume with its matching image through the runbook's restore overlay. Every phase compares object keys,
+sizes, SHA-256 hashes, ETags, modification times, content types, bucket privacy and the IAM inventory with the
+seeded state.
+
+Credentials are generated for this run only and never printed. The script refuses a project or volume that
+already exists and removes only the containers, network and volumes it created.
+"""
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import tempfile
+
+REPOSITORY = Path(__file__).resolve().parents[2]
+SMOKE_SPEC = importlib.util.spec_from_file_location("storage_runtime_smoke",
+                                                    Path(__file__).with_name("storage-runtime-smoke.py"))
+SMOKE = importlib.util.module_from_spec(SMOKE_SPEC)
+SMOKE_SPEC.loader.exec_module(SMOKE)
+run = SMOKE.run
+
+IMAGE_PATTERN = re.compile(r"docker\.io/pgsty/silo:RELEASE\.[0-9TZ-]+@sha256:[0-9a-f]{64}")
+SAFE_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9./_-]*")
+PREVIOUS_OVERRIDE = """services:
+  minio:
+    image: {image}
+  minio-init:
+    image: {image}
+"""
+# The example restore overlay from docs/deployment/README.md (Object Storage Backup and Restore), unchanged.
+RESTORE_OVERLAY = """services:
+  minio:
+    image: ${STORAGE_RESTORE_IMAGE:?Set the backup image digest}
+    volumes:
+      - restored_storage:/data
+  minio-init:
+    image: ${STORAGE_RESTORE_IMAGE:?Set the backup image digest}
+volumes:
+  restored_storage:
+    external: true
+    name: ${RESTORE_VOLUME:?Set the new restored volume name}
+"""
+ROOT_ALIAS = ('printf \'%s\\n%s\\n\' "$MINIO_ACCESS_KEY" "$MINIO_SECRET_KEY" | '
+              'mc alias set local http://minio:9000 >/dev/null 2>&1\n')
+SEED = ROOT_ALIAS + r'''cd /tmp
+head -c 1024 /dev/urandom >small
+head -c 1048576 /dev/urandom >medium
+head -c 41943040 /dev/urandom >large
+head -c 65536 /dev/urandom >poster
+printf '#EXTM3U\n#EXT-X-VERSION:3\n' >playlist
+put() { mc cp -q --attr "Content-Type=$1" "$2" "local/$3" >/dev/null; }
+put video/mp4 large "$MINIO_BUCKET_RAW/uploads/asset-a/source.mp4"
+put video/mp4 medium "$MINIO_BUCKET_RAW/uploads/asset-b/source.mp4"
+put video/mp4 small "$MINIO_BUCKET_RAW/uploads/asset-c/source.mp4"
+for attempt in asset-a/attempt-1 asset-a/attempt-10 asset-b/attempt-1; do
+  prefix="$MINIO_BUCKET_HLS/video-assets/$attempt"
+  put application/vnd.apple.mpegurl playlist "$prefix/master.m3u8"
+  put application/vnd.apple.mpegurl playlist "$prefix/720p/index.m3u8"
+  for index in 0 1 2; do
+    head -c 262144 /dev/urandom >segment
+    put video/mp2t segment "$prefix/720p/segment-$index.ts"
+  done
+done
+put image/jpeg poster "$MINIO_BUCKET_THUMBNAILS/posters/asset-a.jpg"
+put image/jpeg poster "$MINIO_BUCKET_THUMBNAILS/posters/asset-b.jpg"
+code=$(curl -sS --aws-sigv4 aws:amz:us-east-1:s3 --user "$MINIO_BACKEND_ACCESS_KEY:$MINIO_BACKEND_SECRET_KEY" \
+  -H 'Content-Type: video/mp4' -X PUT --data-binary @small -o /dev/null -w '%{http_code}' \
+  "http://minio:9000/$MINIO_BUCKET_RAW/uploads/asset-d/source.mp4")
+[ "$code" = 200 ]
+printf '%s\n' "$REHEARSAL_RETIRED_SECRET" | mc admin user add local "$REHEARSAL_RETIRED_KEY" >/dev/null
+mc admin policy attach local vod-worker --user "$REHEARSAL_RETIRED_KEY" >/dev/null
+mc admin user disable local "$REHEARSAL_RETIRED_KEY" >/dev/null
+'''
+LISTING = ROOT_ALIAS + '''for bucket in "$MINIO_BUCKET_RAW" "$MINIO_BUCKET_HLS" "$MINIO_BUCKET_THUMBNAILS"; do
+  printf 'BUCKET %s\\n' "$bucket"
+  mc --json ls --recursive "local/$bucket"
+  printf 'POLICY '
+  mc --json anonymous get "local/$bucket"
+done
+'''
+# Each probe prints its label and HTTP status; expected statuses are compared in Python.
+PROBES = r'''probe() {
+  label="$1"
+  shift
+  printf '%s %s\n' "$label" "$(curl -sS -o /dev/null -w '%{http_code}' "$@")"
+}
+hls="http://minio:9000/$MINIO_BUCKET_HLS/video-assets/asset-a/attempt-1/master.m3u8"
+raw="http://minio:9000/$MINIO_BUCKET_RAW/uploads/asset-b/source.mp4"
+poster="http://minio:9000/$MINIO_BUCKET_THUMBNAILS/posters/asset-a.jpg"
+backend="$MINIO_BACKEND_ACCESS_KEY:$MINIO_BACKEND_SECRET_KEY"
+worker="$MINIO_WORKER_ACCESS_KEY:$MINIO_WORKER_SECRET_KEY"
+retired="$REHEARSAL_RETIRED_KEY:$REHEARSAL_RETIRED_SECRET"
+sigv4="aws:amz:us-east-1:s3"
+probe backend-hls-get --aws-sigv4 "$sigv4" --user "$backend" "$hls"
+probe backend-raw-read-denied --aws-sigv4 "$sigv4" --user "$backend" "$raw"
+probe worker-raw-get --aws-sigv4 "$sigv4" --user "$worker" "$raw"
+probe worker-outside-attempt-write-denied --aws-sigv4 "$sigv4" --user "$worker" -X PUT --data-binary x \
+  "http://minio:9000/$MINIO_BUCKET_HLS/video-assets/asset-a/outside.ts"
+probe retired-raw-get-denied --aws-sigv4 "$sigv4" --user "$retired" "$raw"
+probe anonymous-raw-get-denied "$raw"
+probe anonymous-hls-get-denied "$hls"
+probe anonymous-thumbnail-get-denied "$poster"
+probe anonymous-hls-list-denied "http://minio:9000/$MINIO_BUCKET_HLS?list-type=2"
+'''
+EXPECTED_PROBES = {
+    "backend-hls-get": "200",
+    "backend-raw-read-denied": "403",
+    "worker-raw-get": "200",
+    "worker-outside-attempt-write-denied": "403",
+    "retired-raw-get-denied": "403",
+    "anonymous-raw-get-denied": "403",
+    "anonymous-hls-get-denied": "403",
+    "anonymous-thumbnail-get-denied": "403",
+    "anonymous-hls-list-denied": "403",
+}
+EXACT_ATTEMPT_CLEANUP = r'''worker="$MINIO_WORKER_ACCESS_KEY:$MINIO_WORKER_SECRET_KEY"
+attempt="http://minio:9000/$MINIO_BUCKET_HLS/video-assets/asset-a/attempt-1/"
+code=$(curl -sS --aws-sigv4 aws:amz:us-east-1:s3 --user "$worker" -X DELETE -H 'x-minio-force-delete: true' \
+  -o /dev/null -w '%{http_code}' "$attempt")
+[ "$code" = 204 ]
+'''
+RETIRED_REMOVAL = ROOT_ALIAS + 'mc admin user remove local "$REHEARSAL_RETIRED_KEY" >/dev/null\n'
+SEEDED_CONTENT_TYPES = {"video/mp4", "application/vnd.apple.mpegurl", "video/mp2t", "image/jpeg"}
+
+
+class Rehearsal:
+    def __init__(self, project, previous_image, directory):
+        self.project = project
+        self.previous_image = previous_image
+        self.target_image = SMOKE.IMAGE
+        self.data_volume = project + "_minio_data"
+        self.created_volumes = []
+        base = ["docker", "compose", "-p", project, "--env-file", os.devnull, "-f", "deploy/docker-compose.yml"]
+        previous_file = Path(directory) / "previous.yml"
+        previous_file.write_text(PREVIOUS_OVERRIDE.format(image=previous_image), encoding="utf-8")
+        restore_file = Path(directory) / "restore.yml"
+        restore_file.write_text(RESTORE_OVERLAY, encoding="utf-8")
+        self.base = base
+        self.previous = base + ["-f", str(previous_file)]
+        self.restore = base + ["-f", str(restore_file)]
+
+    def project_resources(self):
+        label = "label=com.docker.compose.project=" + self.project
+        containers = run(["docker", "ps", "-a", "-q", "--filter", label]).stdout.split()
+        volumes = run(["docker", "volume", "ls", "-q", "--filter", label]).stdout.split()
+        return containers, volumes
+
+    def create_volume(self, name):
+        exists = run(["docker", "volume", "inspect", name], check=False)
+        assert exists.returncode != 0, "Rehearsal volume already exists"
+        run(["docker", "volume", "create", name])
+        self.created_volumes.append(name)
+
+    def client(self, compose, script):
+        command = compose + ["run", "--rm", "--no-deps", "-e", "REHEARSAL_RETIRED_KEY",
+                             "-e", "REHEARSAL_RETIRED_SECRET", "--entrypoint", "/bin/sh", "minio-init", "-ec", script]
+        result = run(command, check=False)
+        if result.returncode:
+            raise SMOKE.SmokeCommandError("Rehearsal storage script failed (output withheld)")
+        return result.stdout
+
+    def start(self, compose, expected_commit=None):
+        run(compose + ["up", "--wait", "--wait-timeout", "120", "--no-build", "minio"])
+        version = run(compose + ["exec", "-T", "minio", "silo", "--version"]).stdout.splitlines()[0]
+        if expected_commit is not None:
+            assert "commit-id=" + expected_commit in version, "Unexpected storage server build"
+        return version
+
+    def init_twice(self, compose):
+        states = []
+        for _ in range(2):
+            run(compose + ["run", "--rm", "--no-deps", "minio-init"])
+            states.append(self.iam(compose))
+        assert states[0] == states[1], "Second init changed the IAM state"
+        return states[1]
+
+    def iam(self, compose):
+        return SMOKE.iam_state(self.client(compose, ROOT_ALIAS + SMOKE.IAM_INVENTORY))
+
+    def objects(self, compose):
+        listing = {}
+        privacy = {}
+        bucket = None
+        for line in self.client(compose, LISTING).splitlines():
+            if line.startswith("BUCKET "):
+                bucket = line.split(" ", 1)[1]
+            elif line.startswith("POLICY "):
+                privacy[bucket] = json.loads(line.split(" ", 1)[1]).get("permission")
+            elif line.strip():
+                entry = json.loads(line)
+                assert entry.get("status") == "success" and entry.get("type") == "file", "Unexpected listing entry"
+                assert SAFE_KEY.fullmatch(entry["key"]), "Unexpected object key"
+                listing[bucket + "/" + entry["key"]] = (entry["size"], entry["etag"], entry["lastModified"])
+        assert len(privacy) == 3 and set(privacy.values()) == {"private"}, "Bucket is not private"
+        # One block per object: its path, then its SHA-256 line, then its `mc stat` JSON line.
+        content_script = ROOT_ALIAS + "".join(
+            f"printf 'OBJECT %s\\n' '{path}'\nmc cat 'local/{path}' | sha256sum\nmc --json stat 'local/{path}'\n"
+            for path in sorted(listing))
+        digests = {}
+        content_types = {}
+        path = None
+        for line in self.client(compose, content_script).splitlines():
+            if line.startswith("OBJECT "):
+                path = line.split(" ", 1)[1]
+            elif line.startswith("{"):
+                content_types[path] = json.loads(line)["metadata"].get("Content-Type")
+            elif line.strip():
+                digests[path] = line.split()[0]
+        assert set(digests) == set(content_types) == set(listing), "Object content inventory incomplete"
+        manifest = {}
+        for path, (size, etag, modified) in listing.items():
+            assert re.fullmatch(r"[0-9a-f]{64}", digests[path]), "Unexpected object hash output"
+            assert etag and modified, "Object listing lacks ETag or modification time"
+            manifest[path] = (size, digests[path], etag, modified, content_types[path])
+        return manifest
+
+    def snapshot(self, compose):
+        return {"objects": self.objects(compose), "iam": self.iam(compose)}
+
+    def probes(self, compose):
+        results = dict(line.split(" ", 1) for line in self.client(compose, PROBES).splitlines() if line.strip())
+        assert results == EXPECTED_PROBES, "Scoped, retired or anonymous access changed"
+
+    def copy_volume(self, source, destination, image):
+        self.create_volume(destination)
+        run(["docker", "run", "--rm", "--entrypoint", "cp", "-v", source + ":/source:ro",
+             "-v", destination + ":/destination", image, "-a", "/source/.", "/destination/"], timeout=600)
+        # Compare regular files only: a copied directory can have a different size than its source.
+        totals = []
+        for volume in (source, destination):
+            listing = run(["docker", "run", "--rm", "--entrypoint", "ls", "-v", volume + ":/volume:ro", image,
+                           "-lAR", "/volume"]).stdout
+            sizes = [int(line.split()[4]) for line in listing.splitlines() if line.startswith("-")]
+            totals.append((len(sizes), sum(sizes)))
+        top_level = run(["docker", "run", "--rm", "--entrypoint", "ls", "-v", destination + ":/volume:ro", image,
+                         "-A", "/volume"]).stdout.split()
+        assert ".minio.sys" in top_level, "Backup lacks storage metadata"
+        assert totals[0] == totals[1], "Volume copy differs from its source"
+        return totals[1]
+
+    def memory_peak(self, compose):
+        result = run(compose + ["exec", "-T", "minio", "cat", "/sys/fs/cgroup/memory.peak"], check=False)
+        return result.stdout.strip() if result.returncode == 0 else "unavailable"
+
+    def cleanup(self):
+        for compose in (self.restore, self.previous, self.base):
+            run(compose + ["down", "--volumes", "--remove-orphans"], check=False)
+        for name in self.created_volumes:
+            run(["docker", "volume", "rm", name], check=False)
+
+
+def summary(state):
+    buckets = {}
+    total = 0
+    for path, record in state["objects"].items():
+        bucket = path.split("/", 1)[0]
+        buckets[bucket] = buckets.get(bucket, 0) + 1
+        total += record[0]
+    canonical = json.dumps(sorted(state["objects"].items()), separators=(",", ":"))
+    fingerprint = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    disabled = sum(1 for record in state["iam"]["users"].values() if record[1] == "disabled")
+    return (f"{len(state['objects'])} objects {buckets}, {total} bytes, manifest sha256 {fingerprint}, "
+            f"{len(state['iam']['policies'])} scoped policies, {len(state['iam']['users'])} users "
+            f"({disabled} disabled)")
+
+
+def validate_seeded_iam(state, init_environment, retired_key):
+    backend = init_environment["MINIO_BACKEND_ACCESS_KEY"]
+    worker = init_environment["MINIO_WORKER_ACCESS_KEY"]
+    expected_attachments = {
+        "vod-backend": (frozenset({backend}), frozenset()),
+        "vod-worker": (frozenset({worker, retired_key}), frozenset()),
+    }
+    expected_users = {
+        backend: ("vod-backend", "enabled", "[]"),
+        worker: ("vod-worker", "enabled", "[]"),
+        retired_key: ("vod-worker", "disabled", "[]"),
+    }
+    assert state["policies"] == SMOKE.expected_policies(init_environment), "Seeded policy documents changed"
+    assert state["attachments"] == expected_attachments, "Seeded policy attachments changed"
+    assert state["users"] == expected_users, "Seeded identity inventory changed"
+
+
+def generate_credentials():
+    def access_key():
+        return "audit_" + secrets.token_hex(12)
+
+    os.environ.update({
+        "MINIO_ACCESS_KEY": access_key(),
+        "MINIO_SECRET_KEY": secrets.token_urlsafe(48),
+        "MINIO_BACKEND_ACCESS_KEY": access_key(),
+        "MINIO_BACKEND_SECRET_KEY": access_key(),
+        "MINIO_WORKER_ACCESS_KEY": access_key(),
+        "MINIO_WORKER_SECRET_KEY": access_key(),
+        "REHEARSAL_RETIRED_KEY": access_key(),
+        "REHEARSAL_RETIRED_SECRET": access_key(),
+    })
+
+
+def rehearse(rehearsal):
+    config = json.loads(run(rehearsal.base + ["config", "--format", "json"]).stdout)
+    SMOKE.validate_config(config["services"])
+    previous_config = json.loads(run(rehearsal.previous + ["config", "--format", "json"]).stdout)["services"]
+    assert previous_config["minio"]["image"] == previous_config["minio-init"]["image"] == rehearsal.previous_image, \
+        "Previous image override mismatch"
+    init_environment = config["services"]["minio-init"]["environment"]
+    SMOKE.verify_artifacts()
+    run(["docker", "pull", "-q", rehearsal.previous_image], timeout=360)
+    run(rehearsal.base + ["pull", "--quiet", "minio"], timeout=360)
+
+    previous_version = rehearsal.start(rehearsal.previous)
+    rehearsal.init_twice(rehearsal.previous)
+    rehearsal.client(rehearsal.previous, SEED)
+    seeded = rehearsal.snapshot(rehearsal.previous)
+    validate_seeded_iam(seeded["iam"], init_environment, os.environ["REHEARSAL_RETIRED_KEY"])
+    seeded_types = {record[4] for record in seeded["objects"].values()}
+    assert seeded_types == SEEDED_CONTENT_TYPES, "Seeded content types were not captured"
+    multipart = [record for record in seeded["objects"].values() if re.search(r"-[0-9]+$", record[2])]
+    assert len(multipart) == 1, "The large raw object was not stored as a multipart upload"
+    rehearsal.probes(rehearsal.previous)
+    previous_peak = rehearsal.memory_peak(rehearsal.previous)
+    print("PASS seeded", previous_version + ":", summary(seeded), flush=True)
+
+    run(rehearsal.previous + ["stop", "minio"])
+    previous_backup = rehearsal.project + "_backup_previous"
+    backup_files, backup_bytes = rehearsal.copy_volume(rehearsal.data_volume, previous_backup,
+                                                       rehearsal.previous_image)
+    print(f"PASS offline backup with the previous image: {backup_files} files, {backup_bytes} bytes, "
+          ".minio.sys present", flush=True)
+
+    target_version = rehearsal.start(rehearsal.base, SMOKE.SOURCE)
+    upgraded_iam = rehearsal.init_twice(rehearsal.base)
+    upgraded = rehearsal.snapshot(rehearsal.base)
+    assert upgraded["iam"] == upgraded_iam == seeded["iam"], "Upgrade changed the IAM state"
+    assert upgraded["objects"] == seeded["objects"], "Upgrade changed stored objects"
+    rehearsal.probes(rehearsal.base)
+    target_peak = rehearsal.memory_peak(rehearsal.base)
+    print("PASS in-place upgrade to", target_version + ": objects, metadata, privacy and IAM unchanged after init "
+          "twice; scoped, retired and anonymous probes unchanged", flush=True)
+
+    run(rehearsal.base + ["stop", "minio"])
+    target_backup = rehearsal.project + "_backup_target"
+    target_files, target_bytes = rehearsal.copy_volume(rehearsal.data_volume, target_backup, rehearsal.target_image)
+    rehearsal.start(rehearsal.base, SMOKE.SOURCE)
+    rehearsal.client(rehearsal.base, EXACT_ATTEMPT_CLEANUP)
+    cleaned = rehearsal.objects(rehearsal.base)
+    removed = sorted(set(seeded["objects"]) - set(cleaned))
+    expected_removed = sorted(path for path in seeded["objects"] if "/asset-a/attempt-1/" in path)
+    assert removed == expected_removed and len(removed) == 5, "Exact attempt cleanup removed the wrong objects"
+    assert all(cleaned[path] == seeded["objects"][path] for path in cleaned), "Cleanup changed other objects"
+    assert set(cleaned) | set(removed) == set(seeded["objects"]), "Cleanup added objects"
+    print(f"PASS target backup ({target_files} files, {target_bytes} bytes); exact attempt cleanup on upgraded "
+          f"data removed {len(removed)} objects and kept the attempt-10 sibling", flush=True)
+    run(rehearsal.base + ["stop", "minio"])
+
+    for label, backup, image, commit in (("previous", "_backup_previous", rehearsal.previous_image, None),
+                                         ("target", "_backup_target", rehearsal.target_image, SMOKE.SOURCE)):
+        restore_volume = rehearsal.project + "_restore_" + label
+        rehearsal.copy_volume(rehearsal.project + backup, restore_volume, image)
+        os.environ["STORAGE_RESTORE_IMAGE"] = image
+        os.environ["RESTORE_VOLUME"] = restore_volume
+        version = rehearsal.start(rehearsal.restore, commit)
+        restored = rehearsal.snapshot(rehearsal.restore)
+        assert restored == seeded, "Restore differs from the seeded state"
+        assert rehearsal.init_twice(rehearsal.restore) == seeded["iam"], "Init changed restored IAM"
+        rehearsal.probes(rehearsal.restore)
+        if label == "target":
+            # Runbook reconciliation: a restored backup revives identities removed since; remove them as root.
+            rehearsal.client(rehearsal.restore, RETIRED_REMOVAL)
+            SMOKE.validate_iam_state(rehearsal.iam(rehearsal.restore), init_environment)
+        run(rehearsal.restore + ["stop", "minio"])
+        print(f"PASS {label} backup restored to a new volume with {version}: objects, metadata, privacy and IAM "
+              "identical to the seeded state", flush=True)
+    print("PASS restored retired identity removed; inventory matches the configured identities", flush=True)
+    print(f"INFO cgroup memory.peak bytes (not a benchmark): previous {previous_peak}, target {target_peak}",
+          flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--project", required=True)
+    parser.add_argument("--from-image", required=True, help="Previous digest-pinned docker.io/pgsty/silo image")
+    args = parser.parse_args()
+    assert args.project.startswith("vod-auth-audit-"), "Use a disposable audit project"
+    assert IMAGE_PATTERN.fullmatch(args.from_image), "Previous image must be a digest-pinned pgsty/silo release"
+    assert args.from_image != SMOKE.IMAGE, "Previous image equals the pinned image"
+    os.chdir(REPOSITORY)
+    generate_credentials()
+    volumes_before = set(run(["docker", "volume", "ls", "-q"]).stdout.split())
+    with tempfile.TemporaryDirectory(prefix="storage-rehearsal-") as directory:
+        rehearsal = Rehearsal(args.project, args.from_image, directory)
+        containers, volumes = rehearsal.project_resources()
+        assert not containers and not volumes, "Rehearsal project already has resources"
+        try:
+            rehearse(rehearsal)
+        finally:
+            rehearsal.cleanup()
+    # Other disposable audit projects may create or remove their own volumes meanwhile; every other volume that
+    # existed before must still exist, and none of ours may remain.
+    volumes_after = set(run(["docker", "volume", "ls", "-q"]).stdout.split())
+    kept = {name for name in volumes_before if not name.startswith("vod-auth-audit-")}
+    assert kept <= volumes_after, "A volume outside the disposable audit projects disappeared"
+    assert not any(name.startswith(args.project + "_") for name in volumes_after), "Rehearsal volume left behind"
+    print(f"PASS cleanup removed only this rehearsal's resources; all {len(kept)} other volumes kept", flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (AssertionError, SMOKE.SmokeCommandError) as error:
+        # Assertion messages are fixed strings; command errors carry only the tool name.
+        raise SystemExit("FAIL storage rehearsal: " + (str(error) or type(error).__name__))
+    except Exception as error:
+        raise SystemExit("FAIL storage rehearsal: " + type(error).__name__)

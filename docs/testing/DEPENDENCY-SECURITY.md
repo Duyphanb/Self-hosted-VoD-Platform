@@ -61,7 +61,70 @@ Dependency Review status: on 2026-10-06 the dependency-review API was unavailabl
 
 ## Object storage runtime (#14)
 
-Reviewed 2026-10-28: PGSTY Silo `RELEASE.2026-10-26T00-00-00Z`, source `c3ad836aed0d8a7d23c2e44a5eaa3009d08525e3`. The [ADR-004 addendum](../architecture/adr/ADR-004.md#runtime-addendum) records the index/platform/SBOM digests, exact build identity, trust boundary and update/exit policy. Both Compose storage services use this same immutable artifact. `storage-runtime-smoke.py` verifies signed SLSA provenance (source revision, exact workflow/tag, no self-hosted runners) and signed SPDX SBOMs for amd64 and arm64 before pulling/starting it. A wrong-signer verification was rejected locally. This verifies origin, not exploit resistance or a complete OS vulnerability scan (#54).
+Reviewed 2026-12-07 (#291): PGSTY Silo `RELEASE.2026-11-12T00-00-00Z`, source `44e848fedf8cec3d8c0da4b1aa8422390a2b7a8b`. The [ADR-004 addendum](../architecture/adr/ADR-004.md#runtime-addendum) records the index/platform/SBOM digests, exact build identity, trust boundary and update/exit policy. Both Compose storage services use this same immutable artifact. `storage-runtime-smoke.py` verifies signed SLSA provenance (source revision, exact workflow/tag, no self-hosted runners) and signed SPDX SBOMs for amd64 and arm64 before pulling/starting it. Wrong-signer, wrong-source, wrong-repository and wrong-subject verifications were rejected locally. This verifies origin, not exploit resistance or a complete OS vulnerability scan (#54).
+
+### November 2026 advisories (#291)
+
+On 2026-12-07 the [GitHub releases](https://github.com/pgsty/silo/releases), the Docker Hub tags and the
+[advisory ledger](https://silo.pgsty.com/about/security-advisories/) (last modified 2026-12-04) were re-read.
+`RELEASE.2026-11-12T00-00-00Z` was the newest release and the ledger's current baseline; the ledger lists no
+advisory after SN-2026-025. Upstream `main` has 98 commits after that tag, including authorization hardening and
+a prepared 20261207 release, but no tag or image yet: review that release when it is published. The intermediate
+`RELEASE.2026-11-09T00-00-00Z` lacks the six fixes below. GitHub's compare API shows the previous source
+`c3ad836a…` 236 commits behind and 0 ahead of `44e848fe…`, and every fix commit below as a descendant of the
+previous source and an ancestor of the pinned one. The applicability column is a repository-configuration
+reading, not an inventory of a deployed store.
+
+| Advisory | Upstream severity | Fix commits in 20261112 | Scope in this stack |
+|---|---|---|---|
+| [SN-2026-020](https://silo.pgsty.com/blog/security/20261110-bulk-delete-path-traversal/) bulk-delete path traversal | Critical | `a18293d0c`, `b3e69bca2`, `cf486df66` | Matches: one pool (`server /data`), and both scoped identities hold `s3:DeleteObject`. The applications only call single-object DELETE, but a leaked or misused backend or worker credential could call `DeleteObjects`. The effect on these unversioned buckets was not reproduced. |
+| [SN-2026-021](https://silo.pgsty.com/blog/security/20261110-svcacct-inline-policy-preservation/) service-account inline policy loss | High | `c11bfda8f`, `da8d8a54b` | Not used by the configured identities: they are regular users with attached policies, and self service-account creation is denied. Applies only to service accounts an operator creates; upgrading does not restore an already stripped policy. |
+| [SN-2026-022](https://silo.pgsty.com/blog/security/20261111-tagging-replication-proxy-auth/) tagging proxy authentication | Critical | `14ecb222e`, `67a90dfef`, `293ab78b4`, `c39605d4f`, `ea37a7e8b` | No replication or object tags are configured. The fix also authenticates `DeleteObjectTagging` before the local lookup, which closes unauthenticated key-existence probing from inside `vod_internal`. |
+| [SN-2026-023](https://silo.pgsty.com/blog/security/20261111-streaming-unsigned-trailer-replay/) unsigned-trailer replay window | High | `14ecb222e`, `296c9710b` | Possible in principle: internal S3 traffic is plain HTTP, and replay needs captured authenticated upload headers. Which signing mode the Java SDK uses was not inspected. |
+| [SN-2026-024](https://silo.pgsty.com/blog/security/20261111-attributes-and-archive-tag-authz/) tag-conditioned attribute and ZIP reads | High | `f746d0707`, `296c9710b` | Not applicable to the configured policies: none uses `s3:ExistingObjectTag` conditions, and ZIP extraction is not used. |
+| [SN-2026-025](https://silo.pgsty.com/blog/security/20261111-iam-import-status-and-console-policy/) IAM import status and Console edits | High | `1d714834c`, `34ba7cc1f` | Not used: the console is off and recovery uses the offline volume backup, not IAM import. The rehearsal below shows a disabled identity stays disabled across that backup and restore. |
+
+The release's upgrade requirements were checked against this stack: no batch jobs, `POST ?restore`, replication,
+multi-pool or Helm deployment exists, and the single server stops before the new image starts. The stricter IAM
+policy JSON validation accepts both `minio-init.sh` policies. After each of two init runs the stored policy
+documents equal the expected statements (compared as sets, because Silo may reorder actions), and the
+attachments and identities are unchanged; the runtime smoke now asserts this.
+
+Image scan, 2026-12-06 17:33 UTC (2026-12-07 local): Trivy 0.74.0, the version the dependency audit pins, from
+`aquasec/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969`, whose signature
+was verified with the official cosign 3.1.4 image against Trivy's `reusable-release.yaml@refs/tags/v0.74.0`
+identity (a v0.73.0 identity was rejected). Vulnerability DB v2 updated 2026-12-06 13:05 UTC. The scanner read
+the images from the registry, without a Docker socket or credentials.
+
+| Image | OS | CRITICAL | HIGH | MEDIUM | LOW |
+|---|---|---|---|---|---|
+| 20261112 `linux/amd64` | Red Hat 9.9 | 0 | 1 | 27 | 16 |
+| 20261112 `linux/arm64` | Red Hat 9.9 | 0 | 1 | 27 | 16 |
+| 20261026 `linux/amd64` (previous, for comparison) | Red Hat 9.8 | 0 | 3 | 34 | 16 (+2 unknown) |
+
+- **CVE-2026-39414 / GHSA-h749-fxx7-pwpg (HIGH, both architectures)**, S3 Select CSV memory exhaustion, reported
+  for `usr/bin/silo` as `github.com/minio/minio v0.0.0-20261112032852-44e848fedf8c` with no fixed version.
+  Disposition: fixed in the pinned source, reported because the fork keeps the upstream module path and the
+  scanner cannot map its pseudo-version to the archived upstream range. Silo's fix commits `3252d5b7f`
+  (2026-04-15) and `fd69c89d0` (2026-06-12) are ancestors of `44e848fe…`. The path stays reachable for
+  authenticated callers, because `SelectObjectContent` needs only `s3:GetObject`, which both identities hold on
+  their own prefixes. The repository did not rerun the fix's regression. No suppression was added:
+  `.trivyignore` stays empty, and no CI gate scans this image yet (#54).
+- The previous image's other HIGH finding, CVE-2026-78661 in `golang.org/x/net` 0.61.0 (in `silo` and `mcli`),
+  is fixed in 0.62.0 and absent from the new image.
+- The 27 MEDIUM and 16 LOW findings are Red Hat OS packages; 13 MEDIUM and 1 LOW have a fixed package published
+  that the image does not contain yet. They are below this review's HIGH/CRITICAL bar and stay with the container
+  OS scan policy in #54.
+
+The upgrade rehearsal (`storage-upgrade-rehearsal.py`, recorded in the
+[ADR-004 compatibility evidence](../architecture/adr/ADR-004.md#compatibility-evidence-and-limits)) covers the
+20261026 → 20261112 upgrade, rollback and restore on disposable data. amd64 ran natively on the local engine;
+the `arm64 worker` workflow runs the runtime smoke natively on a GitHub-hosted arm64 runner. No Ampere A1 host
+was available: native A1 verification of this image remains a pre-deployment step with the #136 deployment work.
+
+### October 2026 review (20261026, #14)
+
+Reviewed 2026-10-28: PGSTY Silo `RELEASE.2026-10-26T00-00-00Z`, source `c3ad836aed0d8a7d23c2e44a5eaa3009d08525e3`. A wrong-signer verification was rejected locally.
 
 The [pinned source security policy](https://github.com/pgsty/silo/blob/c3ad836aed0d8a7d23c2e44a5eaa3009d08525e3/SECURITY.md), [release notes](https://github.com/pgsty/silo/blob/c3ad836aed0d8a7d23c2e44a5eaa3009d08525e3/CHANGELOG.md) and maintainer [advisory ledger](https://silo.pgsty.com/about/security-advisories/) were reviewed against the selected release:
 

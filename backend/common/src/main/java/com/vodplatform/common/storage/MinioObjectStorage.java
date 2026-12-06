@@ -16,7 +16,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 /**
- * MinIO streaming adapter. Verified against the pinned Silo RELEASE.2026-10-26 storage image:
+ * MinIO streaming adapter. Verified against the pinned Silo RELEASE.2026-11-12 storage image:
  * a missing authorized HLS key returns HTTP 404 / NoSuchKey under the shipped GetObject-only
  * vod-backend policy, while listing and paths outside that policy return 403 / AccessDenied.
  * Only NoSuchKey means missing; AccessDenied, NoSuchBucket and all other failures stay unavailable.
