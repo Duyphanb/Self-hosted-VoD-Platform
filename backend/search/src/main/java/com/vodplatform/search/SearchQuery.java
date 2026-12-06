@@ -4,6 +4,7 @@ import com.vodplatform.catalog.text.InvalidTextException;
 import com.vodplatform.catalog.text.TextNormalizer;
 import com.vodplatform.shared.error.ApiException;
 import com.vodplatform.shared.error.ApiFieldError;
+import com.vodplatform.shared.validation.UnicodeText;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 
@@ -23,8 +24,8 @@ record SearchQuery(String text, SearchText keys) {
             throw invalid("must contain at most 100 code points after trimming");
         }
         // The JDBC driver would send an unpaired surrogate as '?', which could match another title's exact key.
-        if (trimmed.codePoints().anyMatch(point -> Character.getType(point) == Character.SURROGATE)) {
-            throw invalid("must not contain an unpaired surrogate");
+        if (UnicodeText.containsUnpairedSurrogate(trimmed)) {
+            throw invalid(UnicodeText.UNPAIRED_SURROGATE);
         }
         SearchText keys = SearchText.normalize(trimmed);
         if (keys.exactKey().codePointCount(0, keys.exactKey().length()) > 300) {

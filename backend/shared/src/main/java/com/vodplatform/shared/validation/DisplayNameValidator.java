@@ -13,6 +13,9 @@ public final class DisplayNameValidator implements ConstraintValidator<ValidDisp
         if (value.codePointCount(0, value.length()) > 100) {
             return invalid(context, "size must be between 2 and 100");
         }
+        if (UnicodeText.containsUnpairedSurrogate(value)) {
+            return invalid(context, UnicodeText.UNPAIRED_SURROGATE);
+        }
         // Check raw controls before trimming can hide a NUL, tab or line break.
         if (ControlCharacters.containsControlCharacter(value)) {
             return invalid(context, "must not contain control characters");

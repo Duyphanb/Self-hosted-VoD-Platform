@@ -276,7 +276,10 @@ Production preflight rejects the published development identities and secrets, a
 
 Backend must:
 
-- validate request bodies with Spring Validation
+- validate request bodies with Spring Validation and field-specific validators; reject unpaired UTF-16
+  surrogates with `400 VALIDATION_ERROR` before persistence or password hashing, without echoing the value;
+  valid surrogate pairs remain accepted. JSON numbers and booleans in string fields return
+  `400 MALFORMED_REQUEST` (including nested strings and list elements) instead of being coerced to text.
 - reject unsupported content types
 - enforce upload request size limits equal to the upload edge ceiling; non-upload edge routes stay at 1 MiB
 - use consistent error responses

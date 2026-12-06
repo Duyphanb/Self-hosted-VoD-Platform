@@ -3,6 +3,7 @@ package com.vodplatform.catalog.service;
 import com.vodplatform.catalog.text.InvalidTextException;
 import com.vodplatform.catalog.text.TextNormalizer;
 import com.vodplatform.shared.error.ApiFieldError;
+import com.vodplatform.shared.validation.UnicodeText;
 import java.util.List;
 import java.util.function.UnaryOperator;
 
@@ -34,6 +35,10 @@ final class TextFields {
     ) {
         if (value == null) {
             errors.add(new ApiFieldError(field, NOT_NULL));
+            return null;
+        }
+        if (UnicodeText.containsUnpairedSurrogate(value)) {
+            errors.add(new ApiFieldError(field, UnicodeText.UNPAIRED_SURROGATE));
             return null;
         }
         if (length(value) > maxLength) {

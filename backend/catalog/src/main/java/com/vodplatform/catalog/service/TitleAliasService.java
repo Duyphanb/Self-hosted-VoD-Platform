@@ -24,7 +24,6 @@ public class TitleAliasService {
     private static final int MAX_ALIASES = 20;
     private static final int MAX_NAME_LENGTH = 255;
     private static final int MAX_LOCALE_LENGTH = 35;
-    private static final String UNPAIRED_SURROGATE = "must not contain an unpaired surrogate";
 
     private final MovieRepository titles;
     private final TitleAliasRepository aliases;
@@ -70,12 +69,6 @@ public class TitleAliasService {
             String field = "aliases[" + index + "]";
             if (alias == null) {
                 errors.add(new ApiFieldError(field, TextFields.NOT_NULL));
-                continue;
-            }
-            if (alias.name() != null && containsUnpairedSurrogate(alias.name())) {
-                // The JDBC driver would store an unpaired surrogate as '?', so two distinct names could meet in
-                // the ON CONFLICT upsert and one alias would silently overwrite the other.
-                errors.add(new ApiFieldError(field + ".name", UNPAIRED_SURROGATE));
                 continue;
             }
             String name = TextFields.required(errors, field + ".name", alias.name(),
@@ -133,9 +126,5 @@ public class TitleAliasService {
         boolean longVariant = subtag.length() >= 5 && subtag.length() <= 8;
         boolean digitVariant = subtag.length() == 4 && Character.isDigit(subtag.charAt(0));
         return longVariant || digitVariant;
-    }
-
-    private static boolean containsUnpairedSurrogate(String value) {
-        return value.codePoints().anyMatch(codePoint -> Character.getType(codePoint) == Character.SURROGATE);
     }
 }
