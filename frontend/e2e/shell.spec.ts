@@ -398,7 +398,9 @@ test('shell reflows, keeps focus and selected indicators, and captures desktop f
 
 async function assertReflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  const controls = page.locator('header a, header button, nav[aria-label="Administration"] a, tbody a, tbody button');
+  const adminLinks = page.getByRole('navigation', { name: strings.layout.administration }).getByRole('link');
+  await expect(adminLinks.first()).toBeVisible();
+  const controls = page.locator('header a, header button, tbody a, tbody button').or(adminLinks);
   for (const control of await controls.all()) {
     const size = await control.boundingBox();
     expect(size?.width ?? 0).toBeGreaterThanOrEqual(24);
