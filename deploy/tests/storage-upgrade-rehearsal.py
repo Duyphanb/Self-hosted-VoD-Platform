@@ -182,9 +182,17 @@ class Rehearsal:
         self.volumes_before = volumes
         label_key, label_value = self.run_label.split("=", 1)
         labels = {label_key: label_value}
+        # The run creates the data volume itself before Compose starts (`prepare_data_volume`), so Compose can
+        # never adopt a volume that another command created under that name after this preflight.
+        volumes = {}
+        for key, volume in declared_volumes.items():
+            if volume["name"] == self.data_volume:
+                volumes[key] = {"external": True, "name": self.data_volume}
+            else:
+                volumes[key] = {"labels": labels}
         owner = {
             "services": {"minio": {"labels": labels}, "minio-init": {"labels": labels}},
-            "volumes": {key: {"labels": labels} for key in declared_volumes},
+            "volumes": volumes,
             "networks": {key: {"labels": labels} for key in declared_networks},
         }
         # JSON is valid YAML, so Compose reads this file as one more override.
@@ -194,7 +202,12 @@ class Rehearsal:
         exists = run(["docker", "volume", "inspect", name], check=False)
         assert exists.returncode != 0, "Rehearsal volume already exists"
         run(["docker", "volume", "create", "--label", self.run_label, name])
+        # `docker volume create` returns a volume that appeared meanwhile unchanged, so prove the run label is on it.
+        assert name in self.owned("volume", check=True), "Rehearsal volume already exists"
         self.created_volumes.append(name)
+
+    def prepare_data_volume(self):
+        self.create_volume(self.data_volume)
 
     def client(self, compose, script):
         command = compose + ["run", "--rm", "--no-deps", "-e", "REHEARSAL_RETIRED_KEY",
@@ -267,14 +280,17 @@ class Rehearsal:
         result = run(compose + ["exec", "-T", "minio", "cat", "/sys/fs/cgroup/memory.peak"], check=False)
         return result.stdout.strip() if result.returncode == 0 else "unavailable"
 
-    def owned(self, kind):
-        """IDs of this run's containers, networks or volumes, found by the run label alone."""
+    def owned(self, kind, check=False):
+        """IDs of this run's containers, networks or volumes, found by the run label alone.
+
+        Cleanup lists best effort; checks pass `check=True` so that a failed listing cannot read as empty.
+        """
         listing = {
             "container": ["docker", "ps", "-a", "-q"],
             "network": ["docker", "network", "ls", "-q"],
             "volume": ["docker", "volume", "ls", "-q"],
         }[kind]
-        return run(listing + ["--filter", "label=" + self.run_label], check=False).stdout.split()
+        return run(listing + ["--filter", "label=" + self.run_label], check=check).stdout.split()
 
     def cleanup(self):
         # No project-wide `down`: another Compose command can use the same project name after the preflight.
@@ -387,9 +403,11 @@ def rehearse(rehearsal):
     SMOKE.verify_artifacts()
     run(rehearsal.base + ["pull", "--quiet", "minio"], timeout=360)
 
+    rehearsal.prepare_data_volume()
     previous_version = rehearsal.start(rehearsal.previous)
     # Cleanup and the audit find resources by the run label, so prove that Compose applied it.
-    assert rehearsal.data_volume in rehearsal.owned("volume"), "Storage volume lacks the run label"
+    assert rehearsal.owned("container", check=True) and rehearsal.owned("network", check=True), \
+        "Compose did not apply the run label"
     rehearsal.init_twice(rehearsal.previous)
     rehearsal.client(rehearsal.previous, SEED)
     seeded = rehearsal.snapshot(rehearsal.previous)
@@ -505,7 +523,7 @@ def audit_cleanup(rehearsal, lock):
     kept = {name for name in rehearsal.volumes_before if not name.startswith("vod-auth-audit-")}
     assert kept <= volumes_after, "A volume outside the disposable audit projects disappeared"
     for kind in ("container", "network", "volume"):
-        assert not rehearsal.owned(kind), "Rehearsal " + kind + " left behind"
+        assert not rehearsal.owned(kind, check=True), "Rehearsal " + kind + " left behind"
     assert run(["docker", "container", "inspect", lock], check=False).returncode != 0, "Rehearsal lock left behind"
     print(f"PASS cleanup removed only this rehearsal's resources; all {len(kept)} other volumes kept", flush=True)
 
