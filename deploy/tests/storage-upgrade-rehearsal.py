@@ -9,7 +9,8 @@ seeded state.
 
 Credentials are generated for this run only and never printed. The script holds the project with a lock
 container, refuses a project whose containers, volumes or networks already exist, by label or by resolved name,
-and removes only the containers, network and volumes it created. It refuses `python -O`, which strips its asserts.
+labels everything it creates with a run label and removes only resources with that label. It refuses
+`python -O`, which strips its asserts.
 """
 import argparse
 import hashlib
@@ -141,26 +142,33 @@ class Rehearsal:
         self.created_volumes = []
         self.compose_volumes = set()
         self.volumes_before = None
-        base = ["docker", "compose", "-p", project, "--env-file", os.devnull, "-f", "deploy/docker-compose.yml"]
+        # Every container, network and volume this run creates carries this label; cleanup removes nothing else.
+        self.run_label = "vod.storage-rehearsal.run=" + secrets.token_hex(8)
+        repository = ["docker", "compose", "-p", project, "--env-file", os.devnull, "-f", "deploy/docker-compose.yml"]
         previous_file = Path(directory) / "previous.yml"
         previous_file.write_text(PREVIOUS_OVERRIDE.format(image=previous_image), encoding="utf-8")
         restore_file = Path(directory) / "restore.yml"
         restore_file.write_text(RESTORE_OVERLAY, encoding="utf-8")
-        self.base = base
-        self.previous = base + ["-f", str(previous_file)]
-        self.restore = base + ["-f", str(restore_file)]
+        # Written by the preflight, which needs the resolved configuration first.
+        self.owner_file = Path(directory) / "owner.yml"
+        self.repository = repository
+        self.base = repository + ["-f", str(self.owner_file)]
+        self.previous = repository + ["-f", str(previous_file), "-f", str(self.owner_file)]
+        self.restore = repository + ["-f", str(restore_file), "-f", str(self.owner_file)]
 
     def preflight(self):
         """Refuse to start when a container, volume or network this run would create or remove already exists.
 
-        Compose labels are not enough: Compose reuses an unlabelled volume that has a resolved project volume name,
-        and `down --volumes` would then remove it.
+        Compose labels are not enough: Compose reuses an unlabelled volume that has a resolved project volume name.
+        The preflight then writes the override that labels this run's containers, networks and volumes.
         """
-        config = json.loads(run(self.base + ["config", "--format", "json"]).stdout)
-        declared_volumes = config.get("volumes", {}).values()
-        declared_networks = config.get("networks", {}).values()
-        self.compose_volumes = {volume["name"] for volume in declared_volumes if not volume.get("external")}
-        compose_networks = {network["name"] for network in declared_networks if not network.get("external")}
+        config = json.loads(run(self.repository + ["config", "--format", "json"]).stdout)
+        declared_volumes = {key: volume for key, volume in config.get("volumes", {}).items()
+                            if not volume.get("external")}
+        declared_networks = {key: network for key, network in config.get("networks", {}).items()
+                             if not network.get("external")}
+        self.compose_volumes = {volume["name"] for volume in declared_volumes.values()}
+        compose_networks = {network["name"] for network in declared_networks.values()}
         label = "label=com.docker.compose.project=" + self.project
         containers = run(["docker", "ps", "-a", "-q", "--filter", label]).stdout.split()
         labelled_volumes = run(["docker", "volume", "ls", "-q", "--filter", label]).stdout.split()
@@ -172,11 +180,20 @@ class Rehearsal:
             "Rehearsal volume already exists"
         assert not compose_networks & networks, "Rehearsal network already exists"
         self.volumes_before = volumes
+        label_key, label_value = self.run_label.split("=", 1)
+        labels = {label_key: label_value}
+        owner = {
+            "services": {"minio": {"labels": labels}, "minio-init": {"labels": labels}},
+            "volumes": {key: {"labels": labels} for key in declared_volumes},
+            "networks": {key: {"labels": labels} for key in declared_networks},
+        }
+        # JSON is valid YAML, so Compose reads this file as one more override.
+        self.owner_file.write_text(json.dumps(owner, indent=2), encoding="utf-8")
 
     def create_volume(self, name):
         exists = run(["docker", "volume", "inspect", name], check=False)
         assert exists.returncode != 0, "Rehearsal volume already exists"
-        run(["docker", "volume", "create", name])
+        run(["docker", "volume", "create", "--label", self.run_label, name])
         self.created_volumes.append(name)
 
     def client(self, compose, script):
@@ -250,14 +267,24 @@ class Rehearsal:
         result = run(compose + ["exec", "-T", "minio", "cat", "/sys/fs/cgroup/memory.peak"], check=False)
         return result.stdout.strip() if result.returncode == 0 else "unavailable"
 
+    def owned(self, kind):
+        """IDs of this run's containers, networks or volumes, found by the run label alone."""
+        listing = {
+            "container": ["docker", "ps", "-a", "-q"],
+            "network": ["docker", "network", "ls", "-q"],
+            "volume": ["docker", "volume", "ls", "-q"],
+        }[kind]
+        return run(listing + ["--filter", "label=" + self.run_label], check=False).stdout.split()
+
     def cleanup(self):
-        # No `down --volumes`: it removes declared volumes by name. Remove only volumes this run created.
-        for compose in (self.restore, self.previous, self.base):
-            run(compose + ["down", "--remove-orphans"], check=False)
-        volumes = set(run(["docker", "volume", "ls", "-q"], check=False).stdout.split())
-        ours = (self.compose_volumes | set(self.created_volumes)) & volumes
-        for name in sorted(ours - self.volumes_before):
-            run(["docker", "volume", "rm", name], check=False)
+        # No project-wide `down`: another Compose command can use the same project name after the preflight.
+        containers = self.owned("container")
+        if containers:
+            run(["docker", "rm", "--force", "--volumes", *containers], check=False)
+        for network in self.owned("network"):
+            run(["docker", "network", "rm", network], check=False)
+        for volume in self.owned("volume"):
+            run(["docker", "volume", "rm", volume], check=False)
 
 
 def content_script(paths, scratch="/tmp/object"):
@@ -361,6 +388,8 @@ def rehearse(rehearsal):
     run(rehearsal.base + ["pull", "--quiet", "minio"], timeout=360)
 
     previous_version = rehearsal.start(rehearsal.previous)
+    # Cleanup and the audit find resources by the run label, so prove that Compose applied it.
+    assert rehearsal.data_volume in rehearsal.owned("volume"), "Storage volume lacks the run label"
     rehearsal.init_twice(rehearsal.previous)
     rehearsal.client(rehearsal.previous, SEED)
     seeded = rehearsal.snapshot(rehearsal.previous)
@@ -445,11 +474,16 @@ def reserve_project(project, image):
     cleaning up this run's containers and volumes. Compose ignores the container: it has no Compose labels.
     """
     name = project + "-rehearsal-lock"
-    created = run(["docker", "create", "--name", name, "--label", "vod.storage-rehearsal=" + project, image],
-                  check=False)
+    # The image declares a /data volume; a tmpfs there keeps Docker from creating an anonymous volume for it.
+    created = run(["docker", "create", "--name", name, "--label", "vod.storage-rehearsal=" + project,
+                   "--mount", "type=tmpfs,destination=/data", image], check=False)
     if created.returncode:
         raise RehearsalRefused("Another rehearsal holds this project; remove its lock container only if none runs")
     return name
+
+
+def release_project(lock):
+    run(["docker", "rm", "--volumes", lock], check=False)
 
 
 def rehearse_reserved(args):
@@ -461,14 +495,18 @@ def rehearse_reserved(args):
             rehearse(rehearsal)
         finally:
             rehearsal.cleanup()
-    # Cleanup removes only volumes absent before the run. Other disposable audit projects may remove their own
-    # volumes meanwhile, so the audit skips theirs; the preflight proved that none of this project's existed.
+    return rehearsal
+
+
+def audit_cleanup(rehearsal, lock):
+    """Run after the lock is released, so the audit also covers the lock container."""
+    # Other disposable audit projects may remove their own volumes meanwhile, so the audit skips theirs.
     volumes_after = set(run(["docker", "volume", "ls", "-q"]).stdout.split())
     kept = {name for name in rehearsal.volumes_before if not name.startswith("vod-auth-audit-")}
     assert kept <= volumes_after, "A volume outside the disposable audit projects disappeared"
-    ours = rehearsal.compose_volumes | set(rehearsal.created_volumes)
-    assert not ours & volumes_after, "Rehearsal volume left behind"
-    assert not any(name.startswith(args.project + "_") for name in volumes_after), "Rehearsal volume left behind"
+    for kind in ("container", "network", "volume"):
+        assert not rehearsal.owned(kind), "Rehearsal " + kind + " left behind"
+    assert run(["docker", "container", "inspect", lock], check=False).returncode != 0, "Rehearsal lock left behind"
     print(f"PASS cleanup removed only this rehearsal's resources; all {len(kept)} other volumes kept", flush=True)
 
 
@@ -486,9 +524,10 @@ def main():
     run(["docker", "pull", "-q", args.from_image], timeout=360)
     lock = reserve_project(args.project, args.from_image)
     try:
-        rehearse_reserved(args)
+        rehearsal = rehearse_reserved(args)
     finally:
-        run(["docker", "rm", lock], check=False)
+        release_project(lock)
+    audit_cleanup(rehearsal, lock)
 
 
 if __name__ == "__main__":

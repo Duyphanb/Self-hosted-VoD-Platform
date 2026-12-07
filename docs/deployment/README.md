@@ -779,20 +779,27 @@ of the deployment, as in [Production Credential Preflight](#production-credentia
    - record the queue counts, stop `rabbitmq`, back up its `rabbitmq_data` volume as in
      [RabbitMQ Upgrade](#rabbitmq-upgrade-74), then start it again;
    - in a root maintenance container ([revocation](#incident-response-and-retired-users) shows how to open one),
-     record each bucket's object count and total size (`mc ls --recursive --summarize`).
+     record the storage baseline: each bucket's object count and total size (`mc ls --recursive --summarize`) and
+     anonymous access (`mc anonymous get`), the user list with each user's status (`mc admin user list`), and the
+     `vod-backend` and `vod-worker` policy documents and memberships (`mc admin policy info`,
+     `mc admin policy entities`).
 3. Take the offline backup above with `IMAGE` set to the image that wrote the data,
    `docker.io/pgsty/silo:RELEASE.2026-10-26T00-00-00Z@sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7`,
    and record that digest with the backup, the dump and the broker backup.
-4. Switch to the reviewed release. With `nginx`, `backend` and `worker` still stopped, start only the store and the
-   one-shot init: `$C up -d --wait --no-build minio`, then `$C run --rm minio-init`, which must print
-   `Private storage and scoped identities initialized`. `$C exec -T minio silo --version` must report
+4. Switch to the reviewed release. With `nginx`, `backend` and `worker` still stopped, start only the store:
+   `$C up -d --wait --no-build minio`. `$C exec -T minio silo --version` must report
    `RELEASE.2026-11-12T00-00-00Z (commit-id=44e848fedf8cec3d8c0da4b1aa8422390a2b7a8b)`.
-5. Decide on rollback while the writers are still stopped. In a root maintenance container, check that all three
-   buckets stay private (`mc anonymous get`), that the policy memberships hold only the configured identities
-   (`mc admin policy entities`), and that the object counts and sizes match step 2. If a check fails, stop the
-   store, restore the step 3 backup into a new volume and start it with the restore overlay pinned to the **old**
-   image. Never start 20261026 on the upgraded volume. The old image is still affected by the advisories, so a
-   rollback keeps the edge fenced until a fixed image passes.
+   - Before init runs, record the same storage baseline in a root maintenance container and compare it with step 2.
+     Init recreates the configured users, policies and private buckets, so this is the only point where a change
+     made by the upgrade itself is visible.
+   - Then run the one-shot init, `$C run --rm minio-init`, which must print
+     `Private storage and scoped identities initialized`, and compare the baseline with step 2 once more.
+5. Decide on rollback while the writers are still stopped. Every comparison in step 4 must match step 2: the
+   buckets stay private, the users, their status and the policy documents and memberships are unchanged, and the
+   object counts and sizes are equal. If one differs, stop the store, restore the step 3 backup into a new volume
+   and start it with the restore overlay pinned to the **old** image. Never start 20261026 on the upgraded volume.
+   The old image is still affected by the advisories, so a rollback keeps the edge fenced until a fixed image
+   passes.
 6. Only after step 5 passes, start the remaining services with the normal startup and check aggregate health and a
    playback through the edge. From then on the backend and worker can write objects and commit `READY` rows that
    the step 3 backup lacks, so restoring that backup alone would leave PostgreSQL pointing to missing objects. A

@@ -31,13 +31,23 @@ def completed(args, stdout=""):
     return subprocess.CompletedProcess(args, 0, stdout, "")
 
 
-class FakeDocker:
-    """Answers the read-only Docker queries of the preflight and records every command."""
+def failed(args):
+    return subprocess.CompletedProcess(args, 1, "", "")
 
-    def __init__(self, volumes=(), networks=(), declared_volumes=None, lock_taken=False):
+
+class FakeDocker:
+    """Answers the Docker queries of the preflight, cleanup and audit, and records every command.
+
+    `owned` lists the IDs that carry the run label; no resource carries the Compose project label, so the
+    collisions in these tests are unlabelled.
+    """
+
+    def __init__(self, volumes=(), networks=(), declared_volumes=None, lock_taken=False, lock_left=False):
         self.volumes = list(volumes)
         self.networks = list(networks)
         self.lock_taken = lock_taken
+        self.lock_left = lock_left
+        self.owned = {"container": [], "network": [], "volume": []}
         if declared_volumes is None:
             declared_volumes = {"minio_data": {"name": PROJECT + "_minio_data"}}
         self.config = {
@@ -48,23 +58,35 @@ class FakeDocker:
 
     def __call__(self, args, **kwargs):
         self.commands.append(list(args))
+        filter_value = args[args.index("--filter") + 1] if "--filter" in args else ""
+        run_filter = filter_value.startswith("label=vod.storage-rehearsal.run=")
+        project_filter = filter_value.startswith("label=com.docker.compose.project=")
         if args[:2] == ["docker", "create"] and self.lock_taken:
-            return subprocess.CompletedProcess(args, 1, "", "")
+            return failed(args)
         if args[:2] == ["docker", "compose"] and "config" in args:
             return completed(args, json.dumps(self.config))
+        if args[:3] == ["docker", "container", "inspect"]:
+            return completed(args) if self.lock_left else failed(args)
+        if args[:3] == ["docker", "volume", "inspect"]:
+            return completed(args) if args[3] in self.volumes else failed(args)
+        if args[:2] == ["docker", "ps"]:
+            return completed(args, "\n".join(self.owned["container"]) if run_filter else "")
         if args[:3] == ["docker", "volume", "ls"]:
-            # No volume carries the project label: the collisions below are unlabelled.
-            labelled = "--filter" in args
-            return completed(args, "" if labelled else "\n".join(self.volumes))
+            if run_filter:
+                return completed(args, "\n".join(self.owned["volume"]))
+            return completed(args, "" if project_filter else "\n".join(self.volumes))
         if args[:3] == ["docker", "network", "ls"]:
-            return completed(args, "\n".join(self.networks))
+            return completed(args, "\n".join(self.owned["network"] if run_filter else self.networks))
         return completed(args)
 
     def mutating_commands(self):
+        """Every command that starts, stops or removes something, except the release of the run's own lock."""
         mutating = []
         for command in self.commands:
-            if "up" in command or "down" in command or command[:3] == ["docker", "volume", "rm"]:
-                mutating.append(command)
+            removes = command[:2] == ["docker", "rm"] or command[1:3] in (["volume", "rm"], ["network", "rm"])
+            if "up" in command or "down" in command or removes:
+                if command != ["docker", "rm", "--volumes", LOCK]:
+                    mutating.append(command)
         return mutating
 
 
@@ -133,33 +155,97 @@ class UpgradeRehearsalCollisionTests(unittest.TestCase):
         self.assertEqual(self.refused(docker), "FAIL storage rehearsal: Another rehearsal holds this project; "
                                                "remove its lock container only if none runs")
         self.assertEqual(docker.commands[-1][:4], ["docker", "create", "--name", LOCK])
-        self.assertNotIn(["docker", "rm", LOCK], docker.commands)
+        self.assertNotIn(["docker", "rm", "--volumes", LOCK], docker.commands)
 
     def test_a_refused_preflight_releases_the_lock(self):
         docker = FakeDocker(volumes=[PROJECT + "_minio_data"])
         self.refused(docker)
-        self.assertEqual(docker.commands.count(["docker", "rm", LOCK]), 1)
-        self.assertEqual(docker.commands[-1], ["docker", "rm", LOCK])
+        self.assertEqual(docker.commands.count(["docker", "rm", "--volumes", LOCK]), 1)
+        self.assertEqual(docker.commands[-1], ["docker", "rm", "--volumes", LOCK])
 
-    def test_cleanup_removes_only_volumes_created_by_the_run(self):
-        created = PROJECT + "_minio_data"
-        backup = PROJECT + "_backup_previous"
-        unrelated = "vod-platform_minio_data"
-        docker = FakeDocker()
-        with tempfile.TemporaryDirectory() as directory, patch.object(REHEARSAL, "run", docker):
+    def test_the_lock_mounts_a_tmpfs_over_the_declared_data_volume(self):
+        docker = FakeDocker(volumes=[PROJECT + "_minio_data"])
+        self.refused(docker)
+        create = [command for command in docker.commands if command[:2] == ["docker", "create"]]
+        self.assertEqual(len(create), 1)
+        self.assertIn("type=tmpfs,destination=/data", create[0])
+
+
+class UpgradeRehearsalOwnershipTests(unittest.TestCase):
+    def prepared(self, docker, directory):
+        with patch.object(REHEARSAL, "run", docker):
             rehearsal = REHEARSAL.Rehearsal(PROJECT, PREVIOUS, directory)
             rehearsal.preflight()
-            # A declared volume that existed before the run is never removed, even if the preflight missed it.
-            rehearsal.volumes_before.add(PROJECT + "_postgres_data")
-            rehearsal.compose_volumes.add(PROJECT + "_postgres_data")
-            rehearsal.created_volumes.append(backup)
-            docker.volumes = [unrelated, created, backup, PROJECT + "_postgres_data"]
-            rehearsal.cleanup()
-        removed = [command[3] for command in docker.commands if command[:3] == ["docker", "volume", "rm"]]
-        self.assertEqual(removed, [backup, created])
-        downs = [command for command in docker.commands if "down" in command]
-        self.assertEqual(len(downs), 3)
-        self.assertTrue(all("--volumes" not in command for command in downs))
+        return rehearsal
+
+    def test_every_compose_command_labels_the_run_and_the_preflight_does_not(self):
+        docker = FakeDocker()
+        with tempfile.TemporaryDirectory() as directory:
+            rehearsal = self.prepared(docker, directory)
+            owner = json.loads(rehearsal.owner_file.read_text(encoding="utf-8"))
+        label_key, label_value = rehearsal.run_label.split("=", 1)
+        labels = {label_key: label_value}
+        self.assertEqual(owner["services"], {"minio": {"labels": labels}, "minio-init": {"labels": labels}})
+        self.assertEqual(owner["volumes"], {"minio_data": {"labels": labels}})
+        self.assertEqual(owner["networks"], {"vod_internal": {"labels": labels}})
+        for compose in (rehearsal.base, rehearsal.previous, rehearsal.restore):
+            self.assertEqual(compose[-2:], ["-f", str(rehearsal.owner_file)])
+        config = [command for command in docker.commands if "config" in command]
+        self.assertNotIn(str(rehearsal.owner_file), config[0])
+
+    def test_each_run_gets_its_own_label(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first = REHEARSAL.Rehearsal(PROJECT, PREVIOUS, directory)
+            second = REHEARSAL.Rehearsal(PROJECT, PREVIOUS, directory)
+        self.assertNotEqual(first.run_label, second.run_label)
+
+    def test_created_volumes_carry_the_run_label(self):
+        docker = FakeDocker()
+        with tempfile.TemporaryDirectory() as directory:
+            rehearsal = self.prepared(docker, directory)
+            with patch.object(REHEARSAL, "run", docker):
+                rehearsal.create_volume(PROJECT + "_backup_previous")
+        self.assertIn(["docker", "volume", "create", "--label", rehearsal.run_label, PROJECT + "_backup_previous"],
+                      docker.commands)
+
+    def test_cleanup_removes_only_resources_with_the_run_label(self):
+        docker = FakeDocker()
+        with tempfile.TemporaryDirectory() as directory:
+            rehearsal = self.prepared(docker, directory)
+            # A volume that appeared under a declared name after the preflight does not carry the run label.
+            docker.volumes = ["vod-platform_minio_data", PROJECT + "_minio_data", PROJECT + "_postgres_data"]
+            docker.owned = {
+                "container": ["minio-container"],
+                "network": ["internal-network"],
+                "volume": [PROJECT + "_minio_data", PROJECT + "_backup_previous"],
+            }
+            with patch.object(REHEARSAL, "run", docker):
+                rehearsal.cleanup()
+        self.assertEqual(docker.mutating_commands(), [
+            ["docker", "rm", "--force", "--volumes", "minio-container"],
+            ["docker", "network", "rm", "internal-network"],
+            ["docker", "volume", "rm", PROJECT + "_minio_data"],
+            ["docker", "volume", "rm", PROJECT + "_backup_previous"],
+        ])
+        queries = [command for command in docker.commands if "--filter" in command]
+        self.assertTrue(all(command[-1] == "label=" + rehearsal.run_label for command in queries[-3:]))
+
+    def test_the_audit_reports_a_left_lock_or_owned_resource(self):
+        cases = (
+            ({"lock_left": True}, None, "^Rehearsal lock left behind$"),
+            ({}, ("volume", PROJECT + "_minio_data"), "^Rehearsal volume left behind$"),
+            ({}, ("container", "minio-container"), "^Rehearsal container left behind$"),
+        )
+        for options, leftover, message in cases:
+            with self.subTest(message=message):
+                docker = FakeDocker(**options)
+                with tempfile.TemporaryDirectory() as directory:
+                    rehearsal = self.prepared(docker, directory)
+                if leftover is not None:
+                    docker.owned[leftover[0]] = [leftover[1]]
+                with patch.object(REHEARSAL, "run", docker), contextlib.redirect_stdout(io.StringIO()), \
+                        self.assertRaisesRegex(AssertionError, message):
+                    REHEARSAL.audit_cleanup(rehearsal, LOCK)
 
 
 SEEDED_OBJECTS = {
@@ -209,6 +295,9 @@ class IdentityLosingStore:
 
     def probes(self, compose):
         return None
+
+    def owned(self, kind):
+        return [self.data_volume] if kind == "volume" else []
 
     def memory_peak(self, compose):
         return "unavailable"
@@ -266,16 +355,29 @@ class UpgradeRehearsalObjectContentTests(unittest.TestCase):
             REHEARSAL.object_manifest({OBJECT_PATH: (10, "etag", "modified")}, output)
 
 
+class UnlabelledStore(IdentityLosingStore):
+    """A store whose Compose run did not apply the run label to the data volume."""
+
+    def owned(self, kind):
+        return []
+
+
 class UpgradeRehearsalOrderTests(unittest.TestCase):
-    def test_upgrade_state_is_compared_before_init_can_recreate_it(self):
+    def rehearsal_failure(self, store, message):
         with patch.object(REHEARSAL, "run", fake_compose), \
                 patch.object(REHEARSAL.SMOKE, "validate_config"), \
                 patch.object(REHEARSAL.SMOKE, "verify_artifacts"), \
                 patch.object(REHEARSAL, "validate_seeded_iam"), \
                 patch.dict(os.environ, {"REHEARSAL_RETIRED_KEY": "retired"}), \
                 contextlib.redirect_stdout(io.StringIO()), \
-                self.assertRaisesRegex(AssertionError, "^Upgrade changed the IAM state$"):
-            REHEARSAL.rehearse(IdentityLosingStore())
+                self.assertRaisesRegex(AssertionError, message):
+            REHEARSAL.rehearse(store)
+
+    def test_upgrade_state_is_compared_before_init_can_recreate_it(self):
+        self.rehearsal_failure(IdentityLosingStore(), "^Upgrade changed the IAM state$")
+
+    def test_an_unlabelled_data_volume_stops_the_rehearsal(self):
+        self.rehearsal_failure(UnlabelledStore(), "^Storage volume lacks the run label$")
 
 
 class UpgradeRehearsalRunbookTests(unittest.TestCase):
