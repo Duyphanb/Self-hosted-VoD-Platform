@@ -776,11 +776,13 @@ of the deployment, as in [Production Credential Preflight](#production-credentia
    next start ([Encoding Recovery](#encoding-recovery)). With the writers stopped:
    - take a PostgreSQL dump (`pg_dump --format=custom`, as in the
      [Flyway V7 upgrade](#catalog-rename-upgrade-flyway-v7));
+   - record the queue counts, stop `rabbitmq`, back up its `rabbitmq_data` volume as in
+     [RabbitMQ Upgrade](#rabbitmq-upgrade-74), then start it again;
    - in a root maintenance container ([revocation](#incident-response-and-retired-users) shows how to open one),
      record each bucket's object count and total size (`mc ls --recursive --summarize`).
 3. Take the offline backup above with `IMAGE` set to the image that wrote the data,
    `docker.io/pgsty/silo:RELEASE.2026-10-26T00-00-00Z@sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7`,
-   and record that digest with the backup and the dump.
+   and record that digest with the backup, the dump and the broker backup.
 4. Switch to the reviewed release. With `nginx`, `backend` and `worker` still stopped, start only the store and the
    one-shot init: `$C up -d --wait --no-build minio`, then `$C run --rm minio-init`, which must print
    `Private storage and scoped identities initialized`. `$C exec -T minio silo --version` must report
@@ -794,12 +796,13 @@ of the deployment, as in [Production Credential Preflight](#production-credentia
 6. Only after step 5 passes, start the remaining services with the normal startup and check aggregate health and a
    playback through the edge. From then on the backend and worker can write objects and commit `READY` rows that
    the step 3 backup lacks, so restoring that backup alone would leave PostgreSQL pointing to missing objects. A
-   later rollback is an approved data repair: fence the edge, stop the writers, restore the step 3 backup together
-   with the step 2 dump, accept that changes made after step 2 are lost, and reconcile queued jobs with
-   [Encoding Recovery](#encoding-recovery) before the edge reopens.
+   later rollback is an approved data repair that returns all three stores to the step 2 point: fence the edge,
+   stop the writers and the broker, then restore the step 3 storage backup, the step 2 dump and the step 2 broker
+   backup together. Changes made after step 2 are lost. Do not restore only some of them: a restored `QUEUED` job
+   whose `published_at` is set, but whose delivery the broker has since acknowledged, is never published again.
 
 The rehearsal script exercised the backup, upgrade, init and both restores on disposable data. It does not cover
-the edge, playback or PostgreSQL, and it does not replace a backup of the real store.
+the edge, playback, PostgreSQL or the broker, and it does not replace a backup of the real store.
 
 ### Temporary Local Console
 

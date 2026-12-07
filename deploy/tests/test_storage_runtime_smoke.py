@@ -15,6 +15,28 @@ SENSITIVE = "fixture-sensitive-command-output"
 SPEC = importlib.util.spec_from_file_location("runtime_smoke", SCRIPT)
 SMOKE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SMOKE)
+# Runs a script under `python -O` with every subprocess call refused, then prints the exit message and call count.
+OPTIMIZED_RUNNER = """
+import runpy
+import subprocess
+import sys
+
+calls = []
+
+
+def refuse(args, **kwargs):
+    calls.append(args)
+    raise RuntimeError("Docker must not be called")
+
+
+subprocess.run = refuse
+sys.argv = sys.argv[1:]
+try:
+    runpy.run_path(sys.argv[0], run_name="__main__")
+except SystemExit as error:
+    print(error)
+print("calls", len(calls))
+"""
 
 
 class StorageFailureDiagnosticsTests(unittest.TestCase):
@@ -40,6 +62,13 @@ class StorageFailureDiagnosticsTests(unittest.TestCase):
         result = subprocess.CompletedProcess(["docker"], 1, stdout=SENSITIVE, stderr=SENSITIVE)
         self.assertEqual(self.failure(return_value=result),
                          "FAIL storage smoke: Storage smoke command failed (output withheld): docker")
+
+    def test_refuses_optimized_python_before_any_docker_command(self):
+        arguments = [sys.executable, "-O", "-c", OPTIMIZED_RUNNER, str(SCRIPT), "--project", "vod-platform"]
+        result = subprocess.run(arguments, capture_output=True, text=True, timeout=120)
+        expected = ("FAIL storage smoke: Run without python -O: the guards and checks are assert statements\n"
+                    "calls 0\n")
+        self.assertEqual(result.stdout, expected)
 
     def test_unexpected_exceptions_withhold_payload_and_command(self):
         for error in (ValueError(SENSITIVE), RuntimeError(SENSITIVE),

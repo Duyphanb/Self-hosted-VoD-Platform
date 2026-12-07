@@ -176,7 +176,14 @@ def verify_artifacts():
     print("PASS signed provenance and both architecture SBOMs", flush=True)
 
 
+def require_assertions():
+    """Refuse `python -O`, which strips the assert statements that hold every guard and check."""
+    if not __debug__:
+        raise SmokeCommandError("Run without python -O: the guards and checks are assert statements")
+
+
 def main():
+    require_assertions()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True)
     parser.add_argument("--verify-only", action="store_true", help="Verify config/provenance/SBOMs before any image use")

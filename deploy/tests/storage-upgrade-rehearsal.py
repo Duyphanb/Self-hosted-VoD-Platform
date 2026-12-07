@@ -7,9 +7,9 @@ a new volume with its matching image through the runbook's restore overlay. Ever
 sizes, SHA-256 hashes, ETags, modification times, content types, bucket privacy and the IAM inventory with the
 seeded state.
 
-Credentials are generated for this run only and never printed. The script refuses a project whose containers,
-volumes or networks already exist, by label or by resolved name, and removes only the containers, network and
-volumes it created.
+Credentials are generated for this run only and never printed. The script holds the project with a lock
+container, refuses a project whose containers, volumes or networks already exist, by label or by resolved name,
+and removes only the containers, network and volumes it created. It refuses `python -O`, which strips its asserts.
 """
 import argparse
 import hashlib
@@ -220,27 +220,7 @@ class Rehearsal:
                 assert SAFE_KEY.fullmatch(entry["key"]), "Unexpected object key"
                 listing[bucket + "/" + entry["key"]] = (entry["size"], entry["etag"], entry["lastModified"])
         assert len(privacy) == 3 and set(privacy.values()) == {"private"}, "Bucket is not private"
-        # One block per object: its path, then its SHA-256 line, then its `mc stat` JSON line.
-        content_script = ROOT_ALIAS + "".join(
-            f"printf 'OBJECT %s\\n' '{path}'\nmc cat 'local/{path}' | sha256sum\nmc --json stat 'local/{path}'\n"
-            for path in sorted(listing))
-        digests = {}
-        content_types = {}
-        path = None
-        for line in self.client(compose, content_script).splitlines():
-            if line.startswith("OBJECT "):
-                path = line.split(" ", 1)[1]
-            elif line.startswith("{"):
-                content_types[path] = json.loads(line)["metadata"].get("Content-Type")
-            elif line.strip():
-                digests[path] = line.split()[0]
-        assert set(digests) == set(content_types) == set(listing), "Object content inventory incomplete"
-        manifest = {}
-        for path, (size, etag, modified) in listing.items():
-            assert re.fullmatch(r"[0-9a-f]{64}", digests[path]), "Unexpected object hash output"
-            assert etag and modified, "Object listing lacks ETag or modification time"
-            manifest[path] = (size, digests[path], etag, modified, content_types[path])
-        return manifest
+        return object_manifest(listing, self.client(compose, content_script(listing)))
 
     def snapshot(self, compose):
         return {"objects": self.objects(compose), "iam": self.iam(compose)}
@@ -278,6 +258,48 @@ class Rehearsal:
         ours = (self.compose_volumes | set(self.created_volumes)) & volumes
         for name in sorted(ours - self.volumes_before):
             run(["docker", "volume", "rm", name], check=False)
+
+
+def content_script(paths, scratch="/tmp/object"):
+    """Download each object to a file, so a failed read stops the `sh -e` script instead of hashing empty input.
+
+    One block per object: its path, the SHA-256 line, the downloaded byte count, then its `mc stat` JSON line.
+    """
+    blocks = []
+    for path in sorted(paths):
+        blocks.append(
+            f"mc cat 'local/{path}' >{scratch}\n"
+            f"printf 'OBJECT %s\\n' '{path}'\n"
+            f"sha256sum {scratch}\n"
+            f"printf 'BYTES %s\\n' \"$(wc -c <{scratch})\"\n"
+            f"mc --json stat 'local/{path}'\n")
+    return ROOT_ALIAS + "".join(blocks)
+
+
+def object_manifest(listing, output):
+    """Join the listing with each object's downloaded hash, downloaded byte count and content type."""
+    digests = {}
+    downloaded = {}
+    content_types = {}
+    path = None
+    for line in output.splitlines():
+        if line.startswith("OBJECT "):
+            path = line.split(" ", 1)[1]
+        elif line.startswith("BYTES "):
+            downloaded[path] = int(line.split(" ", 1)[1])
+        elif line.startswith("{"):
+            content_types[path] = json.loads(line)["metadata"].get("Content-Type")
+        elif line.strip():
+            digests[path] = line.split()[0]
+    inventories = (set(digests), set(downloaded), set(content_types))
+    assert all(inventory == set(listing) for inventory in inventories), "Object content inventory incomplete"
+    manifest = {}
+    for path, (size, etag, modified) in listing.items():
+        assert re.fullmatch(r"[0-9a-f]{64}", digests[path]), "Unexpected object hash output"
+        assert downloaded[path] == size, "Downloaded object size differs from its listing"
+        assert etag and modified, "Object listing lacks ETag or modification time"
+        manifest[path] = (size, digests[path], etag, modified, content_types[path])
+    return manifest
 
 
 def summary(state):
@@ -336,7 +358,6 @@ def rehearse(rehearsal):
         "Previous image override mismatch"
     init_environment = config["services"]["minio-init"]["environment"]
     SMOKE.verify_artifacts()
-    run(["docker", "pull", "-q", rehearsal.previous_image], timeout=360)
     run(rehearsal.base + ["pull", "--quiet", "minio"], timeout=360)
 
     previous_version = rehearsal.start(rehearsal.previous)
@@ -413,16 +434,25 @@ def rehearse(rehearsal):
           flush=True)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--project", required=True)
-    parser.add_argument("--from-image", required=True, help="Previous digest-pinned docker.io/pgsty/silo image")
-    args = parser.parse_args()
-    assert args.project.startswith("vod-auth-audit-"), "Use a disposable audit project"
-    assert IMAGE_PATTERN.fullmatch(args.from_image), "Previous image must be a digest-pinned pgsty/silo release"
-    assert args.from_image != SMOKE.IMAGE, "Previous image equals the pinned image"
-    os.chdir(REPOSITORY)
-    generate_credentials()
+class RehearsalRefused(Exception):
+    """A fixed-message refusal raised before any resource of the run exists."""
+
+
+def reserve_project(project, image):
+    """Hold the project with a container that is created but never started.
+
+    Docker refuses a duplicate container name, so a second rehearsal of the same project stops here instead of
+    cleaning up this run's containers and volumes. Compose ignores the container: it has no Compose labels.
+    """
+    name = project + "-rehearsal-lock"
+    created = run(["docker", "create", "--name", name, "--label", "vod.storage-rehearsal=" + project, image],
+                  check=False)
+    if created.returncode:
+        raise RehearsalRefused("Another rehearsal holds this project; remove its lock container only if none runs")
+    return name
+
+
+def rehearse_reserved(args):
     with tempfile.TemporaryDirectory(prefix="storage-rehearsal-") as directory:
         rehearsal = Rehearsal(args.project, args.from_image, directory)
         # Outside the try block: a refused run must not reach cleanup.
@@ -442,11 +472,30 @@ def main():
     print(f"PASS cleanup removed only this rehearsal's resources; all {len(kept)} other volumes kept", flush=True)
 
 
+def main():
+    SMOKE.require_assertions()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--project", required=True)
+    parser.add_argument("--from-image", required=True, help="Previous digest-pinned docker.io/pgsty/silo image")
+    args = parser.parse_args()
+    assert args.project.startswith("vod-auth-audit-"), "Use a disposable audit project"
+    assert IMAGE_PATTERN.fullmatch(args.from_image), "Previous image must be a digest-pinned pgsty/silo release"
+    assert args.from_image != SMOKE.IMAGE, "Previous image equals the pinned image"
+    os.chdir(REPOSITORY)
+    generate_credentials()
+    run(["docker", "pull", "-q", args.from_image], timeout=360)
+    lock = reserve_project(args.project, args.from_image)
+    try:
+        rehearse_reserved(args)
+    finally:
+        run(["docker", "rm", lock], check=False)
+
+
 if __name__ == "__main__":
     try:
         main()
-    except (AssertionError, SMOKE.SmokeCommandError) as error:
-        # Assertion messages are fixed strings; command errors carry only the tool name.
+    except (AssertionError, SMOKE.SmokeCommandError, RehearsalRefused) as error:
+        # Assertion and refusal messages are fixed strings; command errors carry only the tool name.
         raise SystemExit("FAIL storage rehearsal: " + (str(error) or type(error).__name__))
     except Exception as error:
         raise SystemExit("FAIL storage rehearsal: " + type(error).__name__)

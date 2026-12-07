@@ -7,11 +7,14 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+
+from test_storage_runtime_smoke import OPTIMIZED_RUNNER
 
 SCRIPT = Path(__file__).with_name("storage-upgrade-rehearsal.py").resolve()
 RUNBOOK = Path(__file__).resolve().parents[2] / "docs" / "deployment" / "README.md"
@@ -21,6 +24,7 @@ SPEC.loader.exec_module(REHEARSAL)
 PREVIOUS = ("docker.io/pgsty/silo:RELEASE.2026-10-26T00-00-00Z"
             "@sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7")
 PROJECT = "vod-auth-audit-unit"
+LOCK = PROJECT + "-rehearsal-lock"
 
 
 def completed(args, stdout=""):
@@ -30,9 +34,10 @@ def completed(args, stdout=""):
 class FakeDocker:
     """Answers the read-only Docker queries of the preflight and records every command."""
 
-    def __init__(self, volumes=(), networks=(), declared_volumes=None):
+    def __init__(self, volumes=(), networks=(), declared_volumes=None, lock_taken=False):
         self.volumes = list(volumes)
         self.networks = list(networks)
+        self.lock_taken = lock_taken
         if declared_volumes is None:
             declared_volumes = {"minio_data": {"name": PROJECT + "_minio_data"}}
         self.config = {
@@ -43,6 +48,8 @@ class FakeDocker:
 
     def __call__(self, args, **kwargs):
         self.commands.append(list(args))
+        if args[:2] == ["docker", "create"] and self.lock_taken:
+            return subprocess.CompletedProcess(args, 1, "", "")
         if args[:2] == ["docker", "compose"] and "config" in args:
             return completed(args, json.dumps(self.config))
         if args[:3] == ["docker", "volume", "ls"]:
@@ -85,6 +92,14 @@ class UpgradeRehearsalGuardTests(unittest.TestCase):
         self.assertEqual(self.rejected("--project", "vod-auth-audit-unit", "--from-image", REHEARSAL.SMOKE.IMAGE),
                          "FAIL storage rehearsal: Previous image equals the pinned image")
 
+    def test_refuses_optimized_python_before_any_docker_command(self):
+        arguments = [sys.executable, "-O", "-c", OPTIMIZED_RUNNER, str(SCRIPT),
+                     "--project", "vod-platform", "--from-image", PREVIOUS]
+        result = subprocess.run(arguments, capture_output=True, text=True, timeout=120)
+        expected = ("FAIL storage rehearsal: Run without python -O: the guards and checks are assert statements\n"
+                    "calls 0\n")
+        self.assertEqual(result.stdout, expected)
+
 
 class UpgradeRehearsalCollisionTests(unittest.TestCase):
     def refused(self, docker):
@@ -112,6 +127,19 @@ class UpgradeRehearsalCollisionTests(unittest.TestCase):
     def test_refuses_an_existing_project_network(self):
         docker = FakeDocker(networks=["bridge", PROJECT + "_vod_internal"])
         self.assertEqual(self.refused(docker), "FAIL storage rehearsal: Rehearsal network already exists")
+
+    def test_a_second_run_of_the_same_project_stops_at_the_lock(self):
+        docker = FakeDocker(lock_taken=True)
+        self.assertEqual(self.refused(docker), "FAIL storage rehearsal: Another rehearsal holds this project; "
+                                               "remove its lock container only if none runs")
+        self.assertEqual(docker.commands[-1][:4], ["docker", "create", "--name", LOCK])
+        self.assertNotIn(["docker", "rm", LOCK], docker.commands)
+
+    def test_a_refused_preflight_releases_the_lock(self):
+        docker = FakeDocker(volumes=[PROJECT + "_minio_data"])
+        self.refused(docker)
+        self.assertEqual(docker.commands.count(["docker", "rm", LOCK]), 1)
+        self.assertEqual(docker.commands[-1], ["docker", "rm", LOCK])
 
     def test_cleanup_removes_only_volumes_created_by_the_run(self):
         created = PROJECT + "_minio_data"
@@ -195,6 +223,47 @@ def fake_compose(args, **kwargs):
         services = {"minio": {"image": image}, "minio-init": {"image": image, "environment": {}}}
         return completed(args, json.dumps({"services": services}))
     return completed(args)
+
+
+HELLO_SHA256 = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+OBJECT_PATH = "vod-raw/uploads/asset-a/source.mp4"
+# A stand-in `mc` for the generated content script: READ_COMMAND answers `mc cat`, and `mc --json stat` prints
+# a content type. Other calls, such as `mc alias set`, succeed silently.
+FAKE_MC = """mc() {
+  case "$1" in
+    cat) READ_COMMAND;;
+    --json) printf '{"metadata":{"Content-Type":"video/mp4"}}\\n';;
+  esac
+}
+"""
+
+
+class UpgradeRehearsalObjectContentTests(unittest.TestCase):
+    def run_content_script(self, read):
+        shell = shutil.which("sh")
+        if shell is None:
+            self.skipTest("No POSIX shell on this host")
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory, "object").as_posix()
+            fake_mc = FAKE_MC.replace("READ_COMMAND", read)
+            script = fake_mc + REHEARSAL.content_script([OBJECT_PATH], scratch=scratch)
+            return subprocess.run([shell, "-ec", script], capture_output=True, text=True, timeout=60)
+
+    def test_a_failed_object_read_stops_the_content_script(self):
+        self.assertNotEqual(self.run_content_script("return 1").returncode, 0)
+
+    def test_a_downloaded_object_yields_its_hash_size_and_type(self):
+        result = self.run_content_script("printf hello")
+        self.assertEqual(result.returncode, 0)
+        manifest = REHEARSAL.object_manifest({OBJECT_PATH: (5, "etag", "modified")}, result.stdout)
+        self.assertEqual(manifest, {OBJECT_PATH: (5, HELLO_SHA256, "etag", "modified", "video/mp4")})
+
+    def test_a_short_download_does_not_match_the_listing(self):
+        empty_sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        output = (f"OBJECT {OBJECT_PATH}\n{empty_sha256}  /tmp/object\nBYTES 0\n"
+                  '{"metadata":{"Content-Type":"video/mp4"}}\n')
+        with self.assertRaisesRegex(AssertionError, "^Downloaded object size differs from its listing$"):
+            REHEARSAL.object_manifest({OBJECT_PATH: (10, "etag", "modified")}, output)
 
 
 class UpgradeRehearsalOrderTests(unittest.TestCase):
