@@ -1,3 +1,4 @@
+import { vi as strings } from '../strings/vi';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from 'react-router-dom';
@@ -39,28 +40,28 @@ describe('AppRoutes guard wiring', () => {
   it('sends a guest from /account to the login page', async () => {
     renderRoutes('/account');
 
-    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: strings.auth.signIn })).toBeInTheDocument();
   });
 
   it('sends a regular user from /admin to the forbidden page', async () => {
     persistUser(regularUser);
     renderRoutes('/admin');
 
-    expect(await screen.findByRole('heading', { name: 'Access forbidden' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: strings.layout.accessForbidden })).toBeInTheDocument();
   });
 
   const adminMovieRoutes = ['/admin/titles', '/admin/titles/new', '/admin/titles/6f1c0f55-2d4a-4b64-9a43-1d0f3c7b8e21/edit', '/admin/titles/6f1c0f55-2d4a-4b64-9a43-1d0f3c7b8e21/video'];
   it.each(adminMovieRoutes)('rejects a regular user on the production route %s before any request', async (path) => {
     persistUser(regularUser);
     renderProductionRoutes(path);
-    expect(await screen.findByRole('heading', { name: 'Access forbidden' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: strings.layout.accessForbidden })).toBeInTheDocument();
     expect(fetchMock.mock.calls.length).toBe(0);
     expect(FakeXhr.instances.length).toBe(0);
   });
 
   it.each(adminMovieRoutes)('sends a guest from the production route %s to sign in before any request', async (path) => {
     renderProductionRoutes(path);
-    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: strings.auth.signIn })).toBeInTheDocument();
     expect(fetchMock.mock.calls.length).toBe(0);
     expect(screen.getByTestId('current-location')).toHaveTextContent('/login');
     expect(FakeXhr.instances.length).toBe(0);
@@ -74,8 +75,8 @@ describe('AppRoutes guard wiring', () => {
     }));
     renderRoutes('/admin');
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Movies' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'New movie' })).toHaveAttribute('href', '/admin/titles/new');
+    expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titles })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: strings.catalog.newTitle })).toHaveAttribute('href', '/admin/titles/new');
   });
 
   it('sends a signed-in user from the landing page to the movie list', async () => {
@@ -86,28 +87,28 @@ describe('AppRoutes guard wiring', () => {
     }));
     renderRoutes('/');
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Movies' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Your self-hosted video library' }))
+    expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titles })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: strings.layout.homeTitle }))
       .not.toBeInTheDocument();
   });
 
   it('keeps an anonymous visitor on the landing page with sign-in and register links', async () => {
     renderRoutes('/');
 
-    expect(await screen.findByRole('heading', { name: 'Your self-hosted video library' }))
+    expect(await screen.findByRole('heading', { name: strings.layout.homeTitle }))
       .toBeInTheDocument();
     const main = screen.getByRole('main');
-    expect(main).toHaveTextContent('Sign in to browse the movie library.');
+    expect(main).toHaveTextContent(strings.layout.homeDescription);
     expect(main).not.toHaveTextContent(/later sprint/i);
-    expect(within(main).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
-    expect(within(main).getByRole('link', { name: 'Register' })).toHaveAttribute('href', '/register');
+    expect(within(main).getByRole('link', { name: strings.auth.signIn })).toHaveAttribute('href', '/login');
+    expect(within(main).getByRole('link', { name: strings.auth.register })).toHaveAttribute('href', '/register');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('sends a guest from /movies to the login page without calling the API', async () => {
     renderRoutes('/movies?genre=Drama');
 
-    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: strings.auth.signIn })).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -154,16 +155,16 @@ describe('AppRoutes guard wiring', () => {
     persistUser(regularUser);
     fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
     renderProductionRoutes(`/movies/${TITLE_ID}/watch`);
-    await waitFor(() => expect(document.title).toBe('Watch · Yuumé'));
+    await waitFor(() => expect(document.title).toBe(strings.layout.watch + ' · Yuumé'));
   });
 
   it('renders a not-found page with navigation for an unknown route', async () => {
     renderRoutes('/no-such-page');
 
-    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'Primary navigation' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Return home' })).toHaveAttribute('href', '/');
+    expect(await screen.findByRole('heading', { name: strings.layout.notFound })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: strings.layout.mainNav })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: strings.auth.signIn })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: strings.common.backHome })).toHaveAttribute('href', '/');
   });
 
   it('redirects to login after logout from a protected route', async () => {
@@ -171,12 +172,12 @@ describe('AppRoutes guard wiring', () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
     renderProductionRoutes('/account');
 
-    expect(await screen.findByRole('heading', { name: 'Account' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Account menu' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    expect(await screen.findByRole('heading', { name: strings.common.account })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: strings.layout.accountMenu }));
+    fireEvent.click(screen.getByRole('menuitem', { name: strings.auth.signOut }));
 
     await waitFor(() => expect(screen.getByTestId('current-location')).toHaveTextContent('/login'));
-    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: strings.auth.signIn })).toBeInTheDocument();
   });
 
   it('preserves the intended route when bootstrap refresh fails before login', async () => {
@@ -190,14 +191,14 @@ describe('AppRoutes guard wiring', () => {
       }));
     renderProductionRoutes('/account?tab=security#sessions');
 
-    await screen.findByRole('heading', { name: 'Sign in' });
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'viewer@example.com' } });
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'strong-password' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByRole('heading', { name: strings.auth.signIn });
+    fireEvent.change(screen.getByLabelText(strings.auth.email), { target: { value: 'viewer@example.com' } });
+    fireEvent.change(screen.getByLabelText(strings.auth.password), { target: { value: 'strong-password' } });
+    fireEvent.click(screen.getByRole('button', { name: strings.auth.signIn }));
 
     await waitFor(() => expect(screen.getByTestId('current-location'))
       .toHaveTextContent('/account?tab=security#sessions'));
-    expect(screen.getByRole('heading', { name: 'Account' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: strings.common.account })).toBeInTheDocument();
   });
 });
 

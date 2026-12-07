@@ -1,3 +1,4 @@
+import { vi } from '../../strings/vi';
 import { useQueryClient } from '@tanstack/react-query';
 import Hls from 'hls.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -29,18 +30,18 @@ interface FatalMessage {
 
 const FATAL_MESSAGES: Partial<Record<PlayerStatus | 'signedOut', FatalMessage>> = {
   unsupported: {
-    text: 'This browser cannot play this video. Use a current version of Chrome, Edge, Firefox or Safari.',
+    text: vi.player.unsupportedBrowser,
     canRetry: false
   },
   networkError: {
-    text: 'The video could not be loaded. Check your connection and try again.',
+    text: vi.player.fetchError,
     canRetry: true
   },
-  playbackError: { text: 'This video cannot be played right now.', canRetry: false },
-  unavailable: { text: 'This video is no longer available.', canRetry: false },
-  sessionEnded: { text: 'Your session has ended. Sign in again to keep watching.', canRetry: false },
-  signedOut: { text: 'Your session has ended. Sign in again to keep watching.', canRetry: false },
-  accountChanged: { text: 'Playback stopped because a different account signed in.', canRetry: false }
+  playbackError: { text: vi.player.playbackError, canRetry: false },
+  unavailable: { text: vi.player.unavailable, canRetry: false },
+  sessionEnded: { text: vi.player.signInAgain, canRetry: false },
+  signedOut: { text: vi.player.signInAgain, canRetry: false },
+  accountChanged: { text: vi.player.accountChanged, canRetry: false }
 };
 
 /**
@@ -172,7 +173,7 @@ export function HlsPlayer({ episodeId, title, playbackInfo, reloadPlaybackInfo }
         />
       )}
       <p role="status" className="sr-only">
-        {shownStatus === 'loading' ? 'Loading video…' : ''}
+        {shownStatus === 'loading' ? vi.player.loadingVideo : ''}
       </p>
       {fatalMessage && (
         <div role="alert" className="space-y-3 bg-slate-900 p-4 text-sm text-white">
@@ -184,7 +185,7 @@ export function HlsPlayer({ episodeId, title, playbackInfo, reloadPlaybackInfo }
                 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
               onClick={retry}
             >
-              Retry
+              {vi.common.retry}
             </button>
           )}
         </div>

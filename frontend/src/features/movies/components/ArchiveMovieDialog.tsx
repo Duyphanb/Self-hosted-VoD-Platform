@@ -1,3 +1,4 @@
+import { vi } from '../../../strings/vi';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { ErrorState } from '../../../components/StateViews';
@@ -43,13 +44,13 @@ export function ArchiveMovieDialog({ movie, returnFocusTo, onClose, onArchived, 
       await archiveMovie(apiClient, movie.id);
       queryClient.removeQueries({ queryKey: movieKeys.detail(movie.id), exact: true });
       completed.current = true;
-      onArchived('Archived');
+      onArchived(vi.catalog.archived);
       void queryClient.invalidateQueries({ queryKey: movieKeys.all });
     } catch (failure) {
       if (failure instanceof ApiRequestError && failure.status === 404) {
         queryClient.removeQueries({ queryKey: movieKeys.detail(movie.id), exact: true });
         completed.current = true;
-        onArchived('Movie no longer exists');
+        onArchived(vi.catalog.titleGone);
         void queryClient.invalidateQueries({ queryKey: movieKeys.all });
       } else if (failure instanceof ApiRequestError && failure.status === 403) {
         onForbidden();
@@ -73,24 +74,24 @@ export function ArchiveMovieDialog({ movie, returnFocusTo, onClose, onArchived, 
     >
       <div className="grid gap-4">
         <h2 className="break-words text-xl font-semibold text-text" id="archive-movie-title">
-          Archive '{movie.title}'?
+          {vi.catalog.archiveTitle(movie.title)}
         </h2>
         <p className="text-sm text-text-muted" id="archive-movie-description">
-          Hidden from users. Video and user data are kept. Restore by setting Draft or Published.
+          {vi.catalog.archiveHelp}
         </p>
-        {error !== null ? <ErrorState error={error} title="Movie could not be archived" /> : null}
+        {error !== null ? <ErrorState error={error} title={vi.catalog.archiveFailed} /> : null}
         <div className="flex flex-wrap justify-end gap-3">
-          <Button variant="secondary" disabled={pending} onClick={onClose} ref={cancelRef} type="button">Cancel</Button>
+          <Button variant="secondary" disabled={pending} onClick={onClose} ref={cancelRef} type="button">{vi.common.cancel}</Button>
           <Button
             variant="danger"
             disabled={pending}
             onClick={() => void confirm()}
             type="button"
           >
-            {pending ? 'Archiving…' : 'Archive'}
+            {pending ? vi.catalog.archivingShort : vi.catalog.archive}
           </Button>
         </div>
-        <span className="sr-only" role="status">{pending ? 'Archiving movie…' : ''}</span>
+        <span className="sr-only" role="status">{pending ? vi.catalog.archiving : ''}</span>
       </div>
     </Dialog>
   );

@@ -1,3 +1,4 @@
+import { vi } from '../../../strings/vi';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { secondaryButtonClass } from '../../../components/buttonStyles';
@@ -97,12 +98,12 @@ export function MovieListPage() {
         error={error}
         isRetrying={isFetching}
         onRetry={retry}
-        title="Movies could not be loaded"
+        title={vi.catalog.titlesLoadFailed}
       />
     );
   } else if (!data) {
     content = (
-      <LoadingState label="Loading movies…">
+      <LoadingState label={vi.catalog.loadingTitles}>
         <MovieGridSkeleton />
       </LoadingState>
     );
@@ -119,22 +120,22 @@ export function MovieListPage() {
   } else if (data.page.totalElements > 0) {
     const lastPage = data.page.totalPages;
     content = (
-      <EmptyState description={`This list ends at page ${lastPage}.`} title="This page doesn't exist">
+      <EmptyState description={vi.common.pageEnded(lastPage)} title={vi.common.pageMissing}>
         <button className={secondaryButtonClass} onClick={() => goToLastPage(lastPage)} type="button">
-          Go to last page
+          {vi.common.lastPage}
         </button>
       </EmptyState>
     );
   } else if (hasActiveFilters(params)) {
     content = (
-      <EmptyState description="Try another genre or year." title="No movies match these filters">
+      <EmptyState description={vi.catalog.tryFilters} title={vi.catalog.noFilterMatches}>
         <button className={secondaryButtonClass} onClick={clearFiltersFromEmptyResult} type="button">
-          Clear filters
+          {vi.catalog.clearFilters}
         </button>
       </EmptyState>
     );
   } else {
-    content = <EmptyState description="Published movies will appear here." title="No movies yet" />;
+    content = <EmptyState description={vi.catalog.publishedHere} title={vi.catalog.noTitles} />;
   }
 
   const resultSummary = data && !failed && !isPlaceholderData
@@ -150,7 +151,7 @@ export function MovieListPage() {
           ref={headingRef}
           tabIndex={-1}
         >
-          Movies
+          {vi.catalog.titles}
         </h1>
         <p aria-atomic="true" aria-live="polite" className="text-sm text-slate-400">
           {resultSummary}
@@ -161,13 +162,13 @@ export function MovieListPage() {
           className="rounded-md border border-amber-600/60 bg-amber-950/50 p-3 text-sm text-amber-200"
           role="alert"
         >
-          The server did not accept those filters, so they were cleared.
+          {vi.catalog.filtersCleared}
         </p>
       ) : null}
       <MovieFilters filters={params} key={filtersFormKey} onFiltersChange={changeFilters} />
       {/* A persistent status region outside the busy list announces the wait without moving focus. */}
       <p className="text-metadata text-text-muted" role="status">
-        {isPlaceholderData ? 'Loading the next page…' : ''}
+        {isPlaceholderData ? vi.common.loadingNextPage : ''}
       </p>
       {content}
     </section>
@@ -183,11 +184,10 @@ function filtersAfterRejection(params: MovieListParams, error: unknown): MovieLi
   return clearRejectedFilters(params, rejectedFields);
 }
 
-/** "N movies, page X of Y" for a loaded page; nothing for a page beyond the end of the list. */
+/** Announces the result count and page once the requested page loads. */
 function resultSummaryText(page: PageMeta, itemCount: number): string {
   if (itemCount === 0) {
-    return page.totalElements === 0 ? '0 movies' : '';
+    return page.totalElements === 0 ? vi.catalog.resultCount(0) : '';
   }
-  const movies = page.totalElements === 1 ? '1 movie' : `${page.totalElements} movies`;
-  return `${movies}, page ${page.page + 1} of ${page.totalPages}`;
+  return vi.catalog.resultPage(page.totalElements, page.page + 1, page.totalPages);
 }

@@ -1,3 +1,4 @@
+import { vi as strings } from '../../strings/vi';
 import * as authApi from './authApi';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -63,7 +64,7 @@ describe('route guards', () => {
     vi.mocked(authApi.refresh).mockReset().mockReturnValue(new Promise(() => undefined));
     renderGuardRoutes('/account', <ProtectedRoute />);
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Checking authentication…');
+    expect(await screen.findByRole('status')).toHaveTextContent(strings.auth.checking);
     expect(screen.queryByText('Protected content')).not.toBeInTheDocument();
     expect(screen.queryByTestId('login-destination')).not.toBeInTheDocument();
     await waitFor(() => expect(authApi.refresh).toHaveBeenCalledTimes(1));
@@ -151,7 +152,7 @@ describe('GuestRoute', () => {
     vi.mocked(authApi.refresh).mockReset().mockReturnValue(new Promise(() => undefined));
     renderGuestRoutes();
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Checking authentication…');
+    expect(await screen.findByRole('status')).toHaveTextContent(strings.auth.checking);
     await waitFor(() => expect(authApi.refresh).toHaveBeenCalledTimes(1));
     expect(screen.queryByText('Landing content')).not.toBeInTheDocument();
     expect(screen.queryByText('Signed-in destination')).not.toBeInTheDocument();

@@ -1,3 +1,4 @@
+import { vi } from '../../../strings/vi';
 import { type ReactNode, useRef } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { secondaryButtonClass } from '../../../components/buttonStyles';
@@ -26,29 +27,29 @@ export function MovieDetailPage() {
   if (notFound) {
     content = (
       <NotFoundPage
-        description="The movie could not be found."
-        link={{ to: '/titles', label: 'Back to movies' }}
-        title="Movie not found"
+        description={vi.catalog.titleMissingDescription}
+        link={{ to: '/titles', label: vi.catalog.backToTitles }}
+        title={vi.catalog.titleMissing}
       />
     );
   } else {
     content = (
       <>
-        <Link className={`${secondaryButtonClass} justify-self-start`} to="/titles">Back to movies</Link>
+        <Link className={`${secondaryButtonClass} justify-self-start`} to="/titles">{vi.catalog.backToTitles}</Link>
         {failed ? (
           <ErrorState
             error={error}
             headingLevel={1}
             isRetrying={isFetching}
             onRetry={retry}
-            title="Movie could not be loaded"
+            title={vi.catalog.titleLoadFailed}
           />
         ) : data ? (
           <MovieDetails movie={data} />
         ) : (
           <>
-            <h1 className="text-3xl font-semibold text-white">Movie details</h1>
-            <LoadingState label="Loading movie…"><MovieDetailSkeleton /></LoadingState>
+            <h1 className="text-3xl font-semibold text-white">{vi.catalog.details}</h1>
+            <LoadingState label={vi.catalog.loadingTitle}><MovieDetailSkeleton /></LoadingState>
           </>
         )}
       </>
@@ -56,7 +57,7 @@ export function MovieDetailPage() {
   }
 
   return (
-    <div aria-label="Movie details" className="grid gap-6" ref={pageRef} role="region" tabIndex={-1}>
+    <div aria-label={vi.catalog.details} className="grid gap-6" ref={pageRef} role="region" tabIndex={-1}>
       {content}
     </div>
   );

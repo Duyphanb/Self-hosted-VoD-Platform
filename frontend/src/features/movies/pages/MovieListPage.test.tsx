@@ -1,3 +1,4 @@
+import { vi as strings } from '../../../strings/vi';
 import { titlePayloadFixture } from '../../../test/titleWireFixture';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -26,7 +27,7 @@ const otherUser: UserProfile = {
   roles: ['ROLE_USER']
 };
 
-const FILTERS_CLEARED = 'The server did not accept those filters, so they were cleared.';
+const FILTERS_CLEARED = strings.catalog.filtersCleared;
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -83,13 +84,13 @@ describe('MovieListPage', () => {
       expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token');
 
       expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-      expect(screen.getByRole('heading', { level: 1, name: 'Movies' })).toBeInTheDocument();
-      expect(liveRegion()).toHaveTextContent('2 movies, page 1 of 1');
-      expect(screen.getByRole('search', { name: 'Movie filters' })).toBeInTheDocument();
-      expect(screen.getByLabelText('Genre')).toHaveValue('');
-      expect(screen.getByLabelText('Year')).toHaveValue('');
-      expect(screen.getByLabelText('Sort by')).toHaveValue('latest');
-      expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: strings.catalog.titles })).toBeInTheDocument();
+      expect(liveRegion()).toHaveTextContent(strings.catalog.resultPage(2, 1, 1));
+      expect(screen.getByRole('search', { name: strings.catalog.filters })).toBeInTheDocument();
+      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('');
+      expect(screen.getByLabelText(strings.catalog.year)).toHaveValue('');
+      expect(screen.getByLabelText(strings.catalog.sort)).toHaveValue('latest');
+      expect(screen.queryByRole('navigation', { name: strings.common.pagination })).not.toBeInTheDocument();
     });
 
     it('says "1 movie" for a single result', async () => {
@@ -97,7 +98,7 @@ describe('MovieListPage', () => {
       renderMovieList();
 
       await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      expect(liveRegion()).toHaveTextContent('1 movie, page 1 of 1');
+      expect(liveRegion()).toHaveTextContent(strings.catalog.resultPage(1, 1, 1));
     });
 
     it('restores genre, year, sort and page from the URL', async () => {
@@ -106,13 +107,13 @@ describe('MovieListPage', () => {
 
       await screen.findByRole('heading', { level: 2, name: 'Movie 41' });
       expect(apiQueries()).toEqual([{ page: '2', size: '20', genre: 'Drama', year: '2019', sort: 'title' }]);
-      expect(screen.getByLabelText('Genre')).toHaveValue('Drama');
-      expect(screen.getByLabelText('Year')).toHaveValue('2019');
-      expect(screen.getByLabelText('Sort by')).toHaveValue('title');
-      const pagination = screen.getByRole('navigation', { name: 'Pagination' });
-      expect(within(pagination).getByRole('button', { name: 'Page 3' })).toHaveAttribute('aria-current', 'page');
-      expect(within(pagination).getByText('Page 3 of 5')).toBeInTheDocument();
-      expect(liveRegion()).toHaveTextContent('81 movies, page 3 of 5');
+      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('Drama');
+      expect(screen.getByLabelText(strings.catalog.year)).toHaveValue('2019');
+      expect(screen.getByLabelText(strings.catalog.sort)).toHaveValue('title');
+      const pagination = screen.getByRole('navigation', { name: strings.common.pagination });
+      expect(within(pagination).getByRole('button', { name: strings.common.page(3) })).toHaveAttribute('aria-current', 'page');
+      expect(within(pagination).getByText(strings.common.pageOf(3, 5))).toBeInTheDocument();
+      expect(liveRegion()).toHaveTextContent(strings.catalog.resultPage(81, 3, 5));
     });
 
     it('never sends a genre from the URL whose slug is empty', async () => {
@@ -121,7 +122,7 @@ describe('MovieListPage', () => {
 
       await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
       expect(apiQueries()).toEqual([{ page: '0', size: '20', sort: 'title' }]);
-      expect(screen.getByLabelText('Genre')).toHaveValue('');
+      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('');
     });
 
     it('renders HTML in movie metadata as literal text', async () => {
@@ -151,14 +152,14 @@ describe('MovieListPage', () => {
       renderMovieList();
 
       await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      fireEvent.click(screen.getByRole('button', { name: strings.common.next }));
 
       expect(await screen.findByRole('heading', { level: 2, name: 'Movie 2' })).toBeInTheDocument();
       expect(lastApiQuery()).toEqual({ page: '1', size: '20', sort: 'latest' });
       expect(currentLocation()).toBe('/titles?page=2');
       expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
       expect(listHeading()).toHaveFocus();
-      expect(liveRegion()).toHaveTextContent('45 movies, page 2 of 3');
+      expect(liveRegion()).toHaveTextContent(strings.catalog.resultPage(45, 2, 3));
 
       fireEvent.click(screen.getByRole('button', { name: 'History back' }));
       await waitFor(() => expect(currentLocation()).toBe('/titles'));
@@ -175,18 +176,18 @@ describe('MovieListPage', () => {
       renderMovieList();
 
       await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      fireEvent.click(screen.getByRole('button', { name: 'Page 2' }));
+      fireEvent.click(screen.getByRole('button', { name: strings.common.page(2) }));
 
       await waitFor(() => expect(held.count()).toBe(1));
       const previousCard = screen.getByRole('heading', { level: 2, name: 'Movie 1' });
       expect(previousCard.closest('ul')?.parentElement).toHaveAttribute('aria-busy', 'true');
-      expect(screen.queryByText('Loading movies…')).not.toBeInTheDocument();
+      expect(screen.queryByText(strings.catalog.loadingTitles)).not.toBeInTheDocument();
       expect(liveRegion()).toBeEmptyDOMElement();
 
       held.release();
       const nextCard = await screen.findByRole('heading', { level: 2, name: 'Movie 2' });
       expect(nextCard.closest('ul')?.parentElement).toHaveAttribute('aria-busy', 'false');
-      expect(liveRegion()).toHaveTextContent('45 movies, page 2 of 3');
+      expect(liveRegion()).toHaveTextContent(strings.catalog.resultPage(45, 2, 3));
     });
 
     it('offers the last page when the URL page is beyond the result, replacing the history entry', async () => {
@@ -196,11 +197,11 @@ describe('MovieListPage', () => {
         : moviePage([], { page: Number(query.page), totalElements: 41, totalPages: 3 })));
       renderMovieList(['/elsewhere', '/titles?page=9']);
 
-      expect(await screen.findByRole('heading', { level: 2, name: "This page doesn't exist" })).toBeInTheDocument();
-      expect(screen.getByText('This list ends at page 3.')).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { level: 2, name: strings.common.pageMissing })).toBeInTheDocument();
+      expect(screen.getByText(strings.common.pageEnded(3))).toBeInTheDocument();
       expect(apiQueries()[0]).toEqual({ page: '8', size: '20', sort: 'latest' });
       expect(liveRegion()).toBeEmptyDOMElement();
-      const goToLastPage = screen.getByRole('button', { name: 'Go to last page' });
+      const goToLastPage = screen.getByRole('button', { name: strings.common.lastPage });
       goToLastPage.focus();
       fireEvent.click(goToLastPage);
 
@@ -208,13 +209,13 @@ describe('MovieListPage', () => {
       expect(listHeading()).toHaveFocus();
       // The empty result of page 9 is not kept on screen while page 3 loads.
       await waitFor(() => expect(held.count()).toBe(1));
-      expect(screen.getByText('Loading movies…')).toBeInTheDocument();
-      expect(screen.queryByRole('heading', { level: 2, name: "This page doesn't exist" })).not.toBeInTheDocument();
+      expect(screen.getByText(strings.catalog.loadingTitles)).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { level: 2, name: strings.common.pageMissing })).not.toBeInTheDocument();
 
       held.release();
       expect(await screen.findByRole('heading', { level: 2, name: 'Movie 41' })).toBeInTheDocument();
       expect(lastApiQuery()).toEqual({ page: '2', size: '20', sort: 'latest' });
-      expect(liveRegion()).toHaveTextContent('41 movies, page 3 of 3');
+      expect(liveRegion()).toHaveTextContent(strings.catalog.resultPage(41, 3, 3));
 
       // Back skips the page that does not exist.
       fireEvent.click(screen.getByRole('button', { name: 'History back' }));
@@ -232,7 +233,7 @@ describe('MovieListPage', () => {
       renderMovieList(['/elsewhere', '/titles?sort=title&page=3']);
 
       await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      const genre = screen.getByLabelText('Genre');
+      const genre = screen.getByLabelText(strings.catalog.genre);
       fireEvent.change(genre, { target: { value: '  Drama ' } });
       fireEvent.keyDown(genre, { key: 'Enter' });
 
@@ -254,11 +255,11 @@ describe('MovieListPage', () => {
       renderMovieList(['/titles?page=2']);
 
       await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      const genre = screen.getByLabelText('Genre');
+      const genre = screen.getByLabelText(strings.catalog.genre);
       genre.focus();
       fireEvent.change(genre, { target: { value: 'Dra' } });
       fireEvent.change(genre, { target: { value: 'Drama' } });
-      const apply = screen.getByRole('button', { name: 'Apply' });
+      const apply = screen.getByRole('button', { name: strings.catalog.apply });
       apply.focus();
       await settle();
       expect(currentLocation()).toBe('/titles?page=2');
@@ -276,7 +277,7 @@ describe('MovieListPage', () => {
       renderMovieList();
 
       await screen.findByRole('heading', { level: 2, name: 'Movie 2' });
-      const genre = screen.getByLabelText('Genre');
+      const genre = screen.getByLabelText(strings.catalog.genre);
       genre.focus();
       fireEvent.change(genre, { target: { value: 'Noir' } });
       // Pressing the mouse on the card moves focus there before the click lands.
@@ -295,11 +296,11 @@ describe('MovieListPage', () => {
       serveMovies((query) => (query.genre ? moviePage([]) : moviePage([movieSummary(1)])));
       renderMovieList(['/titles?genre=Western']);
 
-      const heading = await screen.findByRole('heading', { level: 2, name: 'No movies match these filters' });
-      const genre = screen.getByLabelText('Genre');
+      const heading = await screen.findByRole('heading', { level: 2, name: strings.catalog.noFilterMatches });
+      const genre = screen.getByLabelText(strings.catalog.genre);
       genre.focus();
       fireEvent.change(genre, { target: { value: 'Westerns' } });
-      const clear = within(heading.parentElement as HTMLElement).getByRole('button', { name: 'Clear filters' });
+      const clear = within(heading.parentElement as HTMLElement).getByRole('button', { name: strings.catalog.clearFilters });
       clear.focus();
       await settle();
       expect(clear).toBeInTheDocument();
@@ -309,7 +310,7 @@ describe('MovieListPage', () => {
       await waitFor(() => expect(currentLocation()).toBe('/titles'));
       expect(await screen.findByRole('heading', { level: 2, name: 'Movie 1' })).toBeInTheDocument();
       // The form is rebuilt by the clear, so the field is looked up again.
-      expect(screen.getByLabelText('Genre')).toHaveValue('');
+      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('');
       expect(apiQueries().map((query) => query.genre)).toEqual(['Western', undefined]);
     });
 
@@ -317,19 +318,19 @@ describe('MovieListPage', () => {
       serveMovies((query) => (query.genre ? moviePage([]) : moviePage([movieSummary(1)])));
       renderMovieList(['/titles?genre=Western']);
 
-      const heading = await screen.findByRole('heading', { level: 2, name: 'No movies match these filters' });
-      fireEvent.change(screen.getByLabelText('Year'), { target: { value: '20x' } });
-      expect(screen.getByRole('alert')).toHaveTextContent('Enter a year from 1888 to 2100.');
-      fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2000' } });
-      fireEvent.click(within(heading.parentElement as HTMLElement).getByRole('button', { name: 'Clear filters' }));
+      const heading = await screen.findByRole('heading', { level: 2, name: strings.catalog.noFilterMatches });
+      fireEvent.change(screen.getByLabelText(strings.catalog.year), { target: { value: '20x' } });
+      expect(screen.getByRole('alert')).toHaveTextContent(strings.catalog.yearRange(1888, 2100));
+      fireEvent.change(screen.getByLabelText(strings.catalog.year), { target: { value: '2000' } });
+      fireEvent.click(within(heading.parentElement as HTMLElement).getByRole('button', { name: strings.catalog.clearFilters }));
 
       await waitFor(() => expect(currentLocation()).toBe('/titles'));
-      expect(screen.getByLabelText('Year')).toHaveValue('');
-      expect(screen.getByLabelText('Genre')).toHaveValue('');
+      expect(screen.getByLabelText(strings.catalog.year)).toHaveValue('');
+      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('');
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
       // A later sort change must not bring the discarded year back.
-      fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'title' } });
+      fireEvent.change(screen.getByLabelText(strings.catalog.sort), { target: { value: 'title' } });
       await waitFor(() => expect(currentLocation()).toBe('/titles?sort=title'));
       await waitFor(() => expect(lastApiQuery()).toEqual({ page: '0', size: '20', sort: 'title' }));
       expect(apiQueries().some((query) => query.year !== undefined)).toBe(false);
@@ -343,19 +344,19 @@ describe('MovieListPage', () => {
       renderMovieList();
 
       await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      expect(screen.getByRole('navigation', { name: 'Pagination' })).toBeInTheDocument();
-      const genre = screen.getByLabelText('Genre');
+      expect(screen.getByRole('navigation', { name: strings.common.pagination })).toBeInTheDocument();
+      const genre = screen.getByLabelText(strings.catalog.genre);
       fireEvent.change(genre, { target: { value: 'Noir' } });
       fireEvent.keyDown(genre, { key: 'Enter' });
 
       await waitFor(() => expect(held.count()).toBe(1));
-      expect(screen.getByText('Loading movies…')).toBeInTheDocument();
+      expect(screen.getByText(strings.catalog.loadingTitles)).toBeInTheDocument();
       expect(screen.queryByRole('heading', { level: 2, name: 'Movie 1' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('navigation', { name: strings.common.pagination })).not.toBeInTheDocument();
 
       held.release();
       expect(await screen.findByRole('heading', { level: 2, name: 'Movie 7' })).toBeInTheDocument();
-      expect(liveRegion()).toHaveTextContent('3 movies, page 1 of 1');
+      expect(liveRegion()).toHaveTextContent(strings.catalog.resultPage(3, 1, 1));
     });
 
     it('flags a genre whose slug is empty and never sends it', async () => {
@@ -363,13 +364,13 @@ describe('MovieListPage', () => {
       renderMovieList();
 
       await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      const genre = screen.getByLabelText('Genre');
+      const genre = screen.getByLabelText(strings.catalog.genre);
       fireEvent.change(genre, { target: { value: '#' } });
       fireEvent.keyDown(genre, { key: 'Enter' });
-      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      fireEvent.click(screen.getByRole('button', { name: strings.catalog.apply }));
       await settle();
 
-      expect(screen.getByRole('alert')).toHaveTextContent('Enter a genre with at least one Latin letter (a–z) or digit.');
+      expect(screen.getByRole('alert')).toHaveTextContent(strings.catalog.invalidGenreFilter);
       expect(currentLocation()).toBe('/titles');
       expect(apiQueries()).toEqual([{ page: '0', size: '20', sort: 'latest' }]);
     });
@@ -383,7 +384,7 @@ describe('MovieListPage', () => {
       renderMovieList(['/titles?page=2']);
 
       await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'title' } });
+      fireEvent.change(screen.getByLabelText(strings.catalog.sort), { target: { value: 'title' } });
 
       await waitFor(() => expect(currentLocation()).toBe('/titles?sort=title'));
       await waitFor(() => expect(lastApiQuery()).toEqual({ page: '0', size: '20', sort: 'title' }));
@@ -394,13 +395,13 @@ describe('MovieListPage', () => {
       renderMovieList();
 
       await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      const year = screen.getByLabelText('Year');
+      const year = screen.getByLabelText(strings.catalog.year);
       fireEvent.change(year, { target: { value: '1700' } });
       fireEvent.keyDown(year, { key: 'Enter' });
 
-      expect(screen.getByText('Enter a year from 1888 to 2100.')).toBeInTheDocument();
+      expect(screen.getByText(strings.catalog.yearRange(1888, 2100))).toBeInTheDocument();
       expect(year).toHaveAttribute('aria-invalid', 'true');
-      expect(year).toHaveAccessibleDescription('Enter a year from 1888 to 2100.');
+      expect(year).toHaveAccessibleDescription(strings.catalog.yearRange(1888, 2100));
       expect(currentLocation()).toBe('/titles');
 
       fireEvent.change(year, { target: { value: '1999' } });
@@ -421,15 +422,15 @@ describe('MovieListPage', () => {
       renderMovieList(['/titles?genre=Drama&year=2019&sort=title&page=2']);
 
       await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      const clear = screen.getByRole('button', { name: 'Clear filters' });
+      const clear = screen.getByRole('button', { name: strings.catalog.clearFilters });
       clear.focus();
       fireEvent.click(clear);
 
       await waitFor(() => expect(currentLocation()).toBe('/titles?sort=title'));
-      expect(screen.getByLabelText('Genre')).toHaveValue('');
-      expect(screen.getByLabelText('Year')).toHaveValue('');
-      expect(screen.getByRole('button', { name: 'Clear filters' })).toBeDisabled();
-      expect(screen.getByLabelText('Genre')).toHaveFocus();
+      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('');
+      expect(screen.getByLabelText(strings.catalog.year)).toHaveValue('');
+      expect(screen.getByRole('button', { name: strings.catalog.clearFilters })).toBeDisabled();
+      expect(screen.getByLabelText(strings.catalog.genre)).toHaveFocus();
     });
 
     it('updates the filter fields when history changes the URL', async () => {
@@ -437,13 +438,13 @@ describe('MovieListPage', () => {
       renderMovieList(['/titles?genre=Drama&year=2001', '/titles?genre=Comedy']);
 
       await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      expect(screen.getByLabelText('Genre')).toHaveValue('Comedy');
-      expect(screen.getByLabelText('Year')).toHaveValue('');
+      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('Comedy');
+      expect(screen.getByLabelText(strings.catalog.year)).toHaveValue('');
 
       fireEvent.click(screen.getByRole('button', { name: 'History back' }));
 
-      await waitFor(() => expect(screen.getByLabelText('Genre')).toHaveValue('Drama'));
-      expect(screen.getByLabelText('Year')).toHaveValue('2001');
+      await waitFor(() => expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('Drama'));
+      expect(screen.getByLabelText(strings.catalog.year)).toHaveValue('2001');
       await waitFor(() => expect(lastApiQuery()).toEqual({
         page: '0',
         size: '20',
@@ -459,7 +460,7 @@ describe('MovieListPage', () => {
       fetchMock.mockReturnValue(new Promise<Response>(() => undefined));
       renderMovieList();
 
-      const label = await screen.findByText('Loading movies…');
+      const label = await screen.findByText(strings.catalog.loadingTitles);
       const status = label.closest('[role="status"]');
       expect(status).not.toBeNull();
       expect(status?.querySelectorAll('.animate-pulse.motion-reduce\\:animate-none').length).toBeGreaterThan(0);
@@ -470,10 +471,10 @@ describe('MovieListPage', () => {
       serveMovies(() => moviePage([]));
       renderMovieList();
 
-      expect(await screen.findByRole('heading', { level: 2, name: 'No movies yet' })).toBeInTheDocument();
-      expect(liveRegion()).toHaveTextContent('0 movies');
-      expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeDisabled();
+      expect(await screen.findByRole('heading', { level: 2, name: strings.catalog.noTitles })).toBeInTheDocument();
+      expect(liveRegion()).toHaveTextContent(strings.catalog.resultCount(0));
+      expect(screen.queryByRole('navigation', { name: strings.common.pagination })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: strings.catalog.clearFilters })).toBeDisabled();
     });
 
     it('offers Clear filters when no movie matches, keeping the sort and focusing the heading', async () => {
@@ -483,9 +484,9 @@ describe('MovieListPage', () => {
         : held.respond(query, moviePage([movieSummary(1)]))));
       renderMovieList(['/titles?genre=Western&sort=title&page=2']);
 
-      const heading = await screen.findByRole('heading', { level: 2, name: 'No movies match these filters' });
-      expect(liveRegion()).toHaveTextContent('0 movies');
-      const clear = within(heading.parentElement as HTMLElement).getByRole('button', { name: 'Clear filters' });
+      const heading = await screen.findByRole('heading', { level: 2, name: strings.catalog.noFilterMatches });
+      expect(liveRegion()).toHaveTextContent(strings.catalog.resultCount(0));
+      const clear = within(heading.parentElement as HTMLElement).getByRole('button', { name: strings.catalog.clearFilters });
       clear.focus();
       fireEvent.click(clear);
 
@@ -493,9 +494,9 @@ describe('MovieListPage', () => {
       expect(listHeading()).toHaveFocus();
       // The previous empty result is not shown while the unfiltered list loads.
       await waitFor(() => expect(held.count()).toBe(1));
-      expect(screen.getByText('Loading movies…')).toBeInTheDocument();
-      expect(screen.queryByRole('heading', { level: 2, name: 'No movies match these filters' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('heading', { level: 2, name: 'No movies yet' })).not.toBeInTheDocument();
+      expect(screen.getByText(strings.catalog.loadingTitles)).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { level: 2, name: strings.catalog.noFilterMatches })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { level: 2, name: strings.catalog.noTitles })).not.toBeInTheDocument();
 
       held.release();
       expect(await screen.findByRole('heading', { level: 2, name: 'Movie 1' })).toBeInTheDocument();
@@ -515,12 +516,12 @@ describe('MovieListPage', () => {
       renderMovieList();
 
       const alert = await screen.findByRole('alert');
-      expect(alert).toHaveTextContent('Movies could not be loaded');
-      expect(alert).toHaveTextContent('The catalog is temporarily unavailable.');
-      expect(alert).toHaveTextContent('Request ID: req-7f3a');
+      expect(alert).toHaveTextContent(strings.catalog.titlesLoadFailed);
+      expect(alert).toHaveTextContent(strings.errors.fallback);
+      expect(alert).toHaveTextContent(strings.common.requestIdText("req-7f3a"));
       expect(liveRegion()).toBeEmptyDOMElement();
 
-      const retry = within(alert).getByRole('button', { name: 'Retry' });
+      const retry = within(alert).getByRole('button', { name: strings.common.retry });
       retry.focus();
       fireEvent.click(retry);
       expect(listHeading()).toHaveFocus();
@@ -544,8 +545,8 @@ describe('MovieListPage', () => {
         { page: '1', size: '20', genre: 'Western', year: '2000', sort: 'title' },
         { page: '0', size: '20', year: '2000', sort: 'title' }
       ]);
-      expect(screen.getByLabelText('Genre')).toHaveValue('');
-      expect(screen.getByLabelText('Year')).toHaveValue('2000');
+      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('');
+      expect(screen.getByLabelText(strings.catalog.year)).toHaveValue('2000');
       // The notice lives in the page, never in history state, so a reload cannot bring it back.
       expect(screen.getByTestId('location-state')).toHaveTextContent('null');
     });
@@ -557,8 +558,8 @@ describe('MovieListPage', () => {
       expect(await screen.findByRole('heading', { level: 2, name: 'Movie 1' })).toBeInTheDocument();
       expect(currentLocation()).toBe('/titles?sort=title');
       expect(screen.getByRole('alert')).toHaveTextContent(FILTERS_CLEARED);
-      expect(screen.getByLabelText('Genre')).toHaveValue('');
-      expect(screen.getByLabelText('Year')).toHaveValue('');
+      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('');
+      expect(screen.getByLabelText(strings.catalog.year)).toHaveValue('');
     });
 
     it.each([
@@ -569,8 +570,8 @@ describe('MovieListPage', () => {
       renderMovieList([entry]);
 
       const alert = await screen.findByRole('alert');
-      expect(alert).toHaveTextContent('Movies could not be loaded');
-      expect(alert).toHaveTextContent('Invalid query parameters');
+      expect(alert).toHaveTextContent(strings.catalog.titlesLoadFailed);
+      expect(alert).toHaveTextContent(strings.errors.byCode.VALIDATION_ERROR);
       expect(alert).not.toHaveTextContent(FILTERS_CLEARED);
       expect(currentLocation()).toBe(entry);
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -589,7 +590,7 @@ describe('MovieListPage', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(FILTERS_CLEARED);
       await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
 
-      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      fireEvent.click(screen.getByRole('button', { name: strings.common.next }));
       await screen.findByRole('heading', { level: 2, name: 'Movie 2' });
       expect(screen.queryByText(FILTERS_CLEARED)).not.toBeInTheDocument();
 
@@ -622,7 +623,7 @@ describe('MovieListPage', () => {
       await settle();
       expect(request).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-      expect(screen.getByText('Loading movies…')).toBeInTheDocument();
+      expect(screen.getByText(strings.catalog.loadingTitles)).toBeInTheDocument();
     });
 
     it("loads the movies once the same user's new session is in place", async () => {
@@ -636,7 +637,7 @@ describe('MovieListPage', () => {
       held.release();
       await waitFor(() => expect(queryClient.getQueryCache()
         .findAll({ queryKey: movieKeys.all })[0]?.state.error).toBeInstanceOf(AuthenticationSupersededError));
-      expect(screen.getByText('Loading movies…')).toBeInTheDocument();
+      expect(screen.getByText(strings.catalog.loadingTitles)).toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
       announceStoredSession();
@@ -653,7 +654,7 @@ describe('MovieListPage', () => {
       renderMovieList();
       await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
       persistSession(regularUser, 'rotated');
-      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      fireEvent.click(screen.getByRole('button', { name: strings.common.next }));
       await settle();
       expect(fetchMock).toHaveBeenCalledTimes(1);
       announceStoredSession();
@@ -729,7 +730,7 @@ function currentLocation(): string {
 }
 
 function listHeading(): HTMLElement {
-  return screen.getByRole('heading', { level: 1, name: 'Movies' });
+  return screen.getByRole('heading', { level: 1, name: strings.catalog.titles });
 }
 
 /** Stores a session as another tab would; `tokenPrefix` names its tokens. */

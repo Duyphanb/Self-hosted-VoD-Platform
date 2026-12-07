@@ -1,3 +1,4 @@
+import { vi } from '../../../strings/vi';
 import { type KeyboardEvent, useId, useRef, useState } from 'react';
 import { primaryButtonClass, secondaryButtonClass } from '../../../components/buttonStyles';
 import {
@@ -13,8 +14,8 @@ import {
 import type { MovieSort } from '../moviesApi';
 
 const SORT_LABELS: Record<MovieSort, string> = {
-  latest: 'Recently added',
-  title: 'Title A–Z'
+  latest: vi.catalog.recentlyAdded,
+  title: vi.catalog.alphabetical
 };
 
 const YEAR_LENGTH = 4;
@@ -122,7 +123,7 @@ export function MovieFilters({ filters, onFiltersChange }: MovieFiltersProps) {
 
   return (
     <form
-      aria-label="Movie filters"
+      aria-label={vi.catalog.filters}
       className="grid gap-4 rounded-lg border border-slate-800 bg-slate-900 p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_9rem_12rem_auto]"
       noValidate
       onSubmit={(event) => {
@@ -132,7 +133,7 @@ export function MovieFilters({ filters, onFiltersChange }: MovieFiltersProps) {
       role="search"
     >
       <div>
-        <label className="block text-sm font-medium text-slate-200" htmlFor={genreId}>Genre</label>
+        <label className="block text-sm font-medium text-slate-200" htmlFor={genreId}>{vi.catalog.genre}</label>
         <input
           aria-describedby={showGenreError ? genreErrorId : undefined}
           aria-invalid={showGenreError ? 'true' : 'false'}
@@ -147,19 +148,19 @@ export function MovieFilters({ filters, onFiltersChange }: MovieFiltersProps) {
             setGenreChecked(false);
           }}
           onKeyDown={applyOnEnter}
-          placeholder="Any genre"
+          placeholder={vi.catalog.anyGenre}
           ref={genreInputRef}
           type="text"
           value={genreDraft}
         />
         {showGenreError ? (
           <p className="mt-2 text-sm text-rose-300" id={genreErrorId} role="alert">
-            Enter a genre with at least one Latin letter (a–z) or digit.
+            {vi.catalog.invalidGenreFilter}
           </p>
         ) : null}
       </div>
       <div>
-        <label className="block text-sm font-medium text-slate-200" htmlFor={yearId}>Year</label>
+        <label className="block text-sm font-medium text-slate-200" htmlFor={yearId}>{vi.catalog.year}</label>
         <input
           aria-describedby={showYearError ? yearErrorId : undefined}
           aria-invalid={showYearError ? 'true' : 'false'}
@@ -177,18 +178,18 @@ export function MovieFilters({ filters, onFiltersChange }: MovieFiltersProps) {
           }}
           onKeyDown={applyOnEnter}
           pattern="[0-9]*"
-          placeholder="Any year"
+          placeholder={vi.catalog.anyYear}
           type="text"
           value={yearDraft}
         />
         {showYearError ? (
           <p className="mt-2 text-sm text-rose-300" id={yearErrorId} role="alert">
-            Enter a year from {MIN_RELEASE_YEAR} to {MAX_RELEASE_YEAR}.
+            {vi.catalog.yearRange(MIN_RELEASE_YEAR, MAX_RELEASE_YEAR)}
           </p>
         ) : null}
       </div>
       <div>
-        <label className="block text-sm font-medium text-slate-200" htmlFor={sortId}>Sort by</label>
+        <label className="block text-sm font-medium text-slate-200" htmlFor={sortId}>{vi.catalog.sort}</label>
         <select
           className={`${fieldClass} ${validFieldClass}`}
           id={sortId}
@@ -203,7 +204,7 @@ export function MovieFilters({ filters, onFiltersChange }: MovieFiltersProps) {
       </div>
       <div className="flex flex-wrap items-start gap-2 lg:pt-7">
         <button className={primaryButtonClass} type="submit">
-          Apply
+          {vi.catalog.apply}
         </button>
         <button
           className={secondaryButtonClass}
@@ -211,7 +212,7 @@ export function MovieFilters({ filters, onFiltersChange }: MovieFiltersProps) {
           onClick={clearFilters}
           type="button"
         >
-          Clear filters
+          {vi.catalog.clearFilters}
         </button>
       </div>
     </form>

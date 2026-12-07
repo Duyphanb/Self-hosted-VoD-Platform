@@ -1,3 +1,4 @@
+import { vi as strings } from '../src/strings/vi';
 import { expect, test, type CDPSession, type Locator } from '@playwright/test';
 import {
   audioGrowsThroughout, installPlaybackMonitor, media, sampleCadenceIsNormal, type PlaybackFault
@@ -100,21 +101,21 @@ test('Chrome plays the uploaded asset and recovers expired HLS playback', async 
 
   const originalToken = await checkpoint('Real UI login and uploaded asset start paused', async () => {
     await page.goto('/login');
-    await page.getByLabel('Email', { exact: true }).fill(process.env.VOD_CHROME_EMAIL ?? '');
-    await page.getByLabel('Password', { exact: true }).fill(process.env.VOD_CHROME_PASSWORD ?? '');
+    await page.getByLabel(strings.auth.email, { exact: true }).fill(process.env.VOD_CHROME_EMAIL ?? '');
+    await page.getByLabel(strings.auth.password, { exact: true }).fill(process.env.VOD_CHROME_PASSWORD ?? '');
     const loginResponse = page.waitForResponse(response => new URL(response.url()).pathname === loginRoute
       && response.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByRole('button', { name: strings.auth.signIn, exact: true }).click();
     const login = await loginResponse;
     expect(new URL(login.url()).origin === origin).toBe(true);
     const token = await issuedToken(login);
     if (!token) {
       throw new Error('Missing fixture login credential');
     }
-    await expect(page.getByRole('button', { name: 'Account menu', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: strings.layout.accountMenu, exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'Chrome playback smoke' }).first().click();
     // Stay in the login document: the 401 checkpoints below measure the token this login issued.
-    await page.getByRole('link', { name: 'Watch', exact: true }).click();
+    await page.getByRole('link', { name: strings.layout.watch, exact: true }).click();
     await expect(page).toHaveURL(origin + watch);
     await expect.poll(async () => (await media(video)).ready, { timeout: 22_000 }).toBeGreaterThanOrEqual(2);
     expect(traffic.current().some(exchange => exchange.route === hlsPrefix + 'master.m3u8'

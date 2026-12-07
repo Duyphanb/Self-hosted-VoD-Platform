@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useApiClient, useAuth } from '../src/features/auth/AuthContext';
 import { AuthenticationSupersededError } from '../src/lib/api/client';
+import { vi as strings } from '../src/strings/vi';
 export function Harness() {
   const auth = useAuth();
   const client = useApiClient();
@@ -29,7 +30,7 @@ export function Harness() {
         Sign in Bob
       </button>
       <button onClick={() => run(() => auth.refreshTokens())}>Refresh session</button>
-      <button onClick={() => run(() => auth.logout())}>Sign out</button>
+      <button onClick={() => run(() => auth.logout())}>{strings.auth.signOut}</button>
       <button onClick={() => run(requestProfile)}>Protected request</button>
       <p data-testid="result">{result}</p>
     </main>

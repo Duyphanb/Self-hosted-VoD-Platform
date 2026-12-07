@@ -1,3 +1,4 @@
+import { vi } from '../../strings/vi';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { ErrorState, LoadingState } from '../../components/StateViews';
 import { ApiRequestError } from '../../lib/api/client';
@@ -21,10 +22,10 @@ export function LegacyWatchRedirect() {
     return <NotFoundPage />;
   }
   if (title.isError) {
-    return <ErrorState title="Title could not be loaded" error={error} onRetry={() => void title.refetch()} />;
+    return <ErrorState title={vi.catalog.legacyLoadFailed} error={error} onRetry={() => void title.refetch()} />;
   }
   if (!title.data || !title.isFetchedAfterMount) {
-    return <LoadingState label="Loading title…" />;
+    return <LoadingState label={vi.catalog.loadingLegacyTitle} />;
   }
   const { episode, contentType } = title.data;
   const pathname = contentType === 'MOVIE' && episode ? `/watch/${episode.id}` : `/titles/${titleId}`;

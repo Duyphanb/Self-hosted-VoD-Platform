@@ -1,3 +1,4 @@
+import { vi as strings } from '../../strings/vi';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
@@ -64,9 +65,9 @@ describe('HlsPlayer', () => {
 
       await renderPlayer({ expectHls: false });
 
-      expect(playerAlert()).toHaveTextContent('This browser cannot play this video.');
+      expect(playerAlert()).toHaveTextContent(strings.player.unsupportedBrowser);
       expect(FakeHls.instances).toHaveLength(0);
-      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: strings.common.retry })).not.toBeInTheDocument();
     });
 
     it('takes the hls.js path even when canPlayType answers positively for HLS', async () => {
@@ -133,7 +134,7 @@ describe('HlsPlayer', () => {
     it('announces the initial load in a status region until the video can play', async () => {
       const { video } = await renderPlayer();
 
-      expect(screen.getByRole('status')).toHaveTextContent('Loading video');
+      expect(screen.getByRole('status')).toHaveTextContent(strings.player.loadingVideo);
       fireEvent(video, new Event('canplay'));
 
       expect(screen.getByRole('status')).toHaveTextContent('');
@@ -175,7 +176,7 @@ describe('HlsPlayer', () => {
       emitError(mediaError);
       expect(FakeHls.latest().recoverMediaErrorCount).toBe(1);
       expect(FakeHls.latest().destroyed).toBe(true);
-      expect(playerAlert()).toHaveTextContent('This video cannot be played right now.');
+      expect(playerAlert()).toHaveTextContent(strings.player.playbackError);
     });
 
     it('counts the reset hls.js runs itself as the one recovery and refuses a second one', async () => {
@@ -196,7 +197,7 @@ describe('HlsPlayer', () => {
       });
       emitError(libraryResetError());
       expect(FakeHls.latest().recoverMediaErrorCount).toBe(1);
-      expect(playerAlert()).toHaveTextContent('This video cannot be played right now.');
+      expect(playerAlert()).toHaveTextContent(strings.player.playbackError);
     });
 
     it('shows the unsupported state for a codec the browser cannot decode', async () => {
@@ -208,7 +209,7 @@ describe('HlsPlayer', () => {
         fatal: true
       });
 
-      expect(playerAlert()).toHaveTextContent('This browser cannot play this video.');
+      expect(playerAlert()).toHaveTextContent(strings.player.unsupportedBrowser);
       expect(FakeHls.latest().recoverMediaErrorCount).toBe(0);
     });
 
@@ -223,8 +224,8 @@ describe('HlsPlayer', () => {
       await settle();
 
       expect(FakeHls.instances[0].destroyed).toBe(true);
-      expect(playerAlert()).toHaveTextContent('The video could not be loaded.');
-      fireEvent.click(within(playerAlert()!).getByRole('button', { name: 'Retry' }));
+      expect(playerAlert()).toHaveTextContent(strings.player.fetchError);
+      fireEvent.click(within(playerAlert()!).getByRole('button', { name: strings.common.retry }));
 
       await waitFor(() => expect(FakeHls.instances).toHaveLength(2));
       expect(FakeHls.latest().config.startPosition).toBe(321.6);
@@ -271,9 +272,9 @@ describe('HlsPlayer', () => {
 
       emitError(fatalNetworkError(SEGMENT_URL, 404));
 
-      expect(await findPlayerAlert()).toHaveTextContent('This video is no longer available.');
+      expect(await findPlayerAlert()).toHaveTextContent(strings.player.unavailable);
       expect(FakeHls.instances).toHaveLength(1);
-      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: strings.common.retry })).not.toBeInTheDocument();
     });
 
     it('shows Retry when the refetch after a 404 fails', async () => {
@@ -284,7 +285,7 @@ describe('HlsPlayer', () => {
 
       emitError(fatalNetworkError(SEGMENT_URL, 404));
 
-      expect(await findPlayerAlert()).toHaveTextContent('The video could not be loaded.');
+      expect(await findPlayerAlert()).toHaveTextContent(strings.player.fetchError);
       expect(reloadPlaybackInfo).toHaveBeenCalledTimes(1);
     });
   });
@@ -299,7 +300,7 @@ describe('HlsPlayer', () => {
       emitError(nonFatalLoadError(SEGMENT_URL, 404));
       emitError(fatalNetworkError(SEGMENT_URL, 404));
 
-      expect(await findPlayerAlert()).toHaveTextContent('This video is no longer available.');
+      expect(await findPlayerAlert()).toHaveTextContent(strings.player.unavailable);
       expect(FakeHls.latest().stopLoadCount).toBe(1);
       expect(reloadPlaybackInfo).toHaveBeenCalledTimes(1);
     });
@@ -320,7 +321,7 @@ describe('HlsPlayer', () => {
 
       expect(load.callbacks.onError).toHaveBeenCalledTimes(1);
       expect(FakeHls.latest().stopLoadCount).toBe(1);
-      expect(await findPlayerAlert()).toHaveTextContent('Your session has ended.');
+      expect(await findPlayerAlert()).toHaveTextContent(strings.player.signInAgain);
       await waitFor(() => expect(screen.getByTestId('identity')).toHaveTextContent('signed-out'));
     });
 
@@ -344,8 +345,8 @@ describe('HlsPlayer', () => {
       emitError(nonFatalLoadError(SEGMENT_URL, 0, load.lastErrorDetails()));
 
       expect(FakeHls.latest().stopLoadCount).toBe(1);
-      expect(await findPlayerAlert()).toHaveTextContent('The video could not be loaded.');
-      expect(within(playerAlert()!).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+      expect(await findPlayerAlert()).toHaveTextContent(strings.player.fetchError);
+      expect(within(playerAlert()!).getByRole('button', { name: strings.common.retry })).toBeInTheDocument();
       expect(screen.getByTestId('identity')).toHaveTextContent(ALICE.id);
       expect(FakeLoaderXhr.sentRequests()).toHaveLength(1);
     });
@@ -367,7 +368,7 @@ describe('HlsPlayer', () => {
 
       emitError(fatalNetworkError(SEGMENT_URL, 401));
 
-      expect(await findPlayerAlert()).toHaveTextContent('The video could not be loaded.');
+      expect(await findPlayerAlert()).toHaveTextContent(strings.player.fetchError);
       expect(screen.getByTestId('identity')).toHaveTextContent(ALICE.id);
     });
 
@@ -416,7 +417,7 @@ describe('HlsPlayer', () => {
 
       await waitFor(() => expect(screen.getByTestId('identity')).toHaveTextContent(BOB.id));
       expect(FakeHls.latest().destroyed).toBe(true);
-      expect(playerAlert()).toHaveTextContent('Playback stopped because a different account signed in.');
+      expect(playerAlert()).toHaveTextContent(strings.player.accountChanged);
       expect(FakeHls.instances).toHaveLength(1);
     });
 
@@ -424,10 +425,10 @@ describe('HlsPlayer', () => {
       await renderPlayer();
       vi.spyOn(authApi, 'logout').mockResolvedValue(undefined);
 
-      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      fireEvent.click(screen.getByRole('button', { name: strings.auth.signOut }));
 
       await waitFor(() => expect(FakeHls.latest().destroyed).toBe(true));
-      expect(playerAlert()).toHaveTextContent('Your session has ended.');
+      expect(playerAlert()).toHaveTextContent(strings.player.signInAgain);
     });
   });
 
@@ -745,7 +746,7 @@ describe('HlsPlayer', () => {
 
       emitError(fatalNetworkError(SEGMENT_URL, 503));
       await settle();
-      fireEvent.click(within(playerAlert()!).getByRole('button', { name: 'Retry' }));
+      fireEvent.click(within(playerAlert()!).getByRole('button', { name: strings.common.retry }));
 
       await waitFor(() => expect(FakeHls.instances).toHaveLength(3));
       expect(FakeHls.latest().config.startPosition).toBe(10);
@@ -797,7 +798,7 @@ describe('HlsPlayer', () => {
       emitError(fatalNetworkError(SEGMENT_URL, 503));
       await settle();
 
-      fireEvent.click(within(playerAlert()!).getByRole('button', { name: 'Retry' }));
+      fireEvent.click(within(playerAlert()!).getByRole('button', { name: strings.common.retry }));
       await waitFor(() => expect(FakeHls.instances).toHaveLength(2));
       seekTo(screen.getByLabelText(TITLE) as HTMLVideoElement, 50);
       await settle();
@@ -895,7 +896,7 @@ function SessionControls() {
     <div>
       <p data-testid="identity">{auth.user?.id ?? 'signed-out'}</p>
       <button type="button" onClick={signInBob}>Sign in Bob</button>
-      <button type="button" onClick={signOut}>Sign out</button>
+      <button type="button" onClick={signOut}>{strings.auth.signOut}</button>
     </div>
   );
 }

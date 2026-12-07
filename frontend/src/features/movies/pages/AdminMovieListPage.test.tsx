@@ -1,3 +1,4 @@
+import { vi as strings } from '../../../strings/vi';
 import { titlePayloadFixture } from '../../../test/titleWireFixture';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -24,29 +25,29 @@ describe('AdminMovieListPage', () => {
     fetchMock.mockImplementation(async () => moviePage([movie(3, { status: 'PUBLISHED' })]));
     renderList();
 
-    const table = await screen.findByRole('table', { name: 'Movies available for administration' }, { timeout: 5_000 });
+    const table = await screen.findByRole('table', { name: strings.catalog.adminCaption }, { timeout: 5_000 });
 
-    expect(within(table).getByRole('link', { name: 'View Movie 3' })).toHaveAttribute('href', `/titles/${movie(3).id}`);
+    expect(within(table).getByRole('link', { name: strings.catalog.viewAction("Movie 3") })).toHaveAttribute('href', `/titles/${movie(3).id}`);
   });
 
   it('requests all statuses with authentication and renders the admin table actions', async () => {
     fetchMock.mockImplementation(async () => moviePage([movie(1), movie(2, { status: 'ARCHIVED', contentType: 'MOVIE', videoStatus: 'READY' })]));
     renderList();
 
-    const table = await screen.findByRole('table', { name: 'Movies available for administration' }, { timeout: 5_000 });
+    const table = await screen.findByRole('table', { name: strings.catalog.adminCaption }, { timeout: 5_000 });
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Movies');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(strings.catalog.titles);
     expect(within(table).getByRole('link', { name: 'Movie 1' })).toHaveAttribute('href', `/admin/titles/${movie(1).id}/edit`);
-    expect(within(table).queryByRole('link', { name: 'View Movie 1' })).not.toBeInTheDocument();
-    expect(within(table).queryByRole('link', { name: 'View Movie 2' })).not.toBeInTheDocument();
-    expect(within(table).getByRole('link', { name: 'Edit Movie 1' })).toHaveAttribute('href', `/admin/titles/${movie(1).id}/edit`);
-    expect(within(table).getByRole('button', { name: 'Archive Movie 1' })).toBeInTheDocument();
-    expect(within(table).queryByRole('button', { name: 'Archive Movie 2' })).not.toBeInTheDocument();
+    expect(within(table).queryByRole('link', { name: strings.catalog.viewAction("Movie 1") })).not.toBeInTheDocument();
+    expect(within(table).queryByRole('link', { name: strings.catalog.viewAction("Movie 2") })).not.toBeInTheDocument();
+    expect(within(table).getByRole('link', { name: strings.catalog.editAction("Movie 1") })).toHaveAttribute('href', `/admin/titles/${movie(1).id}/edit`);
+    expect(within(table).getByRole('button', { name: strings.catalog.archiveAction("Movie 1") })).toBeInTheDocument();
+    expect(within(table).queryByRole('button', { name: strings.catalog.archiveAction("Movie 2") })).not.toBeInTheDocument();
     expect(table).toHaveTextContent('Drama');
-    expect(table).toHaveTextContent('Draft');
-    expect(table).toHaveTextContent('Archived');
-    expect(table).toHaveTextContent('Ready');
-    expect(screen.getByRole('link', { name: 'New movie' })).toHaveAttribute('href', '/admin/titles/new');
+    expect(table).toHaveTextContent(strings.catalog.draft);
+    expect(table).toHaveTextContent(strings.catalog.archived);
+    expect(table).toHaveTextContent(strings.catalog.ready);
+    expect(screen.getByRole('link', { name: strings.catalog.newTitle })).toHaveAttribute('href', '/admin/titles/new');
     expect(apiQueries()).toEqual([{ page: '0', size: '20', sort: 'latest' }]);
     expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer access-token');
     expect(new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost').pathname).toBe('/api/v1/admin/titles');
@@ -56,7 +57,7 @@ describe('AdminMovieListPage', () => {
     fetchMock.mockResolvedValue(moviePage([movie(1, { status })]));
     const returnTo = `/admin/titles?status=${status}&sort=title&page=2`;
     renderList({ path: returnTo });
-    const link = await screen.findByRole('link', { name: 'Upload video for Movie 1' });
+    const link = await screen.findByRole('link', { name: strings.upload.forTitle("Movie 1") });
     expect(link).toHaveAttribute('href', `/admin/titles/${movie(1).id}/video`);
     fireEvent.click(link);
     expect(await screen.findByText('Other destination')).toBeInTheDocument();
@@ -68,10 +69,10 @@ describe('AdminMovieListPage', () => {
     renderList({ path: '/admin/titles?status=ARCHIVED&sort=title&page=3' });
     await screen.findByRole('table');
     expect(apiQueries()[0]).toEqual({ status: 'ARCHIVED', page: '2', size: '20', sort: 'title' });
-    const filters = screen.getByRole('group', { name: 'Movie status' });
-    expect(within(filters).getByRole('button', { name: 'Archived' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByLabelText('Sort by')).toHaveValue('title');
-    fireEvent.click(within(filters).getByRole('button', { name: 'Draft' }));
+    const filters = screen.getByRole('group', { name: strings.catalog.movieStatus });
+    expect(within(filters).getByRole('button', { name: strings.catalog.archived })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText(strings.catalog.sort)).toHaveValue('title');
+    fireEvent.click(within(filters).getByRole('button', { name: strings.catalog.draft }));
     await waitFor(() => expect(currentLocation()).toBe('/admin/titles?status=DRAFT&sort=title'));
     await waitFor(() => expect(apiQueries().slice(-1)[0]).toEqual({ status: 'DRAFT', page: '0', size: '20', sort: 'title' }));
   });
@@ -83,10 +84,10 @@ describe('AdminMovieListPage', () => {
     });
     renderList({ path: '/admin/titles?status=PUBLISHED' });
     await screen.findByRole('table');
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: strings.common.next }));
     await waitFor(() => expect(apiQueries().slice(-1)[0]?.page).toBe('1'));
     expect(currentLocation()).toBe('/admin/titles?status=PUBLISHED&page=2');
-    expect(screen.getByRole('heading', { level: 1, name: 'Movies' })).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: strings.catalog.titles })).toHaveFocus();
     expect(await screen.findByRole('link', { name: 'Movie 2' })).toBeInTheDocument();
   });
 
@@ -96,8 +97,8 @@ describe('AdminMovieListPage', () => {
       return moviePage(page === 8 ? [] : [movie(3)], { page, totalPages: 3, totalElements: 41 });
     });
     renderList({ path: '/admin/titles?sort=title&page=9' });
-    await screen.findByRole('heading', { name: "This page doesn't exist" });
-    fireEvent.click(screen.getByRole('button', { name: 'Go to last page' }));
+    await screen.findByRole('heading', { name: strings.common.pageMissing });
+    fireEvent.click(screen.getByRole('button', { name: strings.common.lastPage }));
     expect(await screen.findByRole('link', { name: 'Movie 3' })).toBeInTheDocument();
     expect(currentLocation()).toBe('/admin/titles?page=3&sort=title');
   });
@@ -105,11 +106,11 @@ describe('AdminMovieListPage', () => {
   it('handles empty catalogs and clears an empty status filter', async () => {
     fetchMock.mockImplementation(async () => moviePage([]));
     renderList({ path: '/admin/titles?status=DRAFT&sort=title' });
-    await screen.findByRole('heading', { name: 'No movies match this status' });
-    fireEvent.click(screen.getByRole('button', { name: 'Show all movies' }));
-    expect(await screen.findByRole('heading', { name: 'No movies yet' })).toBeInTheDocument();
+    await screen.findByRole('heading', { name: strings.catalog.noStatusMatches });
+    fireEvent.click(screen.getByRole('button', { name: strings.catalog.showAll }));
+    expect(await screen.findByRole('heading', { name: strings.catalog.noTitles })).toBeInTheDocument();
     expect(currentLocation()).toBe('/admin/titles?sort=title');
-    expect(screen.getByRole('link', { name: 'New movie' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: strings.catalog.newTitle })).toBeInTheDocument();
   });
 
   it('clears only a filter named by HTTP 400', async () => {
@@ -127,17 +128,17 @@ describe('AdminMovieListPage', () => {
   it('shows a forbidden state when the server denies the admin list', async () => {
     fetchMock.mockImplementation(async () => apiError(403, 'FORBIDDEN'));
     renderList();
-    expect(await screen.findByRole('heading', { name: 'Access forbidden' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: strings.layout.accessForbidden })).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('retries other failures and retains keyboard focus on the page heading', async () => {
     fetchMock.mockResolvedValueOnce(apiError(500, 'INTERNAL_ERROR')).mockResolvedValueOnce(moviePage([movie(1)]));
     renderList();
-    await screen.findByRole('heading', { name: 'Movies could not be loaded' });
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByRole('heading', { name: strings.catalog.titlesLoadFailed });
+    fireEvent.click(screen.getByRole('button', { name: strings.common.retry }));
     expect(await screen.findByRole('table')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'Movies' })).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: strings.catalog.titles })).toHaveFocus();
   });
 
   it('does not display stale rows when the status filter changes', async () => {
@@ -145,39 +146,39 @@ describe('AdminMovieListPage', () => {
     fetchMock.mockResolvedValueOnce(moviePage([movie(1)])).mockReturnValueOnce(held.promise);
     renderList();
     await screen.findByRole('link', { name: 'Movie 1' });
-    fireEvent.click(screen.getByRole('button', { name: 'Published' }));
+    fireEvent.click(screen.getByRole('button', { name: strings.catalog.published }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole('link', { name: 'Movie 1' })).not.toBeInTheDocument();
-    expect(screen.getByText('Loading admin movies…')).toBeInTheDocument();
+    expect(screen.getByText(strings.catalog.loadingAdminTitles)).toBeInTheDocument();
     held.release(moviePage([movie(2)]));
     expect(await screen.findByRole('link', { name: 'Movie 2' })).toBeInTheDocument();
   });
 
   it('consumes form success feedback so later navigation does not replay it', async () => {
     fetchMock.mockImplementation(async () => moviePage([movie(1)], { totalPages: 2, totalElements: 21 }));
-    renderList({ state: { message: 'Movie created' } });
+    renderList({ state: { message: strings.catalog.created } });
     await screen.findByRole('table');
-    expect(await screen.findByText('Movie created')).toHaveAttribute('role', 'status');
-    expect(screen.getByRole('heading', { level: 1, name: 'Movies' })).toHaveFocus();
+    expect(await screen.findByText(strings.catalog.created)).toHaveAttribute('role', 'status');
+    expect(screen.getByRole('heading', { level: 1, name: strings.catalog.titles })).toHaveFocus();
     await waitFor(() => expect(screen.getByTestId('location-state')).toHaveTextContent('null'));
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: strings.common.next }));
     await waitFor(() => expect(currentLocation()).toContain('page=2'));
-    expect(screen.queryByText('Movie created')).not.toBeInTheDocument();
+    expect(screen.queryByText(strings.catalog.created)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'History back' }));
     await waitFor(() => expect(currentLocation()).toBe('/admin/titles'));
-    expect(screen.queryByText('Movie created')).not.toBeInTheDocument();
+    expect(screen.queryByText(strings.catalog.created)).not.toBeInTheDocument();
   });
 
   it('opens archive on Cancel, traps Tab, supports Escape and restores trigger focus', async () => {
     fetchMock.mockImplementation(async () => moviePage([movie(1)]));
     renderList();
-    const trigger = await screen.findByRole('button', { name: 'Archive Movie 1' });
+    const trigger = await screen.findByRole('button', { name: strings.catalog.archiveAction("Movie 1") });
     trigger.focus();
     fireEvent.click(trigger);
-    const dialog = screen.getByRole('dialog', { name: "Archive 'Movie 1'?" });
+    const dialog = screen.getByRole('dialog', { name: strings.catalog.archiveTitle("Movie 1") });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
-    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
-    const confirm = within(dialog).getByRole('button', { name: 'Archive' });
+    const cancel = within(dialog).getByRole('button', { name: strings.common.cancel });
+    const confirm = within(dialog).getByRole('button', { name: strings.catalog.archive });
     expect(cancel).toHaveFocus();
     fireEvent.keyDown(cancel, { key: 'Tab', shiftKey: true });
     expect(confirm).toHaveFocus();
@@ -192,11 +193,11 @@ describe('AdminMovieListPage', () => {
   it('keeps document-level focus and Escape inside archive after a backdrop or outside-focus attempt', async () => {
     fetchMock.mockResolvedValue(moviePage([movie(1)]));
     renderList();
-    const trigger = await screen.findByRole('button', { name: 'Archive Movie 1' });
+    const trigger = await screen.findByRole('button', { name: strings.catalog.archiveAction("Movie 1") });
     fireEvent.click(trigger);
     const dialog = screen.getByRole('dialog');
-    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
-    const confirm = within(dialog).getByRole('button', { name: 'Archive' });
+    const cancel = within(dialog).getByRole('button', { name: strings.common.cancel });
+    const confirm = within(dialog).getByRole('button', { name: strings.catalog.archive });
     const outside = screen.getByRole('button', { name: 'History back' });
     expect(outside).toHaveAttribute('inert');
     fireEvent.mouseDown(dialog.parentElement as HTMLElement);
@@ -214,13 +215,13 @@ describe('AdminMovieListPage', () => {
     const held = deferredResponse();
     fetchMock.mockImplementation(async (_input, init) => init?.method === 'DELETE' ? held.promise : moviePage([movie(1), movie(2)]));
     renderList();
-    fireEvent.click(await screen.findByRole('button', { name: 'Archive Movie 1' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Archive Movie 2' }));
-    expect(screen.getByRole('dialog')).toHaveAccessibleName("Archive 'Movie 1'?");
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Archive Movie 2' }));
+    fireEvent.click(await screen.findByRole('button', { name: strings.catalog.archiveAction("Movie 1") }));
+    fireEvent.click(screen.getByRole('button', { name: strings.catalog.archiveAction("Movie 2") }));
+    expect(screen.getByRole('dialog')).toHaveAccessibleName(strings.catalog.archiveTitle("Movie 1"));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: strings.catalog.archive }));
+    fireEvent.click(screen.getByRole('button', { name: strings.catalog.archiveAction("Movie 2") }));
     fireEvent.keyDown(document.body, { key: 'Escape' });
-    expect(screen.getByRole('dialog')).toHaveAccessibleName("Archive 'Movie 1'?");
+    expect(screen.getByRole('dialog')).toHaveAccessibleName(strings.catalog.archiveTitle("Movie 1"));
     const deletes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE');
     expect(deletes).toHaveLength(1);
     expect(new URL(String(deletes[0][0]), 'http://localhost').pathname).toBe(`/api/v1/admin/titles/${movie(1).id}`);
@@ -241,25 +242,25 @@ describe('AdminMovieListPage', () => {
       return moviePage([movie(1), movie(2)].map((entry) => archived.has(entry.id) ? { ...entry, status: 'ARCHIVED' as const } : entry));
     });
     renderList();
-    const region = await screen.findByRole('status', { name: 'Movie updates' });
+    const region = await screen.findByRole('status', { name: strings.catalog.adminUpdates });
     expect(region).toBeEmptyDOMElement();
     held.release(moviePage([movie(1), movie(2)]));
-    fireEvent.click(await screen.findByRole('button', { name: 'Archive Movie 1' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive' }));
-    await waitFor(() => expect(region).toHaveTextContent('Archived'));
-    expect(screen.getByRole('status', { name: 'Movie updates' })).toBe(region);
+    fireEvent.click(await screen.findByRole('button', { name: strings.catalog.archiveAction("Movie 1") }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: strings.catalog.archive }));
+    await waitFor(() => expect(region).toHaveTextContent(strings.catalog.archived));
+    expect(screen.getByRole('status', { name: strings.catalog.adminUpdates })).toBe(region);
     const updates: string[] = [];
     const observer = new MutationObserver(() => updates.push(region.textContent ?? ''));
     observer.observe(region, { childList: true, characterData: true, subtree: true });
     try {
-      fireEvent.click(await screen.findByRole('button', { name: 'Archive Movie 2' }));
-      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive' }));
+      fireEvent.click(await screen.findByRole('button', { name: strings.catalog.archiveAction("Movie 2") }));
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: strings.catalog.archive }));
       await waitFor(() => expect(updates).toContain(''));
-      await waitFor(() => expect(updates).toContain('Archived'));
+      await waitFor(() => expect(updates).toContain(strings.catalog.archived));
     } finally { observer.disconnect(); }
   });
 
-  it.each(['New movie', 'Edit Movie 1', 'Movie 1'])(
+  it.each([strings.catalog.newTitle, strings.catalog.editAction("Movie 1"), 'Movie 1'])(
     'carries the current filtered list URL through %s navigation', async (label) => {
       fetchMock.mockResolvedValue(moviePage([movie(1)], { page: 1, totalPages: 3, totalElements: 41 }));
       const path = '/admin/titles?status=PUBLISHED&page=2&sort=title';
@@ -278,22 +279,22 @@ describe('AdminMovieListPage', () => {
     });
     const { queryClient } = renderList();
     queryClient.setQueryData(movieKeys.detail(movie(1).id), { title: 'Cached detail' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Archive Movie 1' }));
-    const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive' });
+    fireEvent.click(await screen.findByRole('button', { name: strings.catalog.archiveAction("Movie 1") }));
+    const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: strings.catalog.archive });
     fireEvent.click(confirm);
     fireEvent.click(confirm);
     expect(confirm).toBeDisabled();
-    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: strings.common.cancel })).toBeDisabled();
     expect(screen.getByRole('dialog')).toHaveFocus();
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Tab', shiftKey: true });
     expect(screen.getByRole('dialog')).toHaveFocus();
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(1);
     held.release(new Response(null, { status: 204 }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Movie updates' })).toHaveTextContent('Archived'));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Archive Movie 1' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('status', { name: strings.catalog.adminUpdates })).toHaveTextContent(strings.catalog.archived));
+    await waitFor(() => expect(screen.queryByRole('button', { name: strings.catalog.archiveAction("Movie 1") })).not.toBeInTheDocument());
     expect(queryClient.getQueryState(movieKeys.detail(movie(1).id))).toBeUndefined();
-    expect(screen.getByRole('heading', { level: 1, name: 'Movies' })).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: strings.catalog.titles })).toHaveFocus();
   });
 
   it('keeps archive errors in the dialog and lets the user retry', async () => {
@@ -302,12 +303,12 @@ describe('AdminMovieListPage', () => {
       ? ++deletes === 1 ? apiError(500, 'INTERNAL_ERROR') : new Response(null, { status: 204 })
       : moviePage([movie(1)]));
     renderList();
-    fireEvent.click(await screen.findByRole('button', { name: 'Archive Movie 1' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive' }));
-    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Movie could not be archived');
+    fireEvent.click(await screen.findByRole('button', { name: strings.catalog.archiveAction("Movie 1") }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: strings.catalog.archive }));
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent(strings.catalog.archiveFailed);
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Tab', shiftKey: true });
-    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive' })).toHaveFocus();
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive' }));
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: strings.catalog.archive })).toHaveFocus();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: strings.catalog.archive }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(deletes).toBe(2);
   });
@@ -319,18 +320,18 @@ describe('AdminMovieListPage', () => {
       return moviePage(missing ? [] : [movie(1)]);
     });
     renderList();
-    fireEvent.click(await screen.findByRole('button', { name: 'Archive Movie 1' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive' }));
-    expect(await screen.findByText('Movie no longer exists')).toHaveAttribute('role', 'status');
-    expect(await screen.findByRole('heading', { name: 'No movies yet' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: strings.catalog.archiveAction("Movie 1") }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: strings.catalog.archive }));
+    expect(await screen.findByText(strings.catalog.titleGone)).toHaveAttribute('role', 'status');
+    expect(await screen.findByRole('heading', { name: strings.catalog.noTitles })).toBeInTheDocument();
   });
 
   it('shows Forbidden when archive authorization is denied by the API', async () => {
     fetchMock.mockImplementation(async (_input, init) => init?.method === 'DELETE' ? apiError(403, 'FORBIDDEN') : moviePage([movie(1)]));
     renderList();
-    fireEvent.click(await screen.findByRole('button', { name: 'Archive Movie 1' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive' }));
-    expect(await screen.findByRole('heading', { name: 'Access forbidden' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: strings.catalog.archiveAction("Movie 1") }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: strings.catalog.archive }));
+    expect(await screen.findByRole('heading', { name: strings.layout.accessForbidden })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });

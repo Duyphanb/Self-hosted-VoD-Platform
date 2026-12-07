@@ -1,3 +1,4 @@
+import { vi } from '../../strings/vi';
 import { useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiRequestError, AuthenticationSupersededError } from '../../lib/api/client';
@@ -9,7 +10,7 @@ import { checkVideoFile, classifyUploadFailure, uploadPercent, type UploadFailur
 
 type UploadPhase = 'idle' | 'checking' | 'sending' | 'saving' | 'terminal';
 export type VideoUploadOutcome = UploadFailure | {
-  kind: 'accepted' | 'notSent'; message: string; requestId: string | null; serverMessage: string | null;
+  kind: 'accepted' | 'notSent'; message: string; requestId: string | null;
 };
 interface UploadState {
   phase: UploadPhase;
@@ -94,9 +95,9 @@ export function useVideoUpload(movieId: string, requestedEpisodeId?: string) {
         if (!checkedEpisode || checkedEpisode.titleId !== movieId
           || (requestedEpisodeId && checkedEpisode.id !== requestedEpisodeId)) {
           const message = requestedEpisodeId
-            ? 'Không tìm thấy tập trong tựa phim này. Tệp chưa được gửi.'
-            : 'This title has no episode. The file was not sent.';
-          finish({ kind: 'notSent', message, requestId: null, serverMessage: null });
+            ? vi.upload.episodeMissing
+            : vi.upload.noEpisode;
+          finish({ kind: 'notSent', message, requestId: null });
           return;
         }
         episodeId = checkedEpisode.id;
@@ -104,12 +105,11 @@ export function useVideoUpload(movieId: string, requestedEpisodeId?: string) {
         if (!mounted.current) return;
         if (error instanceof AuthenticationSupersededError) finish(classifyUploadFailure(error));
         else if (error instanceof ApiRequestError && [400, 404].includes(error.status)) {
-          finish({ kind: 'notFound', message: 'Movie not found', requestId: error.apiError?.requestId ?? null, serverMessage: error.apiError?.message ?? null });
+          finish({ kind: 'notFound', message: vi.catalog.titleMissing, requestId: error.apiError?.requestId ?? null });
         } else if (error instanceof ApiRequestError && error.status === 403) {
-          finish({ kind: 'forbidden', message: 'Access forbidden', requestId: error.apiError?.requestId ?? null, serverMessage: error.apiError?.message ?? null });
-        } else finish({ kind: 'notSent', message: 'Movie could not be checked. The file was not sent.',
-          requestId: error instanceof ApiRequestError ? error.apiError?.requestId ?? null : null,
-          serverMessage: error instanceof ApiRequestError ? error.apiError?.message ?? null : null });
+          finish({ kind: 'forbidden', message: vi.layout.accessForbidden, requestId: error.apiError?.requestId ?? null });
+        } else finish({ kind: 'notSent', message: vi.upload.checkFailed,
+          requestId: error instanceof ApiRequestError ? error.apiError?.requestId ?? null : null });
         return;
       }
       if (!mounted.current || controller.signal.aborted) return;
@@ -136,8 +136,8 @@ export function useVideoUpload(movieId: string, requestedEpisodeId?: string) {
         if (!mounted.current) return;
         if (fileInputRef.current) fileInputRef.current.value = '';
         finish({ kind: 'accepted', message: result.response
-          ? `Upload accepted. Video asset status: ${result.response.status}.`
-          : 'Upload accepted, status could not be read.', requestId: null, serverMessage: null });
+          ? vi.upload.accepted(vi.videoStatuses[result.response.status])
+          : vi.upload.acceptedUnknown, requestId: null });
       } catch (error) {
         if (mounted.current) finish(classifyUploadFailure(error, { userCancelled: userCancelled.current }));
       }

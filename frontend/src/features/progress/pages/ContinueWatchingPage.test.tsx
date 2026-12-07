@@ -1,3 +1,4 @@
+import { vi as strings } from '../../../strings/vi';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
@@ -58,12 +59,12 @@ describe('ContinueWatchingPage through AppRoutes', () => {
       const cards = await findCards();
       expect(cards).toHaveLength(2);
       expect(cards[0]).toHaveTextContent('The Long Night');
-      expect(cards[0]).toHaveTextContent('Resume at 12:34');
-      expect(cards[0]).toHaveTextContent('48 min left');
+      expect(cards[0]).toHaveTextContent(strings.progress.resumeAt('12:34'));
+      expect(cards[0]).toHaveTextContent(strings.progress.minutesLeft(48));
       expect(cards[1]).toHaveTextContent('Second Movie');
-      expect(cards[1]).toHaveTextContent('Resume at 1:02:05');
-      expect(cards[1]).toHaveTextContent('58 min left');
-      expect(screen.getByText('2 movies')).toBeInTheDocument();
+      expect(cards[1]).toHaveTextContent(strings.progress.resumeAt('1:02:05'));
+      expect(cards[1]).toHaveTextContent(strings.progress.minutesLeft(58));
+      expect(screen.getByText(strings.catalog.resultCount(2))).toBeInTheDocument();
     });
 
     it('keeps the order of the API, never sorting by ID or title', async () => {
@@ -87,7 +88,7 @@ describe('ContinueWatchingPage through AppRoutes', () => {
       expect(cards[0]).toHaveAttribute('href', `/watch/${filmEpisodeId(FIRST_MOVIE_ID)}`);
       expect(cards[1]).toHaveAttribute('href', `/watch/${filmEpisodeId(SECOND_MOVIE_ID)}`);
       // The poster repeats the title but is hidden, so the title is read once.
-      expect(cards[0]).toHaveAccessibleName('The Long Night Resume at 12:34 48 min left');
+      expect(cards[0]).toHaveAccessibleName(`The Long Night ${strings.progress.resumeAt('12:34')} ${strings.progress.minutesLeft(48)}`);
     });
 
     it('draws the share watched as a bar hidden from assistive technology', async () => {
@@ -108,7 +109,7 @@ describe('ContinueWatchingPage through AppRoutes', () => {
       renderPage();
 
       const [card] = await findCards();
-      expect(card).toHaveTextContent('Resume at 12:34');
+      expect(card).toHaveTextContent(strings.progress.resumeAt('12:34'));
       expect(card).not.toHaveTextContent('left');
       expect(card.querySelector('[style]')).toBeNull();
     });
@@ -121,20 +122,20 @@ describe('ContinueWatchingPage through AppRoutes', () => {
       renderPage();
 
       expect(await findCards()).toHaveLength(50);
-      expect(screen.getByText(/Your 50 most recently watched movies that you have not finished/))
+      expect(screen.getByText(strings.progress.description))
         .toBeInTheDocument();
       expect(screen.queryByRole('navigation', { name: /pagination/i })).not.toBeInTheDocument();
-      expect(screen.getByText('50 movies')).toBeInTheDocument();
+      expect(screen.getByText(strings.catalog.resultCount(50))).toBeInTheDocument();
       expect(listRequests()).toBe(1);
     });
 
     it('is reached from the primary navigation', async () => {
       renderPage('/titles');
-      const navigation = await screen.findByRole('navigation', { name: 'Primary navigation' }, LOAD_TIMEOUT);
+      const navigation = await screen.findByRole('navigation', { name: strings.layout.mainNav }, LOAD_TIMEOUT);
 
-      fireEvent.click(within(navigation).getByRole('link', { name: 'Continue watching' }));
+      fireEvent.click(within(navigation).getByRole('link', { name: strings.progress.continueWatching }));
 
-      expect(await screen.findByRole('heading', { level: 1, name: 'Continue watching' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { level: 1, name: strings.progress.continueWatching })).toBeInTheDocument();
       expect(await findCards()).toHaveLength(2);
     });
   });
@@ -148,15 +149,15 @@ describe('ContinueWatchingPage through AppRoutes', () => {
 
       renderPage();
 
-      const loading = await screen.findByText('Loading continue watching…', {}, LOAD_TIMEOUT);
+      const loading = await screen.findByText(strings.progress.loading, {}, LOAD_TIMEOUT);
       expect(loading.closest('[role="status"]')).not.toBeNull();
-      const countRegion = screen.getByRole('heading', { level: 1, name: 'Continue watching' })
+      const countRegion = screen.getByRole('heading', { level: 1, name: strings.progress.continueWatching })
         .parentElement?.querySelector('[aria-live="polite"]');
       expect(countRegion).toHaveTextContent('');
       await act(async () => {
         releaseList(jsonResponse([item(FIRST_MOVIE_ID, 'The Long Night')]));
       });
-      await waitFor(() => expect(countRegion).toHaveTextContent('1 movie'));
+      await waitFor(() => expect(countRegion).toHaveTextContent(strings.catalog.resultCount(1)));
     });
   });
 
@@ -172,16 +173,16 @@ describe('ContinueWatchingPage through AppRoutes', () => {
 
       renderPage();
 
-      expect(await screen.findByRole('heading', { level: 2, name: 'You are offline' }, LOAD_TIMEOUT))
+      expect(await screen.findByRole('heading', { level: 2, name: strings.progress.offline }, LOAD_TIMEOUT))
         .toBeInTheDocument();
-      expect(screen.queryByText('Loading continue watching…')).not.toBeInTheDocument();
+      expect(screen.queryByText(strings.progress.loading)).not.toBeInTheDocument();
       expect(listRequests()).toBe(0);
       act(() => {
         onlineManager.setOnline(true);
       });
 
       expect(await findCards()).toHaveLength(2);
-      expect(screen.queryByRole('heading', { name: 'You are offline' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: strings.progress.offline })).not.toBeInTheDocument();
     });
   });
 
@@ -191,10 +192,10 @@ describe('ContinueWatchingPage through AppRoutes', () => {
 
       renderPage();
 
-      expect(await screen.findByRole('heading', { level: 2, name: 'Nothing to continue yet' }, LOAD_TIMEOUT))
+      expect(await screen.findByRole('heading', { level: 2, name: strings.progress.empty }, LOAD_TIMEOUT))
         .toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Browse movies' })).toHaveAttribute('href', '/titles');
-      expect(screen.getByText('0 movies')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: strings.progress.browse })).toHaveAttribute('href', '/titles');
+      expect(screen.getByText(strings.catalog.resultCount(0))).toBeInTheDocument();
     });
   });
 
@@ -203,13 +204,13 @@ describe('ContinueWatchingPage through AppRoutes', () => {
       answerList = () => apiError(503, 'SERVICE_UNAVAILABLE', 'Try again later');
       renderPage();
       const alert = await screen.findByRole('alert', {}, LOAD_TIMEOUT);
-      expect(within(alert).getByRole('heading', { name: 'Continue watching could not be loaded' }))
+      expect(within(alert).getByRole('heading', { name: strings.progress.loadFailed }))
         .toBeInTheDocument();
       answerList = () => jsonResponse([item(FIRST_MOVIE_ID, 'The Long Night')]);
 
-      fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+      fireEvent.click(within(alert).getByRole('button', { name: strings.common.retry }));
 
-      expect(screen.getByRole('heading', { level: 1, name: 'Continue watching' })).toHaveFocus();
+      expect(screen.getByRole('heading', { level: 1, name: strings.progress.continueWatching })).toHaveFocus();
       expect(await findCards()).toHaveLength(1);
       expect(listRequests()).toBe(2);
     });
@@ -225,16 +226,16 @@ describe('ContinueWatchingPage through AppRoutes', () => {
       await renderQueryNotifications();
 
       const notice = screen.getByRole('alert');
-      expect(notice).toHaveTextContent('The list could not be refreshed and may be out of date.');
+      expect(notice).toHaveTextContent(strings.progress.refreshFailed);
       expect(await findCards()).toHaveLength(2);
       answerList = () => jsonResponse([item(FIRST_MOVIE_ID, 'The Long Night', { currentSeconds: 900 })]);
 
-      fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
+      fireEvent.click(within(notice).getByRole('button', { name: strings.common.retry }));
 
       await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
       const cards = await findCards();
       expect(cards).toHaveLength(1);
-      expect(cards[0]).toHaveTextContent('Resume at 15:00');
+      expect(cards[0]).toHaveTextContent(strings.progress.resumeAt('15:00'));
     });
 
     it('keeps the list through a reconnect whose refresh fails', async () => {
@@ -250,7 +251,7 @@ describe('ContinueWatchingPage through AppRoutes', () => {
       await renderQueryNotifications();
 
       expect(await findCards()).toHaveLength(2);
-      expect(screen.getByRole('alert')).toHaveTextContent('The list could not be refreshed');
+      expect(screen.getByRole('alert')).toHaveTextContent(strings.progress.refreshFailed);
     });
   });
 
@@ -259,15 +260,15 @@ describe('ContinueWatchingPage through AppRoutes', () => {
       // A long default freshness must not keep the old positions: every visit asks the server.
       renderPage(PAGE_PATH, { withNavigation: true, staleTime: Infinity });
       const [firstVisitCard] = await findCards();
-      expect(firstVisitCard).toHaveTextContent('Resume at 12:34');
+      expect(firstVisitCard).toHaveTextContent(strings.progress.resumeAt('12:34'));
       answerList = () => jsonResponse([item(FIRST_MOVIE_ID, 'The Long Night', { currentSeconds: 1800 })]);
 
       fireEvent.click(screen.getByRole('button', { name: 'Leave the page' }));
-      await screen.findByRole('heading', { level: 1, name: 'Account' }, LOAD_TIMEOUT);
+      await screen.findByRole('heading', { level: 1, name: strings.common.account }, LOAD_TIMEOUT);
       fireEvent.click(screen.getByRole('button', { name: 'Come back' }));
 
       await waitFor(() => expect(listRequests()).toBe(2));
-      await waitFor(async () => expect((await findCards())[0]).toHaveTextContent('Resume at 30:00'));
+      await waitFor(async () => expect((await findCards())[0]).toHaveTextContent(strings.progress.resumeAt('30:00')));
     });
 
     it('fetches the list again when the list is marked stale while open', async () => {
@@ -296,7 +297,7 @@ describe('ContinueWatchingPage through AppRoutes', () => {
       await renderQueryNotifications();
 
       expect(await findCards()).toHaveLength(1);
-      expect(screen.getByRole('heading', { level: 1, name: 'Continue watching' })).toHaveFocus();
+      expect(screen.getByRole('heading', { level: 1, name: strings.progress.continueWatching })).toHaveFocus();
     });
 
     it('leaves focus on a card that a refresh keeps', async () => {

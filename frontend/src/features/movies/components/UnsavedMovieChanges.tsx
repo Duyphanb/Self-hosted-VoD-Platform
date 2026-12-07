@@ -1,3 +1,4 @@
+import { vi } from '../../../strings/vi';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useBlocker } from 'react-router-dom';
 import { FormExitGuardContext } from '../../../components/FormExitGuardContext';
@@ -74,18 +75,18 @@ function ExitDialog({ onDiscard, onStay, pending }: { onDiscard: () => void; onS
     >
       <div className="grid gap-4">
         <h2 className="text-lg font-semibold text-text" id="discard-movie-heading">
-          {pending ? 'Saving movie…' : 'Discard changes?'}
+          {pending ? vi.catalog.savingTitle : vi.catalog.discardPrompt}
         </h2>
         <p className="mt-3 text-text-muted" id="discard-movie-description">
           {pending
-            ? 'The save is already in progress. Please wait for the result before leaving.'
-            : 'Your unsaved movie changes will be lost.'}
+            ? vi.catalog.waitSave
+            : vi.catalog.unsaved}
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
           <Button variant="secondary" onClick={onStay} ref={cancelRef} type="button">
-            {pending ? 'Stay on page' : 'Keep editing'}
+            {pending ? vi.catalog.stay : vi.catalog.keepEditing}
           </Button>
-          {!pending ? <Button variant="danger" onClick={onDiscard} type="button">Discard changes</Button> : null}
+          {!pending ? <Button variant="danger" onClick={onDiscard} type="button">{vi.catalog.discard}</Button> : null}
         </div>
       </div>
     </Dialog>

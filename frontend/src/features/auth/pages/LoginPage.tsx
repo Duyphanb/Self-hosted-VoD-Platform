@@ -1,3 +1,4 @@
+import { vi } from '../../../strings/vi';
 import { type FormEvent, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
@@ -62,11 +63,11 @@ export function LoginPage() {
 
   return (
     <AuthFormCard
-      alternateLinkText="Create an account"
-      alternateText="New to Yuumé?"
+      alternateLinkText={vi.auth.createAnAccount}
+      alternateText={vi.auth.newToBrand}
       alternateTo="/register"
-      description="Use your account credentials to continue."
-      title="Sign in"
+      description={vi.auth.signInIntro}
+      title={vi.auth.signIn}
     >
       <form aria-busy={isSubmitting} className="grid gap-5" noValidate onSubmit={submit}>
         {serverError ? (
@@ -77,7 +78,7 @@ export function LoginPage() {
         <AuthField
           autoComplete="email"
           error={fieldErrors.email}
-          label="Email"
+          label={vi.auth.email}
           maxLength={320}
           name="email"
           onChange={(event) => updateField('email', event.target.value)}
@@ -88,7 +89,7 @@ export function LoginPage() {
         <AuthField
           autoComplete="current-password"
           error={fieldErrors.password}
-          label="Password"
+          label={vi.auth.password}
           name="password"
           onChange={(event) => updateField('password', event.target.value)}
           required
@@ -96,10 +97,10 @@ export function LoginPage() {
           value={values.password}
         />
         <SubmitButton
-          idleLabel="Sign in"
+          idleLabel={vi.auth.signIn}
           loading={isSubmitting}
-          loadingLabel="Signing in…"
-          loadingStatusLabel="Signing in"
+          loadingLabel={vi.auth.signingIn}
+          loadingStatusLabel={vi.auth.signInProgress}
         />
       </form>
     </AuthFormCard>

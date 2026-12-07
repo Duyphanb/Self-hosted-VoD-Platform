@@ -1,3 +1,4 @@
+import { vi as strings } from '../../strings/vi';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import { StrictMode, type PropsWithChildren } from 'react';
@@ -171,10 +172,10 @@ describe('cookie-backed memory session', () => {
     expect(window.localStorage.getItem(AUTH_GENERATION_STORAGE_KEY)).toBe(marker);
     expect(postMessage).toHaveBeenCalledTimes(publications);
     expect(result.current.auth.isAuthenticated).toBe(false);
-    expect(screen.getByRole('alert')).toHaveTextContent('Sign-out is not confirmed.');
+    expect(screen.getByRole('alert')).toHaveTextContent(strings.auth.signOutUnconfirmed);
 
     await act(async () => {
-      screen.getByRole('button', { name: 'Retry sign-out' }).click();
+      screen.getByRole('button', { name: strings.auth.retrySignOut }).click();
     });
     expect(logout).toHaveBeenCalledTimes(2);
     expect(window.localStorage.getItem(AUTH_GENERATION_STORAGE_KEY)).toBe(marker);
@@ -182,7 +183,7 @@ describe('cookie-backed memory session', () => {
 
     logout.mockResolvedValueOnce();
     await act(async () => {
-      screen.getByRole('button', { name: 'Retry sign-out' }).click();
+      screen.getByRole('button', { name: strings.auth.retrySignOut }).click();
     });
     expect(logout).toHaveBeenCalledTimes(3);
     const confirmed = JSON.parse(window.localStorage.getItem(AUTH_GENERATION_STORAGE_KEY)!);
@@ -252,7 +253,7 @@ describe('cookie-backed memory session', () => {
         await waitFor(() => expect(reloaded.result.current.auth.isInitializing).toBe(false));
         expect(reloaded.result.current.auth.isAuthenticated).toBe(false);
         expect(refresh).not.toHaveBeenCalled();
-        expect(screen.getByRole('note')).toHaveTextContent('Sign in again after a reload.');
+        expect(screen.getByRole('note')).toHaveTextContent(strings.auth.storageBlocked);
       });
   });
 
@@ -300,7 +301,7 @@ describe('cookie-backed memory session', () => {
       });
       const { result } = setup();
 
-      await screen.findByRole('button', { name: 'Retry sign-in' });
+      await screen.findByRole('button', { name: strings.auth.retrySignIn });
       expect(refresh).toHaveBeenCalledTimes(3);
       expect(result.current.auth.isInitializing).toBe(false);
       expect(result.current.auth.isAuthenticated).toBe(false);
