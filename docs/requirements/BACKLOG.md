@@ -1319,11 +1319,11 @@ An idempotent seed script through the admin API creates titles with episodes, al
 
 **Scope decisions:** the owner approved this sprint's scope on 2026-11-25/26 (#258) and expanded it on 2026-12-07/08 ([#299](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/299)): one library hub for the watchlist, history, ratings, Continue Watching and tracking statuses on one set of data (Issues 8.21-8.24); Auto Next on by default with a "Bạn vẫn đang xem chứ?" prompt (Issue 8.28); speed, picture-in-picture and theater mode moved here from Issue 10.9 (Issue 8.29); the subtitle text style (Issue 8.30); the Top Rated and new-episodes Home rows (Issues 8.25-8.26); the Home hero (Issue 8.27); the admin image upload moved here from Issue 9.15 (Issue 8.31) and image variants (Issue 8.32); performance and quality evidence (Issue 8.33). The Trending tab and page, with worldwide trending and the admin "Phim nổi bật" section, ship in the Metadata and Upload milestone (Issue MU.8); no ranking is computed from this site's own viewers (`OUT_OF_SCOPE.md`). ADR-017 (resumable upload) moved to the start of the Metadata and Upload milestone.
 
-**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (merged with #267) for the title and episode level of Issues 8.1-8.7 (watchlist and rating per title, history per episode; their paths follow the contract as ADR-013 amends it); the following are planned and written in this sprint before the items that need them: ADR-022 (library and tracking, [#130](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/130)), ADR-016 (its Sprint 8 part: the disk ledger with a reservation kind for resumable upload sessions, the sandbox interface, the two-stage probe and stream selection, the post-encode stage; designed under [#190](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/190)), ADR-020 (images, [#199](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/199)), ADR-018 (player controls and Auto Next, [#249](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249); it amends ADR-011 D6 and D8 and ADR-013 D4), ADR-019 (subtitles and timed metadata, [#247](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/247)), ADR-021 (collections and the hero) and an ADR-015 amendment (the Home order, Top Rated, the new-episodes row, dropped titles left out of the personal row).
+**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (merged with #267) for the title and episode level of Issues 8.1-8.7 (watchlist and rating per title, history per episode; their paths follow the contract as ADR-013 amends it); the following are planned and written in this sprint before the items that need them: ADR-022 (library and tracking, [#130](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/130)), ADR-016 (its Sprint 8 part: the disk ledger with a reservation kind for resumable upload sessions, the sandbox interface, the two-stage probe and stream selection, the post-encode stage; designed under [#190](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/190)), ADR-020 (images, [#199](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/199)), ADR-018 (player controls and Auto Next, [#249](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249); it amends ADR-011 D6 and D8 and ADR-013 D4), ADR-019 (subtitles and timed metadata, [#247](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/247)), ADR-021 (collections and the hero), an ADR-015 amendment (the Home order, Top Rated, the new-episodes row and its timestamp, dropped titles left out of the personal row) and an ADR-013 amendment (the Browse `type` filter and the expected episode count, with the UI brief phase 2 of [#304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304)).
 
-**GitHub issues:** [#299](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/299) (this scope record), [#130](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/130) (ADR-022 and the `/me/library` contract), [#300](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/300) (library backend: Issues 8.1-8.4 and 8.21-8.23), [#301](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/301) (library page: Issues 8.5-8.7 and 8.24), [#131](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/131) (profile edit UI), [#190](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/190) (ADR-016 and Issue 8.16), [#302](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/302) (Issues 8.17-8.18), [#199](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/199) (ADR-020), [#303](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/303) (Issues 8.19-8.20 and 8.31-8.32), [#249](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249) (ADR-018, Issues 8.8 and 8.29), [#247](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/247) (ADR-019, Issues 8.9-8.10 and 8.30), [#304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304) (UI brief phase 2, Issues 8.11-8.12 and 8.28), [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305) (ADR-015 amendment, Issues 8.13-8.14 and 8.25-8.26), [#306](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/306) (ADR-021, Issues 8.15 and 8.27) and [#307](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/307) (Issue 8.33 and the closeout).
+**GitHub issues:** [#299](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/299) (this scope record), [#130](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/130) (ADR-022 and the `/me/library` contract), [#300](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/300) (library backend: Issues 8.1-8.4 and 8.21-8.23), [#301](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/301) (library page: Issues 8.5-8.7 and 8.24), [#131](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/131) (profile edit UI), [#190](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/190) (ADR-016 and Issue 8.16), [#302](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/302) (Issues 8.17-8.18), [#199](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/199) (ADR-020), [#303](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/303) (Issues 8.19-8.20 and 8.31-8.32), [#249](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249) (ADR-018, Issues 8.8 and 8.29), [#247](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/247) (ADR-019, Issues 8.9-8.10 and 8.30), [#304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304) (UI brief phase 2 and the ADR-013 amendment, Issues 8.11-8.12 and 8.28), [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305) (ADR-015 amendment, Issues 8.13-8.14 and 8.25-8.26), [#306](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/306) (ADR-021, Issues 8.15 and 8.27) and [#307](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/307) (Issue 8.33 and the closeout).
 
-The criteria of Issues 8.8-8.33 summarize the approved plan; exact acceptance wording and sequencing are settled by the owning ADR, ADR-013 merged and the others planned: ADR-022 for Issues 8.1-8.7 and 8.21-8.24 where it replaces their contract wording, ADR-018 for Issues 8.8, 8.10, 8.28 and 8.29, ADR-019 for Issues 8.9 and 8.30, ADR-013 and the UI brief for Issues 8.11-8.12, the ADR-015 amendment for Issues 8.13-8.14 and 8.25-8.26, ADR-021 for Issues 8.15 and 8.27, ADR-016 for Issues 8.16-8.18 and 8.20, ADR-020 for Issues 8.19 and 8.31-8.32. Until a design merges, the frozen ADRs govern.
+The criteria of Issues 8.8-8.33 summarize the approved plan; exact acceptance wording and sequencing are settled by the owning ADR, ADR-013 merged and the others planned: ADR-022 for Issues 8.1-8.7 and 8.21-8.24 where it replaces their contract wording, ADR-018 for Issues 8.8, 8.10, 8.28 and 8.29, ADR-019 for Issues 8.9 and 8.30, ADR-013 and the UI brief for Issues 8.11-8.12, with an ADR-013 amendment for their contract and schema additions (the Browse `type` filter and the expected episode count, as ADR-013 D11 rows), written in the UI brief phase 2 pull request of #304 before any code, the ADR-015 amendment for Issues 8.13-8.14 and 8.25-8.26, ADR-021 for Issues 8.15 and 8.27, ADR-016 for Issues 8.16-8.18 and 8.20, ADR-020 for Issues 8.19 and 8.31-8.32. Until a design merges, the frozen ADRs govern.
 
 ### Issue 8.1: Backend Watchlist Service and API
 
@@ -1521,13 +1521,13 @@ Subtitle menu on the Issue 8.8 bar; tracks fetched with the bounded authenticate
 **Description:**  
 Home, browse ("Phim lẻ", "Phim bộ", "Anime"), the title header and the Continue Watching page in the new design system and Vietnamese strings; cinematic density on Home and title pages, compact on browse and library.
 
-**Expanded (owner, 2026-12-07, #299):** each Home row loads and fails on its own, and a row without enough eligible titles is hidden; Browse filters by genre, year and type ("Phim lẻ", "Phim bộ", "Anime") with sorting, so the title list API gains a `type` filter; Continue Watching stays a Home row, and its page becomes a tab of the library page (Issue 8.24); the hero is Issue 8.27. The layouts come from the UI brief phase 2 (#304), which the owner approves before this issue starts.
+**Expanded (owner, 2026-12-07, #299):** each Home row loads and fails on its own, and a row without enough eligible titles is hidden; Browse filters by genre, year and type ("Phim lẻ", "Phim bộ", "Anime") with sorting, so the title list API gains a `type` filter (an ADR-013 D11 row added by the ADR-013 amendment of #304); Continue Watching stays a Home row, and its page becomes a tab of the library page (Issue 8.24); the hero is Issue 8.27. The layouts come from the UI brief phase 2 (#304), which the owner approves before this issue starts.
 
 **Acceptance Criteria:**
 - Screens and states at 1280, 1440 and 1920 px; layout-shift and first-viewport image budgets; keyboard rows and axe; no fake data (no match scores or view counts)
 - A failing row leaves the rest of Home working; Browse filters and sorting combine with server paging
 
-**Dependencies:** UI overhaul phase 1 (#200), Issue 7.2, the UI brief phase 2 (#304)
+**Dependencies:** UI overhaul phase 1 (#200), Issue 7.2, the UI brief phase 2 and the ADR-013 amendment (#304)
 
 ---
 
@@ -1536,14 +1536,14 @@ Home, browse ("Phim lẻ", "Phim bộ", "Anime"), the title header and the Conti
 **Description:**  
 Franchise page with the part strip, title page with the episode grid and part switcher (beside the player on wide screens, below on narrow ones), previous and next episode, Continue Watching per title, and the "Tập tiếp theo" button that starts the next episode once (never on reload or a shared link). Lifts the Issue 7.3 guard, so titles that are not a MOVIE can be published; a test publishes a series title and navigates its episodes.
 
-**Expanded (owner, 2026-12-07, #299):** the episodes show as a grid or a list with each episode's state (watched, in progress) and synopsis; the title shows its available episode count beside an optional expected count entered by the admin (for example "8/12 tập hiện có · dự kiến 28"), which never creates episodes (ADR-013); the viewing order is the admin's franchise order, with release order as an alternative; marking watched and restarting come from Issue 8.23; automatic playback of the next episode is Issue 8.28. A new Flyway migration adds the expected count.
+**Expanded (owner, 2026-12-07, #299):** the episodes show as a grid or a list with each episode's state (watched, in progress) and synopsis; the title shows its available episode count beside an optional expected count entered by the admin (for example "8/12 tập hiện có · dự kiến 28"), which never creates episodes (ADR-013); the viewing order is the admin's franchise order, with release order as an alternative; marking watched and restarting come from Issue 8.23; automatic playback of the next episode is Issue 8.28. The ADR-013 amendment of #304 defines the expected count in the schema and the contract before code; a new Flyway migration adds it.
 
 **Acceptance Criteria:**
 - Two-episode tests: finished last episode with a next one; hidden or unready next episode
 - "Tập tiếp theo" starts once; reload, back and forward, Retry and a deep link stay paused
 - The expected count never creates, reveals or reorders episodes
 
-**Dependencies:** Issue 7.3, Issue 8.11, Issue 8.8
+**Dependencies:** Issue 7.3, Issue 8.11, Issue 8.8, the ADR-013 amendment (#304)
 
 ---
 
@@ -1728,10 +1728,10 @@ A Home row "Đánh giá cao" ranked from this site's own ratings, with a minimum
 **GitHub:** [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305) (owner decision 2026-12-07, #299)
 
 **Description:**  
-A Home row "Mới cập nhật tập": titles that are not a MOVIE, ordered by the time their newest episode became playable (a visible episode with a current asset), computed from existing data.
+A Home row "Mới cập nhật tập": titles that are not a MOVIE, ordered by the time their newest episode became playable for viewers (a visible episode with a current asset). No existing column records that moment: an episode can finish encoding while it or its title is still hidden, and `updated_at` changes with any edit. The ADR-015 amendment therefore defines the event, where it is stored (a new column set when an episode becomes visible with a current asset, if no reliable proxy exists) and how existing episodes are dated.
 
 **Acceptance Criteria:**
-- Hidden episodes, hidden titles and episodes without a current asset never move a title up
+- Hidden episodes, hidden titles and episodes without a current asset never move a title up; a metadata edit never moves a title up
 - Deterministic order; fixed query count
 
 **Dependencies:** the ADR-015 amendment merged (#305), Issue 8.12
@@ -1869,7 +1869,9 @@ Each feature pull request records its own evidence; the closeout re-checks it. R
 - [ ] The Home hero, the "Đánh giá cao" and "Mới cập nhật tập" rows on real data, hidden when not eligible
 - [ ] Image variants within their budgets and the admin poster and backdrop upload through the media sandbox
 - [ ] Performance and quality evidence of Issue 8.33 recorded in the closeout (#307)
-- [ ] ADR-016 (Sprint 8 part), ADR-018, ADR-019, ADR-020, ADR-021, ADR-022 and the ADR-015 amendment merged; ADR-017 is written at the start of the Metadata and Upload milestone
+- [ ] ADR-016 (Sprint 8 part), ADR-018, ADR-019, ADR-020, ADR-021, ADR-022, the ADR-015 amendment and the ADR-013 amendment of Issues 8.11-8.12 merged
+
+ADR-017 is not part of this Definition of Done: it moved to the start of the Metadata and Upload milestone (#299), whose Definition of Done carries it.
 
 ---
 
@@ -2103,9 +2105,11 @@ Research only: copy the source video into the package when a probe shows it is e
 
 ---
 
-### Issue 9.15: Admin Image Upload (moved to Sprint 8)
+### Issue 9.15: Admin Image Upload
 
-Moved to Sprint 8 as Issue 8.31 by owner decision of 2026-12-07 (#299), with its description, criteria and dependencies unchanged. The number stays so that older references resolve.
+**Moved to Sprint 8.**
+
+This issue is now Issue 8.31, by owner decision of 2026-12-07 (#299), with its description, criteria and dependencies unchanged. The heading stays so that older references and links resolve.
 
 ---
 
@@ -2272,12 +2276,12 @@ The admin upload page uses a tus client with a declared digest and resumes after
 **Scope decision:** owner, 2026-12-07 and 2026-12-08 (#299). The Trending tab and page planned for Sprint 8 moved here, because without a provider source the page would hold only the admin's picks, and calling that "Trending" would mislead. No ranking is computed from this site's own viewers (`OUT_OF_SCOPE.md`).
 
 **Description:**  
-A "Trending thế giới" row at the end of Home and a "Trending" tab in the header that opens a Trending page with two separate sections, never merged into one ranking: "Trending thế giới" (TMDB and AniList charts) and "Phim nổi bật" (titles the admin features). Only titles of the library that are mapped by a stable provider ID, published and playable appear; viewers never call a provider. The worldwide section ships only when the provider terms allow this use (recorded in ADR-014) and a two-week pilot shows at least four playable matches on most days; once enabled, it hides whenever fewer than four playable titles remain. The tab, the page and the Home row appear only while the worldwide section is enabled, so a page of admin picks alone is never labelled "Trending".
+A "Trending thế giới" row at the end of Home and a "Trending" tab in the header that opens a Trending page with two separate sections, never merged into one ranking: "Trending thế giới" (TMDB and AniList charts) and "Phim nổi bật" (titles the admin features). Eligibility differs per section: "Trending thế giới" shows only library titles that are mapped by a stable provider ID, published and playable; "Phim nổi bật" shows published, playable titles the admin features, with or without a provider mapping. Viewers never call a provider. The worldwide section ships only when the provider terms allow this use (recorded in ADR-014) and a two-week pilot shows at least four playable matches on most days; once enabled, it hides whenever fewer than four playable titles remain. The tab, the page and the Home row appear only while the worldwide section is enabled, so a page of admin picks alone is never labelled "Trending".
 
 **Acceptance Criteria:**
 - Zero provider calls from viewers; the stored provider data follows the terms and retention rules of ADR-014
 - Pilot evidence recorded before the switch; the row, the section and the tab hide below four playable titles
-- Hidden, unpublished and unplayable titles never appear; the two sections keep their own order and labels
+- Hidden, unpublished and unplayable titles never appear in either section; a featured title without a provider mapping still appears in "Phim nổi bật"; the two sections keep their own order and labels
 
 **Dependencies:** ADR-014 merged, Issue MU.5, Issue 8.11, Issue 8.27
 
@@ -2636,7 +2640,7 @@ After Sprint 10 and the Metadata and Upload milestone, and as the Pre-production
 | 2026-10-26 | 1.2 | Contract-first API documentation (Issue #120, owner decision 2026-10-18): the Global Definition of Done requires `API-CONTRACT.yaml` updated or confirmed with responses validated in tests instead of OpenAPI annotations, and Issue 10.2 serves the frozen contract in Swagger UI instead of generating a code-first document |
 | 2026-11-26 | 1.7 | Sprint 6 closeout (#256): `**GitHub:**` lines under Issues 6.1-6.3 and 6.5-6.10, and the Sprint 6 DoD ticked except the Postman item (#254), with a verified note |
 | 2026-11-26 | 1.8 | Owner scope decisions of 2026-11-25/26 (#258): Sprint 7 rewritten on the content model and search (Issues 7.1-7.7, GitHub #259-#264 and #129); Sprint 8 renamed, its items keyed on titles and episodes, Issues 8.8-8.20 added; Sprint 9 renamed, Issues 9.6-9.18 added; the Metadata and Upload milestone (Issues MU.1-MU.7); Issues 10.9-10.11; the Pre-production gate section with conditional items; the dependency flow, Assumptions 3 and 4, external and internal dependencies |
-| 2026-12-08 | 1.9 | Owner scope decisions of 2026-12-07/08 (#299): Sprint 8 goal, scope decisions, design authority (ADR-022 added, ADR-017 moved) and GitHub issue lines; library notes on Issues 8.1-8.3, 8.5 and 8.6; Issues 8.11 and 8.12 expanded; Issues 8.21-8.33 added (library tracking, hide from Continue Watching, history deletion and mark as watched, the library page, Top Rated, new episodes, the hero, Auto Next, speed, picture-in-picture and theater mode, the subtitle text style, the admin image upload moved from Issue 9.15, image variants, performance evidence); the Sprint 8 Definition of Done; Issue 9.15 moved to Sprint 8 and the ADR-016 amendment at the Sprint 9 start; ADR-017 at the start of the Metadata and Upload milestone and Issue MU.8 (worldwide trending for viewers, which replaces the conditional viewer trending row of the Pre-production gate); Issue 10.9 reduced to Media Session and the shortcut list |
+| 2026-12-08 | 1.9 | Owner scope decisions of 2026-12-07/08 (#299): Sprint 8 goal, scope decisions, design authority (ADR-022 added, ADR-017 moved) and GitHub issue lines; library notes on Issues 8.1-8.3, 8.5 and 8.6; Issues 8.11 and 8.12 expanded, with an ADR-013 amendment for the Browse `type` filter and the expected episode count; Issues 8.21-8.33 added (library tracking, hide from Continue Watching, history deletion and mark as watched, the library page, Top Rated, new episodes, the hero, Auto Next, speed, picture-in-picture and theater mode, the subtitle text style, the admin image upload moved from Issue 9.15, image variants, performance evidence); the Sprint 8 Definition of Done; Issue 9.15 moved to Sprint 8 and the ADR-016 amendment at the Sprint 9 start; ADR-017 at the start of the Metadata and Upload milestone and Issue MU.8 (worldwide trending for viewers, which replaces the conditional viewer trending row of the Pre-production gate); Issue 10.9 reduced to Media Session and the shortcut list |
 
 ---
 
