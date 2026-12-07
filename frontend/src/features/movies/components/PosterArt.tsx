@@ -1,4 +1,4 @@
-import { vi } from '../../../strings/vi';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import type { MovieSummary } from '../moviesApi';
 
 // The light endpoint of every gradient preserves white text contrast (PosterArt.test.tsx).
@@ -34,7 +34,7 @@ export function PosterArt({ movie, className = '', showTitle = true }: PosterArt
         {movie.title}
       </span>}
       <span className="text-xs font-medium text-white">
-        {movie.releaseYear === null ? '' : vi.common.formatYear(movie.releaseYear)}
+        {movie.releaseYear === null ? '' : strings.common.formatYear(movie.releaseYear)}
       </span>
     </div>
   );

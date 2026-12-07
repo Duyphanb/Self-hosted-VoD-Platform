@@ -1,4 +1,4 @@
-import { vi } from '../../../strings/vi';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import { type FormEvent, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { UserProfile } from '../../../lib/api/types';
@@ -68,26 +68,26 @@ export function RegisterPage() {
         <div aria-hidden="true" className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/20 text-2xl text-emerald-300">
           ✓
         </div>
-        <h1 className="mt-4 text-2xl font-semibold text-white">{vi.auth.accountCreated}</h1>
+        <h1 className="mt-4 text-2xl font-semibold text-white">{strings.auth.accountCreated}</h1>
         <p
           className="mt-3 text-sm leading-6 text-emerald-100"
           role="status"
         >
-          {vi.auth.accountCreatedFor} {registeredUser.email}.
+          {strings.auth.accountCreatedFor} {registeredUser.email}.
         </p>
-        <p className="mt-2 text-sm text-slate-300">{vi.auth.signInAfterRegistration}</p>
+        <p className="mt-2 text-sm text-slate-300">{strings.auth.signInAfterRegistration}</p>
         <Link
           className="mt-6 inline-flex rounded-md bg-sky-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-sky-400"
           to="/login"
         >
-          {vi.auth.signIn}
+          {strings.auth.signIn}
         </Link>
         <button
           className="mt-4 block w-full text-sm font-medium text-slate-300 hover:text-white"
           onClick={() => setRegisteredUser(null)}
           type="button"
         >
-          {vi.auth.anotherAccount}
+          {strings.auth.anotherAccount}
         </button>
       </section>
     );
@@ -95,11 +95,11 @@ export function RegisterPage() {
 
   return (
     <AuthFormCard
-      alternateLinkText={vi.auth.signIn}
-      alternateText={vi.auth.alreadyRegistered}
+      alternateLinkText={strings.auth.signIn}
+      alternateText={strings.auth.alreadyRegistered}
       alternateTo="/login"
-      description={vi.auth.newAccountIntro}
-      title={vi.auth.createAccount}
+      description={strings.auth.newAccountIntro}
+      title={strings.auth.createAccount}
     >
       <form aria-busy={isSubmitting} className="grid gap-5" noValidate onSubmit={submit}>
         {serverError ? (
@@ -110,7 +110,7 @@ export function RegisterPage() {
         <AuthField
           autoComplete="email"
           error={fieldErrors.email}
-          label={vi.auth.email}
+          label={strings.auth.email}
           maxLength={320}
           name="email"
           onChange={(event) => updateField('email', event.target.value)}
@@ -121,7 +121,7 @@ export function RegisterPage() {
         <AuthField
           autoComplete="name"
           error={fieldErrors.displayName}
-          label={vi.auth.displayName}
+          label={strings.auth.displayName}
           minLength={2}
           name="displayName"
           onChange={(event) => updateField('displayName', event.target.value)}
@@ -132,7 +132,7 @@ export function RegisterPage() {
         <AuthField
           autoComplete="new-password"
           error={fieldErrors.password}
-          label={vi.auth.password}
+          label={strings.auth.password}
           maxLength={72}
           minLength={8}
           name="password"
@@ -142,10 +142,10 @@ export function RegisterPage() {
           value={values.password}
         />
         <SubmitButton
-          idleLabel={vi.auth.createAccount}
+          idleLabel={strings.auth.createAccount}
           loading={isSubmitting}
-          loadingLabel={vi.auth.creatingAccount}
-          loadingStatusLabel={vi.auth.accountCreationProgress}
+          loadingLabel={strings.auth.creatingAccount}
+          loadingStatusLabel={strings.auth.accountCreationProgress}
         />
       </form>
     </AuthFormCard>

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import { AdminEpisodesPage, AdminFranchisePage } from './AdminContentPages';
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
@@ -86,5 +87,37 @@ describe('Franchise and episode administration', () => {
       json: { displayLabel: null, name: 'Tập A', synopsis: null, status: 'PUBLISHED' }
     }));
     expect(await screen.findByText('Đã xuất bản')).toBeInTheDocument();
+  });
+
+  it.each(['franchise', 'episode'])('moves focus to the heading after archiving a %s', async target => {
+    const franchise = { id: franchiseId, name: 'Loạt mẫu', slug: 'loat-mau', status: 'PUBLISHED' };
+    const item = { id: episodeId, titleId, ordinal: 1, name: 'Tập A', status: 'PUBLISHED', videoStatus: null };
+    const isFranchise = target === 'franchise';
+    request.mockResolvedValueOnce(isFranchise ? { franchise, items: [], page } : { items: [item], page })
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(isFranchise
+        ? { franchise: { ...franchise, status: 'ARCHIVED' }, items: [], page }
+        : { items: [{ ...item, status: 'ARCHIVED' }], page });
+    renderPage(isFranchise ? `/admin/franchises/${franchiseId}` : `/admin/titles/${titleId}/episodes`);
+
+    const trigger = await screen.findByRole('button', { name: strings.admin.archive });
+    trigger.focus();
+    fireEvent.click(trigger);
+    let dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: strings.common.cancel }));
+    expect(trigger).toHaveFocus();
+
+    fireEvent.click(trigger);
+    dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: strings.admin.archive }));
+    await waitFor(() => expect(screen.getByRole('heading', {
+      level: 1, name: isFranchise ? franchise.name : strings.admin.episodes
+    })).toHaveFocus());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: strings.admin.archive })).not.toBeInTheDocument();
+    expect(request).toHaveBeenCalledWith(
+      isFranchise ? `/admin/franchises/${franchiseId}` : `/admin/episodes/${episodeId}`,
+      expect.objectContaining({ method: 'DELETE' })
+    );
   });
 });

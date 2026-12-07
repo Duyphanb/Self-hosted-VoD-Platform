@@ -1,4 +1,4 @@
-import { vi } from '../strings/vi';
+import { vietnameseStrings as strings } from '../strings/vi';
 import { paginationItems } from '../lib/pagination';
 
 interface PaginationProps {
@@ -25,21 +25,21 @@ export function Pagination({ page, totalPages, onPageChange }: PaginationProps) 
   }
 
   return (
-    <nav aria-label={vi.common.pagination} className="flex flex-wrap items-center justify-center gap-x-2 gap-y-3">
+    <nav aria-label={strings.common.pagination} className="flex flex-wrap items-center justify-center gap-x-2 gap-y-3">
       <button
         className={stepButtonClass}
         disabled={page <= 1}
         onClick={() => onPageChange(page - 1)}
         type="button"
       >
-        {vi.common.previous}
+        {strings.common.previous}
       </button>
       <ul className="hidden flex-wrap items-center justify-center gap-2 sm:flex">
         {paginationItems(page, totalPages).map((item) => (typeof item === 'number' ? (
           <li key={item}>
             <button
               aria-current={item === page ? 'page' : undefined}
-              aria-label={vi.common.page(item)}
+              aria-label={strings.common.page(item)}
               className={`${pageButtonClass} ${item === page ? currentPageClass : otherPageClass}`}
               onClick={() => {
                 if (item !== page) {
@@ -48,7 +48,7 @@ export function Pagination({ page, totalPages, onPageChange }: PaginationProps) 
               }}
               type="button"
             >
-              {vi.common.formatNumber(item)}
+              {strings.common.formatNumber(item)}
             </button>
           </li>
         ) : (
@@ -57,7 +57,7 @@ export function Pagination({ page, totalPages, onPageChange }: PaginationProps) 
       </ul>
       {/* Between the step buttons on narrow screens; on its own line below them from sm. */}
       <p className="flex-1 text-center text-sm text-slate-400 sm:order-last sm:basis-full">
-        {vi.common.pageOf(page, totalPages)}
+        {strings.common.pageOf(page, totalPages)}
       </p>
       <button
         className={stepButtonClass}
@@ -65,7 +65,7 @@ export function Pagination({ page, totalPages, onPageChange }: PaginationProps) 
         onClick={() => onPageChange(page + 1)}
         type="button"
       >
-        {vi.common.next}
+        {strings.common.next}
       </button>
     </nav>
   );

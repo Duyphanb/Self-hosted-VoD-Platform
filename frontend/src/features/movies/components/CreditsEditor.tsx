@@ -1,7 +1,8 @@
-import { vi } from '../../../strings/vi';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { secondaryButtonClass } from '../../../components/buttonStyles';
+import { Button } from '../../../components/Button';
+import { Select, TextInput } from '../../../components/Primitives';
 import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
 import { apiFieldMessage, errorDetails, errorSummary } from '../../../lib/api/errorDetails';
 import { useApiClient } from '../../auth/AuthContext';
@@ -47,7 +48,7 @@ export function CreditsEditor({ value, onChange, errors = {}, disabled = false, 
     if (!current) return null;
     const next = { ...current, ...patch };
     if (next.personId && credits.some((credit) => credit.key !== key && credit.personId === next.personId && credit.role === next.role)) {
-      return vi.credits.sameRole;
+      return strings.credits.sameRole;
     }
     change(credits.map((credit) => credit.key === key ? next : credit));
     return null;
@@ -65,7 +66,7 @@ export function CreditsEditor({ value, onChange, errors = {}, disabled = false, 
 
   return (
     <div className="grid gap-4">
-      <p className="text-sm text-slate-400">{vi.credits.instructions}</p>
+      <p className="text-sm text-text-muted">{strings.credits.instructions}</p>
       {value.map((credit, index) => (
         <CreditRow
           credit={credit}
@@ -84,10 +85,10 @@ export function CreditsEditor({ value, onChange, errors = {}, disabled = false, 
           total={value.length}
         />
       ))}
-      {errors.people ? <p className="text-sm text-rose-300" id="movie-people-error" role="alert">{errors.people}</p> : null}
-      <button
+      {errors.people ? <p className="text-sm text-danger" id="movie-people-error" role="alert">{errors.people}</p> : null}
+      <Button
         aria-describedby={errors.people ? 'movie-people-error' : undefined}
-        className={`${secondaryButtonClass} justify-self-start`}
+        variant="secondary" className="justify-self-start"
         disabled={disabled || value.length >= 50}
         id="movie-people"
         onClick={() => {
@@ -95,7 +96,7 @@ export function CreditsEditor({ value, onChange, errors = {}, disabled = false, 
           change([...latest.current, { key: `new-credit-${++nextCreditKey}`, personId: '', name: '', role: 'ACTOR' }]);
         }}
         type="button"
-      >{vi.credits.add}</button>
+      >{strings.credits.add}</Button>
     </div>
   );
 }
@@ -202,13 +203,13 @@ function CreditRow({ credit, index, total, errors, disabled, onUpdate, onMove, o
   };
 
   return (
-    <fieldset aria-busy={creating} className="grid min-w-0 gap-3 rounded-md border border-slate-700 p-4 focus:outline-none focus:ring-2 focus:ring-sky-400" disabled={busy} ref={rowRef} tabIndex={-1}>
-      <legend className="px-1 text-sm font-medium">{vi.credits.creditAt(index + 1)}</legend>
+    <fieldset aria-busy={creating} className="grid min-w-0 gap-3 rounded-panel border border-line bg-surface p-4" disabled={busy} ref={rowRef} tabIndex={-1}>
+      <legend className="px-1 text-sm font-medium">{strings.credits.creditAt(index + 1)}</legend>
       <div className="relative grid gap-2" onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}>
-        <label className="text-sm font-medium text-slate-200" htmlFor={inputId}>{vi.credits.personAt(index + 1)}</label>
-        <input
+        <label className="text-sm font-medium text-text" htmlFor={inputId}>{strings.credits.personAt(index + 1)}</label>
+        <TextInput
           aria-activedescendant={open && options[active] ? `${listId}-${active}` : undefined}
           aria-autocomplete="list"
           aria-controls={open ? listId : undefined}
@@ -216,7 +217,6 @@ function CreditRow({ credit, index, total, errors, disabled, onUpdate, onMove, o
           aria-expanded={open}
           aria-invalid={Boolean(personError)}
           autoComplete="off"
-          className="w-full rounded-md border border-slate-600 bg-slate-950 px-3 py-2 text-white focus:ring-2 focus:ring-sky-400"
           id={inputId}
           onChange={(event) => {
             setLocalError(latestUpdate.current({ name: event.target.value, personId: '' }));
@@ -244,70 +244,69 @@ function CreditRow({ credit, index, total, errors, disabled, onUpdate, onMove, o
           value={credit.name}
         />
         {open ? (
-          <ul aria-label={vi.credits.peopleFor(index + 1)} className="grid gap-1 rounded border border-slate-700 bg-slate-900 p-2" id={listId} role="listbox">
+          <ul aria-label={strings.credits.peopleFor(index + 1)} className="grid gap-1 rounded-panel border border-control-boundary bg-raised p-2" id={listId} role="listbox">
             {options.map((person, position) => (
-              <li aria-selected={position === active} id={`${listId}-${position}`} key={person.id} role="option">
-                <button className="w-full rounded px-2 py-1 text-left hover:bg-slate-700" onClick={() => select(person)} onMouseDown={(event) => event.preventDefault()} tabIndex={-1} type="button">
-                  {person.name}<span className="ml-2 text-xs text-slate-400">{person.id}</span>
-                </button>
+              <li aria-selected={position === active} id={`${listId}-${position}`} key={person.id} role="option"
+                className="yuume-credit-option min-h-9 cursor-pointer break-words rounded-control p-2 hover:bg-surface"
+                onClick={() => select(person)} onMouseDown={event => event.preventDefault()}>
+                {person.name}<span className="ml-2 text-xs text-text-muted">{person.id}</span>
               </li>
             ))}
           </ul>
         ) : null}
-        <p aria-atomic="true" aria-label={vi.credits.feedback(index + 1)} className="text-sm text-slate-400" role="status">
-          {canSearch ? people.isFetching ? vi.credits.searching : people.data ? options.length ? vi.credits.matches(people.data.page.totalElements) : vi.credits.noMatches : '' : ''}
+        <p aria-atomic="true" aria-label={strings.credits.feedback(index + 1)} className="text-sm text-text-muted" role="status">
+          {canSearch ? people.isFetching ? strings.credits.searching : people.data ? options.length ? strings.credits.matches(people.data.page.totalElements) : strings.credits.noMatches : '' : ''}
         </p>
         {canSearch && people.data && people.data.page.totalPages > 1 ? (
-          <div aria-label={vi.credits.pages(index + 1)} className="flex flex-wrap items-center gap-2" role="group">
-            <button
-              className={secondaryButtonClass}
+          <div aria-label={strings.credits.pages(index + 1)} className="flex flex-wrap items-center gap-2" role="group">
+            <Button
+              variant="secondary"
               disabled={people.isFetching || page === 0}
               onClick={() => { document.getElementById(inputId)?.focus(); setPage((current) => current - 1); setActive(-1); }}
               onMouseDown={(event) => event.preventDefault()}
               type="button"
-            >{vi.credits.previous}</button>
-            <span className="text-sm text-slate-400">{vi.common.pageOf(page + 1, people.data.page.totalPages)}</span>
-            <button
-              className={secondaryButtonClass}
+            >{strings.credits.previous}</Button>
+            <span className="text-sm text-text-muted">{strings.common.pageOf(page + 1, people.data.page.totalPages)}</span>
+            <Button
+              variant="secondary"
               disabled={people.isFetching || page + 1 >= people.data.page.totalPages}
               onClick={() => { document.getElementById(inputId)?.focus(); setPage((current) => current + 1); setActive(-1); }}
               onMouseDown={(event) => event.preventDefault()}
               type="button"
-            >{vi.credits.next}</button>
+            >{strings.credits.next}</Button>
           </div>
         ) : null}
-        {queryTooLong && !credit.personId ? <p className="text-sm text-slate-400">{vi.credits.tooLong}</p> : null}
+        {queryTooLong && !credit.personId ? <p className="text-sm text-text-muted">{strings.credits.tooLong}</p> : null}
         {searchFailed ? (
-          <div className="text-sm text-rose-300">
+          <div className="text-sm text-danger">
             <p>{errorSummary(errorDetails(people.error))}</p>
-            <button className={secondaryButtonClass} onClick={() => void people.refetch()} onMouseDown={(event) => event.preventDefault()} type="button">{vi.credits.retry}</button>
+            <Button variant="secondary" onClick={() => void people.refetch()} onMouseDown={(event) => event.preventDefault()} type="button">{strings.credits.retry}</Button>
           </div>
         ) : null}
         {!credit.personId && credit.name.trim() ? (
-          <button className={`${secondaryButtonClass} justify-self-start`} onClick={() => void create()} type="button">
-            {creating ? vi.credits.creating : vi.credits.create(credit.name.trim())}
-          </button>
+          <Button variant="secondary" className="justify-self-start" onClick={() => void create()} type="button">
+            {creating ? strings.credits.creating : strings.credits.create(credit.name.trim())}
+          </Button>
         ) : null}
-        {personError ? <p className="text-sm text-rose-300" id={errorId} role="alert">{personError}</p> : null}
+        {personError ? <p className="text-sm text-danger" id={errorId} role="alert">{personError}</p> : null}
       </div>
-      <label className="text-sm font-medium text-slate-200" htmlFor={roleId}>{vi.credits.roleAt(index + 1)}</label>
-      <select
+      <label className="text-sm font-medium text-text" htmlFor={roleId}>{strings.credits.roleAt(index + 1)}</label>
+      <Select
         aria-describedby={roleError ? `${roleId}-error` : undefined}
         aria-invalid={Boolean(roleError)}
-        className="rounded-md border border-slate-600 bg-slate-950 px-3 py-2 text-white"
         id={roleId}
         onChange={(event) => setLocalError(latestUpdate.current({ role: event.target.value }))}
         value={credit.role}
       >
-        {credit.role !== 'ACTOR' && credit.role !== 'DIRECTOR' ? <option value={credit.role}>{vi.credits.chooseRole}</option> : null}
-        <option value="ACTOR">{vi.credits.actor}</option>
-        <option value="DIRECTOR">{vi.credits.director}</option>
-      </select>
-      {roleError ? <p className="text-sm text-rose-300" id={`${roleId}-error`} role="alert">{roleError}</p> : null}
+        {credit.role !== 'ACTOR' && credit.role !== 'DIRECTOR' ? <option value={credit.role}>{strings.credits.chooseRole}</option> : null}
+        <option value="ACTOR">{strings.credits.actor}</option>
+        <option value="DIRECTOR">{strings.credits.director}</option>
+      </Select>
+      {roleError ? <p className="text-sm text-danger" id={`${roleId}-error`} role="alert">{roleError}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <button aria-label={vi.credits.moveUp(index + 1)} className={secondaryButtonClass} disabled={index === 0} id={`movie-people-${index}-move-up`} onClick={() => onMove(-1)} type="button">{vi.credits.up}</button>
-        <button aria-label={vi.credits.moveDown(index + 1)} className={secondaryButtonClass} disabled={index === total - 1} id={`movie-people-${index}-move-down`} onClick={() => onMove(1)} type="button">{vi.credits.down}</button>
-        <button aria-label={vi.credits.removeCredit(index + 1)} className={secondaryButtonClass} onClick={onRemove} type="button">{vi.credits.remove}</button>
+        <Button aria-label={strings.credits.moveUp(index + 1)} variant="secondary" disabled={index === 0} id={`movie-people-${index}-move-up`} onClick={() => onMove(-1)} type="button">{strings.credits.up}</Button>
+        <Button aria-label={strings.credits.moveDown(index + 1)} variant="secondary" disabled={index === total - 1} id={`movie-people-${index}-move-down`} onClick={() => onMove(1)} type="button">{strings.credits.down}</Button>
+        <Button aria-label={strings.credits.removeCredit(index + 1)} variant="secondary" onClick={onRemove} type="button">{strings.credits.remove}</Button>
       </div>
     </fieldset>
   );

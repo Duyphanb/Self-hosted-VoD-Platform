@@ -1,4 +1,4 @@
-import { vi } from '../strings/vi';
+import { vietnameseStrings as strings } from '../strings/vi';
 import type { PropsWithChildren, ReactNode } from 'react';
 import { errorDetails } from '../lib/api/errorDetails';
 import { Button } from './Button';
@@ -72,7 +72,7 @@ export function ErrorState({ title, error, onRetry, isRetrying = false, headingL
       <p className="mt-2 text-sm text-text">{message}</p>
       {requestId ? (
         <p className="mt-2 text-xs text-text">
-          {vi.common.requestId} <span className="break-all font-mono">{requestId}</span>
+          {strings.common.requestId} <span className="break-all font-mono">{requestId}</span>
         </p>
       ) : null}
       {onRetry ? (
@@ -83,7 +83,7 @@ export function ErrorState({ title, error, onRetry, isRetrying = false, headingL
           onClick={onRetry}
           type="button"
         >
-          {isRetrying ? vi.common.retrying : vi.common.retry}
+          {isRetrying ? strings.common.retrying : strings.common.retry}
         </Button>
       ) : null}
     </div>

@@ -1,4 +1,4 @@
-import { vi as strings } from '../../../strings/vi';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import { titlePayloadFixture } from '../../../test/titleWireFixture';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -270,7 +270,7 @@ describe('AdminMovieFormPage through the data router', () => {
     fireEvent.click(screen.getByText(strings.credits.add, { selector: 'button' }));
     await searchPerson(strings.credits.personAt(1), 'Existing');
     const results = await screen.findByRole('listbox', { name: strings.credits.peopleFor(1) });
-    const person = await within(results).findByRole('button', { name: /Existing actor/ });
+    const person = await within(results).findByRole('option', { name: /Existing actor/ });
     fireEvent.click(person);
     change(strings.credits.roleAt(1), 'DIRECTOR');
     fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
@@ -510,6 +510,34 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(await screen.findByRole('heading', { name: strings.catalog.titleMissing })).toBeInTheDocument();
     expect(screen.queryByLabelText(strings.catalog.title)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: strings.catalog.titleSaveFailed })).not.toBeInTheDocument();
+  });
+
+  it('keeps the edit draft and focuses the franchise error when the selected franchise disappeared', async () => {
+    const franchiseId = 'cf6bc2b3-2690-4e99-ae60-c58d52b37faf';
+    serve((url, init) => {
+      if (init?.method === 'PUT') return apiError(404, 'FRANCHISE_NOT_FOUND', undefined, 'stale-franchise');
+      if (url.pathname === `/api/v1/admin/titles/${movieId}`) {
+        return json(movieDetail({ franchise: { id: franchiseId, name: 'Old franchise', order: 1 } }));
+      }
+      if (url.pathname === '/api/v1/admin/franchises') {
+        return json({ items: [], page: { page: 0, size: 100, totalElements: 0, totalPages: 0 } });
+      }
+      return undefined;
+    });
+    renderForm({ path: `/admin/titles/${movieId}/edit` });
+    await screen.findByLabelText(strings.catalog.title);
+    change(strings.catalog.title, 'Keep this title draft');
+    fireEvent.click(screen.getByText(strings.common.saveChanges, { selector: 'button' }));
+    await screen.findByRole('heading', { name: strings.catalog.titleSaveFailed });
+    const summary = errorSummary();
+    expect(summary).toHaveFocus();
+    expect(summary).toHaveTextContent(strings.common.requestIdText('stale-franchise'));
+    const franchise = screen.getByLabelText(strings.admin.franchises);
+    expect(franchise).toHaveValue(franchiseId);
+    expect(franchise).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.click(within(summary).getByRole('link', { name: strings.admin.missingFranchiseSelection }));
+    expect(franchise).toHaveFocus();
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('Keep this title draft');
   });
 
   it('shows Forbidden when explicit person creation is denied by the server', async () => {

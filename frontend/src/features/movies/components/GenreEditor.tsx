@@ -1,6 +1,7 @@
-import { vi } from '../../../strings/vi';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { secondaryButtonClass } from '../../../components/buttonStyles';
+import { Button } from '../../../components/Button';
+import { TextInput } from '../../../components/Primitives';
 import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
 import { errorDetails, errorSummary } from '../../../lib/api/errorDetails';
 import { slugify } from '../../../lib/slug';
@@ -52,8 +53,8 @@ export function GenreEditor({ value, onChange, errors = {}, disabled = false, on
     if (disabled) return;
     const invalid = validateGenreName(draft);
     const normalized = normalizeCatalogName(draft);
-    const message = invalid ?? (value.length >= 10 ? vi.catalog.maximumGenres : null)
-      ?? (value.some((genre) => slugify(genre) === slugify(normalized)) ? vi.catalog.existingGenre : null);
+    const message = invalid ?? (value.length >= 10 ? strings.catalog.maximumGenres : null)
+      ?? (value.some((genre) => slugify(genre) === slugify(normalized)) ? strings.catalog.existingGenre : null);
     if (message) {
       setLocalError(message);
       return;
@@ -64,14 +65,14 @@ export function GenreEditor({ value, onChange, errors = {}, disabled = false, on
 
   return (
     <div className="grid gap-3">
-      <label className="text-sm font-medium text-slate-200" htmlFor="movie-genres">{vi.catalog.addGenre}</label>
-      <ul aria-label={vi.catalog.selectedGenres} className="flex flex-wrap gap-2">
+      <label className="text-sm font-medium text-text" htmlFor="movie-genres">{strings.catalog.addGenre}</label>
+      <ul aria-label={strings.catalog.selectedGenres} className="flex flex-wrap gap-2">
         {value.map((genre, index) => (
-          <li className="rounded-md border border-slate-600 px-3 py-1 text-sm" key={`${genre}-${index}`}>
+          <li className="rounded-control border border-line bg-raised px-3 py-1 text-sm" key={`${genre}-${index}`}>
             <span>{genre}</span>{' '}
-            <button
-              aria-label={vi.catalog.removeGenre(genre)}
-              className="ml-2 rounded px-1 text-slate-300 hover:text-white focus-visible:ring-2 focus-visible:ring-sky-400"
+            <Button
+              aria-label={strings.catalog.removeGenre(genre)}
+              className="ml-2 min-h-6 px-1 py-0" variant="ghost"
               disabled={disabled}
               id={`movie-genre-${index}-remove`}
               onClick={() => {
@@ -80,16 +81,16 @@ export function GenreEditor({ value, onChange, errors = {}, disabled = false, on
                 setLocalError(null);
               }}
               type="button"
-            >×</button>
-            {indexedErrors[index] ? <p className="mt-1 text-rose-300" id={`movie-genres-${index}-error`}>{indexedErrors[index]}</p> : null}
+            >×</Button>
+            {indexedErrors[index] ? <p className="mt-1 text-danger" id={`movie-genres-${index}-error`}>{indexedErrors[index]}</p> : null}
           </li>
         ))}
       </ul>
       <div className="flex flex-wrap gap-2">
-        <input
+        <TextInput
           aria-describedby={errorIds ? `movie-genres-hint ${errorIds}` : 'movie-genres-hint'}
           aria-invalid={Boolean(errorIds)}
-          className="min-w-0 flex-1 rounded-md border border-slate-600 bg-slate-950 px-3 py-2 text-white focus:ring-2 focus:ring-sky-400"
+          className="min-w-0 flex-1"
           disabled={disabled}
           id="movie-genres"
           list="movie-genre-suggestions"
@@ -112,14 +113,14 @@ export function GenreEditor({ value, onChange, errors = {}, disabled = false, on
           {(genres.data ?? []).filter((genre) => !value.some((selected) => slugify(selected) === genre.slug))
             .map((genre) => <option key={genre.id} value={genre.name} />)}
         </datalist>
-        <button className={secondaryButtonClass} disabled={disabled} onClick={addGenre} type="button">{vi.catalog.addGenre}</button>
+        <Button variant="secondary" disabled={disabled} onClick={addGenre} type="button">{strings.catalog.addGenre}</Button>
       </div>
-      <p className="text-sm text-slate-400" id="movie-genres-hint">{vi.catalog.genreHelp}</p>
-      {error ? <p className="text-sm text-rose-300" id="movie-genres-error" role="alert">{error}</p> : null}
+      <p className="text-sm text-text-muted" id="movie-genres-hint">{strings.catalog.genreHelp}</p>
+      {error ? <p className="text-sm text-danger" id="movie-genres-error" role="alert">{error}</p> : null}
       {failed && !forbidden ? (
-        <div className="text-sm text-rose-300">
-          <p>{vi.catalog.genreSuggestionsFailed} {errorSummary(errorDetails(genres.error))}</p>
-          <button className={secondaryButtonClass} disabled={genres.isFetching || disabled} onClick={() => void genres.refetch()} type="button">{vi.catalog.retryGenreSuggestions}</button>
+        <div className="text-sm text-danger">
+          <p>{strings.catalog.genreSuggestionsFailed} {errorSummary(errorDetails(genres.error))}</p>
+          <Button variant="secondary" disabled={genres.isFetching || disabled} onClick={() => void genres.refetch()} type="button">{strings.catalog.retryGenreSuggestions}</Button>
         </div>
       ) : null}
     </div>

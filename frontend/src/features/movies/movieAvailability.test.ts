@@ -1,4 +1,4 @@
-import { vi as strings } from '../../strings/vi';
+import { vietnameseStrings as strings } from '../../strings/vi';
 import { describe, expect, it } from 'vitest';
 import { videoAvailability } from './movieAvailability';
 import type { MovieSummary } from './moviesApi';

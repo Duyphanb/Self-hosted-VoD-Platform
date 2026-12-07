@@ -1,4 +1,4 @@
-import { vi as strings } from '../../../strings/vi';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import { filmEpisodeId, titlePayloadFixture } from '../../../test/titleWireFixture';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';

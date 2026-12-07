@@ -1,4 +1,4 @@
-import { vi as strings } from './strings/vi';
+import { vietnameseStrings as strings } from './strings/vi';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAuthSession} from './features/auth/authStorage';

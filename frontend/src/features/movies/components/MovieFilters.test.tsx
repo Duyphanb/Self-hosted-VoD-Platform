@@ -1,4 +1,4 @@
-import { vi as strings } from '../../../strings/vi';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { MovieListFilters } from '../movieListParams';

@@ -1,4 +1,4 @@
-import { vi } from '../../../strings/vi';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import { type FocusEvent, type ReactNode, type RefObject, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { secondaryButtonClass } from '../../../components/buttonStyles';
@@ -71,21 +71,21 @@ export function ContinueWatchingPage() {
         error={error}
         isRetrying={isFetching}
         onRetry={retry}
-        title={vi.progress.loadFailed}
+        title={strings.progress.loadFailed}
       />
     );
   } else if (offline) {
-    content = <EmptyState description={vi.progress.offlineHelp} title={vi.progress.offline} />;
+    content = <EmptyState description={strings.progress.offlineHelp} title={strings.progress.offline} />;
   } else if (!data) {
     content = (
-      <LoadingState label={vi.progress.loading}>
+      <LoadingState label={strings.progress.loading}>
         <MovieGridSkeleton />
       </LoadingState>
     );
   } else if (data.length === 0) {
     content = (
-      <EmptyState description={vi.progress.moviesHere} title={vi.progress.empty}>
-        <Link className={secondaryButtonClass} to="/titles">{vi.progress.browse}</Link>
+      <EmptyState description={strings.progress.moviesHere} title={strings.progress.empty}>
+        <Link className={secondaryButtonClass} to="/titles">{strings.progress.browse}</Link>
       </EmptyState>
     );
   } else {
@@ -109,7 +109,7 @@ export function ContinueWatchingPage() {
             ref={headingRef}
             tabIndex={-1}
           >
-            {vi.progress.continueWatching}
+            {strings.progress.continueWatching}
           </h1>
           {/* Present from the first render, so the count or the offline state is announced when it changes. */}
           <p aria-atomic="true" aria-live="polite" className="text-sm text-slate-400">
@@ -117,7 +117,7 @@ export function ContinueWatchingPage() {
           </p>
         </div>
         <p className="text-sm text-slate-300">
-          {vi.progress.description}
+          {strings.progress.description}
         </p>
       </div>
       {data && failed ? <RefreshFailedNotice isRetrying={isFetching} onRetry={retry} /> : null}
@@ -154,9 +154,9 @@ interface RefreshFailedNoticeProps {
 function RefreshFailedNotice({ isRetrying, onRetry }: RefreshFailedNoticeProps) {
   return (
     <div className={NOTICE_CLASS} role="alert">
-      <p className="text-sm text-amber-200">{vi.progress.refreshFailed}</p>
+      <p className="text-sm text-amber-200">{strings.progress.refreshFailed}</p>
       <button className={secondaryButtonClass} disabled={isRetrying} onClick={onRetry} type="button">
-        {isRetrying ? vi.common.retrying : vi.common.retry}
+        {isRetrying ? strings.common.retrying : strings.common.retry}
       </button>
     </div>
   );
@@ -164,9 +164,9 @@ function RefreshFailedNotice({ isRetrying, onRetry }: RefreshFailedNoticeProps) 
 
 function statusText(items: ContinueWatchingItem[] | undefined, offline: boolean): string {
   if (items) {
-    return vi.catalog.resultCount(items.length);
+    return strings.catalog.resultCount(items.length);
   }
-  return offline ? vi.progress.offlineBadge : '';
+  return offline ? strings.progress.offlineBadge : '';
 }
 
 function cardPaths(list: HTMLUListElement | null): Array<string | null> {

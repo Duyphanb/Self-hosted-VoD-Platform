@@ -1,4 +1,4 @@
-import { vi as strings } from '../src/strings/vi';
+import { vietnameseStrings as strings } from '../src/strings/vi';
 import { test, expect, type Page, type BrowserContext, type APIRequestContext } from '@playwright/test';
 const markerKey = 'vod.auth.marker.v2';
 
