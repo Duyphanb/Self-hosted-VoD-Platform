@@ -68,9 +68,11 @@ Reviewed 2026-12-07 (#291): PGSTY Silo `RELEASE.2026-11-12T00-00-00Z`, source `4
 On 2026-12-07 the [GitHub releases](https://github.com/pgsty/silo/releases), the Docker Hub tags and the
 [advisory ledger](https://silo.pgsty.com/about/security-advisories/) (last modified 2026-12-04) were re-read.
 `RELEASE.2026-11-12T00-00-00Z` was the newest release and the ledger's current baseline; the ledger lists no
-advisory after SN-2026-025. Upstream `main` has 98 commits after that tag, including authorization hardening and
-a prepared 20261207 release, but no tag or image yet: review that release when it is published. The intermediate
-`RELEASE.2026-11-09T00-00-00Z` lacks the six fixes below. GitHub's compare API shows the previous source
+advisory after SN-2026-025. Upstream `main` then had 98 commits after that tag, including authorization hardening
+and a prepared 20261207 release. `RELEASE.2026-12-07T07-00-00Z` was published later that day (03:15 UTC); the
+ledger, modified again on 2026-12-07, still lists nothing after SN-2026-025, and #298 reviews that release as the
+next pin. The intermediate `RELEASE.2026-11-09T00-00-00Z` lacks the six fixes below. GitHub's compare API
+shows the previous source
 `c3ad836a…` 236 commits behind and 0 ahead of `44e848fe…`, and every fix commit below as a descendant of the
 previous source and an ancestor of the pinned one. The applicability column is a repository-configuration
 reading, not an inventory of a deployed store.
