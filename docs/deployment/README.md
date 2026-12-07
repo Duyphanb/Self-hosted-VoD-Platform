@@ -770,25 +770,36 @@ of the deployment, as in [Production Credential Preflight](#production-credentia
 1. On the **old** checkout, confirm the store has only what this repository configures: one server (`server /data`)
    and no batch jobs, replication, Object Lock or added pools. If it has any of these, stop and first apply the
    upstream [20261109 upgrade checklist](https://silo.pgsty.com/blog/release/silo-20261109/#upgrade) and the
-   [20261112 release notes](https://github.com/pgsty/silo/releases/tag/RELEASE.2026-11-12T00-00-00Z). In a root
-   maintenance container, record each bucket's object count and total size (`mc ls --recursive --summarize`).
-2. Fence the edge and take the offline backup above with `IMAGE` set to the image that wrote the data,
+   [20261112 release notes](https://github.com/pgsty/silo/releases/tag/RELEASE.2026-11-12T00-00-00Z).
+2. Stop every writer before taking a baseline. Fence the edge and stop `nginx`, `backend` and `worker`, leaving
+   `minio` running. Stopping the worker interrupts an encode in progress, which fails as `WORKER_INTERRUPTED` at its
+   next start ([Encoding Recovery](#encoding-recovery)). With the writers stopped:
+   - take a PostgreSQL dump (`pg_dump --format=custom`, as in the
+     [Flyway V7 upgrade](#catalog-rename-upgrade-flyway-v7));
+   - in a root maintenance container ([revocation](#incident-response-and-retired-users) shows how to open one),
+     record each bucket's object count and total size (`mc ls --recursive --summarize`).
+3. Take the offline backup above with `IMAGE` set to the image that wrote the data,
    `docker.io/pgsty/silo:RELEASE.2026-10-26T00-00-00Z@sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7`,
-   and record that digest with the backup.
-3. Switch to the reviewed release. With `nginx`, `backend` and `worker` still stopped, start only the store and the
+   and record that digest with the backup and the dump.
+4. Switch to the reviewed release. With `nginx`, `backend` and `worker` still stopped, start only the store and the
    one-shot init: `$C up -d --wait --no-build minio`, then `$C run --rm minio-init`, which must print
    `Private storage and scoped identities initialized`. `$C exec -T minio silo --version` must report
    `RELEASE.2026-11-12T00-00-00Z (commit-id=44e848fedf8cec3d8c0da4b1aa8422390a2b7a8b)`.
-4. In a root maintenance container ([revocation](#incident-response-and-retired-users) shows how to open one), check
-   that all three buckets stay private (`mc anonymous get`), that the policy memberships hold only the configured
-   identities (`mc admin policy entities`), and that the object counts and sizes match step 1. Then
-   start the remaining services with the normal startup and check aggregate health and a playback through the edge.
-5. If a check fails before the edge reopens, stop the store, restore the step 2 backup into a new volume and start
-   it with the restore overlay pinned to the **old** image. Never start 20261026 on the upgraded volume. The old
-   image is still affected by the advisories, so a rollback keeps the edge fenced until a fixed image passes.
+5. Decide on rollback while the writers are still stopped. In a root maintenance container, check that all three
+   buckets stay private (`mc anonymous get`), that the policy memberships hold only the configured identities
+   (`mc admin policy entities`), and that the object counts and sizes match step 2. If a check fails, stop the
+   store, restore the step 3 backup into a new volume and start it with the restore overlay pinned to the **old**
+   image. Never start 20261026 on the upgraded volume. The old image is still affected by the advisories, so a
+   rollback keeps the edge fenced until a fixed image passes.
+6. Only after step 5 passes, start the remaining services with the normal startup and check aggregate health and a
+   playback through the edge. From then on the backend and worker can write objects and commit `READY` rows that
+   the step 3 backup lacks, so restoring that backup alone would leave PostgreSQL pointing to missing objects. A
+   later rollback is an approved data repair: fence the edge, stop the writers, restore the step 3 backup together
+   with the step 2 dump, accept that changes made after step 2 are lost, and reconcile queued jobs with
+   [Encoding Recovery](#encoding-recovery) before the edge reopens.
 
 The rehearsal script exercised the backup, upgrade, init and both restores on disposable data. It does not cover
-the edge or playback, and it does not replace a backup of the real store.
+the edge, playback or PostgreSQL, and it does not replace a backup of the real store.
 
 ### Temporary Local Console
 

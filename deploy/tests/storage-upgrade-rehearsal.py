@@ -7,8 +7,9 @@ a new volume with its matching image through the runbook's restore overlay. Ever
 sizes, SHA-256 hashes, ETags, modification times, content types, bucket privacy and the IAM inventory with the
 seeded state.
 
-Credentials are generated for this run only and never printed. The script refuses a project or volume that
-already exists and removes only the containers, network and volumes it created.
+Credentials are generated for this run only and never printed. The script refuses a project whose containers,
+volumes or networks already exist, by label or by resolved name, and removes only the containers, network and
+volumes it created.
 """
 import argparse
 import hashlib
@@ -138,6 +139,8 @@ class Rehearsal:
         self.target_image = SMOKE.IMAGE
         self.data_volume = project + "_minio_data"
         self.created_volumes = []
+        self.compose_volumes = set()
+        self.volumes_before = None
         base = ["docker", "compose", "-p", project, "--env-file", os.devnull, "-f", "deploy/docker-compose.yml"]
         previous_file = Path(directory) / "previous.yml"
         previous_file.write_text(PREVIOUS_OVERRIDE.format(image=previous_image), encoding="utf-8")
@@ -147,11 +150,28 @@ class Rehearsal:
         self.previous = base + ["-f", str(previous_file)]
         self.restore = base + ["-f", str(restore_file)]
 
-    def project_resources(self):
+    def preflight(self):
+        """Refuse to start when a container, volume or network this run would create or remove already exists.
+
+        Compose labels are not enough: Compose reuses an unlabelled volume that has a resolved project volume name,
+        and `down --volumes` would then remove it.
+        """
+        config = json.loads(run(self.base + ["config", "--format", "json"]).stdout)
+        declared_volumes = config.get("volumes", {}).values()
+        declared_networks = config.get("networks", {}).values()
+        self.compose_volumes = {volume["name"] for volume in declared_volumes if not volume.get("external")}
+        compose_networks = {network["name"] for network in declared_networks if not network.get("external")}
         label = "label=com.docker.compose.project=" + self.project
         containers = run(["docker", "ps", "-a", "-q", "--filter", label]).stdout.split()
-        volumes = run(["docker", "volume", "ls", "-q", "--filter", label]).stdout.split()
-        return containers, volumes
+        labelled_volumes = run(["docker", "volume", "ls", "-q", "--filter", label]).stdout.split()
+        volumes = set(run(["docker", "volume", "ls", "-q"]).stdout.split())
+        networks = set(run(["docker", "network", "ls", "--format", "{{.Name}}"]).stdout.split())
+        prefixed_volumes = {name for name in volumes if name.startswith(self.project + "_")}
+        assert not containers, "Rehearsal project already has containers"
+        assert not labelled_volumes and not prefixed_volumes and not self.compose_volumes & volumes, \
+            "Rehearsal volume already exists"
+        assert not compose_networks & networks, "Rehearsal network already exists"
+        self.volumes_before = volumes
 
     def create_volume(self, name):
         exists = run(["docker", "volume", "inspect", name], check=False)
@@ -251,9 +271,12 @@ class Rehearsal:
         return result.stdout.strip() if result.returncode == 0 else "unavailable"
 
     def cleanup(self):
+        # No `down --volumes`: it removes declared volumes by name. Remove only volumes this run created.
         for compose in (self.restore, self.previous, self.base):
-            run(compose + ["down", "--volumes", "--remove-orphans"], check=False)
-        for name in self.created_volumes:
+            run(compose + ["down", "--remove-orphans"], check=False)
+        volumes = set(run(["docker", "volume", "ls", "-q"], check=False).stdout.split())
+        ours = (self.compose_volumes | set(self.created_volumes)) & volumes
+        for name in sorted(ours - self.volumes_before):
             run(["docker", "volume", "rm", name], check=False)
 
 
@@ -337,14 +360,18 @@ def rehearse(rehearsal):
           ".minio.sys present", flush=True)
 
     target_version = rehearsal.start(rehearsal.base, SMOKE.SOURCE)
-    upgraded_iam = rehearsal.init_twice(rehearsal.base)
+    # Compare before init first: init recreates the configured identities, policies and bucket privacy, so it
+    # could hide state that the upgrade itself lost.
     upgraded = rehearsal.snapshot(rehearsal.base)
-    assert upgraded["iam"] == upgraded_iam == seeded["iam"], "Upgrade changed the IAM state"
+    assert upgraded["iam"] == seeded["iam"], "Upgrade changed the IAM state"
     assert upgraded["objects"] == seeded["objects"], "Upgrade changed stored objects"
     rehearsal.probes(rehearsal.base)
+    assert rehearsal.init_twice(rehearsal.base) == seeded["iam"], "Init changed the upgraded IAM state"
+    assert rehearsal.objects(rehearsal.base) == seeded["objects"], "Init changed upgraded objects"
+    rehearsal.probes(rehearsal.base)
     target_peak = rehearsal.memory_peak(rehearsal.base)
-    print("PASS in-place upgrade to", target_version + ": objects, metadata, privacy and IAM unchanged after init "
-          "twice; scoped, retired and anonymous probes unchanged", flush=True)
+    print("PASS in-place upgrade to", target_version + ": objects, metadata, privacy, IAM and scoped, retired and "
+          "anonymous probes unchanged before init and after init twice", flush=True)
 
     run(rehearsal.base + ["stop", "minio"])
     target_backup = rehearsal.project + "_backup_target"
@@ -370,15 +397,17 @@ def rehearse(rehearsal):
         version = rehearsal.start(rehearsal.restore, commit)
         restored = rehearsal.snapshot(rehearsal.restore)
         assert restored == seeded, "Restore differs from the seeded state"
+        rehearsal.probes(rehearsal.restore)
         assert rehearsal.init_twice(rehearsal.restore) == seeded["iam"], "Init changed restored IAM"
+        assert rehearsal.objects(rehearsal.restore) == seeded["objects"], "Init changed restored objects"
         rehearsal.probes(rehearsal.restore)
         if label == "target":
             # Runbook reconciliation: a restored backup revives identities removed since; remove them as root.
             rehearsal.client(rehearsal.restore, RETIRED_REMOVAL)
             SMOKE.validate_iam_state(rehearsal.iam(rehearsal.restore), init_environment)
         run(rehearsal.restore + ["stop", "minio"])
-        print(f"PASS {label} backup restored to a new volume with {version}: objects, metadata, privacy and IAM "
-              "identical to the seeded state", flush=True)
+        print(f"PASS {label} backup restored to a new volume with {version}: objects, metadata, privacy, IAM and "
+              "probes identical to the seeded state before init and after init twice", flush=True)
     print("PASS restored retired identity removed; inventory matches the configured identities", flush=True)
     print(f"INFO cgroup memory.peak bytes (not a benchmark): previous {previous_peak}, target {target_peak}",
           flush=True)
@@ -394,20 +423,21 @@ def main():
     assert args.from_image != SMOKE.IMAGE, "Previous image equals the pinned image"
     os.chdir(REPOSITORY)
     generate_credentials()
-    volumes_before = set(run(["docker", "volume", "ls", "-q"]).stdout.split())
     with tempfile.TemporaryDirectory(prefix="storage-rehearsal-") as directory:
         rehearsal = Rehearsal(args.project, args.from_image, directory)
-        containers, volumes = rehearsal.project_resources()
-        assert not containers and not volumes, "Rehearsal project already has resources"
+        # Outside the try block: a refused run must not reach cleanup.
+        rehearsal.preflight()
         try:
             rehearse(rehearsal)
         finally:
             rehearsal.cleanup()
-    # Other disposable audit projects may create or remove their own volumes meanwhile; every other volume that
-    # existed before must still exist, and none of ours may remain.
+    # Cleanup removes only volumes absent before the run. Other disposable audit projects may remove their own
+    # volumes meanwhile, so the audit skips theirs; the preflight proved that none of this project's existed.
     volumes_after = set(run(["docker", "volume", "ls", "-q"]).stdout.split())
-    kept = {name for name in volumes_before if not name.startswith("vod-auth-audit-")}
+    kept = {name for name in rehearsal.volumes_before if not name.startswith("vod-auth-audit-")}
     assert kept <= volumes_after, "A volume outside the disposable audit projects disappeared"
+    ours = rehearsal.compose_volumes | set(rehearsal.created_volumes)
+    assert not ours & volumes_after, "Rehearsal volume left behind"
     assert not any(name.startswith(args.project + "_") for name in volumes_after), "Rehearsal volume left behind"
     print(f"PASS cleanup removed only this rehearsal's resources; all {len(kept)} other volumes kept", flush=True)
 
