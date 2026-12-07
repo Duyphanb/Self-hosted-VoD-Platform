@@ -76,14 +76,18 @@ describe('LoginPage', () => {
   });
 
   it('falls back to home for an unsafe redirect and shows generic server errors', async () => {
+    const error = { ...apiError(401, 'INVALID_CREDENTIALS', 'Invalid email or password'), requestId: 'req-login-401' };
     fetchMock
-      .mockResolvedValueOnce(jsonResponse(apiError(401, 'INVALID_CREDENTIALS', 'Invalid email or password'), 401))
+      .mockResolvedValueOnce(jsonResponse(error, 401))
       .mockResolvedValueOnce(jsonResponse(authResponse));
     const view = renderAuthRoutes({ pathname: '/login', state: { from: '//evil.example' } });
     fillLoginForm();
     fireEvent.click(screen.getByRole('button', { name: strings.auth.signIn }));
 
-    expect(await screen.findByText(strings.errors.byCode.INVALID_CREDENTIALS)).toHaveAttribute('role', 'alert');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(strings.errors.byCode.INVALID_CREDENTIALS);
+    expect(alert).toHaveTextContent(strings.common.requestIdText('req-login-401'));
+    expect(alert).not.toHaveTextContent(error.message);
 
     view.unmount();
     renderAuthRoutes({ pathname: '/login', state: { from: '//evil.example' } });

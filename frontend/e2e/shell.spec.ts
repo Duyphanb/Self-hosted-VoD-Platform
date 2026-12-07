@@ -148,7 +148,7 @@ test('guest pages supply titles and clean accessibility scans', async ({ page })
 test('keyboard menu and dialogs preserve focus across viewer and admin shells', async ({ page }) => {
   await signIn(page);
   const trigger = page.getByRole('button', { name: strings.layout.accountMenu });
-  await page.getByRole('link', { name: strings.catalog.titles, exact: true }).focus();
+  await page.getByRole('link', { name: strings.layout.browse, exact: true }).focus();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: strings.progress.continueWatching, exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
@@ -244,7 +244,7 @@ test('the shell refocuses the page when the loading heading is replaced', async 
     await gate;
     await route.fulfill({ json: detail });
   });
-  await page.getByRole('link', { name: strings.catalog.titles, exact: true }).click();
+  await page.getByRole('link', { name: strings.layout.browse, exact: true }).click();
   await page.getByRole('link', { name: title.title }).first().click();
   await expect(page.getByRole('heading', { name: strings.catalog.details, level: 1 })).toBeFocused();
   release();
@@ -385,7 +385,7 @@ test('shell reflows, keeps focus and selected indicators, and captures desktop f
   // Owner decision 2026-11-29: no underlines; the current link carries a 2 px accent ring instead.
   await expect(selected).toHaveCSS('text-decoration-line', 'none');
   await expect(selected).toHaveCSS('box-shadow', /0px 0px 0px 2px inset/);
-  await expect(page.getByRole('link', { name: strings.catalog.titles, exact: true })).toHaveCSS('box-shadow', 'none');
+  await expect(page.getByRole('link', { name: strings.layout.browse, exact: true })).toHaveCSS('box-shadow', 'none');
   await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' });
   await page.keyboard.press('Tab');
   await selected.focus();

@@ -79,7 +79,7 @@ describe('movie form model', () => {
   });
 
   it('requires deliberately selected person IDs, supported roles and distinct person/role pairs', () => {
-    const credit = { key: 'one', personId, name: strings.credits.person, role: 'ACTOR' };
+    const credit = { key: 'one', personId, name: 'Person', role: 'ACTOR' };
     expect(validateMovieForm(valid({ people: [credit, { ...credit, key: 'two', role: 'DIRECTOR' }] }))).toEqual({});
     expect(validateMovieForm(valid({ people: [credit, { ...credit, key: 'two', personId: personId.toUpperCase() }] }))['people[1]']).toBeDefined();
     expect(validateMovieForm(valid({ people: [{ ...credit, personId: '' }] }))['people[0].personId']).toBeDefined();
@@ -120,7 +120,7 @@ describe('movie form model', () => {
   it('prefills edit values without mutating input and preserves UNKNOWN values for explicit correction', () => {
     const movie: MovieDetail = {
       id: movieId, title: 'Movie', slug: 'movie', description: 'Description', releaseYear: 2020,
-      maturityRating: 'UNKNOWN', genres: ['Drama'], people: [{ personId, name: strings.credits.person, role: 'UNKNOWN' }],
+      maturityRating: 'UNKNOWN', genres: ['Drama'], people: [{ personId, name: 'Person', role: 'UNKNOWN' }],
       status: 'ARCHIVED', contentType: 'MOVIE', partLabel: null, videoStatus: null, posterUrl: null, averageRating: null,
       userRating: null, inWatchlist: false, playbackProgress: null, episode: null
     };
@@ -150,7 +150,7 @@ describe('movie form model', () => {
 
 describe('server field-error mapping', () => {
   it('maps known scalar, genre and credit fields while keeping unknown fields in the summary', () => {
-    const values = valid({ people: [{ key: 'row', personId, name: strings.credits.person, role: 'ACTOR' }] });
+    const values = valid({ people: [{ key: 'row', personId, name: 'Person', role: 'ACTOR' }] });
     expect(mapMovieFormError(apiError(400, 'VALIDATION_ERROR', [
       { field: 'title', message: 'Title rejected' },
       { field: 'genres[0]', message: 'Genre rejected' },
@@ -170,7 +170,7 @@ describe('server field-error mapping', () => {
       general: [
         strings.errors.invalidField(strings.errors.fieldLabels['people.name']),
         strings.errors.invalidField(strings.errors.fieldLabels.genres),
-        strings.errors.unknownField, strings.errors.unknownField
+        strings.errors.unknownField
       ]
     });
   });

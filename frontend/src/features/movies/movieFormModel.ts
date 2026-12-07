@@ -139,7 +139,7 @@ export function mapMovieFormError(error: unknown, values?: Pick<MovieFormValues,
     const message = apiFieldMessage(entry.field, entry.message);
     if (knownField(entry.field, values)) {
       result.fields[entry.field] ??= message;
-    } else {
+    } else if (!result.general.includes(message)) {
       result.general.push(message);
     }
   }

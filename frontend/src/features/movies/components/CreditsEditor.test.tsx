@@ -51,6 +51,7 @@ describe('CreditsEditor', () => {
       finishBeta(jsonResponse({ id: secondId, name: 'Beta', slug: 'beta' }, 201));
     });
     await waitFor(() => expect(credits().map((row) => row.personId)).toEqual([firstId, secondId]));
+    expect(screen.queryByRole('button', { name: strings.credits.create('Alpha') })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: strings.credits.create('Beta') })).not.toBeInTheDocument();
     expect(postRequests()).toHaveLength(2);
   });
@@ -256,7 +257,7 @@ describe('CreditsEditor', () => {
 
 function renderEditor({ initial = [], errors = {}, forbidden = vi.fn() }: { initial?: MovieFormCredit[]; errors?: MovieFormErrors; forbidden?: () => void } = {}) {
   writeAuthSession(createAuthSession({
-    user: { id: '3fcf25c2-f096-4462-ae63-4ba4702a9078', email: 'admin@example.com', displayName: strings.layout.admin, roles: ['ROLE_ADMIN'] },
+    user: { id: '3fcf25c2-f096-4462-ae63-4ba4702a9078', email: 'admin@example.com', displayName: 'Admin', roles: ['ROLE_ADMIN'] },
     accessToken: 'access-token', expiresInSeconds: 900
   }), window.localStorage);
   function ControlledEditor() {

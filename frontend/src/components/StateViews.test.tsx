@@ -51,10 +51,10 @@ describe('EmptyState', () => {
 });
 
 describe('ErrorState', () => {
-  const apiError = (requestId?: string | null) => new ApiRequestError(503, {
+  const apiError = (requestId?: string | null, code = 'UPSTREAM_UNAVAILABLE') => new ApiRequestError(503, {
     timestamp: '2026-10-28T00:00:00Z',
     status: 503,
-    code: 'UPSTREAM_UNAVAILABLE',
+    code,
     message: 'The catalog is temporarily unavailable.',
     ...(requestId === undefined ? {} : { requestId })
   });
@@ -74,6 +74,15 @@ describe('ErrorState', () => {
     render(<ErrorState error={apiError(requestId)} title={strings.catalog.titlesLoadFailed} />);
 
     expect(screen.getByRole('alert')).not.toHaveTextContent(strings.common.requestId);
+  });
+
+  it('shows the Vietnamese fallback and request id for an unknown API code', () => {
+    render(<ErrorState error={apiError('req-unknown', 'SERVICE_UNAVAILABLE')} title={strings.catalog.titlesLoadFailed} />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(strings.errors.fallback);
+    expect(alert).toHaveTextContent(strings.common.requestIdText('req-unknown'));
+    expect(alert).not.toHaveTextContent('The catalog is temporarily unavailable.');
   });
 
   it('shows a generic message for a failure that is not an API error', () => {

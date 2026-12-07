@@ -3,7 +3,6 @@ import { useEffect, useRef, type PropsWithChildren, type RefObject } from 'react
 import { Link, NavLink } from 'react-router-dom';
 import { AccountMenu } from './AccountMenu';
 
-const catalogAdminCopy = vi.admin;
 
 export function ShellHeader({ initializing, authenticated, isAdmin, pending, signOut }: {
   initializing: boolean;
@@ -44,7 +43,7 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sig
         <nav aria-busy={initializing} aria-label={vi.layout.mainNav} className="flex flex-wrap gap-1 text-metadata">
           {!initializing && (authenticated ? (
             <>
-              <NavLink className={link} end to="/titles">{vi.catalog.titles}</NavLink>
+              <NavLink className={link} end to="/titles">{vi.layout.browse}</NavLink>
               <NavLink className={link} to="/continue-watching">{vi.progress.continueWatching}</NavLink>
             </>
           ) : !pending && (
@@ -102,7 +101,7 @@ export function AdminShell({ mainRef, children }: ShellProps) {
           className="yuume-nav-link min-h-9 rounded-control px-3 py-2 text-metadata aria-[current=page]:bg-selected-bg"
           to="/admin/franchises"
         >
-          {catalogAdminCopy.franchises}
+          {vi.admin.franchises}
         </NavLink>
       </nav>
       <MainRegion className="min-w-0" mainRef={mainRef}>{children}</MainRegion>

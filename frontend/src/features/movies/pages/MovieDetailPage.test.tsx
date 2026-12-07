@@ -273,8 +273,7 @@ describe('MovieDetailPage through AppRoutes', () => {
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
     expect(fieldValue(strings.catalog.movieStatus)).toHaveTextContent(strings.catalog.published);
     expect(fieldValue(strings.catalog.videoStatus)).toHaveTextContent(strings.common.none);
-    expect(screen.queryByText((_, element) => element?.textContent === strings.catalog.hidden(strings.catalogStatuses.DRAFT)
-      || element?.textContent === strings.catalog.hidden(strings.catalogStatuses.ARCHIVED))).not.toBeInTheDocument();
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 
   it('normalizes an upper-case UUID for the request and query cache', async () => {

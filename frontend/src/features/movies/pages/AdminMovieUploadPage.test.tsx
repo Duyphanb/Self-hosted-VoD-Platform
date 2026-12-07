@@ -19,7 +19,7 @@ const movieId = '6f1c0f55-2d4a-4b64-9a43-1d0f3c7b8e21';
 const assetId = 'd614036c-ff08-4304-b70d-839b793e467e';
 const uploadPath = `/admin/titles/${movieId}/video`;
 const admin: UserProfile = { id: '3fcf25c2-f096-4462-ae63-4ba4702a9078', email: 'admin@example.com',
-  displayName: strings.layout.admin, roles: ['ROLE_USER', 'ROLE_ADMIN'] };
+  displayName: 'Admin', roles: ['ROLE_USER', 'ROLE_ADMIN'] };
 const fetchMock = vi.fn<typeof fetch>();
 
 describe('AdminMovieUploadPage through the data router', () => {

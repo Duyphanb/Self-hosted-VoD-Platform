@@ -34,7 +34,7 @@ describe('AppLayout auth navigation', () => {
 
     expect(await screen.findByRole('link', { name: strings.auth.signIn })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: strings.auth.register })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: strings.catalog.titles })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: strings.layout.browse })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: strings.progress.continueWatching })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: strings.common.account })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: strings.layout.admin })).not.toBeInTheDocument();
@@ -47,7 +47,7 @@ describe('AppLayout auth navigation', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: strings.layout.accountMenu }));
     expect(screen.getByRole('menuitem', { name: strings.common.account })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: strings.catalog.titles })).toHaveAttribute('href', '/titles');
+    expect(screen.getByRole('link', { name: strings.layout.browse })).toHaveAttribute('href', '/titles');
     expect(screen.getByRole('link', { name: strings.progress.continueWatching })).toHaveAttribute('href', '/continue-watching');
     expect(screen.queryByRole('menuitem', { name: strings.layout.admin })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: strings.auth.signIn })).not.toBeInTheDocument();
@@ -60,7 +60,7 @@ describe('AppLayout auth navigation', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: strings.layout.accountMenu }));
     expect(screen.getByRole('menuitem', { name: strings.layout.admin })).toHaveAttribute('href', '/admin/titles');
-    expect(screen.getByRole('link', { name: strings.catalog.titles })).toHaveAttribute('href', '/titles');
+    expect(screen.getByRole('link', { name: strings.layout.browse })).toHaveAttribute('href', '/titles');
   });
 
   it('sends one cookie logout and keeps a stable disabled control while logout is pending', async () => {

@@ -13,7 +13,7 @@ import { movieKeys, type MovieSummary } from '../moviesApi';
 import { AdminMovieListPage } from './AdminMovieListPage';
 
 const admin: UserProfile = {
-  id: '3fcf25c2-f096-4462-ae63-4ba4702a9078', email: 'admin@example.com', displayName: strings.layout.admin, roles: ['ROLE_USER', 'ROLE_ADMIN']
+  id: '3fcf25c2-f096-4462-ae63-4ba4702a9078', email: 'admin@example.com', displayName: 'Admin', roles: ['ROLE_USER', 'ROLE_ADMIN']
 };
 const fetchMock = vi.fn<typeof fetch>();
 

@@ -15,7 +15,7 @@ const movieId = '6f1c0f55-2d4a-4b64-9a43-1d0f3c7b8e21';
 const actorId = '0b8f3a52-6a3e-4d0c-9a4b-3f2e1d0c9b8a';
 const directorId = '1c9e4b63-7b4f-4e1d-8b5c-4a3f2e1d0c9b';
 const admin: UserProfile = {
-  id: '3fcf25c2-f096-4462-ae63-4ba4702a9078', email: 'admin@example.com', displayName: strings.layout.admin, roles: ['ROLE_USER', 'ROLE_ADMIN']
+  id: '3fcf25c2-f096-4462-ae63-4ba4702a9078', email: 'admin@example.com', displayName: 'Admin', roles: ['ROLE_USER', 'ROLE_ADMIN']
 };
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -589,7 +589,7 @@ describe('AdminMovieFormPage through the data router', () => {
     await screen.findByLabelText(strings.catalog.title);
     change(strings.catalog.title, 'Unsaved movie');
     const nav = screen.getByRole('navigation', { name: strings.layout.mainNav });
-    fireEvent.click(within(nav).getByRole('link', { name: strings.catalog.titles }));
+    fireEvent.click(within(nav).getByRole('link', { name: strings.layout.browse }));
     expect(await screen.findByRole('dialog', { name: strings.catalog.discardPrompt })).toBeInTheDocument();
     fireEvent.click(screen.getByText(strings.catalog.discard, { selector: 'button' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/titles'));

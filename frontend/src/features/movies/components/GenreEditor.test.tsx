@@ -107,7 +107,7 @@ function renderEditor({ initial = [], errors = {}, draftChanged = vi.fn(), forbi
   initial?: string[]; errors?: MovieFormErrors; draftChanged?: (dirty: boolean) => void; forbidden?: () => void;
 } = {}) {
   writeAuthSession(createAuthSession({
-    user: { id: '3fcf25c2-f096-4462-ae63-4ba4702a9078', email: 'admin@example.com', displayName: strings.layout.admin, roles: ['ROLE_ADMIN'] },
+    user: { id: '3fcf25c2-f096-4462-ae63-4ba4702a9078', email: 'admin@example.com', displayName: 'Admin', roles: ['ROLE_ADMIN'] },
     accessToken: 'access-token', expiresInSeconds: 900
   }), window.localStorage);
   function ControlledEditor() {

@@ -12,7 +12,6 @@ import { ArchiveMovieDialog } from '../components/ArchiveMovieDialog';
 import { MovieStatusBadge, VideoStatusBadge } from '../components/MovieStatusBadges';
 import { type MovieStatus, type MovieSummary } from '../moviesApi';
 
-const catalogAdminCopy = vi.admin;
 
 type Notice = { text: string; entryKey: string | null } | null;
 const rowLink = 'inline-flex min-h-6 min-w-6 items-center font-medium text-sky-300';
@@ -139,7 +138,7 @@ export function AdminMovieListPage() {
                         className={rowLink}
                         to={`/admin/titles/${movie.id}/episodes`}
                       >
-                        {catalogAdminCopy.episodes}
+                        {vi.admin.episodes}
                       </Link>}
                       {movie.status !== 'ARCHIVED' ? (
                         <button

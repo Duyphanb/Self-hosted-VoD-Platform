@@ -18,8 +18,6 @@ import {
 import { useAdminMovieDetail } from '../adminMovieQueries';
 import { movieKeys, type MovieStatus } from '../moviesApi';
 
-const copy = vi.admin;
-const statuses = vi.catalogStatuses;
 
 function useCatalogMutation() {
   const queryClient = useQueryClient();
@@ -57,18 +55,18 @@ export function AdminFranchisesPage() {
     }
   };
   return <section className="grid gap-4">
-    <h1 className="text-3xl font-semibold">{copy.franchises}</h1>
-    {!creating && <div><Button onClick={() => setCreating(true)}>{copy.newFranchise}</Button></div>}
+    <h1 className="text-3xl font-semibold">{vi.admin.franchises}</h1>
+    {!creating && <div><Button onClick={() => setCreating(true)}>{vi.admin.newFranchise}</Button></div>}
     {creating && <FranchiseEditor pending={mutation.isPending} save={create}
       cancel={() => { mutation.reset(); setCreating(false); }} />}
-    {mutation.isError && <ErrorState error={mutation.error} title={copy.saveError} />}
-    {query.isPending && <LoadingState label={copy.loading} />}
-    {query.isError && <ErrorState error={query.error} title={copy.loadError} onRetry={() => void query.refetch()} />}
-    {query.data && (query.data.items.length === 0 ? <p>{copy.empty}</p> :
+    {mutation.isError && <ErrorState error={mutation.error} title={vi.admin.saveError} />}
+    {query.isPending && <LoadingState label={vi.admin.loading} />}
+    {query.isError && <ErrorState error={query.error} title={vi.admin.loadError} onRetry={() => void query.refetch()} />}
+    {query.data && (query.data.items.length === 0 ? <p>{vi.admin.empty}</p> :
       <ul className="divide-y divide-line">
         {query.data.items.map(item => <li key={item.id} className="flex items-center justify-between gap-3 py-3">
           <LinkButton variant="secondary" to={`${franchisesPath}/${item.id}`}>{item.name}</LinkButton>
-          <StatusBadge>{statuses[item.status]}</StatusBadge>
+          <StatusBadge>{vi.catalogStatuses[item.status]}</StatusBadge>
         </li>)}
       </ul>)}
   </section>;
@@ -89,9 +87,9 @@ function FranchiseDetails({ id }: { id: string }) {
     queryFn: ({ signal }) => getFranchise(apiClient, id, signal)
   });
   const mutation = useCatalogMutation();
-  if (query.isPending) return <LoadingState label={copy.loading} />;
+  if (query.isPending) return <LoadingState label={vi.admin.loading} />;
   if (!query.data) {
-    return <ErrorState error={query.error} title={copy.loadError} onRetry={() => void query.refetch()} />;
+    return <ErrorState error={query.error} title={vi.admin.loadError} onRetry={() => void query.refetch()} />;
   }
   const { franchise, items } = query.data;
   const save = async (form: FormData) => {
@@ -103,23 +101,23 @@ function FranchiseDetails({ id }: { id: string }) {
     }
   };
   return <section className="grid gap-4">
-    <div><LinkButton variant="secondary" to={franchisesPath}>{copy.franchises}</LinkButton></div>
+    <div><LinkButton variant="secondary" to={franchisesPath}>{vi.admin.franchises}</LinkButton></div>
     <h1 className="text-3xl font-semibold">{franchise.name}</h1>
     {editing ? <FranchiseEditor current={franchise} pending={mutation.isPending} save={save}
       cancel={() => { mutation.reset(); setEditing(false); }} /> : <div className="flex flex-wrap items-center gap-3">
-      <StatusBadge>{statuses[franchise.status]}</StatusBadge>
-      <Button variant="secondary" disabled={mutation.isPending} onClick={() => setEditing(true)}>{copy.edit}</Button>
-      {franchise.status !== 'ARCHIVED' && <ArchiveButton text={copy.archiveFranchise} disabled={mutation.isPending}
+      <StatusBadge>{vi.catalogStatuses[franchise.status]}</StatusBadge>
+      <Button variant="secondary" disabled={mutation.isPending} onClick={() => setEditing(true)}>{vi.admin.edit}</Button>
+      {franchise.status !== 'ARCHIVED' && <ArchiveButton text={vi.admin.archiveFranchise} disabled={mutation.isPending}
         archive={() => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE', path))} />}
     </div>}
     {franchise.description && !editing && <p className="whitespace-pre-line">{franchise.description}</p>}
-    {mutation.isError && <ErrorState error={mutation.error} title={copy.saveError} />}
-    <h2 className="text-xl font-semibold">{copy.parts}</h2>
-    {items.length === 0 && <p>{copy.empty}</p>}
+    {mutation.isError && <ErrorState error={mutation.error} title={vi.admin.saveError} />}
+    <h2 className="text-xl font-semibold">{vi.admin.parts}</h2>
+    {items.length === 0 && <p>{vi.admin.empty}</p>}
     <ul className="divide-y divide-line">
       {items.map((item, index) => <li key={item.id} className="flex flex-wrap items-center gap-3 py-3">
         <LinkButton variant="secondary" to={`/admin/titles/${item.id}/edit`}>{item.title}</LinkButton>
-        <StatusBadge>{statuses[item.status]}</StatusBadge>
+        <StatusBadge>{vi.catalogStatuses[item.status]}</StatusBadge>
         <OrderButtons index={index} count={items.length} label={item.title} pending={mutation.isPending || editing}
           move={offset => mutation.mutate(() => moveInCurrentOrder(
             async () => (await getFranchise(apiClient, id)).items.map(part => part.id), item.id, offset,
@@ -139,13 +137,13 @@ function FranchiseEditor({ current, pending, save, cancel }: {
   const [slug, setSlug] = useState<string | null>(current?.slug ?? null);
   return <form onSubmit={event => submitForm(event, save)}>
     <fieldset className="grid gap-4 rounded-panel border border-line p-4" disabled={pending}>
-      <legend>{current ? copy.editFranchise : copy.newFranchise}</legend>
-      <Field id="franchise-name" label={copy.name}>{props => <TextInput {...props} name="name" required
+      <legend>{current ? vi.admin.editFranchise : vi.admin.newFranchise}</legend>
+      <Field id="franchise-name" label={vi.admin.name}>{props => <TextInput {...props} name="name" required
         maxLength={255} value={name} onChange={event => setName(event.target.value)} />}</Field>
-      <Field id="franchise-slug" label={copy.slug}>{props => <TextInput {...props} name="slug" required
+      <Field id="franchise-slug" label={vi.admin.slug}>{props => <TextInput {...props} name="slug" required
         maxLength={255} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={slug ?? slugify(name)}
         onChange={event => setSlug(event.target.value)} />}</Field>
-      <Field id="franchise-description" label={copy.description}>{props => <TextArea {...props} name="description"
+      <Field id="franchise-description" label={vi.admin.description}>{props => <TextArea {...props} name="description"
         maxLength={5000} defaultValue={current?.description ?? ''} />}</Field>
       <StatusField value={current?.status ?? 'DRAFT'} />
       <FormActions pending={pending} cancel={cancel} />
@@ -179,9 +177,9 @@ function Episodes({ titleId }: { titleId: string }) {
       // Preserve the form values on failure.
     }
   };
-  if (title.isPending || query.isPending) return <LoadingState label={copy.loading} />;
+  if (title.isPending || query.isPending) return <LoadingState label={vi.admin.loading} />;
   if (title.isError || query.isError) {
-    return <ErrorState error={title.error ?? query.error} title={copy.loadError}
+    return <ErrorState error={title.error ?? query.error} title={vi.admin.loadError}
       onRetry={() => { void title.refetch(); void query.refetch(); }} />;
   }
   const film = title.data.contentType === 'MOVIE';
@@ -189,29 +187,29 @@ function Episodes({ titleId }: { titleId: string }) {
   const cancel = () => { mutation.reset(); setEditing(null); };
   return <section className="grid gap-4">
     <div><LinkButton variant="secondary" to={`/admin/titles/${titleId}/edit`}>{title.data.title}</LinkButton></div>
-    <h1 className="text-3xl font-semibold">{copy.episodes}</h1>
-    {!film && !editing && <div><Button onClick={() => setEditing('new')}>{copy.newEpisode}</Button></div>}
+    <h1 className="text-3xl font-semibold">{vi.admin.episodes}</h1>
+    {!film && !editing && <div><Button onClick={() => setEditing('new')}>{vi.admin.newEpisode}</Button></div>}
     {editing === 'new' && <EpisodeEditor film={false} pending={mutation.isPending} save={save} cancel={cancel} />}
-    {mutation.isError && <ErrorState error={mutation.error} title={copy.saveError} />}
-    {items.length === 0 && <p>{copy.empty}</p>}
+    {mutation.isError && <ErrorState error={mutation.error} title={vi.admin.saveError} />}
+    {items.length === 0 && <p>{vi.admin.empty}</p>}
     <ol className="divide-y divide-line">
       {items.map((item, index) => {
         const label = item.name ?? item.displayLabel ?? String(item.ordinal);
         return <li className="grid gap-3 py-3" key={item.id}>
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-semibold">{label}</span>
-            <StatusBadge>{statuses[item.status]}</StatusBadge>
-            <StatusBadge>{item.videoStatus ?? copy.noVideo}</StatusBadge>
+            <StatusBadge>{vi.catalogStatuses[item.status]}</StatusBadge>
+            <StatusBadge>{item.videoStatus ?? vi.admin.noVideo}</StatusBadge>
           </div>
           {editing === item.id ?
             <EpisodeEditor film={film} current={item} pending={mutation.isPending} save={save} cancel={cancel} /> :
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="secondary" disabled={!!editing || mutation.isPending}
-                onClick={() => setEditing(item.id)}>{copy.edit}</Button>
+                onClick={() => setEditing(item.id)}>{vi.admin.edit}</Button>
               <LinkButton variant="secondary" to={`/admin/titles/${titleId}/episodes/${item.id}/video`}>
-                {copy.upload}
+                {vi.admin.upload}
               </LinkButton>
-              {!film && item.status !== 'ARCHIVED' && <ArchiveButton text={copy.archiveEpisode}
+              {!film && item.status !== 'ARCHIVED' && <ArchiveButton text={vi.admin.archiveEpisode}
                 disabled={!!editing || mutation.isPending}
                 archive={() => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE', episodePath(item.id)))} />}
               {!film && <OrderButtons index={index} count={items.length} label={label}
@@ -235,12 +233,12 @@ function EpisodeEditor({ current, film, pending, save, cancel }: {
 }) {
   return <form onSubmit={event => submitForm(event, save)}>
     <fieldset className="grid gap-4 rounded-panel border border-line p-4" disabled={pending}>
-      <legend>{current ? copy.editEpisode : copy.newEpisode}</legend>
-      <Field id="episode-label" label={copy.episodeLabel}>{props => <TextInput {...props} name="displayLabel"
+      <legend>{current ? vi.admin.editEpisode : vi.admin.newEpisode}</legend>
+      <Field id="episode-label" label={vi.admin.episodeLabel}>{props => <TextInput {...props} name="displayLabel"
         maxLength={50} defaultValue={current?.displayLabel ?? ''} />}</Field>
-      <Field id="episode-name" label={copy.name}>{props => <TextInput {...props} name="name"
+      <Field id="episode-name" label={vi.admin.name}>{props => <TextInput {...props} name="name"
         maxLength={255} defaultValue={current?.name ?? ''} />}</Field>
-      <Field id="episode-synopsis" label={copy.synopsis}>{props => <TextArea {...props} name="synopsis"
+      <Field id="episode-synopsis" label={vi.admin.synopsis}>{props => <TextArea {...props} name="synopsis"
         maxLength={5000} defaultValue={current?.synopsis ?? ''} />}</Field>
       {film
         ? <input name="status" type="hidden" value="PUBLISHED" />
@@ -251,15 +249,15 @@ function EpisodeEditor({ current, film, pending, save, cancel }: {
 }
 
 function StatusField({ value }: { value: MovieStatus }) {
-  return <Field id="catalog-status" label={copy.status}>{props => <Select {...props} defaultValue={value} name="status">
-    {Object.entries(statuses).map(([status, title]) => <option key={status} value={status}>{title}</option>)}
+  return <Field id="catalog-status" label={vi.admin.status}>{props => <Select {...props} defaultValue={value} name="status">
+    {Object.entries(vi.catalogStatuses).map(([status, title]) => <option key={status} value={status}>{title}</option>)}
   </Select>}</Field>;
 }
 
 function FormActions({ pending, cancel }: { pending: boolean; cancel: () => void }) {
   return <div className="flex flex-wrap gap-2">
-    <Button loading={pending} type="submit">{copy.save}</Button>
-    <Button variant="secondary" onClick={cancel}>{copy.cancel}</Button>
+    <Button loading={pending} type="submit">{vi.admin.save}</Button>
+    <Button variant="secondary" onClick={cancel}>{vi.common.cancel}</Button>
   </div>;
 }
 
@@ -291,15 +289,15 @@ function ArchiveButton({ text, disabled, archive }: {
     <Button ref={trigger} variant="danger" disabled={disabled} onClick={() => {
       setError(null);
       setOpen(true);
-    }}>{copy.archive}</Button>
+    }}>{vi.admin.archive}</Button>
     {open && <Dialog labelledBy="catalog-archive-title" describedBy="catalog-archive-description" dialogRef={dialog}
       initialFocusRef={cancel} onEscape={close} returnFocus={() => trigger.current?.focus()}>
-      <h2 id="catalog-archive-title" className="text-xl font-semibold">{copy.archive}</h2>
+      <h2 id="catalog-archive-title" className="text-xl font-semibold">{vi.admin.archive}</h2>
       <p id="catalog-archive-description" className="my-4">{text}</p>
-      {error !== null && <ErrorState error={error} title={copy.saveError} />}
+      {error !== null && <ErrorState error={error} title={vi.admin.saveError} />}
       <div className="flex gap-2">
-        <Button ref={cancel} variant="secondary" disabled={pending} onClick={close}>{copy.cancel}</Button>
-        <Button variant="danger" loading={pending} onClick={() => void confirm()}>{copy.archive}</Button>
+        <Button ref={cancel} variant="secondary" disabled={pending} onClick={close}>{vi.common.cancel}</Button>
+        <Button variant="danger" loading={pending} onClick={() => void confirm()}>{vi.admin.archive}</Button>
       </div>
     </Dialog>}
   </>;
@@ -313,10 +311,10 @@ function OrderButtons({ index, count, label, pending, move }: {
   move: (offset: number) => void;
 }) {
   return <div className="flex flex-wrap gap-2">
-    <Button variant="secondary" aria-label={`${copy.up} · ${label}`} disabled={pending || index === 0}
-      onClick={() => move(-1)}>{copy.up}</Button>
-    <Button variant="secondary" aria-label={`${copy.down} · ${label}`} disabled={pending || index === count - 1}
-      onClick={() => move(1)}>{copy.down}</Button>
+    <Button variant="secondary" aria-label={`${vi.admin.up} · ${label}`} disabled={pending || index === 0}
+      onClick={() => move(-1)}>{vi.admin.up}</Button>
+    <Button variant="secondary" aria-label={`${vi.admin.down} · ${label}`} disabled={pending || index === count - 1}
+      onClick={() => move(1)}>{vi.admin.down}</Button>
   </div>;
 }
 

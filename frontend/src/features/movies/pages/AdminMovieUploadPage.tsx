@@ -18,7 +18,6 @@ import { MAX_UPLOAD_SIZE_MB } from '../uploadLimits';
 import { useVideoUpload } from '../useVideoUpload';
 import { VIDEO_FILE_ACCEPT } from '../videoUpload';
 
-const copy = vi.admin;
 
 export function AdminMovieUploadPage() {
   const params = useParams();
@@ -40,13 +39,13 @@ function EpisodeUploadRequest({ movieId, episodeId }: { movieId: string; episode
   });
   const status = episode.error instanceof ApiRequestError ? episode.error.status : undefined;
   if (!valid || status === 404 || (episode.data && episode.data.titleId !== movieId)) {
-    return <NotFoundPage link={{ to: returnTo, label: copy.episodes }} />;
+    return <NotFoundPage link={{ to: returnTo, label: vi.admin.episodes }} />;
   }
   if (status === 403) return <ForbiddenPage />;
   if (episode.isError) {
-    return <ErrorState title={copy.loadError} error={episode.error} onRetry={() => void episode.refetch()} />;
+    return <ErrorState title={vi.admin.loadError} error={episode.error} onRetry={() => void episode.refetch()} />;
   }
-  if (!episode.data) return <LoadingState label={copy.loading} />;
+  if (!episode.data) return <LoadingState label={vi.admin.loading} />;
   const data = episode.data;
   const videoStatus = data.videoStatus === null ? null
     : VIDEO_ASSET_STATUSES.find(candidate => candidate === data.videoStatus) ?? UNKNOWN_ENUM_VALUE;
@@ -90,7 +89,7 @@ function MovieUploadForm({ movieId, episodeId, title, videoStatus, returnTo }: M
   const guidance = outcome && ['accepted', 'unknown', 'cancelled'].includes(outcome.kind);
   return <section className="max-w-2xl">
     {guard}
-    <h1 className="text-3xl font-semibold">{episodeId ? copy.upload : vi.upload.heading}</h1>
+    <h1 className="text-3xl font-semibold">{episodeId ? vi.admin.upload : vi.upload.heading}</h1>
     <p className="mt-2">{vi.upload.titleLabel} {title}</p>
     <p className="mt-2">{vi.upload.videoStatusLabel} {videoStatus === null ? vi.common.none : vi.videoStatuses[videoStatus]}</p>
     <Link className={`${secondaryButtonClass} mt-4`} to={returnTo}>{vi.catalog.backToTitles}</Link>

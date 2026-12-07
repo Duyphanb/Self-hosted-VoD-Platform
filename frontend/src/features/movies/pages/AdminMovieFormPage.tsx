@@ -22,8 +22,6 @@ import { CONTENT_TYPES, MATURITY_RATINGS, movieKeys, type MovieDetail } from '..
 import { franchiseKey, listFranchises } from '../catalogAdminApi';
 import { useAdminMovieDetail } from '../adminMovieQueries';
 
-const catalog = vi.admin;
-const contentTypeLabels = vi.contentTypes;
 
 export function AdminMovieFormPage() {
   const movieId = useParams().movieId;
@@ -191,7 +189,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
       <UnsavedMovieChanges allowNavigation={allowNavigation} dirty={dirty} pending={pending} />
       <h1 className="text-3xl font-semibold text-white">{movieId ? vi.catalog.editTitle : vi.catalog.newTitle}</h1>
       {movieId && <Link className={secondaryButtonClass} to={`/admin/titles/${movieId}/episodes`}>
-        {catalog.episodes}
+        {vi.admin.episodes}
       </Link>}
       <form className="mt-6 grid gap-6" noValidate onSubmit={(event) => void submit(event)}>
         {hasSubmitted && (Object.keys(errors).length || generalErrors.length) ? (
@@ -225,31 +223,31 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
             {vi.catalog.characterCount([...trimCatalogText(values.description)].length, 5000)}
           </p>
           {field('releaseYear', vi.catalog.optionalYear)}
-          <Field id="movie-contentType" label={catalog.titleType} error={errors.contentType}>{props =>
+          <Field id="movie-contentType" label={vi.admin.titleType} error={errors.contentType}>{props =>
             // The status is never changed for the admin: switching the type back must not leave a film unpublished.
             <Select {...props} value={values.contentType ?? 'MOVIE'}
               onChange={event => update({ contentType: event.target.value })}>
-              {CONTENT_TYPES.map(type => <option key={type} value={type}>{contentTypeLabels[type]}</option>)}
+              {CONTENT_TYPES.map(type => <option key={type} value={type}>{vi.contentTypes[type]}</option>)}
               {values.contentType === 'UNKNOWN' && <option value="UNKNOWN">{vi.common.unknown}</option>}
             </Select>}
           </Field>
-          <Field id="movie-partLabel" label={catalog.partLabel} error={errors.partLabel}>{props =>
+          <Field id="movie-partLabel" label={vi.admin.partLabel} error={errors.partLabel}>{props =>
             <TextInput {...props} maxLength={100} value={values.partLabel ?? ''}
               onChange={event => update({ partLabel: event.target.value || null })} />}
           </Field>
-          <Field id="movie-franchiseId" label={catalog.franchises} error={errors.franchiseId}>{props =>
+          <Field id="movie-franchiseId" label={vi.admin.franchises} error={errors.franchiseId}>{props =>
             <Select {...props} value={values.franchiseId ?? ''} onFocus={() => setLoadFranchises(true)}
               onChange={event => update({ franchiseId: event.target.value, franchiseOrder: '' })}>
-              <option value="">{catalog.noFranchise}</option>
+              <option value="">{vi.admin.noFranchise}</option>
               {initialValues.franchiseId && !franchises.data?.items.some(item => item.id === initialValues.franchiseId)
                 && <option value={initialValues.franchiseId}>{initialFranchise}</option>}
               {franchises.data?.items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </Select>}
           </Field>
-          {loadFranchises && franchises.isFetching && <LoadingState label={catalog.loading} />}
-          {loadFranchises && franchises.isError && <ErrorState error={franchises.error} title={catalog.loadError}
+          {loadFranchises && franchises.isFetching && <LoadingState label={vi.admin.loading} />}
+          {loadFranchises && franchises.isError && <ErrorState error={franchises.error} title={vi.admin.loadError}
             onRetry={() => void franchises.refetch()} />}
-          {values.franchiseId && <Field id="movie-franchiseOrder" label={catalog.partOrder}
+          {values.franchiseId && <Field id="movie-franchiseOrder" label={vi.admin.partOrder}
             error={errors.franchiseOrder}>{props => <TextInput {...props} inputMode="numeric"
               value={values.franchiseOrder ?? ''} onChange={event => update({ franchiseOrder: event.target.value })} />}
           </Field>}
@@ -290,7 +288,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
             {initialStatus === 'ARCHIVED' ? <option value="ARCHIVED">{vi.catalog.archivedCurrent}</option> : null}
             {values.status === 'UNKNOWN' ? <option value="UNKNOWN">{vi.catalog.unknownStatus}</option> : null}
           </Select>)}
-          {!film && <p className="text-metadata text-text-muted">{catalog.publishGuard}</p>}
+          {!film && <p className="text-metadata text-text-muted">{vi.admin.publishGuard}</p>}
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
           {/* The disabled tokens keep the pending label readable; opacity would dim it below 3:1. */}
