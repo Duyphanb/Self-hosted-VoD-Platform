@@ -1,10 +1,11 @@
-import { vi as strings } from '../../../strings/vi';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import { filmEpisodeId, titlePayloadFixture } from '../../../test/titleWireFixture';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppLayout } from '../../../components/AppLayout';
 import type { AuthResponse, UserProfile } from '../../../lib/api/types';
 import { FakeXhr } from '../../../test/fakeXhr';
 import { AuthProvider } from '../../auth/AuthContext';
@@ -449,6 +450,99 @@ describe('AdminMovieUploadPage through the data router', () => {
     expect(FakeXhr.instances[0].abortCount).toBe(1);
   });
 
+  it.each(['stay', 'escape'])('returns focus to the menu with %s without aborting or signing out', async dismissal => {
+    renderUpload({ shell: true });
+    await start();
+    const trigger = requestSignOut();
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: strings.catalog.stay })).toHaveFocus();
+    if (dismissal === 'stay') fireEvent.click(within(dialog).getByRole('button', { name: strings.catalog.stay }));
+    else fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(trigger).toHaveFocus();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(FakeXhr.instances[0].abortCount).toBe(0);
+    expect(logoutRequests()).toHaveLength(0);
+  });
+
+  it('can abort a sending upload and sign out exactly once', async () => {
+    const abortCountsAtLogout: number[] = [];
+    serve(undefined, () => {
+      abortCountsAtLogout.push(FakeXhr.instances[0].abortCount);
+    });
+    renderUpload({ shell: true });
+    await start();
+    requestSignOut();
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: strings.upload.cancelAndSignOut }));
+    // The guard cancels synchronously, before AppLayout can resume sign-out and unmount the page.
+    expect(FakeXhr.instances[0].abortCount).toBe(1);
+    expect(logoutRequests()).toHaveLength(0);
+    await waitFor(() => expect(logoutRequests()).toHaveLength(1));
+    expect(abortCountsAtLogout).toEqual([1]);
+    expect(FakeXhr.instances[0].abortCount).toBe(1);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps the sign-out dialog open when saving begins before Cancel can abort the upload', async () => {
+    renderUpload({ shell: true });
+    await start();
+    requestSignOut();
+    const dialog = await screen.findByRole('dialog');
+    const cancel = within(dialog).getByRole('button', { name: strings.upload.cancelAndSignOut });
+    cancel.focus();
+    act(() => {
+      FakeXhr.instances[0].finishBody(100);
+      // The transport has entered saving, but React has not yet removed the Cancel action.
+      fireEvent.click(cancel);
+    });
+
+    expect(dialog).toBeInTheDocument();
+    expect(cancel).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: strings.catalog.stay })).toHaveFocus();
+    expect(FakeXhr.instances[0].abortCount).toBe(0);
+    expect(logoutRequests()).toHaveLength(0);
+  });
+
+  it('allows another sign-out after navigation unmounts an upload with an open sign-out prompt', async () => {
+    const { router } = renderUpload({ shell: true });
+    await start();
+    requestSignOut();
+    await screen.findByRole('dialog');
+
+    await act(async () => { await router.navigate('/login'); });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(logoutRequests()).toHaveLength(0);
+    requestSignOut();
+    await waitFor(() => expect(logoutRequests()).toHaveLength(1));
+  });
+
+  it.each(['checking', 'saving'])('only offers Stay while %s and focuses the result on settlement', async phase => {
+    const check = deferred<Response>();
+    let reads = 0;
+    if (phase === 'checking') serve(() => ++reads === 1 ? json(detail()) : check.promise);
+    renderUpload({ shell: true });
+    if (phase === 'checking') {
+      await screen.findByLabelText(strings.upload.file);
+      choose();
+      fireEvent.click(uploadButton());
+      await screen.findByText(strings.upload.checking);
+    } else {
+      await start();
+      act(() => FakeXhr.instances[0].finishBody(100));
+    }
+    requestSignOut();
+    const dialog = await screen.findByRole('dialog');
+    const stay = within(dialog).getByRole('button', { name: strings.catalog.stay });
+    expect(within(dialog).getAllByRole('button')).toEqual([stay]);
+    if (phase === 'checking') await act(async () => { check.resolve(apiError(503, 'UPSTREAM_UNAVAILABLE')); });
+    else respondError(503, 'UPLOAD_STORAGE_UNAVAILABLE');
+    await outcome(phase === 'checking' ? strings.upload.checkFailed : strings.upload.storageUnavailable);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(logoutRequests()).toHaveLength(0);
+    requestSignOut();
+    await waitFor(() => expect(logoutRequests()).toHaveLength(1));
+  });
+
   it.each(['/login', '/forbidden'])('lets automatic %s navigation through while sending', async (destination) => {
     const { router } = renderUpload(); await start();
     await act(async () => { await router.navigate(destination); });
@@ -457,14 +551,16 @@ describe('AdminMovieUploadPage through the data router', () => {
   });
 });
 
-function renderUpload({ path = uploadPath, returnTo, cached, strict = false }: { path?: string; returnTo?: string; cached?: MovieDetail; strict?: boolean } = {}) {
+function renderUpload({ path = uploadPath, returnTo, cached, strict = false, shell = false }: {
+  path?: string; returnTo?: string; cached?: MovieDetail; strict?: boolean; shell?: boolean;
+} = {}) {
   persist();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
   if (cached) queryClient.setQueryData(movieKeys.adminDetail(movieId), cached);
-  const providers = <QueryClientProvider client={queryClient}><AuthProvider redirectToLogin={vi.fn()}><Outlet /></AuthProvider></QueryClientProvider>;
-  const router = createMemoryRouter([{
-    element: strict ? <StrictMode>{providers}</StrictMode> : providers,
-    children: [
+  const providers = <QueryClientProvider client={queryClient}>
+    <AuthProvider redirectToLogin={vi.fn()}><Outlet /></AuthProvider>
+  </QueryClientProvider>;
+  const routes = [
       { element: <AdminRoute />, children: [
         { path: '/admin/titles/:movieId/video', element: <AdminMovieUploadPage /> },
         { path: '/admin/titles/:movieId/episodes/:episodeId/video', element: <AdminMovieUploadPage /> }
@@ -472,7 +568,10 @@ function renderUpload({ path = uploadPath, returnTo, cached, strict = false }: {
       { path: '/admin/titles', element: <h1>Movies list</h1> },
       { path: '/login', element: <h1>Sign in</h1> },
       { path: '/forbidden', element: <h1>Forbidden destination</h1> }
-    ]
+  ];
+  const router = createMemoryRouter([{
+    element: strict ? <StrictMode>{providers}</StrictMode> : providers,
+    children: shell ? [{ element: <AppLayout />, children: routes }] : routes
   }], { initialEntries: [{ pathname: path, state: returnTo ? { returnTo } : null }] });
   return { ...render(<RouterProvider router={router} />), router, queryClient };
 }
@@ -480,11 +579,26 @@ function persist(prefix = '') {
   const response: AuthResponse = { user: admin, accessToken: `${prefix}access`, expiresInSeconds: 900 };
   writeAuthSession(createAuthSession(response), window.localStorage);
 }
-function serve(get?: () => Response | Promise<Response>) {
+function serve(get?: () => Response | Promise<Response>, onLogout?: () => void) {
   fetchMock.mockImplementation(async (input) => {
     if (String(input) === `/api/v1/admin/titles/${movieId}`) return get ? get() : json(detail());
+    if (String(input) === '/api/v1/auth/logout') {
+      onLogout?.();
+      return new Response(null, { status: 204 });
+    }
     throw new Error('Unexpected request in upload page test');
   });
+}
+
+function requestSignOut() {
+  const trigger = screen.getByRole('button', { name: strings.layout.accountMenu });
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('menuitem', { name: strings.auth.signOut }));
+  return trigger;
+}
+
+function logoutRequests() {
+  return fetchMock.mock.calls.filter(([input]) => String(input) === '/api/v1/auth/logout');
 }
 function detail(overrides: Partial<MovieDetail> = {}): MovieDetail {
   return { id: movieId, title: 'Upload movie', slug: 'upload-movie', description: 'Movie description', releaseYear: 2026,

@@ -1,4 +1,4 @@
-import { vi as strings } from '../../strings/vi';
+import { vietnameseStrings as strings } from '../../strings/vi';
 import { describe, expect, it } from 'vitest';
 import { ApiRequestError } from '../../lib/api/client';
 import { slugify } from '../../lib/slug';

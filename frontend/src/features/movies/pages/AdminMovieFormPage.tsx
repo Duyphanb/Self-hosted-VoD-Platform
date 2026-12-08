@@ -1,9 +1,9 @@
-import { vi } from '../../../strings/vi';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import { Field, Select, TextArea, TextInput } from '../../../components/Primitives';
 import { useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { primaryButtonClass, secondaryButtonClass } from '../../../components/buttonStyles';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Button, LinkButton } from '../../../components/Button';
 import { ErrorState, LoadingState } from '../../../components/StateViews';
 import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
 import { isCanonicalUuid } from '../../../lib/uuid';
@@ -37,15 +37,21 @@ function EditMovieRequest({ movieId }: { movieId: string }) {
   if (initialMovie === null && isFetchedAfterMount && isSuccess && !isFetching) setInitialMovie(data);
   const failed = isError && !(error instanceof AuthenticationSupersededError);
   if (!isCanonicalUuid(movieId) || (failed && error instanceof ApiRequestError && [400, 404].includes(error.status))) {
-    return <NotFoundPage title={vi.catalog.titleMissing} description={vi.catalog.titleMissingDescription} link={{ to: '/admin/titles', label: vi.catalog.backToTitles }} />;
+    return <NotFoundPage title={strings.catalog.titleMissing} description={strings.catalog.titleMissingDescription}
+      link={{ to: '/admin/titles', label: strings.catalog.backToTitles }} />;
   }
   if (failed && error instanceof ApiRequestError && error.status === 403) return <ForbiddenPage />;
-  if (failed && initialMovie === null) return <ErrorState error={error} headingLevel={1} isRetrying={isFetching} onRetry={() => void refetch()} title={vi.catalog.titleLoadFailed} />;
-  if (initialMovie === null) return <><h1 className="text-3xl font-semibold">{vi.catalog.editTitle}</h1><LoadingState label={vi.catalog.loadingTitle} /></>;
+  if (failed && initialMovie === null) return <ErrorState error={error} headingLevel={1} isRetrying={isFetching}
+    onRetry={() => void refetch()} title={strings.catalog.titleLoadFailed} />;
+  if (initialMovie === null) return <>
+    <h1 className="text-page font-semibold">{strings.catalog.editTitle}</h1>
+    <LoadingState label={strings.catalog.loadingTitle} />
+  </>;
   // Initial state is captured once: background refetches must not overwrite an unsaved draft.
   return (
     <div className="grid gap-6">
-      {failed ? <ErrorState error={error} isRetrying={isFetching} onRetry={() => void refetch()} title={vi.catalog.titleRefreshFailed} /> : null}
+      {failed ? <ErrorState error={error} isRetrying={isFetching}
+        onRetry={() => void refetch()} title={strings.catalog.titleRefreshFailed} /> : null}
       <MovieForm
         initialValues={movieDetailToForm(initialMovie)}
         movieId={movieId}
@@ -146,7 +152,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
     if (inFlight.current) return;
     setHasSubmitted(true);
     const validation = validateMovieForm(values);
-    if (genreDraft) validation.genres = vi.catalog.unresolvedGenre;
+    if (genreDraft) validation.genres = strings.catalog.unresolvedGenre;
     setClientErrors(validation);
     setServerErrors({});
     setGeneralErrors([]);
@@ -156,12 +162,14 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
       await mutation.mutateAsync(toMoviePayload(values));
       if (!mounted.current) return;
       allowNavigation.current = true;
-      navigate(returnTo, { replace: true, state: { message: movieId ? vi.catalog.updated : vi.catalog.created } });
+      const message = movieId ? strings.catalog.updated : strings.catalog.created;
+      navigate(returnTo, { replace: true, state: { message } });
     } catch (error) {
       if (!mounted.current) return;
       if (error instanceof ApiRequestError && error.status === 403) setForbidden(true);
-      else if (error instanceof ApiRequestError && error.status === 404 && movieId) setMissing(true);
-      else if (error instanceof AuthenticationSupersededError) setGeneralErrors([vi.catalog.sessionChanged]);
+      else if (error instanceof ApiRequestError && error.status === 404 && movieId
+        && (error.apiError?.code === 'TITLE_NOT_FOUND' || error.apiError?.code === 'MOVIE_NOT_FOUND')) setMissing(true);
+      else if (error instanceof AuthenticationSupersededError) setGeneralErrors([strings.catalog.sessionChanged]);
       else {
         const failure = mapMovieFormError(error, values);
         setServerErrors(failure.fields);
@@ -174,44 +182,56 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   };
 
   if (forbidden) return <ForbiddenPage />;
-  if (missing) return <NotFoundPage title={vi.catalog.titleMissing} description={vi.catalog.titleMissingDescription} link={{ to: '/admin/titles', label: vi.catalog.backToTitles }} />;
+  if (missing) return <NotFoundPage title={strings.catalog.titleMissing}
+    description={strings.catalog.titleMissingDescription}
+    link={{ to: '/admin/titles', label: strings.catalog.backToTitles }} />;
 
-  const field = (name: 'title' | 'slug' | 'description' | 'releaseYear' | 'maturityRating' | 'status', label: string, control?: ReactNode) => (
-    <div>
-      <label className="mb-2 block font-medium text-slate-200" htmlFor={`movie-${name}`}>{label}</label>
-      {control ?? <input aria-describedby={errors[name] ? `movie-${name}-error` : undefined} aria-invalid={Boolean(errors[name])} className={inputClass} id={`movie-${name}`} name={name} onBlur={() => validateField(name)} onChange={(event) => update({ [name]: event.target.value })} type="text" inputMode={name === 'releaseYear' ? 'numeric' : undefined} value={values[name]} />}
-      {errors[name] ? <p className="mt-1 text-sm text-rose-300" id={`movie-${name}-error`}>{errors[name]}</p> : null}
-    </div>
+  const field = (
+    name: 'title' | 'slug' | 'description' | 'releaseYear' | 'maturityRating' | 'status',
+    label: string,
+    control?: (attributes: { id: string; 'aria-invalid': boolean; 'aria-describedby'?: string }) => ReactNode
+  ) => (
+    <Field id={`movie-${name}`} label={label} error={errors[name]}>{attributes =>
+      control?.(attributes) ?? <TextInput {...attributes} name={name} onBlur={() => validateField(name)}
+        onChange={event => update({ [name]: event.target.value })}
+        type="text" inputMode={name === 'releaseYear' ? 'numeric' : undefined} value={values[name]} />
+    }</Field>
   );
 
   return (
     <section className="max-w-3xl">
       <UnsavedMovieChanges allowNavigation={allowNavigation} dirty={dirty} pending={pending} />
-      <h1 className="text-3xl font-semibold text-white">{movieId ? vi.catalog.editTitle : vi.catalog.newTitle}</h1>
-      {movieId && <Link className={secondaryButtonClass} to={`/admin/titles/${movieId}/episodes`}>
-        {vi.admin.episodes}
-      </Link>}
+      <h1 className="text-page font-semibold text-text">
+        {movieId ? strings.catalog.editTitle : strings.catalog.newTitle}
+      </h1>
+      {movieId && <LinkButton variant="secondary" className="mt-3" to={`/admin/titles/${movieId}/episodes`}>
+        {strings.admin.episodes}
+      </LinkButton>}
       <form className="mt-6 grid gap-6" noValidate onSubmit={(event) => void submit(event)}>
         {hasSubmitted && (Object.keys(errors).length || generalErrors.length) ? (
-          <div className="rounded-lg border border-rose-500 bg-rose-950/40 p-4" ref={summaryRef} role="alert" tabIndex={-1}>
-            <h2 className="font-semibold">{vi.catalog.titleSaveFailed}</h2>
+          <div className="rounded-panel border border-danger bg-raised p-4" ref={summaryRef} role="alert" tabIndex={-1}>
+            <h2 className="font-semibold">{strings.catalog.titleSaveFailed}</h2>
             <ul className="mt-2 list-inside list-disc">
-              {Object.entries(errors).map(([name, message]) => <li key={name}><a className="font-semibold" href={`#${fieldId(name)}`} onClick={(event) => { event.preventDefault(); document.getElementById(fieldId(name))?.focus(); }}>{message}</a></li>)}
+              {Object.entries(errors).map(([name, message]) => <li key={name}>
+                <a className="inline-flex min-h-6 min-w-6 items-center font-semibold underline"
+                  href={`#${fieldId(name)}`}
+                  onClick={event => {
+                    event.preventDefault();
+                    document.getElementById(fieldId(name))?.focus();
+                  }}>{message}</a>
+              </li>)}
               {generalErrors.map((message, index) => <li key={index}>{message}</li>)}
             </ul>
           </div>
         ) : null}
         <fieldset className="grid gap-6" disabled={pending}>
-          <legend className="mb-4 text-xl font-semibold">{vi.catalog.formBasics}</legend>
-          {field('title', vi.catalog.title)}
-          {field('slug', vi.admin.slug)}
-          {field('description', vi.catalog.description, (
+          <legend className="mb-4 text-xl font-semibold">{strings.catalog.formBasics}</legend>
+          {field('title', strings.catalog.title)}
+          {field('slug', strings.admin.slug)}
+          {field('description', strings.catalog.description, attributes => (
             <TextArea
-              aria-describedby={errors.description
-                ? 'movie-description-error movie-description-count'
-                : 'movie-description-count'}
-              aria-invalid={Boolean(errors.description)}
-              id="movie-description"
+              {...attributes}
+              aria-describedby={[attributes['aria-describedby'], 'movie-description-count'].filter(Boolean).join(' ')}
               name="description"
               onBlur={() => validateField('description')}
               onChange={(event) => update({ description: event.target.value })}
@@ -219,90 +239,87 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
               value={values.description}
             />
           ))}
-          <p className="-mt-4 text-sm text-slate-400" id="movie-description-count">
-            {vi.catalog.characterCount([...trimCatalogText(values.description)].length, 5000)}
+          <p className="-mt-4 text-metadata text-text-muted" id="movie-description-count">
+            {strings.catalog.characterCount([...trimCatalogText(values.description)].length, 5000)}
           </p>
-          {field('releaseYear', vi.catalog.optionalYear)}
-          <Field id="movie-contentType" label={vi.admin.titleType} error={errors.contentType}>{props =>
+          {field('releaseYear', strings.catalog.optionalYear)}
+          <Field id="movie-contentType" label={strings.admin.titleType} error={errors.contentType}>{props =>
             // The status is never changed for the admin: switching the type back must not leave a film unpublished.
             <Select {...props} value={values.contentType ?? 'MOVIE'}
               onChange={event => update({ contentType: event.target.value })}>
-              {CONTENT_TYPES.map(type => <option key={type} value={type}>{vi.contentTypes[type]}</option>)}
-              {values.contentType === 'UNKNOWN' && <option value="UNKNOWN">{vi.common.unknown}</option>}
+              {CONTENT_TYPES.map(type => <option key={type} value={type}>{strings.contentTypes[type]}</option>)}
+              {values.contentType === 'UNKNOWN' && <option value="UNKNOWN">{strings.common.unknown}</option>}
             </Select>}
           </Field>
-          <Field id="movie-partLabel" label={vi.admin.partLabel} error={errors.partLabel}>{props =>
+          <Field id="movie-partLabel" label={strings.admin.partLabel} error={errors.partLabel}>{props =>
             <TextInput {...props} maxLength={100} value={values.partLabel ?? ''}
               onChange={event => update({ partLabel: event.target.value || null })} />}
           </Field>
-          <Field id="movie-franchiseId" label={vi.admin.franchises} error={errors.franchiseId}>{props =>
+          <Field id="movie-franchiseId" label={strings.admin.franchises} error={errors.franchiseId}>{props =>
             <Select {...props} value={values.franchiseId ?? ''} onFocus={() => setLoadFranchises(true)}
               onChange={event => update({ franchiseId: event.target.value, franchiseOrder: '' })}>
-              <option value="">{vi.admin.noFranchise}</option>
+              <option value="">{strings.admin.noFranchise}</option>
               {initialValues.franchiseId && !franchises.data?.items.some(item => item.id === initialValues.franchiseId)
                 && <option value={initialValues.franchiseId}>{initialFranchise}</option>}
               {franchises.data?.items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </Select>}
           </Field>
-          {loadFranchises && franchises.isFetching && <LoadingState label={vi.admin.loading} />}
-          {loadFranchises && franchises.isError && <ErrorState error={franchises.error} title={vi.admin.loadError}
+          {loadFranchises && franchises.isFetching && <LoadingState label={strings.admin.loading} />}
+          {loadFranchises && franchises.isError && <ErrorState error={franchises.error} title={strings.admin.loadError}
             onRetry={() => void franchises.refetch()} />}
-          {values.franchiseId && <Field id="movie-franchiseOrder" label={vi.admin.partOrder}
+          {values.franchiseId && <Field id="movie-franchiseOrder" label={strings.admin.partOrder}
             error={errors.franchiseOrder}>{props => <TextInput {...props} inputMode="numeric"
               value={values.franchiseOrder ?? ''} onChange={event => update({ franchiseOrder: event.target.value })} />}
           </Field>}
         </fieldset>
         <fieldset className="grid gap-6" disabled={pending}>
-          <legend className="mb-4 text-xl font-semibold">{vi.catalog.formClassification}</legend>
-          {field('maturityRating', vi.catalog.maturity, <Select
-            aria-describedby={errors.maturityRating ? 'movie-maturityRating-error' : undefined}
-            aria-invalid={Boolean(errors.maturityRating)}
-            id="movie-maturityRating"
+          <legend className="mb-4 text-xl font-semibold">{strings.catalog.formClassification}</legend>
+          {field('maturityRating', strings.catalog.maturity, attributes => <Select
+            {...attributes}
             name="maturityRating"
             onBlur={() => validateField('maturityRating')}
             onChange={(event) => update({ maturityRating: event.target.value })}
             value={values.maturityRating}
           >
-            <option value="">{vi.catalog.unclassified}</option>{MATURITY_RATINGS.map((rating) => <option key={rating} value={rating}>{rating}</option>)}
-            {values.maturityRating === 'UNKNOWN' ? <option value="UNKNOWN">{vi.catalog.unknownMaturity}</option> : null}
+            <option value="">{strings.catalog.unclassified}</option>
+            {MATURITY_RATINGS.map(rating => <option key={rating} value={rating}>{rating}</option>)}
+            {values.maturityRating === 'UNKNOWN'
+              ? <option value="UNKNOWN">{strings.catalog.unknownMaturity}</option> : null}
           </Select>)}
           <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('genres'); }}><GenreEditor disabled={pending} errors={errors} onChange={(genres) => update({ genres })} onDraftChange={setGenreDraft} onForbidden={() => setForbidden(true)} value={values.genres} /></div>
         </fieldset>
         <fieldset className="grid gap-6" disabled={pending}>
-          <legend className="mb-4 text-xl font-semibold">{vi.catalog.formCredits}</legend>
+          <legend className="mb-4 text-xl font-semibold">{strings.catalog.formCredits}</legend>
           <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('people'); }}><CreditsEditor disabled={pending} errors={errors} onChange={(people) => update({ people })} onForbidden={() => setForbidden(true)} value={values.people} /></div>
         </fieldset>
         <fieldset className="grid gap-4" disabled={pending}>
-          <legend className="mb-4 text-xl font-semibold">{vi.catalog.formPublishing}</legend>
-          {initialStatus === 'ARCHIVED' ? <p>{vi.catalog.archivedHelp}</p> : null}
-          {field('status', vi.catalog.status, <Select
-            aria-describedby={errors.status ? 'movie-status-error' : undefined}
-            aria-invalid={Boolean(errors.status)}
-            id="movie-status"
+          <legend className="mb-4 text-xl font-semibold">{strings.catalog.formPublishing}</legend>
+          {initialStatus === 'ARCHIVED' ? <p>{strings.catalog.archivedHelp}</p> : null}
+          {field('status', strings.catalog.status, attributes => <Select
+            {...attributes}
             name="status"
             onBlur={() => validateField('status')}
             onChange={(event) => update({ status: event.target.value })}
             value={values.status}
           >
-            <option value="DRAFT">{vi.catalog.draft}</option><option value="PUBLISHED" disabled={!film}>{vi.catalog.published}</option>
-            {initialStatus === 'ARCHIVED' ? <option value="ARCHIVED">{vi.catalog.archivedCurrent}</option> : null}
-            {values.status === 'UNKNOWN' ? <option value="UNKNOWN">{vi.catalog.unknownStatus}</option> : null}
+            <option value="DRAFT">{strings.catalog.draft}</option>
+            <option value="PUBLISHED" disabled={!film}>{strings.catalog.published}</option>
+            {initialStatus === 'ARCHIVED' ? <option value="ARCHIVED">{strings.catalog.archivedCurrent}</option> : null}
+            {values.status === 'UNKNOWN' ? <option value="UNKNOWN">{strings.catalog.unknownStatus}</option> : null}
           </Select>)}
-          {!film && <p className="text-metadata text-text-muted">{vi.admin.publishGuard}</p>}
+          {!film && <p className="text-metadata text-text-muted">{strings.admin.publishGuard}</p>}
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
-          {/* The disabled tokens keep the pending label readable; opacity would dim it below 3:1. */}
-          <button className={`${primaryButtonClass} disabled:cursor-wait`} disabled={pending} type="submit">
-            {pending ? vi.common.saving : movieId ? vi.common.saveChanges : vi.catalog.createTitle}
-          </button>
-          {pending ? <span role="status">{vi.catalog.savingTitle}</span> : <Link className={secondaryButtonClass} to={returnTo}>{vi.common.cancel}</Link>}
+          <Button loading={pending} type="submit">
+            {pending ? strings.common.saving : movieId ? strings.common.saveChanges : strings.catalog.createTitle}
+          </Button>
+          {pending ? <span role="status">{strings.catalog.savingTitle}</span>
+            : <LinkButton variant="secondary" to={returnTo}>{strings.common.cancel}</LinkButton>}
         </div>
       </form>
     </section>
   );
 }
-
-const inputClass = 'w-full rounded-md border border-slate-600 bg-slate-950 px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-sky-400';
 
 function fieldId(field: string): string {
   if (field.startsWith('genres')) return 'movie-genres';

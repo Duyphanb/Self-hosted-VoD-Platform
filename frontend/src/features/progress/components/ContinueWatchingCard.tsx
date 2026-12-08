@@ -1,4 +1,4 @@
-import { vi } from '../../../strings/vi';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import { Link } from 'react-router-dom';
 import { movieCardClass } from '../../movies/components/MovieCard';
 import { PosterArt } from '../../movies/components/PosterArt';
@@ -41,8 +41,8 @@ export function ContinueWatchingCard({ item }: { item: ContinueWatchingItem }) {
           {movie.title}
         </h2>
         {item.kind === 'NEXT_EPISODE'
-          ? <p className="text-xs text-slate-300">{vi.progress.nextEpisode} {episode.displayLabel}</p>
-          : <p className="text-xs text-slate-300">{vi.progress.resumeAt(resume?.position ?? '')}</p>}
+          ? <p className="text-xs text-slate-300">{strings.progress.nextEpisode} {episode.displayLabel}</p>
+          : <p className="text-xs text-slate-300">{strings.progress.resumeAt(resume?.position ?? '')}</p>}
         {resume?.timeLeft ? <p className="text-xs text-slate-400">{resume.timeLeft}</p> : null}
       </div>
     </Link>

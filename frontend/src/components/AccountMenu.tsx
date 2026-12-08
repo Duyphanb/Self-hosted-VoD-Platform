@@ -1,4 +1,4 @@
-import { vi } from '../strings/vi';
+import { vietnameseStrings as strings } from '../strings/vi';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { NavLink } from 'react-router-dom';
 
@@ -88,11 +88,11 @@ export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
         }}
         type="button"
       >
-        {pending ? vi.auth.signingOut : vi.layout.accountMenu}
+        {pending ? strings.auth.signingOut : strings.layout.accountMenu}
       </button>
       {open && !pending && (
         <div
-          aria-label={vi.layout.accountMenu}
+          aria-label={strings.layout.accountMenu}
           className="absolute right-0 z-30 mt-2 w-max min-w-36 rounded-panel border border-control-boundary bg-raised p-1"
           id={id}
           onBlur={event => {
@@ -103,11 +103,11 @@ export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
           role="menu"
         >
           <NavLink className={item} onClick={closeToTrigger} role="menuitem" tabIndex={-1} to="/account">
-            {vi.common.account}
+            {strings.common.account}
           </NavLink>
           {isAdmin && (
             <NavLink className={item} onClick={closeToTrigger} role="menuitem" tabIndex={-1} to="/admin/titles">
-              {vi.layout.admin}
+              {strings.layout.admin}
             </NavLink>
           )}
           <button
@@ -121,7 +121,7 @@ export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
             tabIndex={-1}
             type="button"
           >
-            {vi.auth.signOut}
+            {strings.auth.signOut}
           </button>
         </div>
       )}

@@ -1,4 +1,4 @@
-import { vi } from '../../strings/vi';
+import { vietnameseStrings as strings } from '../../strings/vi';
 
 const SECONDS_PER_MINUTE = 60;
 const MINUTES_PER_HOUR = 60;
@@ -9,7 +9,7 @@ export function formatPlaybackPosition(totalSeconds: number): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));
   const hours = Math.floor(seconds / SECONDS_PER_HOUR);
   const minutes = Math.floor((seconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE);
-  return vi.progress.clock(hours, minutes, seconds % SECONDS_PER_MINUTE);
+  return strings.progress.clock(hours, minutes, seconds % SECONDS_PER_MINUTE);
 }
 
 /** The time left, rounded up to whole minutes. */
@@ -18,10 +18,10 @@ export function formatTimeLeft(remainingSeconds: number): string {
   const hours = Math.floor(totalMinutes / MINUTES_PER_HOUR);
   const minutes = totalMinutes % MINUTES_PER_HOUR;
   if (hours === 0) {
-    return vi.progress.minutesLeft(minutes);
+    return strings.progress.minutesLeft(minutes);
   }
   if (minutes === 0) {
-    return vi.progress.wholeHoursLeft(hours);
+    return strings.progress.wholeHoursLeft(hours);
   }
-  return vi.progress.hoursLeft(hours, minutes);
+  return strings.progress.hoursLeft(hours, minutes);
 }

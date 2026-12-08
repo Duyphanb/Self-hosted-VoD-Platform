@@ -1,4 +1,4 @@
-import { vi } from '../../strings/vi';
+import { vietnameseStrings as strings } from '../../strings/vi';
 import {
   ApiRequestError, AuthenticationSupersededError, UploadAuthenticationSupersededError,
   UploadTransportError
@@ -18,19 +18,19 @@ export type VideoFileCheck = { valid: true; declaredType: string } | { valid: fa
 
 /** Validate metadata only. Content-family validation remains authoritative on the server. */
 export function checkVideoFile(file: File): VideoFileCheck {
-  if (file.size === 0) return { valid: false, message: vi.upload.emptyFile };
+  if (file.size === 0) return { valid: false, message: strings.upload.emptyFile };
   if (file.size > MAX_UPLOAD_SIZE_BYTES) {
-    return { valid: false, message: vi.upload.fileTooLarge(MAX_UPLOAD_SIZE_MB) };
+    return { valid: false, message: strings.upload.fileTooLarge(MAX_UPLOAD_SIZE_MB) };
   }
   const extension = file.name.slice(file.name.lastIndexOf('.') + 1).toLowerCase();
   if (!file.name.includes('.') || !Object.prototype.hasOwnProperty.call(VIDEO_MIME_BY_EXTENSION, extension)) {
-    return { valid: false, message: vi.upload.selectFormat };
+    return { valid: false, message: strings.upload.selectFormat };
   }
   const declaredType = file.type === ''
     ? VIDEO_MIME_BY_EXTENSION[extension as keyof typeof VIDEO_MIME_BY_EXTENSION]
     : file.type;
   if (!Object.values(VIDEO_MIME_BY_EXTENSION).some((allowed) => allowed === declaredType)) {
-    return { valid: false, message: vi.upload.unsupportedMime };
+    return { valid: false, message: strings.upload.unsupportedMime };
   }
   return { valid: true, declaredType };
 }
@@ -56,19 +56,19 @@ export function classifyUploadFailure(error: unknown, options: { userCancelled?:
     kind, message,
     requestId: error instanceof ApiRequestError ? error.apiError?.requestId || null : null
   });
-  const unknown = () => failure('unknown', vi.upload.unknownOutcome);
+  const unknown = () => failure('unknown', strings.upload.unknownOutcome);
 
   if (error instanceof AuthenticationSupersededError) {
     return error instanceof UploadAuthenticationSupersededError && error.bodySent
       ? unknown()
-      : failure('sessionChanged', vi.upload.sessionChanged);
+      : failure('sessionChanged', strings.upload.sessionChanged);
   }
   if (error instanceof UploadTransportError) {
     if (error.bodySent) return unknown();
     if (error.kind === 'abort' && options.userCancelled) {
-      return failure('cancelled', vi.upload.cancelled);
+      return failure('cancelled', strings.upload.cancelled);
     }
-    return failure('incomplete', vi.upload.tooLargeOrOffline);
+    return failure('incomplete', strings.upload.tooLargeOrOffline);
   }
   if (!(error instanceof ApiRequestError)) return unknown();
 
@@ -78,29 +78,29 @@ export function classifyUploadFailure(error: unknown, options: { userCancelled?:
     if (status === 503 && trustedCode === 'AUTH_STATE_UNAVAILABLE') {
       return failure(
         'notAccepted',
-        `${vi.upload.authUnavailable} ${vi.upload.retryManually}`
+        `${strings.upload.authUnavailable} ${strings.upload.retryManually}`
       );
     }
     if (status === 503 && trustedCode === 'UPLOAD_STORAGE_UNAVAILABLE') {
-      return failure('notAccepted', vi.upload.storageUnavailable);
+      return failure('notAccepted', strings.upload.storageUnavailable);
     }
     if (status === 500 && trustedCode === 'UPLOAD_DATABASE_ERROR') {
-      return failure('notAccepted', vi.upload.databaseUnavailable);
+      return failure('notAccepted', strings.upload.databaseUnavailable);
     }
     return unknown();
   }
   if (status === 401) {
-    return failure('sessionExpired', vi.upload.sessionExpired);
+    return failure('sessionExpired', strings.upload.sessionExpired);
   }
-  if (status === 403) return failure('forbidden', vi.upload.permissionDenied);
-  if (status === 404) return failure('notFound', vi.catalog.titleMissing);
-  if (status === 409) return failure('inProgress', vi.upload.alreadySending);
+  if (status === 403) return failure('forbidden', strings.upload.permissionDenied);
+  if (status === 404) return failure('notFound', strings.catalog.titleMissing);
+  if (status === 409) return failure('inProgress', strings.upload.alreadySending);
   if (status === 413) {
-    return failure('tooLarge', vi.upload.requestTooLarge(MAX_UPLOAD_SIZE_MB));
+    return failure('tooLarge', strings.upload.requestTooLarge(MAX_UPLOAD_SIZE_MB));
   }
   if (status === 400 && trustedCode === 'UNSUPPORTED_VIDEO_TYPE') {
-    return failure('rejected', vi.upload.invalidVideo);
+    return failure('rejected', strings.upload.invalidVideo);
   }
-  if (status >= 400 && status <= 499) return failure('rejected', vi.upload.rejected);
+  if (status >= 400 && status <= 499) return failure('rejected', strings.upload.rejected);
   return unknown();
 }

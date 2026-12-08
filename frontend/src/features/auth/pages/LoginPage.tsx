@@ -1,4 +1,4 @@
-import { vi } from '../../../strings/vi';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import { type FormEvent, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
@@ -63,11 +63,11 @@ export function LoginPage() {
 
   return (
     <AuthFormCard
-      alternateLinkText={vi.auth.createAnAccount}
-      alternateText={vi.auth.newToBrand}
+      alternateLinkText={strings.auth.createAnAccount}
+      alternateText={strings.auth.newToBrand}
       alternateTo="/register"
-      description={vi.auth.signInIntro}
-      title={vi.auth.signIn}
+      description={strings.auth.signInIntro}
+      title={strings.auth.signIn}
     >
       <form aria-busy={isSubmitting} className="grid gap-5" noValidate onSubmit={submit}>
         {serverError ? (
@@ -78,7 +78,7 @@ export function LoginPage() {
         <AuthField
           autoComplete="email"
           error={fieldErrors.email}
-          label={vi.auth.email}
+          label={strings.auth.email}
           maxLength={320}
           name="email"
           onChange={(event) => updateField('email', event.target.value)}
@@ -89,7 +89,7 @@ export function LoginPage() {
         <AuthField
           autoComplete="current-password"
           error={fieldErrors.password}
-          label={vi.auth.password}
+          label={strings.auth.password}
           name="password"
           onChange={(event) => updateField('password', event.target.value)}
           required
@@ -97,10 +97,10 @@ export function LoginPage() {
           value={values.password}
         />
         <SubmitButton
-          idleLabel={vi.auth.signIn}
+          idleLabel={strings.auth.signIn}
           loading={isSubmitting}
-          loadingLabel={vi.auth.signingIn}
-          loadingStatusLabel={vi.auth.signInProgress}
+          loadingLabel={strings.auth.signingIn}
+          loadingStatusLabel={strings.auth.signInProgress}
         />
       </form>
     </AuthFormCard>
