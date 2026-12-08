@@ -1,26 +1,26 @@
-import { vi } from '../strings/vi';
+import { vietnameseStrings as strings } from '../strings/vi';
 import { useEffect, useRef, type RefObject } from 'react';
 import { matchPath, useLocation, useNavigationType } from 'react-router-dom';
 
 const titles = [
-  ['/', vi.layout.home],
-  ['/login', vi.auth.signIn],
-  ['/register', vi.auth.register],
-  ['/forbidden', vi.layout.accessForbidden],
-  ['/titles', vi.catalog.titles],
-  ['/titles/:id', vi.catalog.details],
-  ['/watch/:id', vi.layout.watch],
-  ['/movies/:id/watch', vi.layout.watch],
-  ['/account', vi.common.account],
-  ['/continue-watching', vi.progress.continueWatching],
-  ['/admin/titles', vi.layout.adminTitles],
-  ['/admin/titles/new', vi.catalog.newTitle],
-  ['/admin/titles/:id/edit', vi.catalog.editTitle],
-  ['/admin/titles/:id/video', vi.upload.heading],
-  ['/admin/franchises', vi.admin.franchises],
-  ['/admin/franchises/:id', vi.admin.franchises],
-  ['/admin/titles/:id/episodes', vi.admin.episodes],
-  ['/admin/titles/:id/episodes/:episodeId/video', vi.upload.heading]
+  ['/', strings.layout.home],
+  ['/login', strings.auth.signIn],
+  ['/register', strings.auth.register],
+  ['/forbidden', strings.layout.accessForbidden],
+  ['/titles', strings.catalog.titles],
+  ['/titles/:id', strings.catalog.details],
+  ['/watch/:id', strings.layout.watch],
+  ['/movies/:id/watch', strings.layout.watch],
+  ['/account', strings.common.account],
+  ['/continue-watching', strings.progress.continueWatching],
+  ['/admin/titles', strings.layout.adminTitles],
+  ['/admin/titles/new', strings.catalog.newTitle],
+  ['/admin/titles/:id/edit', strings.catalog.editTitle],
+  ['/admin/titles/:id/video', strings.upload.heading],
+  ['/admin/franchises', strings.admin.franchises],
+  ['/admin/franchises/:id', strings.admin.franchises],
+  ['/admin/titles/:id/episodes', strings.admin.episodes],
+  ['/admin/titles/:id/episodes/:episodeId/video', strings.upload.heading]
 ];
 
 /** Moves focus to the page's focus target: a marked element, else its heading, else the main region itself. */
@@ -91,7 +91,7 @@ export function useRoutePresentation(main: RefObject<HTMLElement>) {
   }, [main]);
 
   useEffect(() => {
-    const title = titles.find(([path]) => matchPath({ path, end: true }, pathname))?.[1] ?? vi.layout.notFound;
+    const title = titles.find(([path]) => matchPath({ path, end: true }, pathname))?.[1] ?? strings.layout.notFound;
     document.title = `${title} · Yuumé`;
     if (previous.current === pathname) return;
     previous.current = pathname;

@@ -1,4 +1,4 @@
-import { vi as strings } from '../src/strings/vi';
+import { vietnameseStrings as strings } from '../src/strings/vi';
 import { expect, test, type CDPSession, type Locator } from '@playwright/test';
 import {
   audioGrowsThroughout, installPlaybackMonitor, media, sampleCadenceIsNormal, type PlaybackFault

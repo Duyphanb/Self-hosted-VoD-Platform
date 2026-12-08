@@ -1,4 +1,4 @@
-import { vi as strings } from '../../../strings/vi';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';

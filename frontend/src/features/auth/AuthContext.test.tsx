@@ -1,4 +1,4 @@
-import { vi as strings } from '../../strings/vi';
+import { vietnameseStrings as strings } from '../../strings/vi';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import { StrictMode, type PropsWithChildren } from 'react';

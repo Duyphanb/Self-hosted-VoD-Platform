@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { vi as strings } from '../../strings/vi';
+import { vietnameseStrings as strings } from '../../strings/vi';
 import { ApiRequestError } from './client';
 import { apiFieldMessage, errorDetails } from './errorDetails';
 

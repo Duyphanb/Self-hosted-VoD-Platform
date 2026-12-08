@@ -1,4 +1,4 @@
-import { vi } from '../../strings/vi';
+import { vietnameseStrings as strings } from '../../strings/vi';
 import { apiFieldMessage, errorDetails, errorSummary } from '../../lib/api/errorDetails';
 import { ApiRequestError } from '../../lib/api/client';
 import type { LoginRequest, RegisterRequest } from './authApi';
@@ -29,10 +29,10 @@ export function validateLoginForm(request: LoginRequest): AuthFieldErrors<LoginF
   const errors: AuthFieldErrors<LoginField> = {};
   validateEmail(request.email, errors);
   if (request.password.trim().length === 0) {
-    errors.password = vi.auth.passwordRequired;
+    errors.password = strings.auth.passwordRequired;
   } else if (request.password.length > PASSWORD_MAX_LENGTH) {
     // Same UTF-16 bound as registration and the backend, so no registrable password is rejected.
-    errors.password = vi.auth.passwordMaximum(PASSWORD_MAX_LENGTH);
+    errors.password = strings.auth.passwordMaximum(PASSWORD_MAX_LENGTH);
   }
   return errors;
 }
@@ -44,11 +44,11 @@ export function validateRegistrationForm(
   validateEmail(request.email, errors);
 
   if (request.password.trim().length === 0) {
-    errors.password = vi.auth.passwordRequired;
+    errors.password = strings.auth.passwordRequired;
   } else if (request.password.length < PASSWORD_MIN_LENGTH) {
-    errors.password = vi.auth.passwordMinimum(PASSWORD_MIN_LENGTH);
+    errors.password = strings.auth.passwordMinimum(PASSWORD_MIN_LENGTH);
   } else if (request.password.length > PASSWORD_MAX_LENGTH) {
-    errors.password = vi.auth.passwordMaximum(PASSWORD_MAX_LENGTH);
+    errors.password = strings.auth.passwordMaximum(PASSWORD_MAX_LENGTH);
   }
 
   const displayNameError = validateDisplayName(request.displayName);
@@ -63,13 +63,13 @@ export function trimDisplayName(value: string): string {
 
 export function validateDisplayName(value: string): string | null {
   if ([...value].length > DISPLAY_NAME_MAX_LENGTH) {
-    return vi.auth.displayNameMaximum(DISPLAY_NAME_MAX_LENGTH);
+    return strings.auth.displayNameMaximum(DISPLAY_NAME_MAX_LENGTH);
   }
   // Inspect raw input so trimming cannot hide a control character at either end.
-  if (/\p{Cc}/u.test(value)) return vi.auth.displayNameControl;
+  if (/\p{Cc}/u.test(value)) return strings.auth.displayNameControl;
   const length = [...trimDisplayName(value)].length;
-  if (length === 0) return vi.auth.displayNameRequired;
-  if (length < DISPLAY_NAME_MIN_LENGTH) return vi.auth.displayNameMinimum(DISPLAY_NAME_MIN_LENGTH);
+  if (length === 0) return strings.auth.displayNameRequired;
+  if (length < DISPLAY_NAME_MIN_LENGTH) return strings.auth.displayNameMinimum(DISPLAY_NAME_MIN_LENGTH);
   return null;
 }
 
@@ -79,7 +79,7 @@ export function authFormFailure<Field extends string>(
 ): AuthFormFailure<Field> {
   if (!(failure instanceof ApiRequestError) || !failure.apiError) {
     return {
-      message: vi.auth.requestFailed,
+      message: strings.auth.requestFailed,
       fieldErrors: {}
     };
   }
@@ -120,11 +120,11 @@ export function resolvePostLoginPath(state: unknown): string {
 
 function validateEmail(email: string, errors: { email?: string }): void {
   if (email.trim().length === 0) {
-    errors.email = vi.auth.emailRequired;
+    errors.email = strings.auth.emailRequired;
   } else if (email.length > EMAIL_MAX_LENGTH) {
-    errors.email = vi.auth.emailMaximum(EMAIL_MAX_LENGTH);
+    errors.email = strings.auth.emailMaximum(EMAIL_MAX_LENGTH);
   } else if (!isBackendCompatibleEmail(email)) {
-    errors.email = vi.auth.invalidEmail;
+    errors.email = strings.auth.invalidEmail;
   }
 }
 

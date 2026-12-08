@@ -1,4 +1,4 @@
-import { vi as strings } from '../src/strings/vi';
+import { vietnameseStrings as strings } from '../src/strings/vi';
 import { test, expect, type Page } from '@playwright/test';
 
 test('real Compose session: sign in, reload, two tabs, sign out and offline retry', async ({

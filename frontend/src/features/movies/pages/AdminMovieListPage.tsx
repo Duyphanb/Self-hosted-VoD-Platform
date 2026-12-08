@@ -1,7 +1,8 @@
-import { vi } from '../../../strings/vi';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { primaryButtonClass, secondaryButtonClass } from '../../../components/buttonStyles';
+import { Button, LinkButton } from '../../../components/Button';
+import { Select } from '../../../components/Primitives';
 import { Pagination } from '../../../components/Pagination';
 import { EmptyState, ErrorState, LoadingState } from '../../../components/StateViews';
 import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
@@ -14,10 +15,9 @@ import { type MovieStatus, type MovieSummary } from '../moviesApi';
 
 
 type Notice = { text: string; entryKey: string | null } | null;
-const rowLink = 'inline-flex min-h-6 min-w-6 items-center font-medium text-sky-300';
 const STATUS_FILTERS: ReadonlyArray<{ label: string; value: MovieStatus | null }> = [
-  { label: vi.catalog.all, value: null }, { label: vi.catalog.draft, value: 'DRAFT' },
-  { label: vi.catalog.published, value: 'PUBLISHED' }, { label: vi.catalog.archived, value: 'ARCHIVED' }
+  { label: strings.catalog.all, value: null }, { label: strings.catalog.draft, value: 'DRAFT' },
+  { label: strings.catalog.published, value: 'PUBLISHED' }, { label: strings.catalog.archived, value: 'ARCHIVED' }
 ];
 
 export function AdminMovieListPage() {
@@ -76,9 +76,13 @@ export function AdminMovieListPage() {
   if (rejected) {
     content = <Navigate replace to={{ search: `?${adminMovieListSearchParams(rejected).toString()}` }} />;
   } else if (failed) {
-    content = <ErrorState error={query.error} isRetrying={query.isFetching} onRetry={() => { focusHeading(); void query.refetch(); }} title={vi.catalog.titlesLoadFailed} />;
+    content = <ErrorState error={query.error} isRetrying={query.isFetching}
+      onRetry={() => {
+        focusHeading();
+        void query.refetch();
+      }} title={strings.catalog.titlesLoadFailed} />;
   } else if (!query.data) {
-    content = <LoadingState label={vi.catalog.loadingAdminTitles} />;
+    content = <LoadingState label={strings.catalog.loadingAdminTitles} />;
   } else if (query.data.items.length > 0) {
     content = (
       <div
@@ -87,70 +91,91 @@ export function AdminMovieListPage() {
       >
         {/* A wide table scrolls in its own region instead of the page (UI-BRIEF section 7). */}
         <div className="overflow-x-auto">
-          <table className="block w-full border-separate border-spacing-0 text-left text-sm md:table">
-            <caption className="sr-only">{vi.catalog.adminCaption}</caption>
-            <thead className="sr-only md:not-sr-only md:table-header-group">
-              <tr>{[vi.catalog.title, vi.catalog.year, vi.catalog.genres, vi.catalog.status, vi.catalog.video, vi.catalog.actions].map((label) => <th className="border-b border-slate-700 p-3" key={label} scope="col">{label}</th>)}</tr>
+          <table role="table" className="block w-full border-separate border-spacing-0 text-left text-sm md:table">
+            <caption className="sr-only">{strings.catalog.adminCaption}</caption>
+            <thead role="rowgroup" className="sr-only md:not-sr-only md:table-header-group">
+              <tr role="row">
+                {[
+                  strings.catalog.title, strings.catalog.year, strings.catalog.genres,
+                  strings.catalog.status, strings.catalog.video, strings.catalog.actions
+                ].map(label => (
+                  <th role="columnheader" className="border-b border-line p-3" key={label} scope="col">
+                    {label}
+                  </th>
+                ))}
+              </tr>
             </thead>
-            <tbody className="grid gap-4 md:table-row-group">
+            <tbody role="rowgroup" className="grid gap-4 md:table-row-group">
               {query.data.items.map((movie) => (
-                <tr className="grid gap-3 rounded-lg border border-slate-700 bg-slate-900 p-4 md:table-row" key={movie.id}>
-                  <td className="min-w-0 break-words md:p-3">
+                <tr role="row" className="grid gap-3 rounded-panel border border-line bg-surface p-4 md:table-row"
+                  key={movie.id}>
+                  <td role="cell" className="min-w-0 break-words md:p-3">
                     <Link
-                      className="inline-flex min-h-6 min-w-6 items-center font-semibold text-sky-300"
+                      className="inline-block min-h-6 min-w-6 max-w-full break-words font-semibold text-accent"
                       state={{ returnTo }}
                       to={`/admin/titles/${movie.id}/edit`}
                     >
                       {movie.title}
                     </Link>
                   </td>
-                  <td className="md:p-3">
-                    <span className="text-slate-400 md:hidden">{vi.catalog.yearLabel} </span>
-                    {movie.releaseYear === null ? vi.common.unspecified : vi.common.formatYear(movie.releaseYear)}
+                  <td role="cell" className="md:p-3">
+                    <span className="text-text-muted md:hidden">{strings.catalog.yearLabel} </span>
+                    {movie.releaseYear === null
+                      ? strings.common.unspecified : strings.common.formatYear(movie.releaseYear)}
                   </td>
-                  <td className="break-words md:p-3"><span className="text-slate-400 md:hidden">{vi.catalog.genreLabel} </span>{movie.genres.join(' · ') || vi.catalog.genreUnlisted}</td>
-                  <td className="md:p-3"><span className="text-slate-400 md:hidden">{vi.catalog.statusLabel} </span><MovieStatusBadge status={movie.status} /></td>
-                  <td className="md:p-3"><span className="text-slate-400 md:hidden">{vi.catalog.videoLabel} </span><VideoStatusBadge status={movie.videoStatus} /></td>
-                  <td className="md:p-3">
+                  <td role="cell" className="break-words md:p-3">
+                    <span className="text-text-muted md:hidden">{strings.catalog.genreLabel} </span>
+                    {movie.genres.join(' · ') || strings.catalog.genreUnlisted}
+                  </td>
+                  <td role="cell" className="md:p-3">
+                    <span className="text-text-muted md:hidden">{strings.catalog.statusLabel} </span>
+                    <MovieStatusBadge status={movie.status} />
+                  </td>
+                  <td role="cell" className="md:p-3">
+                    <span className="text-text-muted md:hidden">{strings.catalog.videoLabel} </span>
+                    <VideoStatusBadge status={movie.videoStatus} />
+                  </td>
+                  <td role="cell" className="md:p-3">
                     <div className="flex flex-wrap items-center gap-3">
                       {movie.status === 'PUBLISHED' ? (
                         // The viewer page is published-only for every role (ADR-013 D3).
-                        <Link aria-label={vi.catalog.viewAction(movie.title)} className={rowLink} to={`/titles/${movie.id}`}>
-                          {vi.catalog.view}
-                        </Link>
+                        <LinkButton aria-label={strings.catalog.viewAction(movie.title)}
+                          size="compact" variant="ghost" to={`/titles/${movie.id}`}>
+                          {strings.catalog.view}
+                        </LinkButton>
                       ) : null}
-                      <Link
-                        aria-label={vi.catalog.editAction(movie.title)}
-                        className={rowLink}
+                      <LinkButton
+                        aria-label={strings.catalog.editAction(movie.title)}
+                        size="compact" variant="ghost"
                         state={{ returnTo }}
                         to={`/admin/titles/${movie.id}/edit`}
                       >
-                        {vi.catalog.edit}
-                      </Link>
-                      {movie.contentType === 'MOVIE' ? <Link
-                        aria-label={vi.upload.forTitle(movie.title)}
-                        className={rowLink}
+                        {strings.catalog.edit}
+                      </LinkButton>
+                      {movie.contentType === 'MOVIE' ? <LinkButton
+                        aria-label={strings.upload.forTitle(movie.title)}
+                        size="compact" variant="ghost"
                         state={{ returnTo }}
                         to={`/admin/titles/${movie.id}/video`}
                       >
-                        {vi.upload.heading}
-                      </Link> : <Link
-                        className={rowLink}
+                        {strings.upload.heading}
+                      </LinkButton> : <LinkButton
+                        size="compact" variant="ghost"
                         to={`/admin/titles/${movie.id}/episodes`}
                       >
-                        {vi.admin.episodes}
-                      </Link>}
+                        {strings.admin.episodes}
+                      </LinkButton>}
                       {movie.status !== 'ARCHIVED' ? (
-                        <button
-                          aria-label={vi.catalog.archiveAction(movie.title)}
-                          className="inline-flex min-h-6 min-w-6 items-center font-medium text-rose-300 disabled:text-disabled-text"
+                        <Button
+                          aria-label={strings.catalog.archiveAction(movie.title)}
+                          size="compact" variant="danger"
                           disabled={query.isPlaceholderData}
                           onClick={(event) => {
                             const trigger = event.currentTarget;
                             setSelected((current) => current ?? { movie, trigger });
                           }}
                           type="button"
-                        >{vi.catalog.archive}</button>
+                        >{strings.catalog.archive}</Button>
                       ) : null}
                     </div>
                   </td>
@@ -163,37 +188,76 @@ export function AdminMovieListPage() {
       </div>
     );
   } else if (query.data.page.totalElements > 0) {
-    content = <EmptyState description={vi.common.pageEnded(query.data.page.totalPages)} title={vi.common.pageMissing}><button className={secondaryButtonClass} onClick={() => changePage(query.data.page.totalPages, true)} type="button">{vi.common.lastPage}</button></EmptyState>;
+    content = <EmptyState description={strings.common.pageEnded(query.data.page.totalPages)}
+      title={strings.common.pageMissing}>
+      <Button variant="secondary" onClick={() => changePage(query.data.page.totalPages, true)}>
+        {strings.common.lastPage}
+      </Button>
+    </EmptyState>;
   } else if (params.status !== null) {
-    content = <EmptyState description={vi.catalog.tryStatus} title={vi.catalog.noStatusMatches}><button className={secondaryButtonClass} onClick={() => { changeStatus(null); focusHeading(); }} type="button">{vi.catalog.showAll}</button></EmptyState>;
+    content = <EmptyState description={strings.catalog.tryStatus} title={strings.catalog.noStatusMatches}>
+      <Button variant="secondary" onClick={() => {
+        changeStatus(null);
+        focusHeading();
+      }}>{strings.catalog.showAll}</Button>
+    </EmptyState>;
   } else {
-    content = <EmptyState description={vi.catalog.createFirst} title={vi.catalog.noTitles} />;
+    content = <EmptyState description={strings.catalog.createFirst} title={strings.catalog.noTitles} />;
   }
 
   return (
     <section aria-labelledby="admin-movies-heading" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-3xl font-semibold text-white" id="admin-movies-heading" ref={headingRef} tabIndex={-1}>{vi.catalog.titles}</h1>
-        <Link className={primaryButtonClass} state={{ returnTo }} to="/admin/titles/new">{vi.catalog.newTitle}</Link>
+        <h1 className="text-page font-semibold text-text" id="admin-movies-heading" ref={headingRef} tabIndex={-1}>
+          {strings.catalog.titles}
+        </h1>
+        <LinkButton state={{ returnTo }} to="/admin/titles/new">{strings.catalog.newTitle}</LinkButton>
       </div>
-      <p aria-atomic="true" aria-label={vi.catalog.adminUpdates} className={notice ? 'rounded-md border border-emerald-700 bg-emerald-950/50 p-3 text-sm text-emerald-200' : 'sr-only'} role="status">{statusText}</p>
+      <p aria-atomic="true" aria-label={strings.catalog.adminUpdates}
+        className={notice ? 'rounded-panel border border-line bg-surface p-3 text-metadata text-success' : 'sr-only'}
+        role="status">
+        {statusText}
+      </p>
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div aria-label={vi.catalog.movieStatus} className="flex flex-wrap gap-2" role="group">
-          {STATUS_FILTERS.map(({ label, value }) => <button aria-pressed={params.status === value} className={secondaryButtonClass} key={label} onClick={() => changeStatus(value)} type="button">{label}</button>)}
+        <div aria-label={strings.catalog.movieStatus} className="flex flex-wrap gap-2" role="group">
+          {STATUS_FILTERS.map(({ label, value }) => <Button aria-pressed={params.status === value}
+            className="yuume-status-filter" variant="secondary" key={label} onClick={() => changeStatus(value)}>
+            {label}
+          </Button>)}
         </div>
-        <label className="text-sm text-slate-300">{vi.catalog.sort}{' '}<select className="rounded-md border border-slate-600 bg-slate-900 p-2 text-white" onChange={(event) => setSearchParams(adminMovieListSearchParams({ ...params, sort: event.target.value === 'title' ? 'title' : 'latest', page: 1 }), { replace: true })} value={params.sort}><option value="latest">{vi.catalog.latest}</option><option value="title">{vi.catalog.title}</option></select></label>
+        <label className="text-sm text-text">
+          {strings.catalog.sort}
+          <Select className="mt-1" onChange={event => {
+            const sort = event.target.value === 'title' ? 'title' : 'latest';
+            setSearchParams(adminMovieListSearchParams({ ...params, sort, page: 1 }), { replace: true });
+          }} value={params.sort}>
+            <option value="latest">{strings.catalog.latest}</option>
+            <option value="title">{strings.catalog.title}</option>
+          </Select>
+        </label>
       </div>
       {/* A persistent status region outside the busy list announces the wait without moving focus. */}
       <p className="text-metadata text-text-muted" role="status">
-        {query.isPlaceholderData ? vi.common.loadingNextPage : ''}
+        {query.isPlaceholderData ? strings.common.loadingNextPage : ''}
       </p>
       {content}
-      {selected ? <ArchiveMovieDialog key={selected.movie.id} movie={selected.movie} onArchived={(message) => { setStatusText(''); setNotice({ text: message, entryKey: location.key }); setSelected(null); }} onClose={() => setSelected(null)} onForbidden={() => { setSelected(null); setForbidden(true); }} returnFocusTo={selected.trigger} /> : null}
+      {selected ? <ArchiveMovieDialog key={selected.movie.id} movie={selected.movie}
+        onArchived={message => {
+          setStatusText('');
+          setNotice({ text: message, entryKey: location.key });
+          setSelected(null);
+        }}
+        onClose={() => setSelected(null)}
+        onForbidden={() => {
+          setSelected(null);
+          setForbidden(true);
+        }}
+        returnFocusTo={selected.trigger} /> : null}
     </section>
   );
 }
 
 function savedMessage(state: unknown): string | null {
   if (typeof state !== 'object' || state === null || !('message' in state)) return null;
-  return state.message === vi.catalog.created || state.message === vi.catalog.updated ? state.message : null;
+  return state.message === strings.catalog.created || state.message === strings.catalog.updated ? state.message : null;
 }
