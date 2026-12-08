@@ -55,13 +55,14 @@ export function AdminFranchisesPage() {
     }
   };
   return <section className="grid gap-4">
-    <h1 className="text-3xl font-semibold">{strings.admin.franchises}</h1>
+    <h1 className="text-page font-semibold">{strings.admin.franchises}</h1>
     {!creating && <div><Button onClick={() => setCreating(true)}>{strings.admin.newFranchise}</Button></div>}
     {creating && <FranchiseEditor pending={mutation.isPending} save={create}
       cancel={() => { mutation.reset(); setCreating(false); }} />}
     {mutation.isError && <ErrorState error={mutation.error} title={strings.admin.saveError} />}
     {query.isPending && <LoadingState label={strings.admin.loading} />}
-    {query.isError && <ErrorState error={query.error} title={strings.admin.loadError} onRetry={() => void query.refetch()} />}
+    {query.isError && <ErrorState error={query.error} title={strings.admin.loadError}
+      onRetry={() => void query.refetch()} />}
     {query.data && (query.data.items.length === 0 ? <p>{strings.admin.empty}</p> :
       <ul className="divide-y divide-line">
         {query.data.items.map(item => <li key={item.id} className="flex items-center justify-between gap-3 py-3">
@@ -103,11 +104,13 @@ function FranchiseDetails({ id }: { id: string }) {
   };
   return <section className="grid gap-4">
     <div><LinkButton variant="secondary" to={franchisesPath}>{strings.admin.franchises}</LinkButton></div>
-    <h1 className="text-3xl font-semibold" ref={heading} tabIndex={-1}>{franchise.name}</h1>
+    <h1 className="text-page font-semibold" ref={heading} tabIndex={-1}>{franchise.name}</h1>
     {editing ? <FranchiseEditor current={franchise} pending={mutation.isPending} save={save}
       cancel={() => { mutation.reset(); setEditing(false); }} /> : <div className="flex flex-wrap items-center gap-3">
       <StatusBadge>{strings.catalogStatuses[franchise.status]}</StatusBadge>
-      <Button variant="secondary" disabled={mutation.isPending} onClick={() => setEditing(true)}>{strings.admin.edit}</Button>
+      <Button variant="secondary" disabled={mutation.isPending} onClick={() => setEditing(true)}>
+        {strings.admin.edit}
+      </Button>
       <ArchiveButton text={strings.admin.archiveFranchise} disabled={mutation.isPending}
         archived={franchise.status === 'ARCHIVED'} successFocus={heading}
         archive={() => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE', path))} />
@@ -145,7 +148,8 @@ function FranchiseEditor({ current, pending, save, cancel }: {
       <Field id="franchise-slug" label={strings.admin.slug}>{props => <TextInput {...props} name="slug" required
         maxLength={255} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={slug ?? slugify(name)}
         onChange={event => setSlug(event.target.value)} />}</Field>
-      <Field id="franchise-description" label={strings.admin.description}>{props => <TextArea {...props} name="description"
+      <Field id="franchise-description" label={strings.admin.description}>
+        {props => <TextArea {...props} name="description"
         maxLength={5000} defaultValue={current?.description ?? ''} />}</Field>
       <StatusField value={current?.status ?? 'DRAFT'} />
       <FormActions pending={pending} cancel={cancel} />
@@ -190,7 +194,7 @@ function Episodes({ titleId }: { titleId: string }) {
   const cancel = () => { mutation.reset(); setEditing(null); };
   return <section className="grid gap-4">
     <div><LinkButton variant="secondary" to={`/admin/titles/${titleId}/edit`}>{title.data.title}</LinkButton></div>
-    <h1 className="text-3xl font-semibold" ref={heading} tabIndex={-1}>{strings.admin.episodes}</h1>
+    <h1 className="text-page font-semibold" ref={heading} tabIndex={-1}>{strings.admin.episodes}</h1>
     {!film && !editing && <div><Button onClick={() => setEditing('new')}>{strings.admin.newEpisode}</Button></div>}
     {editing === 'new' && <EpisodeEditor film={false} pending={mutation.isPending} save={save} cancel={cancel} />}
     {mutation.isError && <ErrorState error={mutation.error} title={strings.admin.saveError} />}
@@ -204,7 +208,9 @@ function Episodes({ titleId }: { titleId: string }) {
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-semibold">{label}</span>
             <StatusBadge>{strings.catalogStatuses[item.status]}</StatusBadge>
-            <StatusBadge>{videoStatus === null ? strings.admin.noVideo : strings.videoStatuses[videoStatus]}</StatusBadge>
+            <StatusBadge>
+              {videoStatus === null ? strings.admin.noVideo : strings.videoStatuses[videoStatus]}
+            </StatusBadge>
           </div>
           {editing === item.id ?
             <EpisodeEditor film={film} current={item} pending={mutation.isPending} save={save} cancel={cancel} /> :
@@ -254,9 +260,12 @@ function EpisodeEditor({ current, film, pending, save, cancel }: {
 }
 
 function StatusField({ value }: { value: MovieStatus }) {
-  return <Field id="catalog-status" label={strings.admin.status}>{props => <Select {...props} defaultValue={value} name="status">
-    {Object.entries(strings.catalogStatuses).map(([status, title]) => <option key={status} value={status}>{title}</option>)}
-  </Select>}</Field>;
+  return <Field id="catalog-status" label={strings.admin.status}>
+    {props => <Select {...props} defaultValue={value} name="status">
+      {Object.entries(strings.catalogStatuses).map(([status, title]) =>
+        <option key={status} value={status}>{title}</option>)}
+    </Select>}
+  </Field>;
 }
 
 function FormActions({ pending, cancel }: { pending: boolean; cancel: () => void }) {
@@ -325,8 +334,8 @@ function OrderButtons({ index, count, label, pending, move }: {
   return <div className="flex flex-wrap gap-2">
     <Button variant="secondary" aria-label={`${strings.admin.up} · ${label}`} disabled={pending || index === 0}
       onClick={() => move(-1)}>{strings.admin.up}</Button>
-    <Button variant="secondary" aria-label={`${strings.admin.down} · ${label}`} disabled={pending || index === count - 1}
-      onClick={() => move(1)}>{strings.admin.down}</Button>
+    <Button variant="secondary" aria-label={`${strings.admin.down} · ${label}`}
+      disabled={pending || index === count - 1} onClick={() => move(1)}>{strings.admin.down}</Button>
   </div>;
 }
 

@@ -9,7 +9,8 @@ export interface VideoAvailability {
 /** Viewer-facing availability; the admin panel displays the underlying video status separately. */
 export function videoAvailability(videoStatus: MovieSummary['videoStatus']): VideoAvailability {
   if (videoStatus === 'READY') return { label: strings.catalog.ready, canWatch: true };
-  return { label: isVideoProcessing(videoStatus) ? strings.catalog.processing : strings.catalog.unavailable, canWatch: false };
+  const label = isVideoProcessing(videoStatus) ? strings.catalog.processing : strings.catalog.unavailable;
+  return { label, canWatch: false };
 }
 
 export function isVideoProcessing(status: MovieSummary['videoStatus']): boolean {

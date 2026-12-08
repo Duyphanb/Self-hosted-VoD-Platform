@@ -85,7 +85,9 @@ export function CreditsEditor({ value, onChange, errors = {}, disabled = false, 
           total={value.length}
         />
       ))}
-      {errors.people ? <p className="text-sm text-danger" id="movie-people-error" role="alert">{errors.people}</p> : null}
+      {errors.people ? <p className="text-sm text-danger" id="movie-people-error" role="alert">
+        {errors.people}
+      </p> : null}
       <Button
         aria-describedby={errors.people ? 'movie-people-error' : undefined}
         variant="secondary" className="justify-self-start"
@@ -203,7 +205,8 @@ function CreditRow({ credit, index, total, errors, disabled, onUpdate, onMove, o
   };
 
   return (
-    <fieldset aria-busy={creating} className="grid min-w-0 gap-3 rounded-panel border border-line bg-surface p-4" disabled={busy} ref={rowRef} tabIndex={-1}>
+    <fieldset aria-busy={creating} className="grid min-w-0 gap-3 rounded-panel border border-line bg-surface p-4"
+      disabled={busy} ref={rowRef} tabIndex={-1}>
       <legend className="px-1 text-sm font-medium">{strings.credits.creditAt(index + 1)}</legend>
       <div className="relative grid gap-2" onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
@@ -244,7 +247,9 @@ function CreditRow({ credit, index, total, errors, disabled, onUpdate, onMove, o
           value={credit.name}
         />
         {open ? (
-          <ul aria-label={strings.credits.peopleFor(index + 1)} className="grid gap-1 rounded-panel border border-control-boundary bg-raised p-2" id={listId} role="listbox">
+          <ul aria-label={strings.credits.peopleFor(index + 1)}
+            className="grid gap-1 rounded-panel border border-control-boundary bg-raised p-2"
+            id={listId} role="listbox">
             {options.map((person, position) => (
               <li aria-selected={position === active} id={`${listId}-${position}`} key={person.id} role="option"
                 className="yuume-credit-option min-h-9 cursor-pointer break-words rounded-control p-2 hover:bg-surface"
@@ -254,8 +259,10 @@ function CreditRow({ credit, index, total, errors, disabled, onUpdate, onMove, o
             ))}
           </ul>
         ) : null}
-        <p aria-atomic="true" aria-label={strings.credits.feedback(index + 1)} className="text-sm text-text-muted" role="status">
-          {canSearch ? people.isFetching ? strings.credits.searching : people.data ? options.length ? strings.credits.matches(people.data.page.totalElements) : strings.credits.noMatches : '' : ''}
+        <p aria-atomic="true" aria-label={strings.credits.feedback(index + 1)}
+          className="text-sm text-text-muted" role="status">
+          {canSearch && (people.isFetching ? strings.credits.searching : people.data &&
+            (options.length ? strings.credits.matches(people.data.page.totalElements) : strings.credits.noMatches))}
         </p>
         {canSearch && people.data && people.data.page.totalPages > 1 ? (
           <div aria-label={strings.credits.pages(index + 1)} className="flex flex-wrap items-center gap-2" role="group">
@@ -266,7 +273,9 @@ function CreditRow({ credit, index, total, errors, disabled, onUpdate, onMove, o
               onMouseDown={(event) => event.preventDefault()}
               type="button"
             >{strings.credits.previous}</Button>
-            <span className="text-sm text-text-muted">{strings.common.pageOf(page + 1, people.data.page.totalPages)}</span>
+            <span className="text-sm text-text-muted">
+              {strings.common.pageOf(page + 1, people.data.page.totalPages)}
+            </span>
             <Button
               variant="secondary"
               disabled={people.isFetching || page + 1 >= people.data.page.totalPages}
@@ -280,7 +289,10 @@ function CreditRow({ credit, index, total, errors, disabled, onUpdate, onMove, o
         {searchFailed ? (
           <div className="text-sm text-danger">
             <p>{errorSummary(errorDetails(people.error))}</p>
-            <Button variant="secondary" onClick={() => void people.refetch()} onMouseDown={(event) => event.preventDefault()} type="button">{strings.credits.retry}</Button>
+            <Button variant="secondary" onClick={() => void people.refetch()}
+              onMouseDown={event => event.preventDefault()}>
+              {strings.credits.retry}
+            </Button>
           </div>
         ) : null}
         {!credit.personId && credit.name.trim() ? (
@@ -298,15 +310,24 @@ function CreditRow({ credit, index, total, errors, disabled, onUpdate, onMove, o
         onChange={(event) => setLocalError(latestUpdate.current({ role: event.target.value }))}
         value={credit.role}
       >
-        {credit.role !== 'ACTOR' && credit.role !== 'DIRECTOR' ? <option value={credit.role}>{strings.credits.chooseRole}</option> : null}
+        {credit.role !== 'ACTOR' && credit.role !== 'DIRECTOR'
+          ? <option value={credit.role}>{strings.credits.chooseRole}</option> : null}
         <option value="ACTOR">{strings.credits.actor}</option>
         <option value="DIRECTOR">{strings.credits.director}</option>
       </Select>
       {roleError ? <p className="text-sm text-danger" id={`${roleId}-error`} role="alert">{roleError}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button aria-label={strings.credits.moveUp(index + 1)} variant="secondary" disabled={index === 0} id={`movie-people-${index}-move-up`} onClick={() => onMove(-1)} type="button">{strings.credits.up}</Button>
-        <Button aria-label={strings.credits.moveDown(index + 1)} variant="secondary" disabled={index === total - 1} id={`movie-people-${index}-move-down`} onClick={() => onMove(1)} type="button">{strings.credits.down}</Button>
-        <Button aria-label={strings.credits.removeCredit(index + 1)} variant="secondary" onClick={onRemove} type="button">{strings.credits.remove}</Button>
+        <Button aria-label={strings.credits.moveUp(index + 1)} variant="secondary" disabled={index === 0}
+          id={`movie-people-${index}-move-up`} onClick={() => onMove(-1)}>
+          {strings.credits.up}
+        </Button>
+        <Button aria-label={strings.credits.moveDown(index + 1)} variant="secondary" disabled={index === total - 1}
+          id={`movie-people-${index}-move-down`} onClick={() => onMove(1)}>
+          {strings.credits.down}
+        </Button>
+        <Button aria-label={strings.credits.removeCredit(index + 1)} variant="secondary" onClick={onRemove}>
+          {strings.credits.remove}
+        </Button>
       </div>
     </fieldset>
   );

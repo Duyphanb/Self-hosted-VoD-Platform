@@ -37,15 +37,21 @@ function EditMovieRequest({ movieId }: { movieId: string }) {
   if (initialMovie === null && isFetchedAfterMount && isSuccess && !isFetching) setInitialMovie(data);
   const failed = isError && !(error instanceof AuthenticationSupersededError);
   if (!isCanonicalUuid(movieId) || (failed && error instanceof ApiRequestError && [400, 404].includes(error.status))) {
-    return <NotFoundPage title={strings.catalog.titleMissing} description={strings.catalog.titleMissingDescription} link={{ to: '/admin/titles', label: strings.catalog.backToTitles }} />;
+    return <NotFoundPage title={strings.catalog.titleMissing} description={strings.catalog.titleMissingDescription}
+      link={{ to: '/admin/titles', label: strings.catalog.backToTitles }} />;
   }
   if (failed && error instanceof ApiRequestError && error.status === 403) return <ForbiddenPage />;
-  if (failed && initialMovie === null) return <ErrorState error={error} headingLevel={1} isRetrying={isFetching} onRetry={() => void refetch()} title={strings.catalog.titleLoadFailed} />;
-  if (initialMovie === null) return <><h1 className="text-3xl font-semibold">{strings.catalog.editTitle}</h1><LoadingState label={strings.catalog.loadingTitle} /></>;
+  if (failed && initialMovie === null) return <ErrorState error={error} headingLevel={1} isRetrying={isFetching}
+    onRetry={() => void refetch()} title={strings.catalog.titleLoadFailed} />;
+  if (initialMovie === null) return <>
+    <h1 className="text-page font-semibold">{strings.catalog.editTitle}</h1>
+    <LoadingState label={strings.catalog.loadingTitle} />
+  </>;
   // Initial state is captured once: background refetches must not overwrite an unsaved draft.
   return (
     <div className="grid gap-6">
-      {failed ? <ErrorState error={error} isRetrying={isFetching} onRetry={() => void refetch()} title={strings.catalog.titleRefreshFailed} /> : null}
+      {failed ? <ErrorState error={error} isRetrying={isFetching}
+        onRetry={() => void refetch()} title={strings.catalog.titleRefreshFailed} /> : null}
       <MovieForm
         initialValues={movieDetailToForm(initialMovie)}
         movieId={movieId}
@@ -156,7 +162,8 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
       await mutation.mutateAsync(toMoviePayload(values));
       if (!mounted.current) return;
       allowNavigation.current = true;
-      navigate(returnTo, { replace: true, state: { message: movieId ? strings.catalog.updated : strings.catalog.created } });
+      const message = movieId ? strings.catalog.updated : strings.catalog.created;
+      navigate(returnTo, { replace: true, state: { message } });
     } catch (error) {
       if (!mounted.current) return;
       if (error instanceof ApiRequestError && error.status === 403) setForbidden(true);
@@ -175,7 +182,9 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   };
 
   if (forbidden) return <ForbiddenPage />;
-  if (missing) return <NotFoundPage title={strings.catalog.titleMissing} description={strings.catalog.titleMissingDescription} link={{ to: '/admin/titles', label: strings.catalog.backToTitles }} />;
+  if (missing) return <NotFoundPage title={strings.catalog.titleMissing}
+    description={strings.catalog.titleMissingDescription}
+    link={{ to: '/admin/titles', label: strings.catalog.backToTitles }} />;
 
   const field = (
     name: 'title' | 'slug' | 'description' | 'releaseYear' | 'maturityRating' | 'status',
@@ -192,7 +201,9 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   return (
     <section className="max-w-3xl">
       <UnsavedMovieChanges allowNavigation={allowNavigation} dirty={dirty} pending={pending} />
-      <h1 className="text-3xl font-semibold text-text">{movieId ? strings.catalog.editTitle : strings.catalog.newTitle}</h1>
+      <h1 className="text-page font-semibold text-text">
+        {movieId ? strings.catalog.editTitle : strings.catalog.newTitle}
+      </h1>
       {movieId && <LinkButton variant="secondary" className="mt-3" to={`/admin/titles/${movieId}/episodes`}>
         {strings.admin.episodes}
       </LinkButton>}
@@ -270,8 +281,10 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
             onChange={(event) => update({ maturityRating: event.target.value })}
             value={values.maturityRating}
           >
-            <option value="">{strings.catalog.unclassified}</option>{MATURITY_RATINGS.map((rating) => <option key={rating} value={rating}>{rating}</option>)}
-            {values.maturityRating === 'UNKNOWN' ? <option value="UNKNOWN">{strings.catalog.unknownMaturity}</option> : null}
+            <option value="">{strings.catalog.unclassified}</option>
+            {MATURITY_RATINGS.map(rating => <option key={rating} value={rating}>{rating}</option>)}
+            {values.maturityRating === 'UNKNOWN'
+              ? <option value="UNKNOWN">{strings.catalog.unknownMaturity}</option> : null}
           </Select>)}
           <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('genres'); }}><GenreEditor disabled={pending} errors={errors} onChange={(genres) => update({ genres })} onDraftChange={setGenreDraft} onForbidden={() => setForbidden(true)} value={values.genres} /></div>
         </fieldset>
@@ -289,7 +302,8 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
             onChange={(event) => update({ status: event.target.value })}
             value={values.status}
           >
-            <option value="DRAFT">{strings.catalog.draft}</option><option value="PUBLISHED" disabled={!film}>{strings.catalog.published}</option>
+            <option value="DRAFT">{strings.catalog.draft}</option>
+            <option value="PUBLISHED" disabled={!film}>{strings.catalog.published}</option>
             {initialStatus === 'ARCHIVED' ? <option value="ARCHIVED">{strings.catalog.archivedCurrent}</option> : null}
             {values.status === 'UNKNOWN' ? <option value="UNKNOWN">{strings.catalog.unknownStatus}</option> : null}
           </Select>)}

@@ -234,6 +234,40 @@ test('archive confirmation scans clean while pending and after a recoverable err
   await scan(page);
 });
 
+test('the franchise archive dialog keeps focus while both actions are disabled', async ({ page }) => {
+  await signIn(page);
+  let release = () => {};
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route(`**/api/v1/admin/franchises/${franchiseId}`, async route => {
+    if (route.request().method() !== 'DELETE') {
+      await route.fallback();
+      return;
+    }
+    await gate;
+    await route.fulfill({ status: 500, json: { status: 500, code: 'INTERNAL_ERROR', message: 'Fixture failure' } });
+  });
+  await page.goto(`/admin/franchises/${franchiseId}`);
+  await page.getByRole('button', { name: strings.admin.archive, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: strings.admin.archive });
+  const confirm = dialog.getByRole('button', { name: strings.admin.archive, exact: true });
+  const cancel = dialog.getByRole('button', { name: strings.common.cancel, exact: true });
+  try {
+    await confirm.focus();
+    await page.keyboard.press('Enter');
+    await expect(confirm).toBeDisabled();
+    await expect(cancel).toBeDisabled();
+    await expect(dialog).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(dialog).toBeFocused();
+  } finally {
+    release();
+  }
+  await expect(confirm).toBeEnabled();
+  await expect(dialog.getByText(strings.admin.saveError)).toBeVisible();
+});
+
 test('the shell refocuses the page when the loading heading is replaced', async ({ page }) => {
   await signIn(page);
   let release = () => {};
@@ -371,6 +405,10 @@ test('admin status filter exposes its visible selection in normal and forced col
   await expect(draft).toHaveCSS('background-color', 'rgb(58, 20, 40)');
   await expect(all).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByRole('table', { name: strings.catalog.adminCaption })).toBeVisible();
+  const heading = page.getByRole('heading', { level: 1, name: strings.catalog.titles });
+  await heading.focus();
+  await expect(heading).toBeFocused();
+  await expect(draft).not.toBeFocused();
   await page.emulateMedia({ forcedColors: 'active' });
   await expect(draft).toHaveCSS('outline-style', 'solid');
   await expect(draft).toHaveCSS('outline-width', '2px');
@@ -430,6 +468,18 @@ test('shell reflows, keeps focus and selected indicators, and captures desktop f
   await signIn(page);
   await page.goto('/admin/titles');
   await expect(page.getByText(title.title)).toBeVisible();
+  const row = page.getByRole('row').filter({ hasText: title.title });
+  const titleLink = row.getByRole('link', { name: title.title, exact: true });
+  await expect(titleLink).toHaveCSS('color', 'rgb(236, 72, 153)');
+  await expect(titleLink).toHaveCSS('text-align', 'left');
+  await expect(titleLink).toHaveCSS('word-break', 'normal');
+  const actions = row.getByRole('cell').last();
+  const controls = actions.getByRole('link').or(actions.getByRole('button'));
+  await expect(controls).toHaveCount(4);
+  for (const action of await controls.all()) {
+    await expect(action).toHaveCSS('padding-left', '8px');
+    await expect(action).toHaveCSS('padding-right', '8px');
+  }
   for (const [width, height] of [[1280, 800], [1440, 900], [1920, 1080]]) {
     await page.setViewportSize({ width, height });
     if (info.project.name === 'chromium') {
@@ -474,6 +524,12 @@ test('admin form and upload keep actions visible when text grows and the viewpor
   ]) {
     await page.goto(path);
     await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
+    if (name === 'admin-form') {
+      const remove = page.getByRole('button', { name: strings.catalog.removeGenre(title.genres[0]) });
+      await expect(remove).toHaveCSS('min-height', '24px');
+      await expect(remove).toHaveCSS('padding-left', '4px');
+      await expect(remove).toHaveCSS('padding-top', '0px');
+    }
     if (info.project.name === 'chromium') {
       for (const [width, height] of [[1280, 800], [1440, 900], [1920, 1080]]) {
         await page.setViewportSize({ width, height });

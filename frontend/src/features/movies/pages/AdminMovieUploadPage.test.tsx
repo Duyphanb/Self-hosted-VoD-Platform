@@ -465,17 +465,58 @@ describe('AdminMovieUploadPage through the data router', () => {
   });
 
   it('can abort a sending upload and sign out exactly once', async () => {
+    const abortCountsAtLogout: number[] = [];
+    serve(undefined, () => {
+      abortCountsAtLogout.push(FakeXhr.instances[0].abortCount);
+    });
     renderUpload({ shell: true });
     await start();
     requestSignOut();
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: strings.upload.cancelAndSignOut }));
+    // The guard cancels synchronously, before AppLayout can resume sign-out and unmount the page.
+    expect(FakeXhr.instances[0].abortCount).toBe(1);
+    expect(logoutRequests()).toHaveLength(0);
     await waitFor(() => expect(logoutRequests()).toHaveLength(1));
+    expect(abortCountsAtLogout).toEqual([1]);
     expect(FakeXhr.instances[0].abortCount).toBe(1);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it.each(['checking', 'saving'])('only offers Stay while %s and focuses the result if the upload settles', async phase => {
+  it('keeps the sign-out dialog open when saving begins before Cancel can abort the upload', async () => {
+    renderUpload({ shell: true });
+    await start();
+    requestSignOut();
+    const dialog = await screen.findByRole('dialog');
+    const cancel = within(dialog).getByRole('button', { name: strings.upload.cancelAndSignOut });
+    cancel.focus();
+    act(() => {
+      FakeXhr.instances[0].finishBody(100);
+      // The transport has entered saving, but React has not yet removed the Cancel action.
+      fireEvent.click(cancel);
+    });
+
+    expect(dialog).toBeInTheDocument();
+    expect(cancel).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: strings.catalog.stay })).toHaveFocus();
+    expect(FakeXhr.instances[0].abortCount).toBe(0);
+    expect(logoutRequests()).toHaveLength(0);
+  });
+
+  it('allows another sign-out after navigation unmounts an upload with an open sign-out prompt', async () => {
+    const { router } = renderUpload({ shell: true });
+    await start();
+    requestSignOut();
+    await screen.findByRole('dialog');
+
+    await act(async () => { await router.navigate('/login'); });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(logoutRequests()).toHaveLength(0);
+    requestSignOut();
+    await waitFor(() => expect(logoutRequests()).toHaveLength(1));
+  });
+
+  it.each(['checking', 'saving'])('only offers Stay while %s and focuses the result on settlement', async phase => {
     const check = deferred<Response>();
     let reads = 0;
     if (phase === 'checking') serve(() => ++reads === 1 ? json(detail()) : check.promise);
@@ -491,7 +532,8 @@ describe('AdminMovieUploadPage through the data router', () => {
     }
     requestSignOut();
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getAllByRole('button')).toEqual([within(dialog).getByRole('button', { name: strings.catalog.stay })]);
+    const stay = within(dialog).getByRole('button', { name: strings.catalog.stay });
+    expect(within(dialog).getAllByRole('button')).toEqual([stay]);
     if (phase === 'checking') await act(async () => { check.resolve(apiError(503, 'UPSTREAM_UNAVAILABLE')); });
     else respondError(503, 'UPLOAD_STORAGE_UNAVAILABLE');
     await outcome(phase === 'checking' ? strings.upload.checkFailed : strings.upload.storageUnavailable);
@@ -515,7 +557,9 @@ function renderUpload({ path = uploadPath, returnTo, cached, strict = false, she
   persist();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
   if (cached) queryClient.setQueryData(movieKeys.adminDetail(movieId), cached);
-  const providers = <QueryClientProvider client={queryClient}><AuthProvider redirectToLogin={vi.fn()}><Outlet /></AuthProvider></QueryClientProvider>;
+  const providers = <QueryClientProvider client={queryClient}>
+    <AuthProvider redirectToLogin={vi.fn()}><Outlet /></AuthProvider>
+  </QueryClientProvider>;
   const routes = [
       { element: <AdminRoute />, children: [
         { path: '/admin/titles/:movieId/video', element: <AdminMovieUploadPage /> },
@@ -535,10 +579,13 @@ function persist(prefix = '') {
   const response: AuthResponse = { user: admin, accessToken: `${prefix}access`, expiresInSeconds: 900 };
   writeAuthSession(createAuthSession(response), window.localStorage);
 }
-function serve(get?: () => Response | Promise<Response>) {
+function serve(get?: () => Response | Promise<Response>, onLogout?: () => void) {
   fetchMock.mockImplementation(async (input) => {
     if (String(input) === `/api/v1/admin/titles/${movieId}`) return get ? get() : json(detail());
-    if (String(input) === '/api/v1/auth/logout') return new Response(null, { status: 204 });
+    if (String(input) === '/api/v1/auth/logout') {
+      onLogout?.();
+      return new Response(null, { status: 204 });
+    }
     throw new Error('Unexpected request in upload page test');
   });
 }

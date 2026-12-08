@@ -72,7 +72,7 @@ export function GenreEditor({ value, onChange, errors = {}, disabled = false, on
             <span>{genre}</span>{' '}
             <Button
               aria-label={strings.catalog.removeGenre(genre)}
-              className="ml-2 min-h-6 px-1 py-0" variant="ghost"
+              className="ml-2" size="icon" variant="ghost"
               disabled={disabled}
               id={`movie-genre-${index}-remove`}
               onClick={() => {
@@ -82,7 +82,9 @@ export function GenreEditor({ value, onChange, errors = {}, disabled = false, on
               }}
               type="button"
             >×</Button>
-            {indexedErrors[index] ? <p className="mt-1 text-danger" id={`movie-genres-${index}-error`}>{indexedErrors[index]}</p> : null}
+            {indexedErrors[index] ? <p className="mt-1 text-danger" id={`movie-genres-${index}-error`}>
+              {indexedErrors[index]}
+            </p> : null}
           </li>
         ))}
       </ul>
@@ -113,14 +115,19 @@ export function GenreEditor({ value, onChange, errors = {}, disabled = false, on
           {(genres.data ?? []).filter((genre) => !value.some((selected) => slugify(selected) === genre.slug))
             .map((genre) => <option key={genre.id} value={genre.name} />)}
         </datalist>
-        <Button variant="secondary" disabled={disabled} onClick={addGenre} type="button">{strings.catalog.addGenre}</Button>
+        <Button variant="secondary" disabled={disabled} onClick={addGenre}>
+          {strings.catalog.addGenre}
+        </Button>
       </div>
       <p className="text-sm text-text-muted" id="movie-genres-hint">{strings.catalog.genreHelp}</p>
       {error ? <p className="text-sm text-danger" id="movie-genres-error" role="alert">{error}</p> : null}
       {failed && !forbidden ? (
         <div className="text-sm text-danger">
           <p>{strings.catalog.genreSuggestionsFailed} {errorSummary(errorDetails(genres.error))}</p>
-          <Button variant="secondary" disabled={genres.isFetching || disabled} onClick={() => void genres.refetch()} type="button">{strings.catalog.retryGenreSuggestions}</Button>
+          <Button variant="secondary" disabled={genres.isFetching || disabled}
+            onClick={() => void genres.refetch()}>
+            {strings.catalog.retryGenreSuggestions}
+          </Button>
         </div>
       ) : null}
     </div>

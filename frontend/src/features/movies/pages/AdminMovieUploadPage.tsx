@@ -57,11 +57,16 @@ function MovieUploadRequest({ movieId }: { movieId: string }) {
   const movie = useAdminMovieDetail(movieId);
   const returnTo = getAdminMoviesReturnTo(useLocation().state);
   if (!isCanonicalUuid(movieId) || (movie.isError && movie.error instanceof ApiRequestError && [400, 404].includes(movie.error.status))) {
-    return <NotFoundPage title={strings.catalog.titleMissing} description={strings.catalog.titleMissingDescription} link={{ to: returnTo, label: strings.catalog.backToTitles }} />;
+    return <NotFoundPage title={strings.catalog.titleMissing} description={strings.catalog.titleMissingDescription}
+      link={{ to: returnTo, label: strings.catalog.backToTitles }} />;
   }
   if (movie.isError && movie.error instanceof ApiRequestError && movie.error.status === 403) return <ForbiddenPage />;
-  if (!movie.data && movie.isError) return <ErrorState title={strings.catalog.titleLoadFailed} error={movie.error} headingLevel={1} onRetry={() => void movie.refetch()} isRetrying={movie.isFetching} />;
-  if (!movie.data) return <><h1>{strings.upload.heading}</h1><LoadingState label={strings.catalog.loadingTitle} /></>;
+  if (!movie.data && movie.isError) return <ErrorState title={strings.catalog.titleLoadFailed} error={movie.error}
+    headingLevel={1} onRetry={() => void movie.refetch()} isRetrying={movie.isFetching} />;
+  if (!movie.data) return <>
+    <h1 className="text-page font-semibold">{strings.upload.heading}</h1>
+    <LoadingState label={strings.catalog.loadingTitle} />
+  </>;
   return <MovieUploadForm movieId={movieId} title={movie.data.title} videoStatus={movie.data.videoStatus}
     returnTo={returnTo} />;
 }
@@ -83,15 +88,19 @@ function MovieUploadForm({ movieId, episodeId, title, videoStatus, returnTo }: M
   if (outcome?.kind === 'forbidden' || outcome?.kind === 'notFound') return <>{guard}
     <div ref={outcomeRef} tabIndex={-1}>
       {outcome.kind === 'forbidden' ? <ForbiddenPage />
-        : <NotFoundPage title={strings.catalog.titleMissing} description={strings.catalog.titleMissingDescription} link={{ to: returnTo, label: strings.catalog.backToTitles }} />}
+        : <NotFoundPage title={strings.catalog.titleMissing} description={strings.catalog.titleMissingDescription}
+          link={{ to: returnTo, label: strings.catalog.backToTitles }} />}
     </div>
   </>;
   const guidance = outcome && ['accepted', 'unknown', 'cancelled'].includes(outcome.kind);
   return <section className="max-w-2xl">
     {guard}
-    <h1 className="text-3xl font-semibold">{episodeId ? strings.admin.upload : strings.upload.heading}</h1>
+    <h1 className="text-page font-semibold">{episodeId ? strings.admin.upload : strings.upload.heading}</h1>
     <p className="mt-2">{strings.upload.titleLabel} {title}</p>
-    <p className="mt-2">{strings.upload.videoStatusLabel} {videoStatus === null ? strings.common.none : strings.videoStatuses[videoStatus]}</p>
+    <p className="mt-2">
+      {strings.upload.videoStatusLabel}{' '}
+      {videoStatus === null ? strings.common.none : strings.videoStatuses[videoStatus]}
+    </p>
     <LinkButton className="mt-4" variant="secondary" to={returnTo}>{strings.catalog.backToTitles}</LinkButton>
     <form className="mt-6 grid gap-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <Field id="movie-video-file" label={strings.upload.file} help={strings.upload.fileHelp(MAX_UPLOAD_SIZE_MB)}
@@ -116,10 +125,12 @@ function MovieUploadForm({ movieId, episodeId, title, videoStatus, returnTo }: M
           </> : null}
       </div>
     </form>
-    {outcome ? <div aria-labelledby="upload-outcome-heading" className="mt-6 rounded-panel border border-line bg-surface p-4"
-      ref={outcomeRef} role="region" tabIndex={-1}>
+    {outcome ? <div aria-labelledby="upload-outcome-heading"
+      className="mt-6 rounded-panel border border-line bg-surface p-4" ref={outcomeRef} role="region" tabIndex={-1}>
       <h2 className="text-xl font-semibold" id="upload-outcome-heading">{outcome.message}</h2>
-      {outcome.requestId ? <p className="mt-2">{strings.common.requestId} <span className="font-mono">{outcome.requestId}</span></p> : null}
+      {outcome.requestId ? <p className="mt-2">
+        {strings.common.requestId} <span className="font-mono">{outcome.requestId}</span>
+      </p> : null}
       {guidance ? <div className="mt-3">
         <p>{strings.upload.noExistingChanges}</p>
         <p>{strings.upload.noAutoRetry}</p>

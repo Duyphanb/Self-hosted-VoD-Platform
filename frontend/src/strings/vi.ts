@@ -480,6 +480,6 @@ export const vietnameseStrings = {
       'aliases.name': 'tên khác', 'aliases.locale': 'mã ngôn ngữ'
     }
   }
-}
+};
 
 export type Strings = typeof vietnameseStrings;
