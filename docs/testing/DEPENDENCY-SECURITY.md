@@ -20,6 +20,12 @@ its post-login redirect accepts a validated internal path. [Issue #56](https://g
 upgrades both Router packages to 7.18.7 and verifies the route and redirect behavior, with the existing audit
 threshold and no exception.
 
+On 2026-12-08 the frontend lockfile audit after the React Router update reported no React Router finding.
+The full tree still had 18 affected package entries, including one critical and four high. The owner approved
+Vite 6.4.6, Vitest 4.1.12, ESLint 10.16.0 and typescript-eslint 8.74.0, with transitive updates constrained by
+the existing version ranges and npm's `--before=2026-12-01`. All newly resolved versions were published before
+that date. The updated lockfile had zero findings in both the full and production-only audits. [Issue #284](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/284)
+
 CVE-2026-47884 / GHSA-pc63-qcmh-9cmg (`XsltView`, Issue #96) and CVE-2026-47890 / GHSA-j9f9-w8pj-32f8 (SSE view fragments, Issue #108), both critical in `spring-webmvc` 6.2.19, were reported on 2026-10-06 and 2026-10-13 respectively. They were suppressed in `.trivyignore` as not applicable because no open-source Spring Framework 6.2 fix existed. Spring Framework 7.0.9 fixes both. Since the Spring Boot 4.1 migration (Issue #50), both executable JARs resolve `spring-webmvc` 7.0.9, so both suppressions were removed. `.trivyignore` has no active entries, and no Trivy finding is suppressed.
 
 ## Managed Version Overrides
