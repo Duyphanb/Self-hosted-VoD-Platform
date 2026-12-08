@@ -1331,6 +1331,8 @@ The criteria of Issues 8.8-8.33 summarize the approved plan; exact acceptance wo
 
 **Library (owner, 2026-12-07, #299):** the watchlist becomes "Danh sách của tôi", the view of every title with a tracking status (Issue 8.21); adding a title sets "Dự định xem". There is no second list. ADR-022 (#130) sets the paths and paging that replace the path and array criteria below; the visibility, ownership and duplicate rules stay.
 
+**Contract ([ADR-022](../architecture/adr/ADR-022.md) D1, D10, D12):** `GET /api/v1/me/library` (server pages; `view=ALL` or `TRACKED`, a `status` filter, `sort=recent` or `title`) and `PUT`/`DELETE /api/v1/me/library/{titleId}` with a `{status}` body replace the three `/api/v1/me/watchlist` operations, the Watchlist tag and the array named below; `TitleDetail.libraryStatus` replaces `inWatchlist`.
+
 **Description:**  
 Implement watchlist service with add, remove, list operations per API-CONTRACT.yaml (Watchlist tag): `PUT /api/v1/me/watchlist/{movieId}` (add), `DELETE /api/v1/me/watchlist/{movieId}` (remove), `GET /api/v1/me/watchlist` (list). Require authentication. Enforce ownership.
 
@@ -1353,6 +1355,8 @@ Implement watchlist service with add, remove, list operations per API-CONTRACT.y
 **Level (ADR-013):** history rows per episode, listed with their title; visibility follows the episode and its title.
 
 **Library (owner, 2026-12-07, #299):** deleting history and marking an episode watched are Issue 8.23; they are operations of the progress service, so the rule below (no second writer) stays. The history order ends with the episode ID as its tie-break (ADR-022, #130).
+
+**Contract ([ADR-022](../architecture/adr/ADR-022.md) D6, D10):** `GET /api/v1/me/history` orders by `last_watched_at DESC, episode_id DESC` in server pages, with visibility before paging and counting; the deletions are `DELETE /api/v1/me/history?scope=ALL`, `/api/v1/me/history/titles/{titleId}` and `/api/v1/me/history/episodes/{episodeId}`.
 
 **Description:**  
 Implement the watch history read API per API-CONTRACT.yaml (History tag): `GET /api/v1/me/history` returns paginated watch history. The rows are written by the progress transaction of Issue 6.3 (ADR-011 D12); this issue adds no second writer. Require authentication. Enforce ownership.
@@ -1377,6 +1381,8 @@ Implement the watch history read API per API-CONTRACT.yaml (History tag): `GET /
 **Level (ADR-013):** per title. "Movie" in the criteria below means the title.
 
 **Library (owner, 2026-12-07, #299):** a viewer can also delete their rating (`DELETE` on the same path, ADR-022), and the aggregate follows; the rated titles are a tab of the library page (Issue 8.24).
+
+**Contract ([ADR-022](../architecture/adr/ADR-022.md) D9):** `DELETE /api/v1/titles/{titleId}/rating` answers 204 whether or not a rating existed; `RatingResponse` carries the title's `averageRating` and `ratingCount` after the change; `GET /api/v1/me/ratings` lists the rated titles. The `RatingResponse` criterion below means these two aggregate fields.
 
 **Description:**  
 Implement rating service with create/update operation per API-CONTRACT.yaml (Rating tag): `PUT /api/v1/titles/{titleId}/rating` (the path the contract carries after Issue 7.2, ADR-013) creates or updates user's rating. Require authentication. Enforce ownership.
@@ -1403,6 +1409,8 @@ Implement rating service with create/update operation per API-CONTRACT.yaml (Rat
 **Description:**  
 Update movie detail and list APIs to include aggregate rating (average, count). Add a cache only for a measured need, in a separately approved change that meets the ADR-011 D9 conditions (#234).
 
+**Contract ([ADR-022](../architecture/adr/ADR-022.md) D9):** every `TitleSummary` carries `averageRating` (the mean rounded half up to one decimal place, null without ratings) and `ratingCount` (never null), computed with one grouped query per page of title IDs. `ratingCount` becomes required in the pull request that makes every producer emit it and updates every decoder and fixture; until then it is omitted, never a placeholder zero.
+
 **Acceptance Criteria:**
 - Movie detail API includes aggregate rating (average, count)
 - Movie list API includes aggregate rating per movie
@@ -1419,6 +1427,8 @@ Update movie detail and list APIs to include aggregate rating (average, count). 
 **Level (ADR-013):** titles, as Issue 8.1.
 
 **Library (owner, 2026-12-07, #299):** the watchlist page becomes the "Danh sách của tôi" tab of the library page (Issue 8.24), and the button sets or clears the tracking status.
+
+**Contract ([ADR-022](../architecture/adr/ADR-022.md) D1):** the button sends `PUT /api/v1/me/library/{titleId}` with `PLANNING` or another status, and `DELETE` to remove the title; its state comes from `TitleDetail.libraryStatus`; the list is `GET /api/v1/me/library?view=TRACKED` in server pages.
 
 **Description:**  
 Create watchlist page showing user's saved movies. Add "Add to Watchlist" / "Remove from Watchlist" button on movie detail page.
@@ -1441,6 +1451,8 @@ Create watchlist page showing user's saved movies. Add "Add to Watchlist" / "Rem
 
 **Library (owner, 2026-12-07, #299):** the history page becomes the "Lịch sử" tab of the library page (Issue 8.24), with the deletions of Issue 8.23.
 
+**Contract ([ADR-022](../architecture/adr/ADR-022.md) D6, D10):** server pages of `GET /api/v1/me/history`, including an emptied last page; each deletion names its scope and its operation.
+
 **Description:**  
 Create the watch history page showing the user's recently watched episodes with their title. Display the last watched timestamp.
 
@@ -1458,6 +1470,8 @@ Create the watch history page showing the user's recently watched episodes with 
 ### Issue 8.7: Frontend Rating UI
 
 **Level (ADR-013):** titles, as Issue 8.3.
+
+**Contract ([ADR-022](../architecture/adr/ADR-022.md) D9):** the viewer can also remove their rating (`DELETE /api/v1/titles/{titleId}/rating`); the aggregate shows `averageRating` and `ratingCount`, and a title without ratings shows no average.
 
 **Description:**  
 Add rating component on movie detail page. User can submit or update their rating. Display aggregate rating (stars, count).
@@ -1652,6 +1666,8 @@ A post-encode stage with its own timeout, inside the encode's disk reservation, 
 **Description:**  
 One tracking status per viewer and title: "Dự định xem", "Đang xem", "Hoàn thành", "Tạm dừng", "Đã bỏ", "Xem lại". "Danh sách của tôi" is every title with a status, and the watchlist of Issue 8.1 becomes this view, so the library keeps one set of data and no second list. "Dự định xem" becomes "Đang xem" automatically on the first play after the title entered "Dự định xem", whether or not the title already has history (migrated watchlist entries included). The planned trigger is the first accepted progress save of any episode of the title after that moment, inside the progress transaction; the player sends it within 10 seconds of playback, or sooner on pause, seek, page hide or unmount (ADR-011 D13), and a playback too short to store any progress changes nothing, as for history. ADR-022 (#130) defines the trigger, and the owner approves it with that design. Nothing sets "Hoàn thành" automatically, because a series may still be releasing episodes, and the title shows "Đã xem hết tập hiện có" instead. A new Flyway migration carries the existing watchlist rows over as "Dự định xem".
 
+**Design ([ADR-022](../architecture/adr/ADR-022.md)):** D1 (entries and operations), D4 (the trigger, for the owner's approval on #130, with the save at the start of playback as the alternative) and D13 (the migration and rollback).
+
 **Acceptance Criteria:**
 - Two users isolated; visibility applied before paging and counting; duplicate adds keep one entry
 - The automatic change happens only from "Dự định xem" to "Đang xem", inside the progress transaction; tests show that the first accepted save after playback starts changes the status, that opening the watch page without playing changes nothing, and that finishing every available episode leaves the status unchanged
@@ -1668,6 +1684,8 @@ One tracking status per viewer and title: "Dự định xem", "Đang xem", "Hoà
 **Description:**  
 A viewer hides a title from Continue Watching. Hiding deletes no history and resets no progress; the title returns when the viewer makes newer progress on it.
 
+**Design ([ADR-022](../architecture/adr/ADR-022.md) D5):** `PUT /api/v1/me/continue-watching/{titleId}/hidden`; the title stays out while its anchor's `last_played_at` is not later than `hidden_at`.
+
 **Acceptance Criteria:**
 - Hide, then watch again: the title returns; hide alone leaves history, progress and recommendations unchanged
 - Two users isolated
@@ -1682,6 +1700,8 @@ A viewer hides a title from Continue Watching. Hiding deletes no history and res
 
 **Description:**  
 A viewer deletes history for one episode, one title or everything, after a confirmation; no playback position survives a deletion. A viewer marks an episode watched or unwatched, and restarts a title from the beginning without deleting its history. These operations belong to the progress service, under the same transaction and lock as progress saves (ADR-011 D9-D12), so history keeps a single writer. Marking an episode unwatched removes its completion everywhere: the progress `finished` flag and the history `completed_at`, so the episode no longer counts as watched in history, Continue Watching or the seed of the personal row (ADR-015 D13). ADR-011 D12 keeps `completed_at` once it is set, so ADR-022 amends D12 for this explicit viewer action.
+
+**Design ([ADR-022](../architecture/adr/ADR-022.md) D3, D6-D8):** each action advances the viewer's progress generation, and a save carrying an older one gets 409 `PROGRESS_SUPERSEDED`, so a save taken before the action never restores what it removed; mark unwatched deletes the episode's progress row and clears `completed_at`; restart is `DELETE /api/v1/titles/{titleId}/progress`.
 
 **Acceptance Criteria:**
 - A deletion or a mark-as-unwatched racing an in-flight or delayed progress save is tested, including an `ended` save sent before the action that arrives after it; the outcome is the one ADR-022 defines
@@ -2642,6 +2662,7 @@ After Sprint 10 and the Metadata and Upload milestone, and as the Pre-production
 | 2026-11-26 | 1.7 | Sprint 6 closeout (#256): `**GitHub:**` lines under Issues 6.1-6.3 and 6.5-6.10, and the Sprint 6 DoD ticked except the Postman item (#254), with a verified note |
 | 2026-11-26 | 1.8 | Owner scope decisions of 2026-11-25/26 (#258): Sprint 7 rewritten on the content model and search (Issues 7.1-7.7, GitHub #259-#264 and #129); Sprint 8 renamed, its items keyed on titles and episodes, Issues 8.8-8.20 added; Sprint 9 renamed, Issues 9.6-9.18 added; the Metadata and Upload milestone (Issues MU.1-MU.7); Issues 10.9-10.11; the Pre-production gate section with conditional items; the dependency flow, Assumptions 3 and 4, external and internal dependencies |
 | 2026-12-08 | 1.9 | Owner scope decisions of 2026-12-07/08 (#299): Sprint 8 goal, scope decisions, design authority (ADR-022 added, ADR-017 moved) and GitHub issue lines; library notes on Issues 8.1-8.3, 8.5 and 8.6; Issues 8.11 and 8.12 expanded, with an ADR-013 amendment for the Browse `type` filter and the expected episode count; Issues 8.21-8.33 added (library tracking, hide from Continue Watching, history deletion and mark as watched, the library page, Top Rated, new episodes, the hero, Auto Next, speed, picture-in-picture and theater mode, the subtitle text style, the admin image upload moved from Issue 9.15, image variants, performance evidence); the Sprint 8 Definition of Done; Issue 9.15 moved to Sprint 8 and the ADR-016 amendment at the Sprint 9 start; ADR-017 at the start of the Metadata and Upload milestone and Issue MU.8 (worldwide trending for viewers, which replaces the conditional viewer trending row of the Pre-production gate); Issue 10.9 reduced to Media Session and the shortcut list |
+| 2026-12-08 | 1.10 | Library design (ADR-022, #130): contract notes under Issues 8.1-8.7 name the `/api/v1/me/library`, history, rating and ratings-list operations that replace their watchlist, array and rating wording; design pointers under Issues 8.21-8.23 (the first-play trigger, hiding, the progress generation, mark unwatched and the migration) |
 
 ---
 
