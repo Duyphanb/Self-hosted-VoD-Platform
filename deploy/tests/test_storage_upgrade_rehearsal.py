@@ -310,6 +310,24 @@ class UpgradeRehearsalOwnershipTests(unittest.TestCase):
             REHEARSAL.release_project(LOCK)
         self.assertEqual(errors.getvalue(), "WARN rehearsal lock container " + LOCK + " could not be removed\n")
 
+    def test_a_failed_lock_removal_warns_without_raising(self):
+        def refused_removal(args, **kwargs):
+            return failed(args)
+
+        errors = io.StringIO()
+        with patch.object(REHEARSAL, "run", refused_removal), contextlib.redirect_stderr(errors):
+            REHEARSAL.release_project(LOCK)
+        self.assertEqual(errors.getvalue(), "WARN rehearsal lock container " + LOCK + " could not be removed\n")
+
+    def test_a_removed_lock_is_silent(self):
+        def removal(args, **kwargs):
+            return completed(args, LOCK)
+
+        errors = io.StringIO()
+        with patch.object(REHEARSAL, "run", removal), contextlib.redirect_stderr(errors):
+            REHEARSAL.release_project(LOCK)
+        self.assertEqual(errors.getvalue(), "")
+
     def test_a_failed_cleanup_listing_is_reported_as_unverified(self):
         docker = FakeDocker()
         arguments = argparse.Namespace(project=PROJECT, from_image=PREVIOUS)

@@ -550,8 +550,10 @@ def reserve_project(project, image):
 def release_project(lock):
     """Remove the lock without raising, so a failed run keeps its own error; the audit checks the result."""
     try:
-        run(["docker", "rm", "--volumes", lock], check=False)
+        removed = run(["docker", "rm", "--volumes", lock], check=False).returncode == 0
     except (subprocess.TimeoutExpired, OSError):
+        removed = False
+    if not removed:
         print("WARN rehearsal lock container " + lock + " could not be removed", file=sys.stderr, flush=True)
 
 
