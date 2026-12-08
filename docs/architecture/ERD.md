@@ -527,6 +527,6 @@ erDiagram
   ([ADR-022 D3](adr/ADR-022.md#d3-the-progress-generation-telling-a-delayed-save-from-new-playback)).
 - The migration copies each `watchlist_items` row as (`user_id`, `title_id`, `PLANNING`, `created_at`, `created_at`),
   checks the copy with `EXCEPT` both ways in the same transaction, drops `watchlist_items`, and replaces the
-  `watch_history` index (above). Rollback is the restore of the pre-upgrade dump; the old table holds no data a client
-  wrote ([ADR-022 D13](adr/ADR-022.md#d13-migration-and-rollback)).
+  `watch_history` index (above). Restoring the pre-upgrade dump is allowed only at the fenced checkpoint, before the new
+  backend or worker runs; afterwards the way back is forward. The old table holds no data a client wrote ([ADR-022 D13](adr/ADR-022.md#d13-migration-and-rollback)).
 - `ratings` is unchanged: aggregates are computed per page of title IDs through `ix_ratings_title_id`.

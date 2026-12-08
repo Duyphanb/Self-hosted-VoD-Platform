@@ -1439,8 +1439,7 @@ paths:
       summary: Mark an episode unwatched
       description: >
         A progress-service action (ADR-022 D7): advances the caller's progress
-        generation when it changes a row, then deletes the caller's progress row of the episode and sets
-        completedAt of its history row to null. The history row stays, so the
+        generation when it changes a row, then deletes the caller's progress row of the episode if it is finished and sets completedAt of its history row to null if it is set; an unfinished position is kept. The history row stays, so the
         episode is still listed in history, as not completed; it no longer counts
         as watched in history, Continue Watching or the personal row. No asset is
         required, and the tracking status is not changed. Idempotent: 204 whether
@@ -1958,8 +1957,9 @@ paths:
         generation when it changes a row, then records hiddenAt (server time) for the caller and title.
         Continue Watching leaves the title out until progress newer than hiddenAt
         arrives on one of its visible episodes. Nothing is deleted, and no progress,
-        history, tracking status, rating or recommendation changes. A repeated
-        request sets hiddenAt again, so it also hides progress made since the first.
+        history, tracking status, rating or recommendation changes. A request for
+        a title that is still hidden changes nothing; after newer progress brought
+        the title back, a new request hides it again with a new hiddenAt.
         A missing or hidden title returns 404 TITLE_NOT_FOUND for every role; a
         titleId that is not a UUID returns 400 VALIDATION_ERROR.
       responses:
