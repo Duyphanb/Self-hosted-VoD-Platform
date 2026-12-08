@@ -35,6 +35,7 @@ Choose the contract sections relevant to the task; this list is not a required r
 | [ADR-012](adr/ADR-012.md) | Browser session: HttpOnly refresh cookie, in-memory access token, sessions and bounded revocation (Issue 6.9 delivered in #237, Issue 6.10 in #251) |
 | [ADR-013](adr/ADR-013.md) | Content model: franchises, titles, episodes and asset activation (S1-S3 delivered in #272/#274/#287; S4-S5 planned) |
 | [ADR-015](adr/ADR-015.md) | Search and discovery: normalizer, aliases, search tables, tiers, suggestions, similar titles, the personal Home row and the Home row order (SR-1/SR-2 delivered in #277/#279; SR-3/SR-4/RC-1/RC-2 planned) |
+| [ADR-018](adr/ADR-018.md) | Player controls and Auto Next: control bar, hotkeys, shared menus, device preferences, fullscreen, picture-in-picture, theater mode, the kept native path, episode switches, Auto Next and the "Bạn vẫn đang xem chứ?" prompt (proposed in #249; #249 and #304 planned) |
 
 ## Purpose
 
