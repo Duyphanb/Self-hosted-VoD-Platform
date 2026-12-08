@@ -152,7 +152,9 @@ its backdrop in sRGB and rounded to 8-bit channels, as a browser renders it.
 - **Elevation:** expressed by the surface step (`bg` → `surface` → `raised`) plus a 1 px border; no heavy shadows, no
   blur, no glow.
 - **Motion:** only opacity and transform, 120-180 ms; no motion at all under `prefers-reduced-motion: reduce`. No
-  element moves or advances by itself (no autoplaying carousels, no hover video, no autoplay trailers).
+  element moves or advances by itself (no autoplaying carousels, no hover video, no autoplay trailers); the one
+  exception is Auto Next after an episode ends, with a countdown the viewer can cancel
+  ([ADR-018](../architecture/adr/ADR-018.md) D10).
 
 ## 7. Layout and density
 
