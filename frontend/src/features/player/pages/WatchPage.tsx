@@ -1,4 +1,4 @@
-import { vi } from '../../../strings/vi';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import {
   Component,
   lazy,
@@ -17,7 +17,7 @@ import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api
 import { isCanonicalUuid } from '../../../lib/uuid';
 import { NotFoundPage } from '../../../pages/NotFoundPage';
 import { useApiClient, useAuth } from '../../auth/AuthContext';
-import { videoAvailability } from '../../movies/movieAvailability';
+import { isVideoProcessing } from '../../movies/movieAvailability';
 import { getWatchedTitle, movieKeys, type MovieSummary } from '../../movies/moviesApi';
 import { fetchPlaybackInfo, type PlaybackInfo } from '../playbackApi';
 import { usePlaybackInfo } from '../playbackQueries';
@@ -25,13 +25,12 @@ import { usePlaybackInfo } from '../playbackQueries';
 // hls.js is large; the player loads only when a movie is about to play.
 const HlsPlayer = lazy(() => import('../HlsPlayer').then((module) => ({ default: module.HlsPlayer })));
 
-type UnavailableLabel = typeof vi.catalog.processing | typeof vi.catalog.unavailable;
 
 type WatchPageState =
   | { kind: 'notFound' }
   | { kind: 'loading' }
   | { kind: 'error'; error: unknown }
-  | { kind: 'notReady'; movie: MovieSummary; label: UnavailableLabel }
+  | { kind: 'notReady'; movie: MovieSummary; label: string }
   | { kind: 'ready'; movie: MovieSummary; playbackInfo: PlaybackInfo };
 
 /** Whether each query has answered since this visit started, as opposed to holding an older cached answer. */
@@ -124,36 +123,36 @@ export function WatchPage() {
   if (state.kind === 'notFound') {
     content = (
       <NotFoundPage
-        description={vi.catalog.titleMissingDescription}
-        link={{ to: '/titles', label: vi.catalog.backToTitles }}
-        title={vi.catalog.titleMissing}
+        description={strings.catalog.titleMissingDescription}
+        link={{ to: '/titles', label: strings.catalog.backToTitles }}
+        title={strings.catalog.titleMissing}
       />
     );
   } else if (state.kind === 'loading') {
     content = (
       <>
-        <BackLink to="/titles">{vi.catalog.backToTitles}</BackLink>
-        <h1 className="text-3xl font-semibold text-white">{vi.layout.watch}</h1>
-        <LoadingState label={vi.catalog.loadingTitle} />
+        <BackLink to="/titles">{strings.catalog.backToTitles}</BackLink>
+        <h1 className="text-3xl font-semibold text-white">{strings.layout.watch}</h1>
+        <LoadingState label={strings.catalog.loadingTitle} />
       </>
     );
   } else if (state.kind === 'error') {
     content = (
       <>
-        <BackLink to="/titles">{vi.catalog.backToTitles}</BackLink>
+        <BackLink to="/titles">{strings.catalog.backToTitles}</BackLink>
         <ErrorState
           error={state.error}
           headingLevel={1}
           isRetrying={retrying}
           onRetry={retry}
-          title={vi.catalog.titleLoadFailed}
+          title={strings.catalog.titleLoadFailed}
         />
       </>
     );
   } else if (state.kind === 'notReady') {
     content = (
       <>
-        <BackLink to={`/titles/${state.movie.id}`}>{vi.catalog.backToDetails}</BackLink>
+        <BackLink to={`/titles/${state.movie.id}`}>{strings.catalog.backToDetails}</BackLink>
         <MovieTitle movie={state.movie} />
         {/* Only a playback request started by the page or the viewer disables the button, never a reconnect. */}
         <UnavailableNotice
@@ -167,10 +166,10 @@ export function WatchPage() {
   } else {
     content = (
       <>
-        <BackLink to={`/titles/${state.movie.id}`}>{vi.catalog.backToDetails}</BackLink>
+        <BackLink to={`/titles/${state.movie.id}`}>{strings.catalog.backToDetails}</BackLink>
         <MovieTitle movie={state.movie} />
         <PlayerLoadBoundary>
-          <Suspense fallback={<LoadingState label={vi.player.loadingPlayer} />}>
+          <Suspense fallback={<LoadingState label={strings.player.loadingPlayer} />}>
             <HlsPlayer
               key={`${episodeId}:${identityKey}`}
               episodeId={episodeId}
@@ -187,7 +186,7 @@ export function WatchPage() {
 
   return (
     <div
-      aria-label={vi.player.watchTitle}
+      aria-label={strings.player.watchTitle}
       className="grid min-w-0 grid-cols-1 gap-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
       data-route-focus ref={pageRef}
       role="region"
@@ -257,9 +256,9 @@ function isVideoNotReady(error: unknown): boolean {
 }
 
 /** The viewer-facing label of a movie without a playable asset (ADR-011 D7, D18). */
-function unavailableLabel(movie: MovieSummary): UnavailableLabel {
-  return videoAvailability(movie.videoStatus).label === vi.catalog.processing
-    ? vi.catalog.processing : vi.catalog.unavailable;
+function unavailableLabel(movie: MovieSummary): string {
+  return isVideoProcessing(movie.videoStatus)
+    ? strings.catalog.processing : strings.catalog.unavailable;
 }
 
 function MovieTitle({ movie }: { movie: MovieSummary }) {
@@ -269,22 +268,22 @@ function MovieTitle({ movie }: { movie: MovieSummary }) {
 function MovieDescription({ movie }: { movie: MovieSummary }) {
   return (
     <section aria-labelledby="watch-description-heading" className="min-w-0">
-      <h2 className="text-lg font-semibold text-white" id="watch-description-heading">{vi.catalog.description}</h2>
+      <h2 className="text-lg font-semibold text-white" id="watch-description-heading">{strings.catalog.description}</h2>
       <p className="mt-2 whitespace-pre-line break-words text-slate-300">{movie.description}</p>
     </section>
   );
 }
 
 interface UnavailableNoticeProps {
-  label: UnavailableLabel;
+  label: string;
   checking: boolean;
   onCheckAgain(): void;
 }
 
 function UnavailableNotice({ label, checking, onCheckAgain }: UnavailableNoticeProps) {
-  const message = label === vi.catalog.processing
-    ? vi.player.stillProcessing
-    : vi.player.cannotWatch;
+  const message = label === strings.catalog.processing
+    ? strings.player.stillProcessing
+    : strings.player.cannotWatch;
   return (
     <section
       aria-labelledby="watch-availability-heading"
@@ -293,7 +292,7 @@ function UnavailableNotice({ label, checking, onCheckAgain }: UnavailableNoticeP
       <h2 className="text-lg font-semibold text-white" id="watch-availability-heading">{label}</h2>
       <p className="mt-2 text-sm text-slate-300">{message}</p>
       <button className={`${secondaryButtonClass} mt-4`} disabled={checking} onClick={onCheckAgain} type="button">
-        {checking ? vi.player.checking : vi.player.checkAgain}
+        {checking ? strings.player.checking : strings.player.checkAgain}
       </button>
     </section>
   );
@@ -324,13 +323,13 @@ class PlayerLoadBoundary extends Component<{ children: ReactNode }, PlayerLoadBo
     }
     return (
       <div className="rounded-lg border border-rose-500/50 bg-rose-500/10 p-6" role="alert">
-        <p className="text-sm text-rose-100">{vi.player.loadFailed}</p>
+        <p className="text-sm text-rose-100">{strings.player.loadFailed}</p>
         <button
           className={`${secondaryButtonClass} mt-4`}
           onClick={() => window.location.reload()}
           type="button"
         >
-          {vi.player.reload}
+          {strings.player.reload}
         </button>
       </div>
     );

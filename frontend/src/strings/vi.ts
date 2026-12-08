@@ -5,7 +5,7 @@ const integer = new Intl.NumberFormat('vi-VN', { useGrouping: false });
 const clockPart = new Intl.NumberFormat('vi-VN', { useGrouping: false, minimumIntegerDigits: 2 });
 
 /** App-authored Vietnamese copy and accessible names. */
-export const vi = {
+export const vietnameseStrings = {
   common: {
     page: (page: number) => `Trang ${number.format(page)}`,
     pageOf: (page: number, total: number) => `Trang ${number.format(page)} / ${number.format(total)}`,
@@ -178,7 +178,7 @@ export const vi = {
     noRatings: "Chưa có đánh giá",
     directors: "Đạo diễn",
     cast: "Diễn viên",
-    otherCredits: "Thông tin đóng góp khác",
+    otherCredits: "Thành viên ê-kíp khác",
     yourRating: "Đánh giá của bạn",
     watchlist: "Danh sách của tôi",
     inWatchlist: "Có trong danh sách của bạn",
@@ -213,7 +213,7 @@ export const vi = {
     videoLabel: "Video:",
     formBasics: "Thông tin cơ bản",
     formClassification: "Phân loại",
-    formCredits: "Đóng góp",
+    formCredits: "Diễn viên và ê-kíp",
     formPublishing: "Xuất bản",
     archivedCurrent: "Đã lưu trữ (hiện tại)",
     archivedHelp: "Tựa phim đã được lưu trữ. Chọn Bản nháp hoặc Đã xuất bản để khôi phục.",
@@ -252,21 +252,21 @@ export const vi = {
     textMaximum: (field: string, maximum: number) => `${field} chỉ được dài tối đa ${number.format(maximum)} ký tự.`
   },
   credits: {
-    creditAt: (index: number) => `Người đóng góp ${number.format(index)}`,
+    creditAt: (index: number) => `Thành viên ${number.format(index)}`,
     personAt: (index: number) => `Người ${number.format(index)}`,
     roleAt: (index: number) => `Vai trò ${number.format(index)}`,
     unknownPerson: 'Không tìm thấy người đã chọn. Hãy chọn một người khác.',
     sameRole: "Người này đã có vai trò đó.",
     instructions: "Danh sách hiển thị theo thứ tự này. Người mới được lưu ngay cả khi bạn hủy chỉnh sửa tựa phim.",
-    add: "Thêm người đóng góp",
+    add: "Thêm thành viên",
     peopleFor: (index: number) => `Danh sách người cho mục ${number.format(index)}`,
     feedback: (index: number) => `Kết quả tìm người cho mục ${number.format(index)}`,
     searching: "Đang tìm người…",
     matches: (count: number) => `Tìm thấy ${number.format(count)} người phù hợp.`,
     noMatches: "Không tìm thấy người phù hợp.",
     pages: (index: number) => `Trang kết quả tìm người cho mục ${number.format(index)}`,
-    previous: "Trang người đóng góp trước",
-    next: "Trang người đóng góp sau",
+    previous: "Trang thành viên trước",
+    next: "Trang thành viên sau",
     tooLong: "Nhập tối đa 100 ký tự để tìm. Bạn vẫn có thể tạo người mới có tên dài hơn.",
     retry: "Thử tìm người lại",
     creating: "Đang tạo người mới…",
@@ -280,7 +280,7 @@ export const vi = {
     moveUp: (index: number) => `Chuyển mục ${number.format(index)} lên`,
     moveDown: (index: number) => `Chuyển mục ${number.format(index)} xuống`,
     removeCredit: (index: number) => `Xóa mục ${number.format(index)}`,
-    maximum: "Chọn tối đa 50 người đóng góp.",
+    maximum: "Chọn tối đa 50 thành viên.",
     choosePerson: "Chọn một người có sẵn hoặc tạo người mới.",
     validRole: "Chọn Diễn viên hoặc Đạo diễn.",
     duplicate: "Người này đã có vai trò đó trong danh sách.",
@@ -298,6 +298,8 @@ export const vi = {
     inProgress: "Đang tải video lên",
     waitBeforeLeaving: "Hãy chờ kết quả tải lên trước khi rời trang. Việc hủy không hoàn tác xử lý trên máy chủ.",
     cancelAndLeave: "Hủy tải lên và rời trang",
+    waitBeforeSigningOut: "Hãy chờ kết quả tải lên trước khi đăng xuất. Việc hủy không hoàn tác xử lý trên máy chủ.",
+    cancelAndSignOut: "Hủy tải lên và đăng xuất",
     cancelUpload: "Hủy tải lên",
     file: "Tệp video",
     noFile: "Chưa chọn tệp.",
@@ -377,6 +379,7 @@ export const vi = {
     newFranchise: 'Thêm loạt phim',
     editFranchise: 'Sửa loạt phim',
     noFranchise: 'Không thuộc loạt phim',
+    missingFranchiseSelection: 'Loạt phim đã chọn không còn khả dụng. Hãy chọn loạt phim khác hoặc bỏ lựa chọn.',
     episodes: 'Tập phim',
     newEpisode: 'Thêm tập phim',
     editEpisode: 'Sửa tập phim',
@@ -470,11 +473,13 @@ export const vi = {
     fieldLabels: {
       email: 'email', password: 'mật khẩu', displayName: 'tên hiển thị', title: 'tên tựa phim', slug: 'slug',
       description: 'mô tả', releaseYear: 'năm phát hành', year: 'năm', maturityRating: 'phân loại độ tuổi',
-      genres: 'thể loại', genre: 'thể loại', people: 'người đóng góp', 'people.name': 'tên người đóng góp',
+      genres: 'thể loại', genre: 'thể loại', people: 'thành viên', 'people.name': 'tên thành viên',
       'people.personId': 'người được chọn', 'people.role': 'vai trò', name: 'tên', status: 'trạng thái',
       contentType: 'loại nội dung', partLabel: 'nhãn phần', franchiseId: 'loạt phim', franchiseOrder: 'thứ tự phần',
       displayLabel: 'nhãn tập', synopsis: 'tóm tắt', q: 'cụm từ tìm kiếm', aliases: 'tên khác',
       'aliases.name': 'tên khác', 'aliases.locale': 'mã ngôn ngữ'
     }
   }
-} as const;
+};
+
+export type Strings = typeof vietnameseStrings;

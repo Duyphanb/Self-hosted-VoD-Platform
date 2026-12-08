@@ -1,4 +1,4 @@
-import { vi } from '../../strings/vi';
+import { vietnameseStrings as strings } from '../../strings/vi';
 import { useQueryClient } from '@tanstack/react-query';
 import Hls from 'hls.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -30,18 +30,18 @@ interface FatalMessage {
 
 const FATAL_MESSAGES: Partial<Record<PlayerStatus | 'signedOut', FatalMessage>> = {
   unsupported: {
-    text: vi.player.unsupportedBrowser,
+    text: strings.player.unsupportedBrowser,
     canRetry: false
   },
   networkError: {
-    text: vi.player.fetchError,
+    text: strings.player.fetchError,
     canRetry: true
   },
-  playbackError: { text: vi.player.playbackError, canRetry: false },
-  unavailable: { text: vi.player.unavailable, canRetry: false },
-  sessionEnded: { text: vi.player.signInAgain, canRetry: false },
-  signedOut: { text: vi.player.signInAgain, canRetry: false },
-  accountChanged: { text: vi.player.accountChanged, canRetry: false }
+  playbackError: { text: strings.player.playbackError, canRetry: false },
+  unavailable: { text: strings.player.unavailable, canRetry: false },
+  sessionEnded: { text: strings.player.signInAgain, canRetry: false },
+  signedOut: { text: strings.player.signInAgain, canRetry: false },
+  accountChanged: { text: strings.player.accountChanged, canRetry: false }
 };
 
 /**
@@ -173,7 +173,7 @@ export function HlsPlayer({ episodeId, title, playbackInfo, reloadPlaybackInfo }
         />
       )}
       <p role="status" className="sr-only">
-        {shownStatus === 'loading' ? vi.player.loadingVideo : ''}
+        {shownStatus === 'loading' ? strings.player.loadingVideo : ''}
       </p>
       {fatalMessage && (
         <div role="alert" className="space-y-3 bg-slate-900 p-4 text-sm text-white">
@@ -185,7 +185,7 @@ export function HlsPlayer({ episodeId, title, playbackInfo, reloadPlaybackInfo }
                 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
               onClick={retry}
             >
-              {vi.common.retry}
+              {strings.common.retry}
             </button>
           )}
         </div>

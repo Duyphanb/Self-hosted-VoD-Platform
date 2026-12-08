@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useApiClient, useAuth } from '../src/features/auth/AuthContext';
 import { AuthenticationSupersededError } from '../src/lib/api/client';
-import { vi as strings } from '../src/strings/vi';
+import { vietnameseStrings as strings } from '../src/strings/vi';
 export function Harness() {
   const auth = useAuth();
   const client = useApiClient();

@@ -1,4 +1,4 @@
-import { vi as strings } from '../strings/vi';
+import { vietnameseStrings as strings } from '../strings/vi';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';

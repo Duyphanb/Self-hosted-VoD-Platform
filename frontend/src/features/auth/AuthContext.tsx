@@ -1,4 +1,4 @@
-import { vi } from '../../strings/vi';
+import { vietnameseStrings as strings } from '../../strings/vi';
 import { Banner } from '../../components/Primitives';
 import { Button } from '../../components/Button';
 import { useQueryClient } from '@tanstack/react-query';
@@ -382,13 +382,13 @@ export function AuthProvider({ children, storage, redirectToLogin = defaultRedir
     <ApiClientContext.Provider value={client}>
       {!storageAvailable && (
         <Banner>
-          {vi.auth.storageBlocked}
+          {strings.auth.storageBlocked}
         </Banner>
       )}
-      {!navigator.locks?.request && <Banner>{vi.auth.singleTab}</Banner>}
+      {!navigator.locks?.request && <Banner>{strings.auth.singleTab}</Banner>}
       {(pending || restoreFailed) && <Banner role="alert">
-        <p>{pending ? vi.auth.signOutUnconfirmed : vi.auth.restoreFailed}</p>
-        <Button variant="secondary" onClick={retry}>{pending ? vi.auth.retrySignOut : vi.auth.retrySignIn}</Button>
+        <p>{pending ? strings.auth.signOutUnconfirmed : strings.auth.restoreFailed}</p>
+        <Button variant="secondary" onClick={retry}>{pending ? strings.auth.retrySignOut : strings.auth.retrySignIn}</Button>
       </Banner>}
       {children}
     </ApiClientContext.Provider>

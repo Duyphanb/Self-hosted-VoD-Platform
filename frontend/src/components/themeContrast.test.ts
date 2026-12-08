@@ -32,7 +32,7 @@ it('meets the contrast thresholds of the token pairs and scrim in the UI brief',
     ['on-accent', 'accent', 4.5], ['on-accent', 'accent-hover', 4.5],
     ['on-solid', 'action-solid', 4.5], ['on-solid', 'action-solid-hover', 4.5], ['on-solid', 'danger-solid', 4.5],
     ['accent', 'progress-track', 3], ['track-outline', 'progress-track', 3],
-    ['text', 'selected-bg', 4.5], ['accent-hover', 'selected-bg', 4.5]
+    ['text', 'selected-bg', 4.5], ['accent-hover', 'selected-bg', 4.5], ['accent', 'selected-bg', 3]
   ];
   for (const surface of surfaces) {
     const textTokens = [

@@ -1,4 +1,4 @@
-import { vi as strings } from '../src/strings/vi';
+import { vietnameseStrings as strings } from '../src/strings/vi';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 
 /**

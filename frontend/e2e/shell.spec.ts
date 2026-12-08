@@ -1,4 +1,4 @@
-import { vi as strings } from '../src/strings/vi';
+import { vietnameseStrings as strings } from '../src/strings/vi';
 import { expect, test, type Page } from '@playwright/test';
 import axe from 'axe-core';
 
@@ -234,6 +234,40 @@ test('archive confirmation scans clean while pending and after a recoverable err
   await scan(page);
 });
 
+test('the franchise archive dialog keeps focus while both actions are disabled', async ({ page }) => {
+  await signIn(page);
+  let release = () => {};
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route(`**/api/v1/admin/franchises/${franchiseId}`, async route => {
+    if (route.request().method() !== 'DELETE') {
+      await route.fallback();
+      return;
+    }
+    await gate;
+    await route.fulfill({ status: 500, json: { status: 500, code: 'INTERNAL_ERROR', message: 'Fixture failure' } });
+  });
+  await page.goto(`/admin/franchises/${franchiseId}`);
+  await page.getByRole('button', { name: strings.admin.archive, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: strings.admin.archive });
+  const confirm = dialog.getByRole('button', { name: strings.admin.archive, exact: true });
+  const cancel = dialog.getByRole('button', { name: strings.common.cancel, exact: true });
+  try {
+    await confirm.focus();
+    await page.keyboard.press('Enter');
+    await expect(confirm).toBeDisabled();
+    await expect(cancel).toBeDisabled();
+    await expect(dialog).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(dialog).toBeFocused();
+  } finally {
+    release();
+  }
+  await expect(confirm).toBeEnabled();
+  await expect(dialog.getByText(strings.admin.saveError)).toBeVisible();
+});
+
 test('the shell refocuses the page when the loading heading is replaced', async ({ page }) => {
   await signIn(page);
   let release = () => {};
@@ -356,10 +390,96 @@ test('viewer routes and admin form and upload shells render through fixture APIs
   }
 });
 
+test('admin status filter exposes its visible selection in normal and forced colours', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/admin/titles');
+  const filters = page.getByRole('group', { name: strings.catalog.movieStatus });
+  const all = filters.getByRole('button', { name: strings.catalog.all, exact: true });
+  const draft = filters.getByRole('button', { name: strings.catalog.draft, exact: true });
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(all).toHaveCSS('box-shadow', /0px 0px 0px 2px inset/);
+  await expect(draft).toHaveCSS('box-shadow', 'none');
+  await draft.focus();
+  await page.keyboard.press('Enter');
+  await expect(draft).toHaveAttribute('aria-pressed', 'true');
+  await expect(draft).toHaveCSS('background-color', 'rgb(58, 20, 40)');
+  await expect(all).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('table', { name: strings.catalog.adminCaption })).toBeVisible();
+  const heading = page.getByRole('heading', { level: 1, name: strings.catalog.titles });
+  await heading.focus();
+  await expect(heading).toBeFocused();
+  await expect(draft).not.toBeFocused();
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expect(draft).toHaveCSS('outline-style', 'solid');
+  await expect(draft).toHaveCSS('outline-width', '2px');
+  await expect(all).toHaveCSS('outline-style', 'none');
+});
+
+for (const phase of ['checking', 'sending', 'saving'] as const) {
+  test(`native beforeunload can be dismissed while an upload is ${phase}`, async ({ page }) => {
+    await signIn(page);
+    if (phase !== 'checking') {
+      await page.addInitScript(() => {
+        const send = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.send = function (body) {
+          if (!(body instanceof FormData)) {
+            send.call(this, body);
+            return;
+          }
+          window.addEventListener('fixture-upload-body-sent', () => {
+            this.upload.dispatchEvent(new ProgressEvent('load'));
+          }, { once: true });
+        };
+      });
+    }
+    const path = `/admin/titles/${titleId}/video`;
+    await page.goto(path);
+    const file = page.getByLabel(strings.upload.file);
+    await expect(file).toBeEnabled();
+    if (phase === 'checking') {
+      // Leave only the submit-time preflight GET pending. The initial page detail is already loaded.
+      await page.route(`**/api/v1/admin/titles/${titleId}`, () => undefined);
+    }
+    await file.setInputFiles({ name: 'fixture.mp4', mimeType: 'video/mp4', buffer: Buffer.from('fixture') });
+    await page.getByRole('button', { name: strings.upload.button, exact: true }).click();
+    const status = page.getByRole('status', { name: strings.upload.status });
+    if (phase === 'saving') {
+      await expect(status).toContainText(strings.upload.sent(0));
+      await page.evaluate(() => window.dispatchEvent(new Event('fixture-upload-body-sent')));
+    }
+    const expectedStatus = {
+      checking: strings.upload.checking, sending: strings.upload.sent(0), saving: strings.upload.saving
+    };
+    await expect(status).toContainText(expectedStatus[phase]);
+
+    const prompt = page.waitForEvent('dialog');
+    await page.evaluate(() => {
+      window.setTimeout(() => window.location.reload(), 0);
+    });
+    const dialog = await prompt;
+    expect(dialog.type()).toBe('beforeunload');
+    await dialog.dismiss();
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+    await expect(status).toContainText(expectedStatus[phase]);
+  });
+}
+
 test('shell reflows, keeps focus and selected indicators, and captures desktop fixtures', async ({ page }, info) => {
   await signIn(page);
   await page.goto('/admin/titles');
   await expect(page.getByText(title.title)).toBeVisible();
+  const row = page.getByRole('row').filter({ hasText: title.title });
+  const titleLink = row.getByRole('link', { name: title.title, exact: true });
+  await expect(titleLink).toHaveCSS('color', 'rgb(236, 72, 153)');
+  await expect(titleLink).toHaveCSS('text-align', 'left');
+  await expect(titleLink).toHaveCSS('word-break', 'normal');
+  const actions = row.getByRole('cell').last();
+  const controls = actions.getByRole('link').or(actions.getByRole('button'));
+  await expect(controls).toHaveCount(4);
+  for (const action of await controls.all()) {
+    await expect(action).toHaveCSS('padding-left', '8px');
+    await expect(action).toHaveCSS('padding-right', '8px');
+  }
   for (const [width, height] of [[1280, 800], [1440, 900], [1920, 1080]]) {
     await page.setViewportSize({ width, height });
     if (info.project.name === 'chromium') {
@@ -396,11 +516,40 @@ test('shell reflows, keeps focus and selected indicators, and captures desktop f
     .toHaveLength(0);
 });
 
+test('admin form and upload keep actions visible when text grows and the viewport narrows', async ({ page }, info) => {
+  await signIn(page);
+  for (const [name, path, heading] of [
+    ['admin-form', `/admin/titles/${titleId}/edit`, strings.catalog.editTitle],
+    ['admin-upload', `/admin/titles/${titleId}/video`, strings.upload.heading]
+  ]) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
+    if (name === 'admin-form') {
+      const remove = page.getByRole('button', { name: strings.catalog.removeGenre(title.genres[0]) });
+      await expect(remove).toHaveCSS('min-height', '24px');
+      await expect(remove).toHaveCSS('padding-left', '4px');
+      await expect(remove).toHaveCSS('padding-top', '0px');
+    }
+    if (info.project.name === 'chromium') {
+      for (const [width, height] of [[1280, 800], [1440, 900], [1920, 1080]]) {
+        await page.setViewportSize({ width, height });
+        await page.screenshot({ path: info.outputPath(`${name}-${width}x${height}.png`), fullPage: true });
+      }
+    }
+    await page.setViewportSize({ width: 320, height: 840 });
+    await assertReflow(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    await assertReflow(page);
+  }
+});
+
 async function assertReflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const adminLinks = page.getByRole('navigation', { name: strings.layout.administration }).getByRole('link');
   await expect(adminLinks.first()).toBeVisible();
-  const controls = page.locator('header a, header button, tbody a, tbody button').or(adminLinks);
+  const controls = page.locator('header a, header button, main a, main button, main input, main select, main textarea')
+    .or(adminLinks).filter({ visible: true });
   for (const control of await controls.all()) {
     const size = await control.boundingBox();
     expect(size?.width ?? 0).toBeGreaterThanOrEqual(24);

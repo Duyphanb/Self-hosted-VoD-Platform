@@ -1,4 +1,4 @@
-import { vi } from '../../strings/vi';
+import { vietnameseStrings as strings } from '../../strings/vi';
 import { apiFieldMessage, errorDetails } from '../../lib/api/errorDetails';
 import { ApiRequestError } from '../../lib/api/client';
 import { slugify } from '../../lib/slug';
@@ -64,48 +64,48 @@ export function toMoviePayload(values: MovieFormValues): UpsertMovieRequest {
 
 export function validateMovieForm(values: MovieFormValues): MovieFormErrors {
   const errors: MovieFormErrors = {};
-  const titleError = requiredText(values.title, vi.catalog.title, 255, false, trimCatalogText(values.title));
+  const titleError = requiredText(values.title, strings.catalog.title, 255, false, trimCatalogText(values.title));
   if (titleError) errors.title = titleError;
   if ([...values.slug].length > 255 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(values.slug)) {
-    errors.slug = vi.catalog.invalidSlug;
+    errors.slug = strings.catalog.invalidSlug;
   }
-  const descriptionError = requiredText(values.description, vi.catalog.description, 5000, true, trimCatalogText(values.description));
+  const descriptionError = requiredText(values.description, strings.catalog.description, 5000, true, trimCatalogText(values.description));
   if (descriptionError) errors.description = descriptionError;
   const year = values.releaseYear.trim();
   if (year !== '' && (!/^\d+$/.test(year) || !Number.isSafeInteger(Number(year)) || Number(year) < 1888 || Number(year) > 2100)) {
-    errors.releaseYear = vi.catalog.invalidYear;
+    errors.releaseYear = strings.catalog.invalidYear;
   }
   if (values.maturityRating !== '' && !MATURITY_RATINGS.some((rating) => rating === values.maturityRating)) {
-    errors.maturityRating = vi.catalog.invalidMaturity;
+    errors.maturityRating = strings.catalog.invalidMaturity;
   }
   if (values.contentType && !CONTENT_TYPES.some(type => type === values.contentType)) {
-    errors.contentType = vi.catalog.invalidContentType;
+    errors.contentType = strings.catalog.invalidContentType;
   }
-  if ([...(values.partLabel ?? '')].length > 100) errors.partLabel = vi.catalog.invalidPartLabel;
-  if (values.franchiseId && !isCanonicalUuid(values.franchiseId)) errors.franchiseId = vi.catalog.chooseFranchise;
+  if ([...(values.partLabel ?? '')].length > 100) errors.partLabel = strings.catalog.invalidPartLabel;
+  if (values.franchiseId && !isCanonicalUuid(values.franchiseId)) errors.franchiseId = strings.catalog.chooseFranchise;
   if (values.franchiseId && (!/^\d+$/.test(values.franchiseOrder ?? '') || Number(values.franchiseOrder) < 1
-    || Number(values.franchiseOrder) > 2147483647)) errors.franchiseOrder = vi.catalog.invalidPartOrder;
-  if (!MOVIE_STATUSES.some((status) => status === values.status)) errors.status = vi.catalog.invalidStatus;
+    || Number(values.franchiseOrder) > 2147483647)) errors.franchiseOrder = strings.catalog.invalidPartOrder;
+  if (!MOVIE_STATUSES.some((status) => status === values.status)) errors.status = strings.catalog.invalidStatus;
   else if (values.status === 'PUBLISHED' && values.contentType && values.contentType !== 'MOVIE') {
-    errors.status = vi.catalog.publishOnlyMovie;
+    errors.status = strings.catalog.publishOnlyMovie;
   }
-  if (values.genres.length < 1 || values.genres.length > 10) errors.genres = vi.catalog.genreRange;
+  if (values.genres.length < 1 || values.genres.length > 10) errors.genres = strings.catalog.genreRange;
   const genreSlugs = new Set<string>();
   values.genres.forEach((name, index) => {
     const field = `genres[${index}]`;
     const error = validateGenreName(name);
     if (error) errors[field] = error;
-    else if (genreSlugs.has(slugify(name))) errors[field] = vi.catalog.existingGenre;
+    else if (genreSlugs.has(slugify(name))) errors[field] = strings.catalog.existingGenre;
     else genreSlugs.add(slugify(name));
   });
-  if (values.people.length > 50) errors.people = vi.credits.maximum;
+  if (values.people.length > 50) errors.people = strings.credits.maximum;
   const credits = new Set<string>();
   values.people.forEach((credit, index) => {
     const field = `people[${index}]`;
-    if (!isCanonicalUuid(credit.personId.toLowerCase())) errors[`${field}.personId`] = vi.credits.choosePerson;
-    if (!CREDIT_ROLES.some((role) => role === credit.role)) errors[`${field}.role`] = vi.credits.validRole;
+    if (!isCanonicalUuid(credit.personId.toLowerCase())) errors[`${field}.personId`] = strings.credits.choosePerson;
+    if (!CREDIT_ROLES.some((role) => role === credit.role)) errors[`${field}.role`] = strings.credits.validRole;
     const identity = `${credit.personId.toLowerCase()}-${credit.role}`;
-    if (credit.personId && credits.has(identity)) errors[field] = vi.credits.duplicate;
+    if (credit.personId && credits.has(identity)) errors[field] = strings.credits.duplicate;
     else credits.add(identity);
   });
   return errors;
@@ -116,23 +116,28 @@ export function normalizeCatalogName(value: string): string {
 }
 
 export function validateGenreName(value: string): string | null {
-  const error = requiredText(value, vi.catalog.genreName, 100, false, normalizeCatalogName(value));
-  return error ?? (slugify(normalizeCatalogName(value)) ? null : vi.catalog.genreRequiresLetter);
+  const error = requiredText(value, strings.catalog.genreName, 100, false, normalizeCatalogName(value));
+  return error ?? (slugify(normalizeCatalogName(value)) ? null : strings.catalog.genreRequiresLetter);
 }
 
 export function validatePersonName(value: string): string | null {
-  return requiredText(value, vi.catalog.personName, 255);
+  return requiredText(value, strings.catalog.personName, 255);
 }
 
 export function mapMovieFormError(error: unknown, values?: Pick<MovieFormValues, 'genres' | 'people'>): MovieFormFailure {
   const result: MovieFormFailure = { fields: {}, general: [] };
   if (!(error instanceof ApiRequestError) || !error.apiError) {
-    result.general.push(vi.common.saveFailed);
+    result.general.push(strings.common.saveFailed);
     return result;
   }
   if (error.status === 409 && error.apiError.code === 'TITLE_SLUG_CONFLICT') {
-    result.fields.slug = vi.catalog.slugUsed;
-    if (error.apiError.requestId) result.general.push(vi.common.requestIdText(error.apiError.requestId));
+    result.fields.slug = strings.catalog.slugUsed;
+    if (error.apiError.requestId) result.general.push(strings.common.requestIdText(error.apiError.requestId));
+    return result;
+  }
+  if (error.status === 404 && error.apiError.code === 'FRANCHISE_NOT_FOUND') {
+    result.fields.franchiseId = strings.admin.missingFranchiseSelection;
+    if (error.apiError.requestId) result.general.push(strings.common.requestIdText(error.apiError.requestId));
     return result;
   }
   for (const entry of error.apiError.fieldErrors ?? []) {
@@ -146,7 +151,7 @@ export function mapMovieFormError(error: unknown, values?: Pick<MovieFormValues,
   if (Object.keys(result.fields).length === 0 && result.general.length === 0) {
     result.general.push(errorDetails(error).message);
   }
-  if (error.apiError.requestId) result.general.push(vi.common.requestIdText(error.apiError.requestId));
+  if (error.apiError.requestId) result.general.push(strings.common.requestIdText(error.apiError.requestId));
   return result;
 }
 
@@ -164,10 +169,10 @@ export function trimCatalogText(value: string): string {
 }
 
 function requiredText(value: string, label: string, maximum: number, multiline = false, wireValue = value): string | null {
-  if ([...wireValue].length > maximum) return vi.catalog.textMaximum(label, maximum);
+  if ([...wireValue].length > maximum) return strings.catalog.textMaximum(label, maximum);
   // Unicode Cc, with only TAB/LF/CR allowed for the multiline description, as in the backend.
   const withoutAllowed = multiline ? value.replace(/[\t\r\n]/g, '') : value;
-  if (/\p{Cc}/u.test(withoutAllowed)) return vi.catalog.controls(label);
-  if (trimCatalogText(value) === '') return vi.catalog.requiredText(label);
+  if (/\p{Cc}/u.test(withoutAllowed)) return strings.catalog.controls(label);
+  if (trimCatalogText(value) === '') return strings.catalog.requiredText(label);
   return null;
 }

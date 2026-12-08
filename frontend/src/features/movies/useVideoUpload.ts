@@ -1,4 +1,4 @@
-import { vi } from '../../strings/vi';
+import { vietnameseStrings as strings } from '../../strings/vi';
 import { useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiRequestError, AuthenticationSupersededError } from '../../lib/api/client';
@@ -95,8 +95,8 @@ export function useVideoUpload(movieId: string, requestedEpisodeId?: string) {
         if (!checkedEpisode || checkedEpisode.titleId !== movieId
           || (requestedEpisodeId && checkedEpisode.id !== requestedEpisodeId)) {
           const message = requestedEpisodeId
-            ? vi.upload.episodeMissing
-            : vi.upload.noEpisode;
+            ? strings.upload.episodeMissing
+            : strings.upload.noEpisode;
           finish({ kind: 'notSent', message, requestId: null });
           return;
         }
@@ -105,10 +105,10 @@ export function useVideoUpload(movieId: string, requestedEpisodeId?: string) {
         if (!mounted.current) return;
         if (error instanceof AuthenticationSupersededError) finish(classifyUploadFailure(error));
         else if (error instanceof ApiRequestError && [400, 404].includes(error.status)) {
-          finish({ kind: 'notFound', message: vi.catalog.titleMissing, requestId: error.apiError?.requestId ?? null });
+          finish({ kind: 'notFound', message: strings.catalog.titleMissing, requestId: error.apiError?.requestId ?? null });
         } else if (error instanceof ApiRequestError && error.status === 403) {
-          finish({ kind: 'forbidden', message: vi.layout.accessForbidden, requestId: error.apiError?.requestId ?? null });
-        } else finish({ kind: 'notSent', message: vi.upload.checkFailed,
+          finish({ kind: 'forbidden', message: strings.layout.accessForbidden, requestId: error.apiError?.requestId ?? null });
+        } else finish({ kind: 'notSent', message: strings.upload.checkFailed,
           requestId: error instanceof ApiRequestError ? error.apiError?.requestId ?? null : null });
         return;
       }
@@ -136,8 +136,8 @@ export function useVideoUpload(movieId: string, requestedEpisodeId?: string) {
         if (!mounted.current) return;
         if (fileInputRef.current) fileInputRef.current.value = '';
         finish({ kind: 'accepted', message: result.response
-          ? vi.upload.accepted(vi.videoStatuses[result.response.status])
-          : vi.upload.acceptedUnknown, requestId: null });
+          ? strings.upload.accepted(strings.videoStatuses[result.response.status])
+          : strings.upload.acceptedUnknown, requestId: null });
       } catch (error) {
         if (mounted.current) finish(classifyUploadFailure(error, { userCancelled: userCancelled.current }));
       }

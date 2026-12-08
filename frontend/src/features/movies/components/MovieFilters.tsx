@@ -1,4 +1,4 @@
-import { vi } from '../../../strings/vi';
+import { vietnameseStrings as strings } from '../../../strings/vi';
 import { type KeyboardEvent, useId, useRef, useState } from 'react';
 import { primaryButtonClass, secondaryButtonClass } from '../../../components/buttonStyles';
 import {
@@ -14,8 +14,8 @@ import {
 import type { MovieSort } from '../moviesApi';
 
 const SORT_LABELS: Record<MovieSort, string> = {
-  latest: vi.catalog.recentlyAdded,
-  title: vi.catalog.alphabetical
+  latest: strings.catalog.recentlyAdded,
+  title: strings.catalog.alphabetical
 };
 
 const YEAR_LENGTH = 4;
@@ -123,7 +123,7 @@ export function MovieFilters({ filters, onFiltersChange }: MovieFiltersProps) {
 
   return (
     <form
-      aria-label={vi.catalog.filters}
+      aria-label={strings.catalog.filters}
       className="grid gap-4 rounded-lg border border-slate-800 bg-slate-900 p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_9rem_12rem_auto]"
       noValidate
       onSubmit={(event) => {
@@ -133,7 +133,7 @@ export function MovieFilters({ filters, onFiltersChange }: MovieFiltersProps) {
       role="search"
     >
       <div>
-        <label className="block text-sm font-medium text-slate-200" htmlFor={genreId}>{vi.catalog.genre}</label>
+        <label className="block text-sm font-medium text-slate-200" htmlFor={genreId}>{strings.catalog.genre}</label>
         <input
           aria-describedby={showGenreError ? genreErrorId : undefined}
           aria-invalid={showGenreError ? 'true' : 'false'}
@@ -148,19 +148,19 @@ export function MovieFilters({ filters, onFiltersChange }: MovieFiltersProps) {
             setGenreChecked(false);
           }}
           onKeyDown={applyOnEnter}
-          placeholder={vi.catalog.anyGenre}
+          placeholder={strings.catalog.anyGenre}
           ref={genreInputRef}
           type="text"
           value={genreDraft}
         />
         {showGenreError ? (
           <p className="mt-2 text-sm text-rose-300" id={genreErrorId} role="alert">
-            {vi.catalog.invalidGenreFilter}
+            {strings.catalog.invalidGenreFilter}
           </p>
         ) : null}
       </div>
       <div>
-        <label className="block text-sm font-medium text-slate-200" htmlFor={yearId}>{vi.catalog.year}</label>
+        <label className="block text-sm font-medium text-slate-200" htmlFor={yearId}>{strings.catalog.year}</label>
         <input
           aria-describedby={showYearError ? yearErrorId : undefined}
           aria-invalid={showYearError ? 'true' : 'false'}
@@ -178,18 +178,18 @@ export function MovieFilters({ filters, onFiltersChange }: MovieFiltersProps) {
           }}
           onKeyDown={applyOnEnter}
           pattern="[0-9]*"
-          placeholder={vi.catalog.anyYear}
+          placeholder={strings.catalog.anyYear}
           type="text"
           value={yearDraft}
         />
         {showYearError ? (
           <p className="mt-2 text-sm text-rose-300" id={yearErrorId} role="alert">
-            {vi.catalog.yearRange(MIN_RELEASE_YEAR, MAX_RELEASE_YEAR)}
+            {strings.catalog.yearRange(MIN_RELEASE_YEAR, MAX_RELEASE_YEAR)}
           </p>
         ) : null}
       </div>
       <div>
-        <label className="block text-sm font-medium text-slate-200" htmlFor={sortId}>{vi.catalog.sort}</label>
+        <label className="block text-sm font-medium text-slate-200" htmlFor={sortId}>{strings.catalog.sort}</label>
         <select
           className={`${fieldClass} ${validFieldClass}`}
           id={sortId}
@@ -204,7 +204,7 @@ export function MovieFilters({ filters, onFiltersChange }: MovieFiltersProps) {
       </div>
       <div className="flex flex-wrap items-start gap-2 lg:pt-7">
         <button className={primaryButtonClass} type="submit">
-          {vi.catalog.apply}
+          {strings.catalog.apply}
         </button>
         <button
           className={secondaryButtonClass}
@@ -212,7 +212,7 @@ export function MovieFilters({ filters, onFiltersChange }: MovieFiltersProps) {
           onClick={clearFilters}
           type="button"
         >
-          {vi.catalog.clearFilters}
+          {strings.catalog.clearFilters}
         </button>
       </div>
     </form>
