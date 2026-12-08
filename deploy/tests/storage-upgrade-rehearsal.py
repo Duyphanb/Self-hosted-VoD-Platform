@@ -21,6 +21,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import subprocess
 import sys
 import tempfile
 
@@ -133,6 +134,15 @@ code=$(curl -sS --aws-sigv4 aws:amz:us-east-1:s3 --user "$worker" -X DELETE -H '
 '''
 RETIRED_REMOVAL = ROOT_ALIAS + 'mc admin user remove local "$REHEARSAL_RETIRED_KEY" >/dev/null\n'
 SEEDED_CONTENT_TYPES = {"video/mp4", "application/vnd.apple.mpegurl", "video/mp2t", "image/jpeg"}
+
+
+def try_command(args):
+    """Run a cleanup command whose failure or timeout must not stop the rest of the cleanup."""
+    try:
+        run(args, check=False)
+    except (subprocess.TimeoutExpired, OSError):
+        # Cleanup lists the remaining resources afterwards and reports them.
+        pass
 
 
 # Docker listings by resource kind; a `--filter` is appended to each.
@@ -305,23 +315,37 @@ class Rehearsal:
         """
         return run(LISTINGS[kind] + ["--filter", "label=" + self.run_label], check=check).stdout.split()
 
+    def try_listing(self, kind):
+        """This run's resources of one kind, or None when the listing fails or times out."""
+        try:
+            listing = run(LISTINGS[kind] + ["--filter", "label=" + self.run_label], check=False)
+        except (subprocess.TimeoutExpired, OSError):
+            return None
+        if listing.returncode:
+            return None
+        return listing.stdout.split()
+
     def cleanup(self):
-        """Remove this run's resources and return the kinds that are still present afterwards."""
+        """Remove this run's resources and return what is still present or could not be checked afterwards.
+
+        No failed or timed-out Docker command stops it, so every kind is attempted and the caller's own error stays
+        the one that is raised.
+        """
         # Containers first, including helpers a timeout left running, so that their volumes are free to remove.
-        containers = self.owned("container")
+        containers = self.try_listing("container") or []
         if containers:
-            run(["docker", "rm", "--force", "--volumes", *containers], check=False)
-        for network in self.owned("network"):
-            run(["docker", "network", "rm", network], check=False)
-        for volume in self.owned("volume"):
-            run(["docker", "volume", "rm", volume], check=False)
+            try_command(["docker", "rm", "--force", "--volumes", *containers])
+        for network in self.try_listing("network") or []:
+            try_command(["docker", "network", "rm", network])
+        for volume in self.try_listing("volume") or []:
+            try_command(["docker", "volume", "rm", volume])
         leftovers = []
         for kind in ("container", "network", "volume"):
-            listing = run(LISTINGS[kind] + ["--filter", "label=" + self.run_label], check=False)
+            remaining = self.try_listing(kind)
             # A failed listing proves nothing about removal, so it counts as unverified, not as empty.
-            if listing.returncode:
+            if remaining is None:
                 leftovers.append(kind + " (listing failed)")
-            elif listing.stdout.split():
+            elif remaining:
                 leftovers.append(kind)
         return leftovers
 
@@ -524,7 +548,11 @@ def reserve_project(project, image):
 
 
 def release_project(lock):
-    run(["docker", "rm", "--volumes", lock], check=False)
+    """Remove the lock without raising, so a failed run keeps its own error; the audit checks the result."""
+    try:
+        run(["docker", "rm", "--volumes", lock], check=False)
+    except (subprocess.TimeoutExpired, OSError):
+        print("WARN rehearsal lock container " + lock + " could not be removed", file=sys.stderr, flush=True)
 
 
 def rehearse_reserved(args):

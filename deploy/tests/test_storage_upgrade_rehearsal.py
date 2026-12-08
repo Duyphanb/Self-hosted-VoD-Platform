@@ -58,6 +58,8 @@ class FakeDocker:
         self.listing_fails = listing_fails
         self.lock_listing_fails = lock_listing_fails
         self.owned = {"container": [], "network": [], "volume": []}
+        # Predicates for commands that time out once, as a stalled Docker CLI does.
+        self.time_out_once = []
         if declared_volumes is None:
             declared_volumes = {"minio_data": {"name": RUN_PROJECT + "_minio_data"}}
         self.config = {
@@ -105,6 +107,11 @@ class FakeDocker:
 
     def as_run(self, args, *, timeout=240, check=True):
         """Stand in for the scripts' `run` helper, including its failure on a non-zero exit when checked."""
+        for predicate in list(self.time_out_once):
+            if predicate(args):
+                self.time_out_once.remove(predicate)
+                self.commands.append(list(args))
+                raise subprocess.TimeoutExpired(args, timeout)
         result = self(args)
         if check and result.returncode:
             raise REHEARSAL.SMOKE.SmokeCommandError("Storage smoke command failed (output withheld): " + args[0])
@@ -270,6 +277,38 @@ class UpgradeRehearsalOwnershipTests(unittest.TestCase):
         warning = "WARN rehearsal cleanup left volume with label vod.storage-rehearsal.run=" + RUN_ID + "\n"
         self.assertEqual(errors.getvalue(), warning)
         self.assertIn(["docker", "volume", "rm", RUN_PROJECT + "_backup_previous"], docker.commands)
+
+    def test_a_docker_timeout_does_not_stop_cleanup_or_hide_the_run_error(self):
+        docker = FakeDocker()
+        docker.owned["volume"] = [RUN_PROJECT + "_backup_previous"]
+
+        def run_container_listing(args):
+            return args[:2] == ["docker", "ps"] and args[-1] == "label=vod.storage-rehearsal.run=" + RUN_ID
+
+        def volume_removal(args):
+            return args[:3] == ["docker", "volume", "rm"]
+
+        docker.time_out_once = [run_container_listing, volume_removal]
+        arguments = argparse.Namespace(project=PROJECT, from_image=PREVIOUS)
+        errors = io.StringIO()
+        with patch.object(REHEARSAL, "run", docker.as_run), patch("secrets.token_hex", return_value=RUN_ID), \
+                patch.object(REHEARSAL, "rehearse", side_effect=RuntimeError("copy timed out")), \
+                contextlib.redirect_stderr(errors), self.assertRaisesRegex(RuntimeError, "^copy timed out$"):
+            REHEARSAL.rehearse_reserved(arguments)
+        run_filter = "label=vod.storage-rehearsal.run=" + RUN_ID
+        self.assertIn(["docker", "network", "ls", "-q", "--filter", run_filter], docker.commands)
+        self.assertIn(["docker", "volume", "rm", RUN_PROJECT + "_backup_previous"], docker.commands)
+        warning = "WARN rehearsal cleanup left volume with label " + "vod.storage-rehearsal.run=" + RUN_ID + "\n"
+        self.assertEqual(errors.getvalue(), warning)
+
+    def test_a_lock_release_timeout_warns_without_raising(self):
+        def stalled(args, **kwargs):
+            raise subprocess.TimeoutExpired(args, 240)
+
+        errors = io.StringIO()
+        with patch.object(REHEARSAL, "run", stalled), contextlib.redirect_stderr(errors):
+            REHEARSAL.release_project(LOCK)
+        self.assertEqual(errors.getvalue(), "WARN rehearsal lock container " + LOCK + " could not be removed\n")
 
     def test_a_failed_cleanup_listing_is_reported_as_unverified(self):
         docker = FakeDocker()

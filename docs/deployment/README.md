@@ -795,9 +795,17 @@ of the deployment, as in [Production Credential Preflight](#production-credentia
 4. Switch to the reviewed release. With `nginx`, `backend` and `worker` still stopped, start only the store:
    `$C up -d --wait --no-build minio`. `$C exec -T minio silo --version` must report
    `RELEASE.2026-11-12T00-00-00Z (commit-id=44e848fedf8cec3d8c0da4b1aa8422390a2b7a8b)`.
-   - Before init runs, record the same storage baseline in a root maintenance container and compare it with step 2.
-     Init recreates the configured users, policies and private buckets, so this is the only point where a change
-     made by the upgrade itself is visible.
+   - Before init runs, record the same storage baseline and compare it with step 2. Init recreates the configured
+     users, policies and private buckets, so this is the only point where a change made by the upgrade itself is
+     visible. The revocation procedure opens its root shell only after init; here, open it before init:
+     - the [production credential preflight](#production-credential-preflight) must pass, and the `up --wait`
+       above must have reported the store healthy;
+     - run `$C run --rm --no-deps --entrypoint /bin/sh minio-init`. Inside the shell, set `umask 077` and the
+       `vod-store` alias exactly as in [revocation](#incident-response-and-retired-users) step 3, and never enable
+       `set -x`;
+     - run only read commands: `mc ls`, `mc cat`, `mc stat`, `mc anonymous get`, `mc admin user list`,
+       `mc admin policy info` and `mc admin policy entities`. Then exit, so the alias credentials disappear with
+       the container.
    - Then run the one-shot init, `$C run --rm minio-init`, which must print
      `Private storage and scoped identities initialized`, and compare the baseline with step 2 once more.
 5. Decide on rollback while the writers are still stopped. Every comparison in step 4 must match step 2: the
