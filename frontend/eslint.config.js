@@ -35,8 +35,6 @@ export default defineConfig([
   {
     files: [
       '**/*.{ts,tsx,mts,cts}',
-      'src/features/{auth,player,progress}/**/*',
-      'src/lib/api/**/*',
       'e2e/**/*'
     ],
     plugins: { '@stylistic': stylistic },

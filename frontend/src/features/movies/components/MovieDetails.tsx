@@ -64,12 +64,12 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
         {otherCredits.length ? <Credits credits={otherCredits} heading={strings.catalog.otherCredits} id="movie-other-credits-heading" /> : null}
         {movie.userRating !== null || movie.inWatchlist ? (
           <dl className="grid gap-3 text-sm">
-          {movie.userRating !== null ? <MetadataField label={strings.catalog.yourRating}>
-            {strings.catalog.rating(movie.userRating)}
-          </MetadataField> : null}
-          {movie.inWatchlist ? <MetadataField label={strings.catalog.watchlist}>
-            {strings.catalog.inWatchlist}
-          </MetadataField> : null}
+            {movie.userRating !== null ? <MetadataField label={strings.catalog.yourRating}>
+              {strings.catalog.rating(movie.userRating)}
+            </MetadataField> : null}
+            {movie.inWatchlist ? <MetadataField label={strings.catalog.watchlist}>
+              {strings.catalog.inWatchlist}
+            </MetadataField> : null}
           </dl>
         ) : null}
         {movie.playbackProgress ? <PlaybackProgress movie={movie} /> : null}
