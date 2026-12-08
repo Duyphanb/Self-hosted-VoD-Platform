@@ -14,7 +14,7 @@ These retain the repository's engineering conventions. Frozen contracts govern b
 - Group tests by behavior and give each one a descriptive name. Keep existing tests when their behavior stays the same.
   Do not compress tests or regenerate them with scripts.
 - Run lint and review the diff for multiple statements, long lines and unclear names before committing.
-  Frontend auth, API and E2E code enforce line length and statement count with the `@stylistic` ESLint rules.
+  All frontend TypeScript files enforce line length and statement count with the `@stylistic` ESLint rules.
   CI rejects added Java lines over 120 characters that hold no string, URL or text block; run
   `python deploy/tests/java-line-length-check.py --base <base-sha>` locally before pushing.
 

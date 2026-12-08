@@ -1,3 +1,4 @@
+import { createTestQueryClient } from '../../test/queryClient';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, describe, expect, it } from 'vitest';
 import { progressKeys, refreshContinueWatching } from './continueWatchingQueries';
@@ -12,7 +13,7 @@ describe('refreshContinueWatching', () => {
   });
 
   it('restarts a first list request that is still running, so its old answer is not kept', async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     const answers = observeList(queryClient);
     expect(answers).toHaveLength(1);
 
@@ -29,7 +30,7 @@ describe('refreshContinueWatching', () => {
   });
 
   it('fetches an open list again after its answer arrived', async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = createTestQueryClient();
     const answers = observeList(queryClient);
     answers[0]('position before the save');
     await flushMicrotasks();

@@ -1,7 +1,8 @@
+import { jsonResponse } from '../test/http';
+import { renderWithMemoryRouter } from '../test/queryClient';
 import { vietnameseStrings as strings } from '../strings/vi';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthResponse, UserProfile } from '../lib/api/types';
 import { FakeXhr } from '../test/fakeXhr';
@@ -203,17 +204,9 @@ describe('AppRoutes guard wiring', () => {
 });
 
 function renderRoutes(initialEntry: string) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <MemoryRouter
-      initialEntries={[initialEntry]}
-    >
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider redirectToLogin={vi.fn()}>
-          <AppRoutes />
-        </AuthProvider>
-      </QueryClientProvider>
-    </MemoryRouter>
+  return renderWithMemoryRouter(
+    <AuthProvider redirectToLogin={vi.fn()}><AppRoutes /></AuthProvider>,
+    { initialEntries: [initialEntry] }
   );
 }
 
@@ -244,11 +237,4 @@ function persistUser(user: UserProfile, accessTokenExpiresAt?: number) {
     ...createAuthSession(response),
     ...(accessTokenExpiresAt === undefined ? {} : { accessTokenExpiresAt })
   }, window.localStorage);
-}
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' }
-  });
 }

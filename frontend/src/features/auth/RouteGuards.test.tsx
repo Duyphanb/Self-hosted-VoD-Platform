@@ -1,6 +1,7 @@
+import { createTestQueryClient } from '../../test/queryClient';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import * as authApi from './authApi';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type PropsWithChildren, type ReactNode, useState } from 'react';
 import {
@@ -218,7 +219,7 @@ function LoginDestination() {
 
 function TestProviders({ children }: PropsWithChildren) {
   const [queryClient] = useState(
-    () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    () => createTestQueryClient()
   );
   return (
     <QueryClientProvider client={queryClient}>

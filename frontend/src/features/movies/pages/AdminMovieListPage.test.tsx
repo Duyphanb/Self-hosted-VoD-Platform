@@ -1,8 +1,9 @@
+import { jsonResponse } from '../../../test/http';
+import { renderWithMemoryRouter } from '../../../test/queryClient';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { titlePayloadFixture } from '../../../test/titleWireFixture';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthResponse, PageMeta, UserProfile } from '../../../lib/api/types';
 import { AuthProvider } from '../../auth/AuthContext';
@@ -18,8 +19,14 @@ const admin: UserProfile = {
 const fetchMock = vi.fn<typeof fetch>();
 
 describe('AdminMovieListPage', () => {
-  beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal('fetch', fetchMock); });
-  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it('links only a published title to its viewer page', async () => {
     fetchMock.mockImplementation(async () => moviePage([movie(3, { status: 'PUBLISHED' })]));
@@ -238,7 +245,10 @@ describe('AdminMovieListPage', () => {
         archived.add(String(input).split('/').pop() ?? '');
         return new Response(null, { status: 204 });
       }
-      if (initial) { initial = false; return held.promise; }
+      if (initial) {
+        initial = false;
+        return held.promise;
+      }
       return moviePage([movie(1), movie(2)].map((entry) => archived.has(entry.id) ? { ...entry, status: 'ARCHIVED' as const } : entry));
     });
     renderList();
@@ -274,7 +284,10 @@ describe('AdminMovieListPage', () => {
     const held = deferredResponse();
     let archived = false;
     fetchMock.mockImplementation(async (_input, init) => {
-      if (init?.method === 'DELETE') { archived = true; return held.promise; }
+      if (init?.method === 'DELETE') {
+        archived = true;
+        return held.promise;
+      }
       return moviePage([movie(1, { status: archived ? 'ARCHIVED' : 'DRAFT' })]);
     });
     const { queryClient } = renderList();
@@ -316,7 +329,10 @@ describe('AdminMovieListPage', () => {
   it('refreshes a missing movie after archive 404 and announces that it no longer exists', async () => {
     let missing = false;
     fetchMock.mockImplementation(async (_input, init) => {
-      if (init?.method === 'DELETE') { missing = true; return apiError(404, 'MOVIE_NOT_FOUND'); }
+      if (init?.method === 'DELETE') {
+        missing = true;
+        return apiError(404, 'MOVIE_NOT_FOUND');
+      }
       return moviePage(missing ? [] : [movie(1)]);
     });
     renderList();
@@ -346,17 +362,17 @@ describe('AdminMovieListPage', () => {
 function renderList({ path = '/admin/titles', state = null, user = admin }: { path?: string; state?: unknown; user?: UserProfile } = {}) {
   const response: AuthResponse = { user, accessToken: 'access-token', expiresInSeconds: 900 };
   writeAuthSession(createAuthSession(response), window.localStorage);
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = render(
-    <MemoryRouter initialEntries={state ? [{ pathname: '/admin/titles', state }] : [path]}>
-      <QueryClientProvider client={queryClient}><AuthProvider redirectToLogin={vi.fn()}><LocationProbe /><Routes>
+  return renderWithMemoryRouter(
+    <AuthProvider redirectToLogin={vi.fn()}>
+      <LocationProbe />
+      <Routes>
         <Route element={<AdminRoute />}><Route path="/admin/titles" element={<AdminMovieListPage />} /></Route>
         <Route path="/forbidden" element={<p>Forbidden destination</p>} />
         <Route path="*" element={<p>Other destination</p>} />
-      </Routes></AuthProvider></QueryClientProvider>
-    </MemoryRouter>
+      </Routes>
+    </AuthProvider>,
+    { initialEntries: state ? [{ pathname: '/admin/titles', state }] : [path] }
   );
-  return { ...view, queryClient };
 }
 
 function LocationProbe() {
@@ -364,11 +380,17 @@ function LocationProbe() {
   const navigate = useNavigate();
   return <><span data-testid="location">{location.pathname}{location.search}</span><span data-testid="location-state">{JSON.stringify(location.state)}</span><button onClick={() => navigate(-1)} type="button">History back</button></>;
 }
-function currentLocation() { return screen.getByTestId('location').textContent; }
-function apiQueries() { return fetchMock.mock.calls.map(([input]) => Object.fromEntries(new URL(String(input), 'http://localhost').searchParams)); }
+function currentLocation() {
+  return screen.getByTestId('location').textContent;
+}
+function apiQueries() {
+  return fetchMock.mock.calls.map(([input]) => Object.fromEntries(new URL(String(input), 'http://localhost').searchParams));
+}
 function deferredResponse() {
   let resolveResponse: (response: Response) => void = () => undefined;
-  const promise = new Promise<Response>((resolve) => { resolveResponse = resolve; });
+  const promise = new Promise<Response>((resolve) => {
+    resolveResponse = resolve;
+  });
   return { promise, release: (response: Response) => act(() => resolveResponse(response)) };
 }
 function movie(index: number, overrides: Partial<MovieSummary> = {}): MovieSummary {
@@ -389,8 +411,13 @@ function movie(index: number, overrides: Partial<MovieSummary> = {}): MovieSumma
   };
 }
 function moviePage(items: MovieSummary[], page: Partial<PageMeta> = {}) {
-  return new Response(JSON.stringify({ items: items.map(titlePayloadFixture), page: { page: 0, size: 20, totalElements: items.length, totalPages: items.length ? 1 : 0, ...page } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  return jsonResponse({
+    items: items.map(titlePayloadFixture),
+    page: { page: 0, size: 20, totalElements: items.length, totalPages: items.length ? 1 : 0, ...page }
+  });
 }
 function apiError(status: number, code: string, fieldErrors?: Array<{ field: string; message: string }>) {
-  return new Response(JSON.stringify({ timestamp: '2026-10-28T00:00:00Z', status, code, message: 'Request could not be completed', fieldErrors }), { status, headers: { 'Content-Type': 'application/json' } });
+  return jsonResponse({
+    timestamp: '2026-10-28T00:00:00Z', status, code, message: 'Request could not be completed', fieldErrors
+  }, status);
 }

@@ -64,8 +64,12 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
         {otherCredits.length ? <Credits credits={otherCredits} heading={strings.catalog.otherCredits} id="movie-other-credits-heading" /> : null}
         {movie.userRating !== null || movie.inWatchlist ? (
           <dl className="grid gap-3 text-sm">
-            {movie.userRating !== null ? <MetadataField label={strings.catalog.yourRating}>{strings.catalog.rating(movie.userRating)}</MetadataField> : null}
-            {movie.inWatchlist ? <MetadataField label={strings.catalog.watchlist}>{strings.catalog.inWatchlist}</MetadataField> : null}
+            {movie.userRating !== null ? <MetadataField label={strings.catalog.yourRating}>
+              {strings.catalog.rating(movie.userRating)}
+            </MetadataField> : null}
+            {movie.inWatchlist ? <MetadataField label={strings.catalog.watchlist}>
+              {strings.catalog.inWatchlist}
+            </MetadataField> : null}
           </dl>
         ) : null}
         {movie.playbackProgress ? <PlaybackProgress movie={movie} /> : null}
@@ -129,7 +133,9 @@ function MovieAdministration({ movie }: { movie: MovieDetail }) {
       <dl className="grid gap-3 text-sm">
         <MetadataField label={strings.catalog.movieStatus}><MovieStatusBadge status={movie.status} /></MetadataField>
         <MetadataField label={strings.admin.slug}>{movie.slug}</MetadataField>
-        <MetadataField label={strings.catalog.videoStatus}>{movie.videoStatus === null ? strings.common.none : strings.videoStatuses[movie.videoStatus]}</MetadataField>
+        <MetadataField label={strings.catalog.videoStatus}>
+          {movie.videoStatus === null ? strings.common.none : strings.videoStatuses[movie.videoStatus]}
+        </MetadataField>
       </dl>
       <Link className={`${secondaryButtonClass} justify-self-start`} to={`/admin/titles/${movie.id}/edit`}>{strings.catalog.editTitle}</Link>
     </section>

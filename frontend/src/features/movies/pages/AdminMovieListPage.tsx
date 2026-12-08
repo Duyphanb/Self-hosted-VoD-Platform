@@ -28,7 +28,9 @@ export function AdminMovieListPage() {
   const navigate = useNavigate();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const incomingMessage = savedMessage(location.state);
-  const [notice, setNotice] = useState<Notice>(() => incomingMessage ? { text: incomingMessage, entryKey: null } : null);
+  const [notice, setNotice] = useState<Notice>(() =>
+    incomingMessage ? { text: incomingMessage, entryKey: null } : null
+  );
   const [statusText, setStatusText] = useState('');
   const [noticeLocationKey, setNoticeLocationKey] = useState(location.key);
   const [selected, setSelected] = useState<{ movie: MovieSummary; trigger: HTMLElement } | null>(null);
@@ -55,7 +57,10 @@ export function AdminMovieListPage() {
   useEffect(() => {
     if (incomingMessage) {
       headingRef.current?.focus({ preventScroll: true });
-      navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: null });
+      navigate(
+        { pathname: location.pathname, search: location.search, hash: location.hash },
+        { replace: true, state: null }
+      );
     }
   }, [incomingMessage, location.hash, location.pathname, location.search, navigate]);
 

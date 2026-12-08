@@ -103,7 +103,9 @@ describe('upload failure classification', () => {
     [409, 'VIDEO_UPLOAD_IN_PROGRESS', 'inProgress', strings.upload.alreadySending],
     [413, 'PAYLOAD_TOO_LARGE', 'tooLarge', strings.upload.requestTooLarge(MAX_UPLOAD_SIZE_MB)], [422, 'OTHER', 'rejected', strings.upload.rejected]
   ])('maps HTTP %s/%s to %s', (status, code, kind, wording) => {
-    expect(classifyUploadFailure(apiFailure(status as number, code as string))).toMatchObject({ kind, message: expect.stringContaining(wording as string) });
+    expect(classifyUploadFailure(apiFailure(status as number, code as string))).toMatchObject({
+      kind, message: expect.stringContaining(wording as string)
+    });
   });
 
   it('renders container non-ApiError 400 safely without a request ID or raw body', () => {

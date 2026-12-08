@@ -18,7 +18,9 @@ interface ArchiveMovieDialogProps {
 }
 
 /** Archive is a confirmed soft delete; a failed request leaves the dialog open for another try. */
-export function ArchiveMovieDialog({ movie, returnFocusTo, onClose, onArchived, onForbidden }: ArchiveMovieDialogProps) {
+export function ArchiveMovieDialog({
+  movie, returnFocusTo, onClose, onArchived, onForbidden
+}: ArchiveMovieDialogProps) {
   const apiClient = useApiClient();
   const queryClient = useQueryClient();
   const dialogRef = useRef<HTMLDivElement>(null);

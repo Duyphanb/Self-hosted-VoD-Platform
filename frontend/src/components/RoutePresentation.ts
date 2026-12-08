@@ -42,7 +42,9 @@ export function useRoutePresentation(main: RefObject<HTMLElement>) {
   const navigated = useRef(false);
 
   useEffect(() => {
-    const markInteraction = () => { navigated.current = true; };
+    const markInteraction = () => {
+      navigated.current = true;
+    };
     document.addEventListener('click', markInteraction, true);
     document.addEventListener('submit', markInteraction, true);
     return () => {

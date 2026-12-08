@@ -1,5 +1,7 @@
+import { jsonResponse } from '../../test/http';
+import { createTestQueryClient } from '../../test/queryClient';
 import { vietnameseStrings as strings } from '../../strings/vi';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, screen } from '@testing-library/react';
 import { StrictMode, type PropsWithChildren } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +12,7 @@ const user = { id: 'timeout-viewer', email: 'timeout@example.com', displayName: 
 const authentication = { user, accessToken: 'fixture-memory-only', expiresInSeconds: 900 };
 
 function setup() {
-  const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const cache = createTestQueryClient();
   const wrapper = ({ children }: PropsWithChildren) => (
     <StrictMode>
       <QueryClientProvider client={cache}>
@@ -43,9 +45,7 @@ describe('real auth transport timeouts', () => {
   it.each(['login', 'refresh', 'logout'] as const)('aborts the actual %s fetch before its lock is released', async (operation) => {
     if (operation !== 'login') {
       signedInMarker();
-      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(authentication), {
-        status: 200, headers: { 'Content-Type': 'application/json' }
-      }));
+      fetchMock.mockResolvedValueOnce(jsonResponse(authentication));
     }
     const { result } = setup();
     await act(async () => {

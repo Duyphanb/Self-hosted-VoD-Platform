@@ -1,4 +1,5 @@
 import type { MovieDetail, MovieSummary, PlaybackProgress } from '../features/movies/moviesApi';
+import { jsonResponse } from './http';
 
 /**
  * The film episode's own UUID. ADR-013 D2 gives every episode a new UUID, so a fixture that reused the title's
@@ -57,4 +58,14 @@ export function titlePayloadFixture(value: unknown): unknown {
     return titleFixture(value as MovieSummary | MovieDetail);
   }
   return value;
+}
+
+export function titleJsonResponse(body: unknown, status = 200): Response {
+  return jsonResponse(titlePayloadFixture(body), status);
+}
+
+export function episodeJsonResponse(body: unknown, status = 200): Response {
+  const isFilmDetail = body !== null && typeof body === 'object' && 'playbackProgress' in body
+    && !('episodeCount' in body);
+  return jsonResponse(isFilmDetail ? episodeFixture(body as MovieDetail) : body, status);
 }

@@ -1,3 +1,4 @@
+import { jsonResponse } from './test/http';
 import { vietnameseStrings as strings } from './strings/vi';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,9 +40,9 @@ describe('production main entry', () => {
     }), window.localStorage);
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async (input) => {
       const path = new URL(String(input), 'http://localhost').pathname;
-      return new Response(JSON.stringify(path.endsWith('/genres') ? [] : {
+      return jsonResponse(path.endsWith('/genres') ? [] : {
         items: [], page: { page: 0, size: 20, totalElements: 0, totalPages: 0 }
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      });
     }));
   });
   afterEach(() => {
@@ -53,7 +54,9 @@ describe('production main entry', () => {
   });
 
   it('boots the actual main.tsx provider/router host and supports a dirty admin form', async () => {
-    await act(async () => { await import('./main'); });
+    await act(async () => {
+      await import('./main');
+    });
     expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.newTitle })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(strings.catalog.title), { target: { value: 'Unsaved in production' } });
     fireEvent.click(screen.getByRole('link', { name: strings.common.cancel }));

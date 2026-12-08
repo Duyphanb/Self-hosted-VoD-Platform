@@ -52,7 +52,10 @@ export function toMoviePayload(values: MovieFormValues): UpsertMovieRequest {
     releaseYear: values.releaseYear.trim() === '' ? null : Number(values.releaseYear),
     maturityRating: values.maturityRating === '' ? null : values.maturityRating as MaturityRating,
     genres: values.genres.map(normalizeCatalogName),
-    people: values.people.map((credit) => ({ personId: credit.personId.toLowerCase(), role: credit.role as CreditRole })),
+    people: values.people.map(credit => ({
+      personId: credit.personId.toLowerCase(),
+      role: credit.role as CreditRole
+    })),
     status: values.status as MovieStatus,
     partLabel: values.partLabel || null,
     // The server requires the type on PUT, and a payload that names it also states the membership (ADR-013 D13).
@@ -69,7 +72,9 @@ export function validateMovieForm(values: MovieFormValues): MovieFormErrors {
   if ([...values.slug].length > 255 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(values.slug)) {
     errors.slug = strings.catalog.invalidSlug;
   }
-  const descriptionError = requiredText(values.description, strings.catalog.description, 5000, true, trimCatalogText(values.description));
+  const descriptionError = requiredText(
+    values.description, strings.catalog.description, 5000, true, trimCatalogText(values.description)
+  );
   if (descriptionError) errors.description = descriptionError;
   const year = values.releaseYear.trim();
   if (year !== '' && (!/^\d+$/.test(year) || !Number.isSafeInteger(Number(year)) || Number(year) < 1888 || Number(year) > 2100)) {
@@ -168,7 +173,9 @@ export function trimCatalogText(value: string): string {
   return value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
 }
 
-function requiredText(value: string, label: string, maximum: number, multiline = false, wireValue = value): string | null {
+function requiredText(
+  value: string, label: string, maximum: number, multiline = false, wireValue = value
+): string | null {
   if ([...wireValue].length > maximum) return strings.catalog.textMaximum(label, maximum);
   // Unicode Cc, with only TAB/LF/CR allowed for the multiline description, as in the backend.
   const withoutAllowed = multiline ? value.replace(/[\t\r\n]/g, '') : value;

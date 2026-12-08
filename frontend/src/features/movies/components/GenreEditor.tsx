@@ -17,7 +17,9 @@ interface GenreEditorProps {
   onDraftChange?: (dirty: boolean) => void;
 }
 
-export function GenreEditor({ value, onChange, errors = {}, disabled = false, onForbidden, onDraftChange }: GenreEditorProps) {
+export function GenreEditor({
+  value, onChange, errors = {}, disabled = false, onForbidden, onDraftChange
+}: GenreEditorProps) {
   const [draft, setDraft] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
