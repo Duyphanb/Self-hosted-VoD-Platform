@@ -7,10 +7,11 @@ a new volume with its matching image through the runbook's restore overlay. Ever
 sizes, SHA-256 hashes, ETags, modification times, content types, bucket privacy and the IAM inventory with the
 seeded state.
 
-Credentials are generated for this run only and never printed. The script holds the project with a lock
-container, refuses a project whose containers, volumes or networks already exist, by label or by resolved name,
-labels everything it creates with a run label and removes only resources with that label. It refuses
-`python -O`, which strips its asserts.
+Credentials are generated for this run only and never printed. Each run uses its own Compose project,
+`<project>-<run id>`, so no other Compose command can address its services by name. The script holds the given
+project with a lock container, refuses a run whose containers, volumes or networks already exist, by label or by
+resolved name, labels everything it creates with a run label and removes only resources with that label. It
+refuses `python -O`, which strips its asserts.
 """
 import argparse
 import hashlib
@@ -20,6 +21,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sys
 import tempfile
 
 REPOSITORY = Path(__file__).resolve().parents[2]
@@ -135,16 +137,19 @@ SEEDED_CONTENT_TYPES = {"video/mp4", "application/vnd.apple.mpegurl", "video/mp2
 
 class Rehearsal:
     def __init__(self, project, previous_image, directory):
-        self.project = project
+        run_id = secrets.token_hex(8)
+        # A Compose project of its own: `stop`, `exec` and `up` by service name can only reach this run's services.
+        self.project = project + "-" + run_id
         self.previous_image = previous_image
         self.target_image = SMOKE.IMAGE
-        self.data_volume = project + "_minio_data"
+        self.data_volume = self.project + "_minio_data"
         self.created_volumes = []
         self.compose_volumes = set()
         self.volumes_before = None
         # Every container, network and volume this run creates carries this label; cleanup removes nothing else.
-        self.run_label = "vod.storage-rehearsal.run=" + secrets.token_hex(8)
-        repository = ["docker", "compose", "-p", project, "--env-file", os.devnull, "-f", "deploy/docker-compose.yml"]
+        self.run_label = "vod.storage-rehearsal.run=" + run_id
+        repository = ["docker", "compose", "-p", self.project, "--env-file", os.devnull,
+                      "-f", "deploy/docker-compose.yml"]
         previous_file = Path(directory) / "previous.yml"
         previous_file.write_text(PREVIOUS_OVERRIDE.format(image=previous_image), encoding="utf-8")
         restore_file = Path(directory) / "restore.yml"
@@ -259,19 +264,24 @@ class Rehearsal:
         results = dict(line.split(" ", 1) for line in self.client(compose, PROBES).splitlines() if line.strip())
         assert results == EXPECTED_PROBES, "Scoped, retired or anonymous access changed"
 
+    def helper(self, image, entrypoint, mounts, arguments, timeout=240):
+        """Run a one-off container with the run label, so cleanup can stop it if a timeout leaves it running."""
+        command = ["docker", "run", "--rm", "--label", self.run_label, "--entrypoint", entrypoint]
+        for mount in mounts:
+            command += ["-v", mount]
+        return run(command + [image] + arguments, timeout=timeout).stdout
+
     def copy_volume(self, source, destination, image):
         self.create_volume(destination)
-        run(["docker", "run", "--rm", "--entrypoint", "cp", "-v", source + ":/source:ro",
-             "-v", destination + ":/destination", image, "-a", "/source/.", "/destination/"], timeout=600)
+        self.helper(image, "cp", [source + ":/source:ro", destination + ":/destination"],
+                    ["-a", "/source/.", "/destination/"], timeout=600)
         # Compare regular files only: a copied directory can have a different size than its source.
         totals = []
         for volume in (source, destination):
-            listing = run(["docker", "run", "--rm", "--entrypoint", "ls", "-v", volume + ":/volume:ro", image,
-                           "-lAR", "/volume"]).stdout
+            listing = self.helper(image, "ls", [volume + ":/volume:ro"], ["-lAR", "/volume"])
             sizes = [int(line.split()[4]) for line in listing.splitlines() if line.startswith("-")]
             totals.append((len(sizes), sum(sizes)))
-        top_level = run(["docker", "run", "--rm", "--entrypoint", "ls", "-v", destination + ":/volume:ro", image,
-                         "-A", "/volume"]).stdout.split()
+        top_level = self.helper(image, "ls", [destination + ":/volume:ro"], ["-A", "/volume"]).split()
         assert ".minio.sys" in top_level, "Backup lacks storage metadata"
         assert totals[0] == totals[1], "Volume copy differs from its source"
         return totals[1]
@@ -293,7 +303,8 @@ class Rehearsal:
         return run(listing + ["--filter", "label=" + self.run_label], check=check).stdout.split()
 
     def cleanup(self):
-        # No project-wide `down`: another Compose command can use the same project name after the preflight.
+        """Remove this run's resources and return the kinds that are still present afterwards."""
+        # Containers first, including helpers a timeout left running, so that their volumes are free to remove.
         containers = self.owned("container")
         if containers:
             run(["docker", "rm", "--force", "--volumes", *containers], check=False)
@@ -301,6 +312,11 @@ class Rehearsal:
             run(["docker", "network", "rm", network], check=False)
         for volume in self.owned("volume"):
             run(["docker", "volume", "rm", volume], check=False)
+        leftovers = []
+        for kind in ("container", "network", "volume"):
+            if self.owned(kind):
+                leftovers.append(kind)
+        return leftovers
 
 
 def content_script(paths, scratch="/tmp/object"):
@@ -509,10 +525,16 @@ def rehearse_reserved(args):
         rehearsal = Rehearsal(args.project, args.from_image, directory)
         # Outside the try block: a refused run must not reach cleanup.
         rehearsal.preflight()
+        succeeded = False
         try:
             rehearse(rehearsal)
+            succeeded = True
         finally:
-            rehearsal.cleanup()
+            leftovers = rehearsal.cleanup()
+            # A successful run is audited afterwards; a failed one reports here without hiding its own error.
+            if leftovers and not succeeded:
+                print("WARN rehearsal cleanup left " + ", ".join(leftovers) + " with label " + rehearsal.run_label,
+                      file=sys.stderr, flush=True)
     return rehearsal
 
 

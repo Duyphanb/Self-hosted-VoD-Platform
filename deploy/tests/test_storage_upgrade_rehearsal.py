@@ -1,4 +1,5 @@
 """Check the upgrade rehearsal's guards and its runbook overlay without Docker or network access."""
+import argparse
 import contextlib
 import importlib.util
 import io
@@ -25,6 +26,9 @@ PREVIOUS = ("docker.io/pgsty/silo:RELEASE.2026-10-26T00-00-00Z"
             "@sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7")
 PROJECT = "vod-auth-audit-unit"
 LOCK = PROJECT + "-rehearsal-lock"
+# Tests that need predictable resource names fix the run ID; each run's Compose project is `<project>-<run ID>`.
+RUN_ID = "0123456789abcdef"
+RUN_PROJECT = PROJECT + "-" + RUN_ID
 
 
 def completed(args, stdout=""):
@@ -53,10 +57,10 @@ class FakeDocker:
         self.listing_fails = listing_fails
         self.owned = {"container": [], "network": [], "volume": []}
         if declared_volumes is None:
-            declared_volumes = {"minio_data": {"name": PROJECT + "_minio_data"}}
+            declared_volumes = {"minio_data": {"name": RUN_PROJECT + "_minio_data"}}
         self.config = {
             "volumes": declared_volumes,
-            "networks": {"vod_internal": {"name": PROJECT + "_vod_internal"}},
+            "networks": {"vod_internal": {"name": RUN_PROJECT + "_vod_internal"}},
         }
         self.commands = []
 
@@ -80,6 +84,9 @@ class FakeDocker:
                 self.owned["volume"].append(name)
             self.volumes.append(name)
             return completed(args, name)
+        if args[:2] == ["docker", "run"] and args[-2:] == ["-A", "/volume"]:
+            # The top-level listing of a copied storage volume.
+            return completed(args, ".minio.sys\n")
         if args[:2] == ["docker", "ps"]:
             if self.listing_fails:
                 return failed(args)
@@ -149,13 +156,14 @@ class UpgradeRehearsalCollisionTests(unittest.TestCase):
         self.addCleanup(os.chdir, os.getcwd())
         arguments = [str(SCRIPT), "--project", PROJECT, "--from-image", PREVIOUS]
         with patch.object(sys, "argv", arguments), patch("subprocess.run", docker), \
+                patch("secrets.token_hex", return_value=RUN_ID), \
                 patch.dict(os.environ), self.assertRaises(SystemExit) as caught:
             runpy.run_path(str(SCRIPT), run_name="__main__")
         self.assertEqual(docker.mutating_commands(), [])
         return str(caught.exception)
 
     def test_refuses_an_unlabelled_volume_with_the_project_volume_name(self):
-        docker = FakeDocker(volumes=["vod-platform_minio_data", PROJECT + "_minio_data"])
+        docker = FakeDocker(volumes=["vod-platform_minio_data", RUN_PROJECT + "_minio_data"])
         self.assertEqual(self.refused(docker), "FAIL storage rehearsal: Rehearsal volume already exists")
 
     def test_refuses_an_existing_volume_with_a_declared_fixed_name(self):
@@ -163,11 +171,11 @@ class UpgradeRehearsalCollisionTests(unittest.TestCase):
         self.assertEqual(self.refused(docker), "FAIL storage rehearsal: Rehearsal volume already exists")
 
     def test_refuses_an_existing_backup_or_restore_volume_name(self):
-        docker = FakeDocker(volumes=[PROJECT + "_backup_previous"])
+        docker = FakeDocker(volumes=[RUN_PROJECT + "_backup_previous"])
         self.assertEqual(self.refused(docker), "FAIL storage rehearsal: Rehearsal volume already exists")
 
     def test_refuses_an_existing_project_network(self):
-        docker = FakeDocker(networks=["bridge", PROJECT + "_vod_internal"])
+        docker = FakeDocker(networks=["bridge", RUN_PROJECT + "_vod_internal"])
         self.assertEqual(self.refused(docker), "FAIL storage rehearsal: Rehearsal network already exists")
 
     def test_a_second_run_of_the_same_project_stops_at_the_lock(self):
@@ -178,13 +186,13 @@ class UpgradeRehearsalCollisionTests(unittest.TestCase):
         self.assertNotIn(["docker", "rm", "--volumes", LOCK], docker.commands)
 
     def test_a_refused_preflight_releases_the_lock(self):
-        docker = FakeDocker(volumes=[PROJECT + "_minio_data"])
+        docker = FakeDocker(volumes=[RUN_PROJECT + "_minio_data"])
         self.refused(docker)
         self.assertEqual(docker.commands.count(["docker", "rm", "--volumes", LOCK]), 1)
         self.assertEqual(docker.commands[-1], ["docker", "rm", "--volumes", LOCK])
 
     def test_the_lock_mounts_a_tmpfs_over_the_declared_data_volume(self):
-        docker = FakeDocker(volumes=[PROJECT + "_minio_data"])
+        docker = FakeDocker(volumes=[RUN_PROJECT + "_minio_data"])
         self.refused(docker)
         create = [command for command in docker.commands if command[:2] == ["docker", "create"]]
         self.assertEqual(len(create), 1)
@@ -193,15 +201,15 @@ class UpgradeRehearsalCollisionTests(unittest.TestCase):
 
 class UpgradeRehearsalOwnershipTests(unittest.TestCase):
     def prepared(self, docker, directory):
-        with patch.object(REHEARSAL, "run", docker.as_run):
+        with patch.object(REHEARSAL, "run", docker.as_run), patch("secrets.token_hex", return_value=RUN_ID):
             rehearsal = REHEARSAL.Rehearsal(PROJECT, PREVIOUS, directory)
             rehearsal.preflight()
         return rehearsal
 
     def test_every_compose_command_labels_the_run_and_the_preflight_does_not(self):
         declared_volumes = {
-            "minio_data": {"name": PROJECT + "_minio_data"},
-            "postgres_data": {"name": PROJECT + "_postgres_data"},
+            "minio_data": {"name": RUN_PROJECT + "_minio_data"},
+            "postgres_data": {"name": RUN_PROJECT + "_postgres_data"},
         }
         docker = FakeDocker(declared_volumes=declared_volumes)
         with tempfile.TemporaryDirectory() as directory:
@@ -212,7 +220,7 @@ class UpgradeRehearsalOwnershipTests(unittest.TestCase):
         self.assertEqual(owner["services"], {"minio": {"labels": labels}, "minio-init": {"labels": labels}})
         # The run creates the data volume itself, so Compose must not create or adopt one.
         self.assertEqual(owner["volumes"], {
-            "minio_data": {"external": True, "name": PROJECT + "_minio_data"},
+            "minio_data": {"external": True, "name": RUN_PROJECT + "_minio_data"},
             "postgres_data": {"labels": labels},
         })
         self.assertEqual(owner["networks"], {"vod_internal": {"labels": labels}})
@@ -221,11 +229,43 @@ class UpgradeRehearsalOwnershipTests(unittest.TestCase):
         config = [command for command in docker.commands if "config" in command]
         self.assertNotIn(str(rehearsal.owner_file), config[0])
 
-    def test_each_run_gets_its_own_label(self):
+    def test_each_run_gets_its_own_label_and_compose_project(self):
         with tempfile.TemporaryDirectory() as directory:
             first = REHEARSAL.Rehearsal(PROJECT, PREVIOUS, directory)
             second = REHEARSAL.Rehearsal(PROJECT, PREVIOUS, directory)
         self.assertNotEqual(first.run_label, second.run_label)
+        self.assertNotEqual(first.project, second.project)
+        for rehearsal in (first, second):
+            run_id = rehearsal.run_label.split("=", 1)[1]
+            self.assertEqual(rehearsal.project, PROJECT + "-" + run_id)
+            self.assertEqual(rehearsal.data_volume, rehearsal.project + "_minio_data")
+            for compose in (rehearsal.repository, rehearsal.base, rehearsal.previous, rehearsal.restore):
+                self.assertEqual(compose[2:4], ["-p", rehearsal.project])
+
+    def test_volume_copy_helpers_carry_the_run_label(self):
+        docker = FakeDocker()
+        with tempfile.TemporaryDirectory() as directory:
+            rehearsal = self.prepared(docker, directory)
+            with patch.object(REHEARSAL, "run", docker.as_run):
+                rehearsal.copy_volume(rehearsal.data_volume, RUN_PROJECT + "_backup_previous", PREVIOUS)
+        helpers = [command for command in docker.commands if command[:2] == ["docker", "run"]]
+        self.assertEqual(len(helpers), 4)
+        for command in helpers:
+            self.assertEqual(command[2:5], ["--rm", "--label", rehearsal.run_label])
+
+    def test_a_failed_run_reports_what_cleanup_left(self):
+        docker = FakeDocker()
+        # The volume removal does not take effect, as when a stalled helper still mounts the volume.
+        docker.owned["volume"] = [RUN_PROJECT + "_backup_previous"]
+        arguments = argparse.Namespace(project=PROJECT, from_image=PREVIOUS)
+        errors = io.StringIO()
+        with patch.object(REHEARSAL, "run", docker.as_run), patch("secrets.token_hex", return_value=RUN_ID), \
+                patch.object(REHEARSAL, "rehearse", side_effect=RuntimeError("copy timed out")), \
+                contextlib.redirect_stderr(errors), self.assertRaisesRegex(RuntimeError, "^copy timed out$"):
+            REHEARSAL.rehearse_reserved(arguments)
+        warning = "WARN rehearsal cleanup left volume with label vod.storage-rehearsal.run=" + RUN_ID + "\n"
+        self.assertEqual(errors.getvalue(), warning)
+        self.assertIn(["docker", "volume", "rm", RUN_PROJECT + "_backup_previous"], docker.commands)
 
     def test_created_volumes_carry_the_run_label(self):
         docker = FakeDocker()
@@ -233,13 +273,13 @@ class UpgradeRehearsalOwnershipTests(unittest.TestCase):
             rehearsal = self.prepared(docker, directory)
             with patch.object(REHEARSAL, "run", docker.as_run):
                 rehearsal.prepare_data_volume()
-                rehearsal.create_volume(PROJECT + "_backup_previous")
-        for name in (PROJECT + "_minio_data", PROJECT + "_backup_previous"):
+                rehearsal.create_volume(RUN_PROJECT + "_backup_previous")
+        for name in (RUN_PROJECT + "_minio_data", RUN_PROJECT + "_backup_previous"):
             self.assertIn(["docker", "volume", "create", "--label", rehearsal.run_label, name], docker.commands)
-        self.assertEqual(rehearsal.created_volumes, [PROJECT + "_minio_data", PROJECT + "_backup_previous"])
+        self.assertEqual(rehearsal.created_volumes, [RUN_PROJECT + "_minio_data", RUN_PROJECT + "_backup_previous"])
 
     def test_a_volume_that_appears_before_its_creation_is_refused(self):
-        docker = FakeDocker(appears_on_create=[PROJECT + "_minio_data"])
+        docker = FakeDocker(appears_on_create=[RUN_PROJECT + "_minio_data"])
         with tempfile.TemporaryDirectory() as directory:
             rehearsal = self.prepared(docker, directory)
             with patch.object(REHEARSAL, "run", docker.as_run), \
@@ -253,19 +293,19 @@ class UpgradeRehearsalOwnershipTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             rehearsal = self.prepared(docker, directory)
             # A volume that appeared under a declared name after the preflight does not carry the run label.
-            docker.volumes = ["vod-platform_minio_data", PROJECT + "_minio_data", PROJECT + "_postgres_data"]
+            docker.volumes = ["vod-platform_minio_data", RUN_PROJECT + "_minio_data", RUN_PROJECT + "_postgres_data"]
             docker.owned = {
                 "container": ["minio-container"],
                 "network": ["internal-network"],
-                "volume": [PROJECT + "_minio_data", PROJECT + "_backup_previous"],
+                "volume": [RUN_PROJECT + "_minio_data", RUN_PROJECT + "_backup_previous"],
             }
             with patch.object(REHEARSAL, "run", docker.as_run):
                 rehearsal.cleanup()
         self.assertEqual(docker.mutating_commands(), [
             ["docker", "rm", "--force", "--volumes", "minio-container"],
             ["docker", "network", "rm", "internal-network"],
-            ["docker", "volume", "rm", PROJECT + "_minio_data"],
-            ["docker", "volume", "rm", PROJECT + "_backup_previous"],
+            ["docker", "volume", "rm", RUN_PROJECT + "_minio_data"],
+            ["docker", "volume", "rm", RUN_PROJECT + "_backup_previous"],
         ])
         queries = [command for command in docker.commands if "--filter" in command]
         self.assertTrue(all(command[-1] == "label=" + rehearsal.run_label for command in queries[-3:]))
@@ -283,7 +323,7 @@ class UpgradeRehearsalOwnershipTests(unittest.TestCase):
     def test_the_audit_reports_a_left_lock_or_owned_resource(self):
         cases = (
             ({"lock_left": True}, None, "^Rehearsal lock left behind$"),
-            ({}, ("volume", PROJECT + "_minio_data"), "^Rehearsal volume left behind$"),
+            ({}, ("volume", RUN_PROJECT + "_minio_data"), "^Rehearsal volume left behind$"),
             ({}, ("container", "minio-container"), "^Rehearsal container left behind$"),
         )
         for options, leftover, message in cases:
@@ -315,7 +355,7 @@ class IdentityLosingStore:
         self.project = PROJECT
         self.previous_image = PREVIOUS
         self.target_image = REHEARSAL.SMOKE.IMAGE
-        self.data_volume = PROJECT + "_minio_data"
+        self.data_volume = RUN_PROJECT + "_minio_data"
         self.base = ["base"]
         self.previous = ["previous"]
         self.restore = ["restore"]
