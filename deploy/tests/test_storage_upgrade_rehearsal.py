@@ -47,14 +47,16 @@ class FakeDocker:
     """
 
     def __init__(self, volumes=(), networks=(), declared_volumes=None, lock_taken=False, lock_left=False,
-                 appears_on_create=(), listing_fails=False):
+                 appears_on_create=(), listing_fails=False, lock_listing_fails=False):
         self.volumes = list(volumes)
         self.networks = list(networks)
         self.lock_taken = lock_taken
         self.lock_left = lock_left
         # Names another command creates between the run's existence check and its `docker volume create`.
         self.appears_on_create = set(appears_on_create)
+        # Failures of the run-label listings and of the lock listing by name, respectively.
         self.listing_fails = listing_fails
+        self.lock_listing_fails = lock_listing_fails
         self.owned = {"container": [], "network": [], "volume": []}
         if declared_volumes is None:
             declared_volumes = {"minio_data": {"name": RUN_PROJECT + "_minio_data"}}
@@ -73,8 +75,6 @@ class FakeDocker:
             return failed(args)
         if args[:2] == ["docker", "compose"] and "config" in args:
             return completed(args, json.dumps(self.config))
-        if args[:3] == ["docker", "container", "inspect"]:
-            return completed(args) if self.lock_left else failed(args)
         if args[:3] == ["docker", "volume", "inspect"]:
             return completed(args) if args[3] in self.volumes else failed(args)
         if args[:3] == ["docker", "volume", "create"]:
@@ -88,7 +88,11 @@ class FakeDocker:
             # The top-level listing of a copied storage volume.
             return completed(args, ".minio.sys\n")
         if args[:2] == ["docker", "ps"]:
-            if self.listing_fails:
+            if filter_value == "name=^/" + LOCK + "$":
+                if self.lock_listing_fails:
+                    return failed(args)
+                return completed(args, "lock-container-id" if self.lock_left else "")
+            if self.listing_fails and run_filter:
                 return failed(args)
             return completed(args, "\n".join(self.owned["container"]) if run_filter else "")
         if args[:3] == ["docker", "volume", "ls"]:
@@ -267,6 +271,23 @@ class UpgradeRehearsalOwnershipTests(unittest.TestCase):
         self.assertEqual(errors.getvalue(), warning)
         self.assertIn(["docker", "volume", "rm", RUN_PROJECT + "_backup_previous"], docker.commands)
 
+    def test_a_failed_cleanup_listing_is_reported_as_unverified(self):
+        docker = FakeDocker()
+        arguments = argparse.Namespace(project=PROJECT, from_image=PREVIOUS)
+        errors = io.StringIO()
+
+        def fail_after_the_preflight(rehearsal):
+            docker.listing_fails = True
+            raise RuntimeError("copy timed out")
+
+        with patch.object(REHEARSAL, "run", docker.as_run), patch("secrets.token_hex", return_value=RUN_ID), \
+                patch.object(REHEARSAL, "rehearse", side_effect=fail_after_the_preflight), \
+                contextlib.redirect_stderr(errors), self.assertRaisesRegex(RuntimeError, "^copy timed out$"):
+            REHEARSAL.rehearse_reserved(arguments)
+        warning = ("WARN rehearsal cleanup left container (listing failed) with label vod.storage-rehearsal.run="
+                   + RUN_ID + "\n")
+        self.assertEqual(errors.getvalue(), warning)
+
     def test_created_volumes_carry_the_run_label(self):
         docker = FakeDocker()
         with tempfile.TemporaryDirectory() as directory:
@@ -315,6 +336,15 @@ class UpgradeRehearsalOwnershipTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             rehearsal = self.prepared(docker, directory)
         docker.listing_fails = True
+        with patch.object(REHEARSAL, "run", docker.as_run), contextlib.redirect_stdout(io.StringIO()) as output, \
+                self.assertRaises(REHEARSAL.SMOKE.SmokeCommandError):
+            REHEARSAL.audit_cleanup(rehearsal, LOCK)
+        self.assertNotIn("PASS", output.getvalue())
+
+    def test_the_audit_fails_when_the_lock_listing_fails(self):
+        docker = FakeDocker(lock_listing_fails=True)
+        with tempfile.TemporaryDirectory() as directory:
+            rehearsal = self.prepared(docker, directory)
         with patch.object(REHEARSAL, "run", docker.as_run), contextlib.redirect_stdout(io.StringIO()) as output, \
                 self.assertRaises(REHEARSAL.SMOKE.SmokeCommandError):
             REHEARSAL.audit_cleanup(rehearsal, LOCK)

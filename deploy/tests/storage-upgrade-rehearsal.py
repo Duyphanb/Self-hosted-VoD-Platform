@@ -135,6 +135,14 @@ RETIRED_REMOVAL = ROOT_ALIAS + 'mc admin user remove local "$REHEARSAL_RETIRED_K
 SEEDED_CONTENT_TYPES = {"video/mp4", "application/vnd.apple.mpegurl", "video/mp2t", "image/jpeg"}
 
 
+# Docker listings by resource kind; a `--filter` is appended to each.
+LISTINGS = {
+    "container": ["docker", "ps", "-a", "-q"],
+    "network": ["docker", "network", "ls", "-q"],
+    "volume": ["docker", "volume", "ls", "-q"],
+}
+
+
 class Rehearsal:
     def __init__(self, project, previous_image, directory):
         run_id = secrets.token_hex(8)
@@ -295,12 +303,7 @@ class Rehearsal:
 
         Cleanup lists best effort; checks pass `check=True` so that a failed listing cannot read as empty.
         """
-        listing = {
-            "container": ["docker", "ps", "-a", "-q"],
-            "network": ["docker", "network", "ls", "-q"],
-            "volume": ["docker", "volume", "ls", "-q"],
-        }[kind]
-        return run(listing + ["--filter", "label=" + self.run_label], check=check).stdout.split()
+        return run(LISTINGS[kind] + ["--filter", "label=" + self.run_label], check=check).stdout.split()
 
     def cleanup(self):
         """Remove this run's resources and return the kinds that are still present afterwards."""
@@ -314,7 +317,11 @@ class Rehearsal:
             run(["docker", "volume", "rm", volume], check=False)
         leftovers = []
         for kind in ("container", "network", "volume"):
-            if self.owned(kind):
+            listing = run(LISTINGS[kind] + ["--filter", "label=" + self.run_label], check=False)
+            # A failed listing proves nothing about removal, so it counts as unverified, not as empty.
+            if listing.returncode:
+                leftovers.append(kind + " (listing failed)")
+            elif listing.stdout.split():
                 leftovers.append(kind)
         return leftovers
 
@@ -546,7 +553,9 @@ def audit_cleanup(rehearsal, lock):
     assert kept <= volumes_after, "A volume outside the disposable audit projects disappeared"
     for kind in ("container", "network", "volume"):
         assert not rehearsal.owned(kind, check=True), "Rehearsal " + kind + " left behind"
-    assert run(["docker", "container", "inspect", lock], check=False).returncode != 0, "Rehearsal lock left behind"
+    # A checked listing by exact name: a failed query must not read as a removed lock.
+    lock_listing = run(LISTINGS["container"] + ["--filter", "name=^/" + lock + "$"]).stdout.split()
+    assert not lock_listing, "Rehearsal lock left behind"
     print(f"PASS cleanup removed only this rehearsal's resources; all {len(kept)} other volumes kept", flush=True)
 
 

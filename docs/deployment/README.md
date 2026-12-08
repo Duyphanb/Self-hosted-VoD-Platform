@@ -779,10 +779,16 @@ of the deployment, as in [Production Credential Preflight](#production-credentia
    - record the queue counts, stop `rabbitmq`, back up its `rabbitmq_data` volume as in
      [RabbitMQ Upgrade](#rabbitmq-upgrade-74), then start it again;
    - in a root maintenance container ([revocation](#incident-response-and-retired-users) shows how to open one),
-     record the storage baseline: each bucket's object count and total size (`mc ls --recursive --summarize`) and
-     anonymous access (`mc anonymous get`), the user list with each user's status (`mc admin user list`), and the
-     `vod-backend` and `vod-worker` policy documents and memberships (`mc admin policy info`,
-     `mc admin policy entities`).
+     record the storage baseline:
+     - every object's key, size, ETag and modification time (`mc ls --recursive --json`);
+     - the SHA-256 of every object's content. Download each object to a file and hash the file, as the rehearsal
+       script does: the download must succeed and its byte count must match the listing. A plain
+       `mc cat | sha256sum` pipe hides a failed read. This reads the whole store, so plan the maintenance window
+       for it;
+     - each bucket's anonymous access (`mc anonymous get`);
+     - the user list with each user's status (`mc admin user list`);
+     - the `vod-backend` and `vod-worker` policy documents and memberships (`mc admin policy info`,
+       `mc admin policy entities`).
 3. Take the offline backup above with `IMAGE` set to the image that wrote the data,
    `docker.io/pgsty/silo:RELEASE.2026-10-26T00-00-00Z@sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7`,
    and record that digest with the backup, the dump and the broker backup.
@@ -795,11 +801,12 @@ of the deployment, as in [Production Credential Preflight](#production-credentia
    - Then run the one-shot init, `$C run --rm minio-init`, which must print
      `Private storage and scoped identities initialized`, and compare the baseline with step 2 once more.
 5. Decide on rollback while the writers are still stopped. Every comparison in step 4 must match step 2: the
-   buckets stay private, the users, their status and the policy documents and memberships are unchanged, and the
-   object counts and sizes are equal. If one differs, stop the store, restore the step 3 backup into a new volume
-   and start it with the restore overlay pinned to the **old** image. Never start 20261026 on the upgraded volume.
-   The old image is still affected by the advisories, so a rollback keeps the edge fenced until a fixed image
-   passes.
+   buckets stay private, the users, their status and the policy documents and memberships are unchanged, and every
+   object keeps its key, size, ETag, modification time and content hash. Counts and total sizes alone are not
+   enough: an object can change without changing either. If one differs, stop the store, restore the step 3
+   backup into a new volume and start it with the restore overlay pinned to the **old** image. Never start
+   20261026 on the upgraded volume. The old image is still affected by the advisories, so a rollback keeps the
+   edge fenced until a fixed image passes.
 6. Only after step 5 passes, start the remaining services with the normal startup and check aggregate health and a
    playback through the edge. From then on the backend and worker can write objects and commit `READY` rows that
    the step 3 backup lacks, so restoring that backup alone would leave PostgreSQL pointing to missing objects. A
