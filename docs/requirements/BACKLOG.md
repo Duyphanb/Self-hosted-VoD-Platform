@@ -1650,11 +1650,11 @@ A post-encode stage with its own timeout, inside the encode's disk reservation, 
 **GitHub:** [#300](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/300) (owner decision 2026-12-07/08, #299)
 
 **Description:**  
-One tracking status per viewer and title: "Dự định xem", "Đang xem", "Hoàn thành", "Tạm dừng", "Đã bỏ", "Xem lại". "Danh sách của tôi" is every title with a status, and the watchlist of Issue 8.1 becomes this view, so the library keeps one set of data and no second list. "Dự định xem" becomes "Đang xem" automatically on the first play; nothing sets "Hoàn thành" automatically, because a series may still be releasing episodes, and the title shows "Đã xem hết tập hiện có" instead. A new Flyway migration carries the existing watchlist rows over as "Dự định xem".
+One tracking status per viewer and title: "Dự định xem", "Đang xem", "Hoàn thành", "Tạm dừng", "Đã bỏ", "Xem lại". "Danh sách của tôi" is every title with a status, and the watchlist of Issue 8.1 becomes this view, so the library keeps one set of data and no second list. "Dự định xem" becomes "Đang xem" automatically on the first play, defined as the first accepted progress save of any episode of the title: the event that also creates the first history row (ADR-011 D12). The player sends that save within 10 seconds of playback, or sooner on pause, seek, page hide or unmount (ADR-011 D13), so no extra request is needed; ADR-022 records this trigger. Nothing sets "Hoàn thành" automatically, because a series may still be releasing episodes, and the title shows "Đã xem hết tập hiện có" instead. A new Flyway migration carries the existing watchlist rows over as "Dự định xem".
 
 **Acceptance Criteria:**
 - Two users isolated; visibility applied before paging and counting; duplicate adds keep one entry
-- The automatic change happens only from "Dự định xem" to "Đang xem", inside the progress transaction; a test shows that finishing every available episode leaves the status unchanged
+- The automatic change happens only from "Dự định xem" to "Đang xem", inside the progress transaction; tests show that the first accepted save after playback starts changes the status, that opening the watch page without playing changes nothing, and that finishing every available episode leaves the status unchanged
 - The migration is tested on a populated database
 
 **Dependencies:** ADR-022 merged (#130), Issue 7.2
@@ -1681,11 +1681,11 @@ A viewer hides a title from Continue Watching. Hiding deletes no history and res
 **GitHub:** [#300](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/300) (owner decision 2026-12-07, #299)
 
 **Description:**  
-A viewer deletes history for one episode, one title or everything, after a confirmation; no playback position survives a deletion. A viewer marks an episode watched or unwatched, and restarts a title from the beginning without deleting its history. These operations belong to the progress service, under the same transaction and lock as progress saves (ADR-011 D9-D12), so history keeps a single writer.
+A viewer deletes history for one episode, one title or everything, after a confirmation; no playback position survives a deletion. A viewer marks an episode watched or unwatched, and restarts a title from the beginning without deleting its history. These operations belong to the progress service, under the same transaction and lock as progress saves (ADR-011 D9-D12), so history keeps a single writer. Marking an episode unwatched removes its completion everywhere: the progress `finished` flag and the history `completed_at`, so the episode no longer counts as watched in history, Continue Watching or the seed of the personal row (ADR-015 D13). ADR-011 D12 keeps `completed_at` once it is set, so ADR-022 amends D12 for this explicit viewer action.
 
 **Acceptance Criteria:**
 - A deletion racing an in-flight progress save is tested; the outcome is the one ADR-022 defines
-- The personal row (Issue 8.14) reflects a deletion on the next request
+- The personal row (Issue 8.14) reflects a deletion or an episode marked unwatched on the next request; an episode marked unwatched shows as not completed in history
 - Two users isolated; repeated requests are idempotent
 
 **Dependencies:** ADR-022 merged (#130), Issue 6.3, Issue 8.2
@@ -2109,7 +2109,7 @@ Research only: copy the source video into the package when a probe shows it is e
 
 **Moved to Sprint 8.**
 
-This issue is now Issue 8.31, by owner decision of 2026-12-07 (#299), with its description, criteria and dependencies unchanged. The heading stays so that older references and links resolve.
+This issue is now Issue 8.31, by owner decision of 2026-12-07 (#299), with its description and criteria unchanged. Issue 8.31 also depends on Issue 8.20, because the upload reuses the variant pipeline of the post-encode stage. The heading stays so that older references and links resolve.
 
 ---
 
