@@ -718,7 +718,7 @@ set -eu
 PROJECT=vod-platform
 VOLUME="${PROJECT}_minio_data"
 BACKUP=/srv/vod/backups/storage-2026-10-28
-IMAGE='docker.io/pgsty/silo:RELEASE.2026-10-26T00-00-00Z@sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7'
+IMAGE='docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329'
 # First verify the source volume exists; a typo must not create an empty source.
 docker volume inspect "$VOLUME" >/dev/null
 # Stop all readers/writers, then the store, using the same project as the deployment.
@@ -756,6 +756,75 @@ volumes:
     external: true
     name: ${RESTORE_VOLUME:?Set the new restored volume name}
 ```
+
+`deploy/tests/storage-upgrade-rehearsal.py` exercises this overlay, unchanged, for both a previous-image and a
+new-image backup ([ADR-004 compatibility evidence](../architecture/adr/ADR-004.md#compatibility-evidence-and-limits)).
+
+### Silo 20261112 Upgrade (#291)
+
+From #291 on, both storage services pin `RELEASE.2026-11-12T00-00-00Z`; the previous pin
+`RELEASE.2026-10-26T00-00-00Z` is affected by the November advisories recorded in
+[Dependency Security](../testing/DEPENDENCY-SECURITY.md#november-2026-advisories-291). Set `C` to the Compose command
+of the deployment, as in [Production Credential Preflight](#production-credential-preflight).
+
+1. On the **old** checkout, confirm the store has only what this repository configures: one server (`server /data`)
+   and no batch jobs, replication, Object Lock or added pools. If it has any of these, stop and first apply the
+   upstream [20261109 upgrade checklist](https://silo.pgsty.com/blog/release/silo-20261109/#upgrade) and the
+   [20261112 release notes](https://github.com/pgsty/silo/releases/tag/RELEASE.2026-11-12T00-00-00Z).
+2. Stop every writer before taking a baseline. Fence the edge and stop `nginx`, `backend` and `worker`, leaving
+   `minio` running. Stopping the worker interrupts an encode in progress, which fails as `WORKER_INTERRUPTED` at its
+   next start ([Encoding Recovery](#encoding-recovery)). With the writers stopped:
+   - take a PostgreSQL dump (`pg_dump --format=custom`, as in the
+     [Flyway V7 upgrade](#catalog-rename-upgrade-flyway-v7));
+   - record the queue counts, stop `rabbitmq`, back up its `rabbitmq_data` volume as in
+     [RabbitMQ Upgrade](#rabbitmq-upgrade-74), then start it again;
+   - in a root maintenance container ([revocation](#incident-response-and-retired-users) shows how to open one),
+     record the storage baseline:
+     - every object's key, size, ETag and modification time (`mc ls --recursive --json`);
+     - the SHA-256 of every object's content. Download each object to a file and hash the file, as the rehearsal
+       script does: the download must succeed and its byte count must match the listing. A plain
+       `mc cat | sha256sum` pipe hides a failed read. This reads the whole store, so plan the maintenance window
+       for it;
+     - each bucket's anonymous access (`mc anonymous get`);
+     - the user list with each user's status (`mc admin user list`);
+     - the `vod-backend` and `vod-worker` policy documents and memberships (`mc admin policy info`,
+       `mc admin policy entities`).
+3. Take the offline backup above with `IMAGE` set to the image that wrote the data,
+   `docker.io/pgsty/silo:RELEASE.2026-10-26T00-00-00Z@sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7`,
+   and record that digest with the backup, the dump and the broker backup.
+4. Switch to the reviewed release. With `nginx`, `backend` and `worker` still stopped, start only the store:
+   `$C up -d --wait --no-build minio`. `$C exec -T minio silo --version` must report
+   `RELEASE.2026-11-12T00-00-00Z (commit-id=44e848fedf8cec3d8c0da4b1aa8422390a2b7a8b)`.
+   - Before init runs, record the same storage baseline and compare it with step 2. Init recreates the configured
+     users, policies and private buckets, so this is the only point where a change made by the upgrade itself is
+     visible. The revocation procedure opens its root shell only after init; here, open it before init:
+     - the [production credential preflight](#production-credential-preflight) must pass, and the `up --wait`
+       above must have reported the store healthy;
+     - run `$C run --rm --no-deps --entrypoint /bin/sh minio-init`. Inside the shell, set `umask 077` and the
+       `vod-store` alias exactly as in [revocation](#incident-response-and-retired-users) step 3, and never enable
+       `set -x`;
+     - run only read commands: `mc ls`, `mc cat`, `mc stat`, `mc anonymous get`, `mc admin user list`,
+       `mc admin policy info` and `mc admin policy entities`. Then exit, so the alias credentials disappear with
+       the container.
+   - Then run the one-shot init, `$C run --rm minio-init`, which must print
+     `Private storage and scoped identities initialized`, and compare the baseline with step 2 once more.
+5. Decide on rollback while the writers are still stopped. Every comparison in step 4 must match step 2: the
+   buckets stay private, the users, their status and the policy documents and memberships are unchanged, and every
+   object keeps its key, size, ETag, modification time and content hash. Counts and total sizes alone are not
+   enough: an object can change without changing either. If one differs, stop the store, restore the step 3
+   backup into a new volume and start it with the restore overlay pinned to the **old** image. Never start
+   20261026 on the upgraded volume. The old image is still affected by the advisories, so a rollback keeps the
+   edge fenced until a fixed image passes.
+6. Only after step 5 passes, start the remaining services with the normal startup and check aggregate health and a
+   playback through the edge. From then on the backend and worker can write objects and commit `READY` rows that
+   the step 3 backup lacks, so restoring that backup alone would leave PostgreSQL pointing to missing objects. A
+   later rollback is an approved data repair that returns all three stores to the step 2 point: fence the edge,
+   stop the writers and the broker, then restore the step 3 storage backup, the step 2 dump and the step 2 broker
+   backup together. Changes made after step 2 are lost. Do not restore only some of them: a restored `QUEUED` job
+   whose `published_at` is set, but whose delivery the broker has since acknowledged, is never published again.
+
+The rehearsal script exercised the backup, upgrade, init and both restores on disposable data. It does not cover
+the edge, playback, PostgreSQL or the broker, and it does not replace a backup of the real store.
 
 ### Temporary Local Console
 
