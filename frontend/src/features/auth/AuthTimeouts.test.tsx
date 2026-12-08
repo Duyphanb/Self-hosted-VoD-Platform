@@ -1,3 +1,4 @@
+import { vi as strings } from '../../strings/vi';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, screen } from '@testing-library/react';
 import { StrictMode, type PropsWithChildren } from 'react';
@@ -69,7 +70,7 @@ describe('real auth transport timeouts', () => {
       expect(result.current.isAuthenticated).toBe(true);
       expect(result.current.error?.name).toBe('TimeoutError');
       expect(JSON.parse(window.localStorage.getItem(AUTH_GENERATION_STORAGE_KEY)!).userId).toBe(user.id);
-      expect(screen.getByRole('button', { name: 'Retry sign-in' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: strings.auth.retrySignIn })).toBeInTheDocument();
     } else if (operation === 'logout') {
       expect(result.current.isAuthenticated).toBe(false);
       expect(JSON.parse(window.localStorage.getItem(AUTH_GENERATION_STORAGE_KEY)!).logoutPending).toBe(true);
@@ -87,6 +88,6 @@ describe('real auth transport timeouts', () => {
     expect(result.current.isInitializing).toBe(false);
     expect(result.current.error?.name).toBe('TimeoutError');
     expect(JSON.parse(window.localStorage.getItem(AUTH_GENERATION_STORAGE_KEY)!).userId).toBe(user.id);
-    expect(screen.getByRole('button', { name: 'Retry sign-in' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: strings.auth.retrySignIn })).toBeInTheDocument();
   });
 });

@@ -1,3 +1,4 @@
+import { vi as strings } from '../../../strings/vi';
 import { episodeFixture, filmEpisodeId, titleFixture } from '../../../test/titleWireFixture';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -106,7 +107,7 @@ describe('WatchPage through AppRoutes', () => {
       expect(await screen.findByRole('application', { name: PLAYER_NAME }, LOAD_TIMEOUT)).toBeInTheDocument();
       expect(screen.getByRole('heading', { level: 1, name: 'The Long Night' })).toBeInTheDocument();
       expect(screen.getByText('A storm traps a crew at sea.')).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Back to movie details' }))
+      expect(screen.getByRole('link', { name: strings.catalog.backToDetails }))
         .toHaveAttribute('href', `/titles/${MOVIE_ID}`);
       const props = player.renders.at(-1)!;
       expect(props.episodeId).toBe(EPISODE_ID);
@@ -116,13 +117,13 @@ describe('WatchPage through AppRoutes', () => {
 
     it('opens from the Watch link of the movie detail page and moves focus to the page', async () => {
       renderWatchPage(`/titles/${MOVIE_ID}`);
-      const watch = await screen.findByRole('link', { name: 'Watch' }, LOAD_TIMEOUT);
+      const watch = await screen.findByRole('link', { name: strings.layout.watch }, LOAD_TIMEOUT);
       watch.focus();
 
       fireEvent.click(watch);
 
       expect(await screen.findByRole('application', { name: PLAYER_NAME })).toBeInTheDocument();
-      expect(screen.getByRole('region', { name: 'Watch movie' })).toHaveFocus();
+      expect(screen.getByRole('region', { name: strings.player.watchTitle })).toHaveFocus();
     });
 
     it('keeps the player when a background refetch of the movie fails', async () => {
@@ -283,17 +284,17 @@ describe('WatchPage through AppRoutes', () => {
 
       renderWatchPage();
 
-      expect(await screen.findByRole('heading', { level: 1, name: 'Watch' }, LOAD_TIMEOUT)).toBeInTheDocument();
-      expect(screen.getByText('Loading movie…').closest('[role="status"]')).not.toBeNull();
+      expect(await screen.findByRole('heading', { level: 1, name: strings.layout.watch }, LOAD_TIMEOUT)).toBeInTheDocument();
+      expect(screen.getByText(strings.catalog.loadingTitle).closest('[role="status"]')).not.toBeNull();
       expect(screen.queryByRole('application')).not.toBeInTheDocument();
     });
   });
 
   describe('not ready (409 VIDEO_NOT_READY)', () => {
     it.each([
-      ['PROCESSING', 'Processing', 'This movie is still being processed. Check back later.'],
-      ['QUEUED', 'Processing', 'This movie is still being processed. Check back later.'],
-      ['FAILED', 'Not available', 'This movie cannot be watched right now.']
+      ['PROCESSING', strings.catalog.processing, strings.player.stillProcessing],
+      ['QUEUED', strings.catalog.processing, strings.player.stillProcessing],
+      ['FAILED', strings.catalog.unavailable, strings.player.cannotWatch]
     ] as const)('shows "%s" movies as %s, without the failure code or message', async (videoStatus, label, message) => {
       answers.movie = () => jsonResponse(movieDetail({ videoStatus }));
       let releasePlayback: (response: Response) => void = () => undefined;
@@ -302,8 +303,8 @@ describe('WatchPage through AppRoutes', () => {
       });
 
       renderWatchPage();
-      await screen.findByRole('heading', { level: 1, name: 'Watch' }, LOAD_TIMEOUT);
-      const liveRegion = screen.getByRole('region', { name: 'Watch movie' }).querySelector('p.sr-only[role="status"]');
+      await screen.findByRole('heading', { level: 1, name: strings.layout.watch }, LOAD_TIMEOUT);
+      const liveRegion = screen.getByRole('region', { name: strings.player.watchTitle }).querySelector('p.sr-only[role="status"]');
       expect(liveRegion).toHaveTextContent('');
       await act(async () => {
         releasePlayback(apiError(409, 'VIDEO_NOT_READY', 'Video is not ready for playback'));
@@ -341,7 +342,7 @@ describe('WatchPage through AppRoutes', () => {
 
       renderWatchPage();
 
-      expect(await screen.findByRole('heading', { level: 2, name: 'Not available' }, LOAD_TIMEOUT))
+      expect(await screen.findByRole('heading', { level: 2, name: strings.catalog.unavailable }, LOAD_TIMEOUT))
         .toBeInTheDocument();
       await waitFor(() => expect(playbackRequests()).toBe(2));
       await settle();
@@ -375,7 +376,7 @@ describe('WatchPage through AppRoutes', () => {
         return apiError(404, 'NOT_FOUND', 'Unexpected request');
       });
       renderWatchPage(`/watch/${EPISODE_ID}`, { withSecondMovieLink: true });
-      await screen.findByRole('heading', { level: 2, name: 'Not available' }, LOAD_TIMEOUT);
+      await screen.findByRole('heading', { level: 2, name: strings.catalog.unavailable }, LOAD_TIMEOUT);
       await waitFor(() => expect(firstMovieAnswers).toBe(2));
 
       fireEvent.click(screen.getByRole('button', { name: 'Go to the second movie' }));
@@ -411,7 +412,7 @@ describe('WatchPage through AppRoutes', () => {
         return apiError(404, 'NOT_FOUND', 'Unexpected request');
       });
       renderWatchPage(`/watch/${EPISODE_ID}`, { withSecondMovieLink: true });
-      await screen.findByRole('heading', { level: 2, name: 'Not available' }, LOAD_TIMEOUT);
+      await screen.findByRole('heading', { level: 2, name: strings.catalog.unavailable }, LOAD_TIMEOUT);
       await waitFor(() => expect(firstMovieAnswers).toBe(2));
       fireEvent.click(screen.getByRole('button', { name: 'Go to the second movie' }));
       await screen.findByRole('application', { name: 'Player for Second Movie' }, LOAD_TIMEOUT);
@@ -426,7 +427,7 @@ describe('WatchPage through AppRoutes', () => {
       // A previous watch visit cached the episode as READY before a new upload started.
       const { queryClient } = renderWatchPage(`/titles/${MOVIE_ID}`);
       queryClient.setQueryData(movieKeys.watchedTitle(EPISODE_ID), movieDetail());
-      const watch = await screen.findByRole('link', { name: 'Watch' }, LOAD_TIMEOUT);
+      const watch = await screen.findByRole('link', { name: strings.layout.watch }, LOAD_TIMEOUT);
       let releaseMovie: (response: Response) => void = () => undefined;
       answers.movie = () => new Promise<Response>((resolve) => {
         releaseMovie = resolve;
@@ -437,14 +438,14 @@ describe('WatchPage through AppRoutes', () => {
       await waitFor(() => expect(playbackRequests()).toBe(1));
       await renderQueryNotifications();
 
-      expect(screen.getByRole('heading', { level: 1, name: 'Watch' })).toBeInTheDocument();
-      expect(screen.queryByRole('heading', { level: 2, name: 'Not available' })).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: strings.layout.watch })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { level: 2, name: strings.catalog.unavailable })).not.toBeInTheDocument();
       // The cached READY must not trigger the recheck that only a fresh READY earns.
       expect(playbackRequests()).toBe(1);
       await act(async () => {
         releaseMovie(jsonResponse(movieDetail({ videoStatus: 'PROCESSING' })));
       });
-      expect(await screen.findByRole('heading', { level: 2, name: 'Processing' }, LOAD_TIMEOUT))
+      expect(await screen.findByRole('heading', { level: 2, name: strings.catalog.processing }, LOAD_TIMEOUT))
         .toBeInTheDocument();
     });
 
@@ -452,7 +453,7 @@ describe('WatchPage through AppRoutes', () => {
       answers.movie = () => jsonResponse(movieDetail({ videoStatus: 'PROCESSING' }));
       answers.playback = () => apiError(409, 'VIDEO_NOT_READY', 'Video is not ready');
       renderWatchPage();
-      await screen.findByRole('heading', { level: 2, name: 'Processing' }, LOAD_TIMEOUT);
+      await screen.findByRole('heading', { level: 2, name: strings.catalog.processing }, LOAD_TIMEOUT);
       let releaseMovie: (response: Response) => void = () => undefined;
       answers.movie = () => new Promise<Response>((resolve) => {
         releaseMovie = resolve;
@@ -461,7 +462,7 @@ describe('WatchPage through AppRoutes', () => {
       const movieRequestsBefore = movieRequests();
       const playbackRequestsBefore = playbackRequests();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      fireEvent.click(screen.getByRole('button', { name: strings.player.checkAgain }));
 
       // The playback request starts while the movie request is still pending, not after its answer.
       await waitFor(() => expect(playbackRequests()).toBe(playbackRequestsBefore + 1));
@@ -477,7 +478,7 @@ describe('WatchPage through AppRoutes', () => {
       answers.movie = () => jsonResponse(movieDetail({ videoStatus: 'PROCESSING' }));
       answers.playback = () => apiError(409, 'VIDEO_NOT_READY', 'Video is not ready');
       renderWatchPage();
-      const checkAgain = await screen.findByRole('button', { name: 'Check again' }, LOAD_TIMEOUT);
+      const checkAgain = await screen.findByRole('button', { name: strings.player.checkAgain }, LOAD_TIMEOUT);
       checkAgain.focus();
       answers.movie = () => new Promise<Response>(() => undefined);
       const movieRequestsBefore = movieRequests();
@@ -489,8 +490,8 @@ describe('WatchPage through AppRoutes', () => {
       await waitFor(() => expect(movieRequests()).toBe(movieRequestsBefore + 1));
       await renderQueryNotifications();
 
-      expect(screen.getByRole('heading', { level: 2, name: 'Processing' })).toBeInTheDocument();
-      const stillCheckAgain = screen.getByRole('button', { name: 'Check again' });
+      expect(screen.getByRole('heading', { level: 2, name: strings.catalog.processing })).toBeInTheDocument();
+      const stillCheckAgain = screen.getByRole('button', { name: strings.player.checkAgain });
       expect(stillCheckAgain).toBe(checkAgain);
       expect(stillCheckAgain).toBeEnabled();
       expect(stillCheckAgain).toHaveFocus();
@@ -499,29 +500,29 @@ describe('WatchPage through AppRoutes', () => {
 
   describe('not found', () => {
     it('shows the not-found state for 404 EPISODE_NOT_FOUND from the playback API', async () => {
-      answers.playback = () => apiError(404, 'EPISODE_NOT_FOUND', 'Movie not found');
+      answers.playback = () => apiError(404, 'EPISODE_NOT_FOUND', strings.catalog.titleMissing);
 
       renderWatchPage();
 
-      expect(await screen.findByRole('heading', { level: 1, name: 'Movie not found' }, LOAD_TIMEOUT))
+      expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titleMissing }, LOAD_TIMEOUT))
         .toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Back to movies' })).toHaveAttribute('href', '/titles');
+      expect(screen.getByRole('link', { name: strings.catalog.backToTitles })).toHaveAttribute('href', '/titles');
       expect(screen.queryByRole('application')).not.toBeInTheDocument();
     });
 
     it('shows the not-found state when the movie itself is not found', async () => {
-      answers.movie = () => apiError(404, 'EPISODE_NOT_FOUND', 'Movie not found');
+      answers.movie = () => apiError(404, 'EPISODE_NOT_FOUND', strings.catalog.titleMissing);
 
       renderWatchPage();
 
-      expect(await screen.findByRole('heading', { level: 1, name: 'Movie not found' }, LOAD_TIMEOUT))
+      expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titleMissing }, LOAD_TIMEOUT))
         .toBeInTheDocument();
     });
 
     it('shows the not-found state for an address that is not a movie ID, without a request', async () => {
       renderWatchPage('/watch/not-a-movie');
 
-      expect(await screen.findByRole('heading', { level: 1, name: 'Movie not found' }, LOAD_TIMEOUT))
+      expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titleMissing }, LOAD_TIMEOUT))
         .toBeInTheDocument();
       expect(playbackRequests()).toBe(0);
     });
@@ -534,10 +535,10 @@ describe('WatchPage through AppRoutes', () => {
       renderWatchPage();
 
       const alert = await screen.findByRole('alert', {}, LOAD_TIMEOUT);
-      expect(within(alert).getByRole('heading', { level: 1, name: 'Movie could not be loaded' }))
+      expect(within(alert).getByRole('heading', { level: 1, name: strings.catalog.titleLoadFailed }))
         .toBeInTheDocument();
       answers.playback = () => jsonResponse(playbackInfo());
-      fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+      fireEvent.click(within(alert).getByRole('button', { name: strings.common.retry }));
 
       expect(await screen.findByRole('application', { name: PLAYER_NAME })).toBeInTheDocument();
       expect(playbackRequests()).toBe(2);
@@ -549,7 +550,7 @@ describe('WatchPage through AppRoutes', () => {
       const alert = await screen.findByRole('alert', {}, LOAD_TIMEOUT);
       answers.movie = () => jsonResponse(movieDetail());
 
-      fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+      fireEvent.click(within(alert).getByRole('button', { name: strings.common.retry }));
 
       expect(await screen.findByRole('application', { name: PLAYER_NAME })).toBeInTheDocument();
       expect(movieRequests()).toBe(2);
@@ -565,8 +566,8 @@ describe('WatchPage through AppRoutes', () => {
       renderWatchPage();
 
       const alert = await screen.findByRole('alert', {}, LOAD_TIMEOUT);
-      expect(within(alert).getByRole('button', { name: 'Retry' })).toBeEnabled();
-      expect(screen.queryByRole('heading', { name: 'Movie not found' })).not.toBeInTheDocument();
+      expect(within(alert).getByRole('button', { name: strings.common.retry })).toBeEnabled();
+      expect(screen.queryByRole('heading', { name: strings.catalog.titleMissing })).not.toBeInTheDocument();
     });
 
     it('lets the viewer retry a failed request while the other one is still loading', async () => {
@@ -576,8 +577,8 @@ describe('WatchPage through AppRoutes', () => {
       renderWatchPage();
 
       const alert = await screen.findByRole('alert', {}, LOAD_TIMEOUT);
-      expect(within(alert).getByRole('button', { name: 'Retry' })).toBeEnabled();
-      fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+      expect(within(alert).getByRole('button', { name: strings.common.retry })).toBeEnabled();
+      fireEvent.click(within(alert).getByRole('button', { name: strings.common.retry }));
       await waitFor(() => expect(playbackRequests()).toBe(2));
     });
 
@@ -588,8 +589,8 @@ describe('WatchPage through AppRoutes', () => {
       renderWatchPage();
 
       const alert = await screen.findByRole('alert', {}, LOAD_TIMEOUT);
-      expect(alert).toHaveTextContent('The player could not be loaded.');
-      expect(within(alert).getByRole('button', { name: 'Reload page' })).toBeInTheDocument();
+      expect(alert).toHaveTextContent(strings.player.loadFailed);
+      expect(within(alert).getByRole('button', { name: strings.player.reload })).toBeInTheDocument();
       expect(screen.getByRole('heading', { level: 1, name: 'The Long Night' })).toBeInTheDocument();
     });
   });

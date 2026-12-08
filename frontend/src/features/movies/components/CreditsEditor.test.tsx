@@ -1,3 +1,4 @@
+import { vi as strings } from '../../../strings/vi';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type PropsWithChildren, useState } from 'react';
@@ -23,11 +24,11 @@ describe('CreditsEditor', () => {
   it('adds distinct credit rows when randomUUID is unavailable on an HTTP origin', async () => {
     vi.stubGlobal('crypto', { randomUUID: undefined });
     renderEditor();
-    const add = await screen.findByRole('button', { name: 'Add credit' });
+    const add = await screen.findByRole('button', { name: strings.credits.add });
     fireEvent.click(add);
     fireEvent.click(add);
-    expect(screen.getByLabelText('Person 1')).toHaveValue('');
-    expect(screen.getByLabelText('Person 2')).toHaveValue('');
+    expect(screen.getByLabelText(strings.credits.personAt(1))).toHaveValue('');
+    expect(screen.getByLabelText(strings.credits.personAt(2))).toHaveValue('');
     expect(new Set(credits().map((row) => row.key)).size).toBe(2);
   });
 
@@ -43,14 +44,15 @@ describe('CreditsEditor', () => {
       { key: 'alpha', personId: '', name: 'Alpha', role: 'ACTOR' },
       { key: 'beta', personId: '', name: 'Beta', role: 'DIRECTOR' }
     ] });
-    fireEvent.click(await screen.findByRole('button', { name: "Create new person 'Alpha'" }));
-    fireEvent.click(screen.getByRole('button', { name: "Create new person 'Beta'" }));
+    fireEvent.click(await screen.findByRole('button', { name: strings.credits.create("Alpha") }));
+    fireEvent.click(screen.getByRole('button', { name: strings.credits.create("Beta") }));
     await act(async () => {
       finishAlpha(jsonResponse({ id: firstId, name: 'Alpha', slug: 'alpha' }, 201));
       finishBeta(jsonResponse({ id: secondId, name: 'Beta', slug: 'beta' }, 201));
     });
     await waitFor(() => expect(credits().map((row) => row.personId)).toEqual([firstId, secondId]));
-    expect(screen.queryByRole('button', { name: /Create new person/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: strings.credits.create('Alpha') })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: strings.credits.create('Beta') })).not.toBeInTheDocument();
     expect(postRequests()).toHaveLength(2);
   });
 
@@ -58,16 +60,16 @@ describe('CreditsEditor', () => {
     let finishSearch: (response: Response) => void = () => undefined;
     fetchMock.mockReturnValue(new Promise<Response>((resolve) => { finishSearch = resolve; }));
     renderEditor();
-    fireEvent.click(await screen.findByRole('button', { name: 'Add credit' }));
-    const status = screen.getByRole('status', { name: 'People search feedback for credit 1' });
+    fireEvent.click(await screen.findByRole('button', { name: strings.credits.add }));
+    const status = screen.getByRole('status', { name: strings.credits.feedback(1) });
     expect(status).toBeEmptyDOMElement();
-    fireEvent.focus(screen.getByLabelText('Person 1'));
-    expect(screen.getByRole('status', { name: 'People search feedback for credit 1' })).toBe(status);
-    expect(status).toHaveTextContent('Searching people…');
+    fireEvent.focus(screen.getByLabelText(strings.credits.personAt(1)));
+    expect(screen.getByRole('status', { name: strings.credits.feedback(1) })).toBe(status);
+    expect(status).toHaveTextContent(strings.credits.searching);
     await act(async () => finishSearch(jsonResponse({ items: [], page: { page: 0, size: 20, totalElements: 0, totalPages: 0 } })));
-    await waitFor(() => expect(status).toHaveTextContent('No matching people.'));
-    fireEvent.keyDown(screen.getByLabelText('Person 1'), { key: 'Escape' });
-    expect(screen.getByRole('status', { name: 'People search feedback for credit 1' })).toBe(status);
+    await waitFor(() => expect(status).toHaveTextContent(strings.credits.noMatches));
+    fireEvent.keyDown(screen.getByLabelText(strings.credits.personAt(1)), { key: 'Escape' });
+    expect(screen.getByRole('status', { name: strings.credits.feedback(1) })).toBe(status);
     expect(status).toBeEmptyDOMElement();
   });
 
@@ -76,21 +78,21 @@ describe('CreditsEditor', () => {
       { key: 'one', personId: '', name: '', role: 'ACTOR' },
       { key: 'two', personId: '', name: '', role: 'ACTOR' }
     ] });
-    const down = await screen.findByRole('button', { name: 'Move credit 1 down' });
+    const down = await screen.findByRole('button', { name: strings.credits.moveDown(1) });
     down.focus();
     fireEvent.click(down);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Move credit 2 up' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: strings.credits.moveUp(2) })).toHaveFocus());
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Move credit 2 up' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Move credit 1 down' })).toHaveFocus());
+    fireEvent.click(screen.getByRole('button', { name: strings.credits.moveUp(2) }));
+    await waitFor(() => expect(screen.getByRole('button', { name: strings.credits.moveDown(1) })).toHaveFocus());
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('debounces person search, supports keyboard selection and retains the selected person ID', async () => {
     renderEditor();
-    fireEvent.click(await screen.findByRole('button', { name: 'Add credit' }, { timeout: 5_000 }));
-    const input = screen.getByRole('combobox', { name: 'Person 1' });
+    fireEvent.click(await screen.findByRole('button', { name: strings.credits.add }, { timeout: 5_000 }));
+    const input = screen.getByRole('combobox', { name: strings.credits.personAt(1) });
     fireEvent.change(input, { target: { value: 'First' } });
     fireEvent.change(input, { target: { value: 'First Person' } });
     expect(fetchMock).not.toHaveBeenCalled();
@@ -103,17 +105,17 @@ describe('CreditsEditor', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(credits()[0]).toMatchObject({ personId: firstId, name: 'First Person', role: 'ACTOR' });
     expect(input).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('button', { name: /Create new person/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: strings.credits.create('First Person') })).not.toBeInTheDocument();
   });
 
   it('keeps credits in user-defined order and supports changing roles and removing rows', async () => {
     renderEditor({ initial: [credit(firstId, 'First Person'), credit(secondId, 'Second Person')] });
-    await screen.findByRole('combobox', { name: 'Person 1' });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Role 1' }), { target: { value: 'DIRECTOR' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Move credit 2 up' }));
+    await screen.findByRole('combobox', { name: strings.credits.personAt(1) });
+    fireEvent.change(screen.getByRole('combobox', { name: strings.credits.roleAt(1) }), { target: { value: 'DIRECTOR' } });
+    fireEvent.click(screen.getByRole('button', { name: strings.credits.moveUp(2) }));
     expect(credits().map((row) => row.personId)).toEqual([secondId, firstId]);
     expect(credits()[1].role).toBe('DIRECTOR');
-    fireEvent.click(screen.getByRole('button', { name: 'Remove credit 1' }));
+    fireEvent.click(screen.getByRole('button', { name: strings.credits.removeCredit(1) }));
     expect(credits()).toHaveLength(1);
     expect(credits()[0].personId).toBe(firstId);
   });
@@ -131,15 +133,15 @@ describe('CreditsEditor', () => {
       });
     });
     renderEditor();
-    fireEvent.click(await screen.findByRole('button', { name: 'Add credit' }));
-    const input = screen.getByRole('combobox', { name: 'Person 1' });
+    fireEvent.click(await screen.findByRole('button', { name: strings.credits.add }));
+    const input = screen.getByRole('combobox', { name: strings.credits.personAt(1) });
     fireEvent.focus(input);
     await screen.findByRole('option', { name: new RegExp(`Same Name.*${firstId}`) });
     expect(new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost').searchParams.has('q')).toBe(false);
     input.focus();
-    screen.getByRole('button', { name: 'Next people' }).focus();
+    screen.getByRole('button', { name: strings.credits.next }).focus();
     expect(input).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Next people' }));
+    fireEvent.click(screen.getByRole('button', { name: strings.credits.next }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => new URL(String(url), 'http://localhost').searchParams.get('page') === '1')).toBe(true));
     // A slower second page must not be reset by the initial blank-query debounce timer.
     await act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 350)); });
@@ -156,8 +158,8 @@ describe('CreditsEditor', () => {
   it('searches names without an ASCII slug instead of silently excluding them', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ items: [{ id: firstId, name: '王明', slug: 'person' }], page: { page: 0, size: 20, totalElements: 1, totalPages: 1 } }));
     renderEditor();
-    fireEvent.click(await screen.findByRole('button', { name: 'Add credit' }));
-    const input = screen.getByRole('combobox', { name: 'Person 1' });
+    fireEvent.click(await screen.findByRole('button', { name: strings.credits.add }));
+    const input = screen.getByRole('combobox', { name: strings.credits.personAt(1) });
     fireEvent.change(input, { target: { value: '王明' } });
     await screen.findByRole('option', { name: new RegExp(`王明.*${firstId}`) });
     fireEvent.keyDown(input, { key: 'ArrowDown' });
@@ -167,13 +169,13 @@ describe('CreditsEditor', () => {
 
   it('blocks a duplicate person and role pair without changing existing IDs', async () => {
     renderEditor({ initial: [credit(firstId, 'First Person')] });
-    fireEvent.click(await screen.findByRole('button', { name: 'Add credit' }));
-    const input = screen.getByRole('combobox', { name: 'Person 2' });
+    fireEvent.click(await screen.findByRole('button', { name: strings.credits.add }));
+    const input = screen.getByRole('combobox', { name: strings.credits.personAt(2) });
     fireEvent.change(input, { target: { value: 'First' } });
     await screen.findByRole('option', { name: new RegExp(`First Person.*${firstId}`) });
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(screen.getByRole('alert')).toHaveTextContent('This person already has this role.');
+    expect(screen.getByRole('alert')).toHaveTextContent(strings.credits.sameRole);
     expect(credits()[1].personId).toBe('');
     expect(credits()[0].personId).toBe(firstId);
   });
@@ -183,20 +185,20 @@ describe('CreditsEditor', () => {
     const pending = new Promise<Response>((resolve) => { complete = resolve; });
     fetchMock.mockImplementation(async (_input, init) => init?.method === 'POST' ? pending : peopleResponse());
     renderEditor();
-    fireEvent.click(await screen.findByRole('button', { name: 'Add credit' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Person 1' }), { target: { value: 'Brand New Person' } });
+    fireEvent.click(await screen.findByRole('button', { name: strings.credits.add }));
+    fireEvent.change(screen.getByRole('combobox', { name: strings.credits.personAt(1) }), { target: { value: 'Brand New Person' } });
     expect(postRequests()).toHaveLength(0);
-    const create = screen.getByRole('button', { name: "Create new person 'Brand New Person'" });
+    const create = screen.getByRole('button', { name: strings.credits.create("Brand New Person") });
     create.focus();
     fireEvent.click(create);
     fireEvent.click(create);
     expect(postRequests()).toHaveLength(1);
     expect(JSON.parse(String(postRequests()[0][1]?.body))).toEqual({ name: 'Brand New Person' });
-    expect(screen.getByText(/saved immediately, even if you cancel/)).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Credit 1' })).toHaveFocus();
+    expect(screen.getByText(strings.credits.instructions)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: strings.credits.creditAt(1) })).toHaveFocus();
     await act(async () => complete(jsonResponse({ id: secondId, name: 'Brand New Person', slug: 'brand-new-person' }, 201)));
     await waitFor(() => expect(credits()[0].personId).toBe(secondId));
-    await waitFor(() => expect(screen.getByLabelText('Person 1')).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText(strings.credits.personAt(1))).toHaveFocus());
   });
 
   it('rejects invalid person names locally and maps a create-person name error to that row', async () => {
@@ -204,18 +206,18 @@ describe('CreditsEditor', () => {
       ? jsonResponse({ timestamp: '2026-10-28T00:00:00Z', status: 400, code: 'VALIDATION_ERROR', message: 'Invalid person', fieldErrors: [{ field: 'name', message: 'Pick another name' }] }, 400)
       : peopleResponse());
     renderEditor();
-    fireEvent.click(await screen.findByRole('button', { name: 'Add credit' }));
-    const input = screen.getByRole('combobox', { name: 'Person 1' });
+    fireEvent.click(await screen.findByRole('button', { name: strings.credits.add }));
+    const input = screen.getByRole('combobox', { name: strings.credits.personAt(1) });
     fireEvent.change(input, { target: { value: 'a'.repeat(256) } });
-    fireEvent.click(screen.getByRole('button', { name: /Create new person/ }));
+    fireEvent.click(screen.getByRole('button', { name: strings.credits.create('a'.repeat(256)) }));
     expect(postRequests()).toHaveLength(0);
     expect(screen.getByRole('alert')).toHaveTextContent(/255/);
     fireEvent.change(input, { target: { value: 'Valid Name' } });
-    const create = screen.getByRole('button', { name: /Create new person/ });
+    const create = screen.getByRole('button', { name: strings.credits.create('Valid Name') });
     create.focus();
     fireEvent.click(create);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Pick another name');
-    expect(input).toHaveAccessibleDescription('Pick another name');
+    expect(await screen.findByRole('alert')).toHaveTextContent(strings.errors.invalidField(strings.errors.fieldLabels.name));
+    expect(input).toHaveAccessibleDescription(strings.errors.invalidField(strings.errors.fieldLabels.name));
     await waitFor(() => expect(input).toHaveFocus());
   });
 
@@ -223,16 +225,16 @@ describe('CreditsEditor', () => {
     renderEditor({ initial: Array.from({ length: 50 }, (_, index) => ({ ...credit(firstId, `Name ${index}`), key: String(index) })), errors: {
       'people[0].personId': 'Select a different person', 'people[0].role': 'Choose a supported role'
     } });
-    const input = await screen.findByLabelText('Person 1');
+    const input = await screen.findByLabelText(strings.credits.personAt(1));
     expect(input).toHaveAccessibleDescription('Select a different person');
-    expect(screen.getByLabelText('Role 1')).toHaveAccessibleDescription('Choose a supported role');
+    expect(screen.getByLabelText(strings.credits.roleAt(1))).toHaveAccessibleDescription('Choose a supported role');
     // Keep the 50-row boundary coverage without computing accessible names for every row control.
-    expect(screen.getByText('Add credit', { selector: 'button' })).toBeDisabled();
+    expect(screen.getByText(strings.credits.add, { selector: 'button' })).toBeDisabled();
   });
 
   it('clears a selected ID when its name is edited and closes search with Escape', async () => {
     renderEditor({ initial: [credit(firstId, 'First Person')] });
-    const input = await screen.findByRole('combobox', { name: 'Person 1' });
+    const input = await screen.findByRole('combobox', { name: strings.credits.personAt(1) });
     fireEvent.change(input, { target: { value: 'Second' } });
     expect(credits()[0].personId).toBe('');
     expect(input).toHaveAttribute('aria-expanded', 'true');
@@ -245,7 +247,7 @@ describe('CreditsEditor', () => {
     const forbidden = vi.fn();
     fetchMock.mockResolvedValue(jsonResponse({ timestamp: '2026-10-28T00:00:00Z', status: 403, code: 'FORBIDDEN', message: 'Forbidden' }, 403));
     renderEditor({ initial: [credit(firstId, '<script>alert(1)</script>')], forbidden });
-    const input = await screen.findByRole('combobox', { name: 'Person 1' });
+    const input = await screen.findByRole('combobox', { name: strings.credits.personAt(1) });
     expect(input).toHaveValue('<script>alert(1)</script>');
     expect(document.querySelector('script')).toBeNull();
     fireEvent.change(input, { target: { value: 'Search' } });

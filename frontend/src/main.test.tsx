@@ -1,3 +1,4 @@
+import { vi as strings } from './strings/vi';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAuthSession} from './features/auth/authStorage';
@@ -53,11 +54,11 @@ describe('production main entry', () => {
 
   it('boots the actual main.tsx provider/router host and supports a dirty admin form', async () => {
     await act(async () => { await import('./main'); });
-    expect(await screen.findByRole('heading', { level: 1, name: 'New movie' })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Unsaved in production' } });
-    fireEvent.click(screen.getByRole('link', { name: 'Cancel' }));
-    expect(await screen.findByRole('dialog', { name: 'Discard changes?' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
-    expect(screen.getByLabelText('Title')).toHaveValue('Unsaved in production');
+    expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.newTitle })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(strings.catalog.title), { target: { value: 'Unsaved in production' } });
+    fireEvent.click(screen.getByRole('link', { name: strings.common.cancel }));
+    expect(await screen.findByRole('dialog', { name: strings.catalog.discardPrompt })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: strings.catalog.keepEditing }));
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('Unsaved in production');
   }, 10_000);
 });

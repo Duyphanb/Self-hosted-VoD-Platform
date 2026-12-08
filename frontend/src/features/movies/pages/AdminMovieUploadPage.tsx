@@ -1,3 +1,4 @@
+import { vi } from '../../../strings/vi';
 import { useQuery } from '@tanstack/react-query';
 import { ProgressBar } from '../../../components/Primitives';
 import { Link, useLocation, useParams } from 'react-router-dom';
@@ -12,11 +13,11 @@ import { UploadExitGuard } from '../components/UploadExitGuard';
 import { useAdminMovieDetail } from '../adminMovieQueries';
 import { useApiClient } from '../../auth/AuthContext';
 import { episodeKey, getAdminEpisode } from '../catalogAdminApi';
-import { catalogAdminCopy as copy } from '../catalogAdminCopy';
 import { UNKNOWN_ENUM_VALUE, VIDEO_ASSET_STATUSES, type MovieDetail } from '../moviesApi';
 import { MAX_UPLOAD_SIZE_MB } from '../uploadLimits';
 import { useVideoUpload } from '../useVideoUpload';
 import { VIDEO_FILE_ACCEPT } from '../videoUpload';
+
 
 export function AdminMovieUploadPage() {
   const params = useParams();
@@ -38,13 +39,13 @@ function EpisodeUploadRequest({ movieId, episodeId }: { movieId: string; episode
   });
   const status = episode.error instanceof ApiRequestError ? episode.error.status : undefined;
   if (!valid || status === 404 || (episode.data && episode.data.titleId !== movieId)) {
-    return <NotFoundPage link={{ to: returnTo, label: copy.episodes }} />;
+    return <NotFoundPage link={{ to: returnTo, label: vi.admin.episodes }} />;
   }
   if (status === 403) return <ForbiddenPage />;
   if (episode.isError) {
-    return <ErrorState title={copy.loadError} error={episode.error} onRetry={() => void episode.refetch()} />;
+    return <ErrorState title={vi.admin.loadError} error={episode.error} onRetry={() => void episode.refetch()} />;
   }
-  if (!episode.data) return <LoadingState label={copy.loading} />;
+  if (!episode.data) return <LoadingState label={vi.admin.loading} />;
   const data = episode.data;
   const videoStatus = data.videoStatus === null ? null
     : VIDEO_ASSET_STATUSES.find(candidate => candidate === data.videoStatus) ?? UNKNOWN_ENUM_VALUE;
@@ -56,11 +57,11 @@ function MovieUploadRequest({ movieId }: { movieId: string }) {
   const movie = useAdminMovieDetail(movieId);
   const returnTo = getAdminMoviesReturnTo(useLocation().state);
   if (!isCanonicalUuid(movieId) || (movie.isError && movie.error instanceof ApiRequestError && [400, 404].includes(movie.error.status))) {
-    return <NotFoundPage title="Movie not found" description="The movie could not be found." link={{ to: returnTo, label: 'Back to movies' }} />;
+    return <NotFoundPage title={vi.catalog.titleMissing} description={vi.catalog.titleMissingDescription} link={{ to: returnTo, label: vi.catalog.backToTitles }} />;
   }
   if (movie.isError && movie.error instanceof ApiRequestError && movie.error.status === 403) return <ForbiddenPage />;
-  if (!movie.data && movie.isError) return <ErrorState title="Movie could not be loaded" error={movie.error} headingLevel={1} onRetry={() => void movie.refetch()} isRetrying={movie.isFetching} />;
-  if (!movie.data) return <><h1>Upload video</h1><LoadingState label="Loading movie…" /></>;
+  if (!movie.data && movie.isError) return <ErrorState title={vi.catalog.titleLoadFailed} error={movie.error} headingLevel={1} onRetry={() => void movie.refetch()} isRetrying={movie.isFetching} />;
+  if (!movie.data) return <><h1>{vi.upload.heading}</h1><LoadingState label={vi.catalog.loadingTitle} /></>;
   return <MovieUploadForm movieId={movieId} title={movie.data.title} videoStatus={movie.data.videoStatus}
     returnTo={returnTo} />;
 }
@@ -82,48 +83,47 @@ function MovieUploadForm({ movieId, episodeId, title, videoStatus, returnTo }: M
   if (outcome?.kind === 'forbidden' || outcome?.kind === 'notFound') return <>{guard}
     <div ref={outcomeRef} tabIndex={-1}>
       {outcome.kind === 'forbidden' ? <ForbiddenPage />
-        : <NotFoundPage title="Movie not found" description="The movie could not be found." link={{ to: returnTo, label: 'Back to movies' }} />}
+        : <NotFoundPage title={vi.catalog.titleMissing} description={vi.catalog.titleMissingDescription} link={{ to: returnTo, label: vi.catalog.backToTitles }} />}
     </div>
   </>;
   const guidance = outcome && ['accepted', 'unknown', 'cancelled'].includes(outcome.kind);
   return <section className="max-w-2xl">
     {guard}
-    <h1 className="text-3xl font-semibold">{episodeId ? copy.upload : 'Upload video'}</h1>
-    <p className="mt-2">Movie: {title}</p>
-    <p className="mt-2">Current video status: {videoStatus ?? 'None'}</p>
-    <Link className={`${secondaryButtonClass} mt-4`} to={returnTo}>Back to movies</Link>
+    <h1 className="text-3xl font-semibold">{episodeId ? vi.admin.upload : vi.upload.heading}</h1>
+    <p className="mt-2">{vi.upload.titleLabel} {title}</p>
+    <p className="mt-2">{vi.upload.videoStatusLabel} {videoStatus === null ? vi.common.none : vi.videoStatuses[videoStatus]}</p>
+    <Link className={`${secondaryButtonClass} mt-4`} to={returnTo}>{vi.catalog.backToTitles}</Link>
     <form className="mt-6 grid gap-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-      <label className="font-medium" htmlFor="movie-video-file">Video file</label>
+      <label className="font-medium" htmlFor="movie-video-file">{vi.upload.file}</label>
       <input accept={VIDEO_FILE_ACCEPT} aria-describedby={validation ? 'movie-video-help movie-video-error' : 'movie-video-help'}
         aria-invalid={Boolean(validation)} disabled={pending} id="movie-video-file" onChange={(event) => selectFile(event.target.files?.[0] ?? null)}
         ref={fileInputRef} type="file" />
-      <p id="movie-video-help">Choose MP4, MOV, MKV or WebM. Limit: {MAX_UPLOAD_SIZE_MB} MiB including upload overhead.</p>
+      <p id="movie-video-help">{vi.upload.fileHelp(MAX_UPLOAD_SIZE_MB)}</p>
       {validation ? <p id="movie-video-error" role="alert">{validation}</p> : null}
-      {!file ? <p>No file selected.</p> : null}
+      {!file ? <p>{vi.upload.noFile}</p> : null}
       <div className="flex gap-3">
-        <button className={primaryButtonClass} disabled={!canUpload} type="submit">Upload</button>
-        {phase === 'sending' ? <button id="cancel-video-upload" className={secondaryButtonClass} onClick={cancel} type="button">Cancel upload</button> : null}
+        <button className={primaryButtonClass} disabled={!canUpload} type="submit">{vi.upload.button}</button>
+        {phase === 'sending' ? <button id="cancel-video-upload" className={secondaryButtonClass} onClick={cancel} type="button">{vi.upload.cancelUpload}</button> : null}
       </div>
-      <div aria-label="Upload status" aria-live="polite" ref={statusRef} role="status" tabIndex={-1}>
-        {phase === 'checking' ? 'Checking movie…' : phase === 'saving' ? 'Saving to storage…'
+      <div aria-label={vi.upload.status} aria-live="polite" ref={statusRef} role="status" tabIndex={-1}>
+        {phase === 'checking' ? vi.upload.checking : phase === 'saving' ? vi.upload.saving
           : phase === 'sending' ? <>
-            <label className="sr-only" htmlFor="video-upload-progress">Upload progress</label>
+            <label className="sr-only" htmlFor="video-upload-progress">{vi.upload.progress}</label>
             <ProgressBar id="video-upload-progress" max={100} value={percent ?? undefined} />
-            <span>{percent === null ? 'Sending file…' : `${percent}% sent`}</span>
+            <span>{percent === null ? vi.upload.sending : vi.upload.sent(percent)}</span>
           </> : null}
       </div>
     </form>
     {outcome ? <div aria-labelledby="upload-outcome-heading" className="mt-6 rounded border border-slate-600 p-4"
       ref={outcomeRef} role="region" tabIndex={-1}>
       <h2 className="text-xl font-semibold" id="upload-outcome-heading">{outcome.message}</h2>
-      {outcome.serverMessage ? <p className="mt-2">{outcome.serverMessage}</p> : null}
-      {outcome.requestId ? <p className="mt-2">Request ID: <span className="font-mono">{outcome.requestId}</span></p> : null}
+      {outcome.requestId ? <p className="mt-2">{vi.common.requestId} <span className="font-mono">{outcome.requestId}</span></p> : null}
       {guidance ? <div className="mt-3">
-        <p>A deliberate re-upload is safe: existing video assets are never changed.</p>
-        <p>No automatic re-upload is performed. Check the result before deliberately selecting Upload again.</p>
-        <p>If the previous upload is still being processed, a re-upload returns 409 because an upload is already in progress.</p>
-        <p>If it has finished, a re-upload creates a newer asset with extra storage cost. Manual purge is planned.</p>
-        {outcome.kind === 'cancelled' ? <p>Cancel does not confirm that work on the server was rolled back.</p> : null}
+        <p>{vi.upload.noExistingChanges}</p>
+        <p>{vi.upload.noAutoRetry}</p>
+        <p>{vi.upload.busyNotice}</p>
+        <p>{vi.upload.newAssetNotice}</p>
+        {outcome.kind === 'cancelled' ? <p>{vi.upload.cancelCaveat}</p> : null}
       </div> : null}
     </div> : null}
   </section>;

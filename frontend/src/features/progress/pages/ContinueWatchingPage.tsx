@@ -1,3 +1,4 @@
+import { vi } from '../../../strings/vi';
 import { type FocusEvent, type ReactNode, type RefObject, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { secondaryButtonClass } from '../../../components/buttonStyles';
@@ -70,21 +71,21 @@ export function ContinueWatchingPage() {
         error={error}
         isRetrying={isFetching}
         onRetry={retry}
-        title="Continue watching could not be loaded"
+        title={vi.progress.loadFailed}
       />
     );
   } else if (offline) {
-    content = <EmptyState description="The list loads when the connection is back." title="You are offline" />;
+    content = <EmptyState description={vi.progress.offlineHelp} title={vi.progress.offline} />;
   } else if (!data) {
     content = (
-      <LoadingState label="Loading continue watching…">
+      <LoadingState label={vi.progress.loading}>
         <MovieGridSkeleton />
       </LoadingState>
     );
   } else if (data.length === 0) {
     content = (
-      <EmptyState description="Movies you start watching will appear here." title="Nothing to continue yet">
-        <Link className={secondaryButtonClass} to="/titles">Browse movies</Link>
+      <EmptyState description={vi.progress.moviesHere} title={vi.progress.empty}>
+        <Link className={secondaryButtonClass} to="/titles">{vi.progress.browse}</Link>
       </EmptyState>
     );
   } else {
@@ -108,7 +109,7 @@ export function ContinueWatchingPage() {
             ref={headingRef}
             tabIndex={-1}
           >
-            Continue watching
+            {vi.progress.continueWatching}
           </h1>
           {/* Present from the first render, so the count or the offline state is announced when it changes. */}
           <p aria-atomic="true" aria-live="polite" className="text-sm text-slate-400">
@@ -116,7 +117,7 @@ export function ContinueWatchingPage() {
           </p>
         </div>
         <p className="text-sm text-slate-300">
-          Your 50 most recently watched movies that you have not finished, newest first.
+          {vi.progress.description}
         </p>
       </div>
       {data && failed ? <RefreshFailedNotice isRetrying={isFetching} onRetry={retry} /> : null}
@@ -153,9 +154,9 @@ interface RefreshFailedNoticeProps {
 function RefreshFailedNotice({ isRetrying, onRetry }: RefreshFailedNoticeProps) {
   return (
     <div className={NOTICE_CLASS} role="alert">
-      <p className="text-sm text-amber-200">The list could not be refreshed and may be out of date.</p>
+      <p className="text-sm text-amber-200">{vi.progress.refreshFailed}</p>
       <button className={secondaryButtonClass} disabled={isRetrying} onClick={onRetry} type="button">
-        {isRetrying ? 'Retrying…' : 'Retry'}
+        {isRetrying ? vi.common.retrying : vi.common.retry}
       </button>
     </div>
   );
@@ -163,9 +164,9 @@ function RefreshFailedNotice({ isRetrying, onRetry }: RefreshFailedNoticeProps) 
 
 function statusText(items: ContinueWatchingItem[] | undefined, offline: boolean): string {
   if (items) {
-    return items.length === 1 ? '1 movie' : `${items.length} movies`;
+    return vi.catalog.resultCount(items.length);
   }
-  return offline ? 'Offline' : '';
+  return offline ? vi.progress.offlineBadge : '';
 }
 
 function cardPaths(list: HTMLUListElement | null): Array<string | null> {

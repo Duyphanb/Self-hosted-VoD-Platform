@@ -1,3 +1,4 @@
+import { vi as strings } from '../../strings/vi';
 import { describe, expect, it } from 'vitest';
 import { ApiRequestError } from '../../lib/api/client';
 import {
@@ -20,8 +21,8 @@ describe('auth form validation', () => {
   it('rejects every Unicode Cc character, including at the edges before trimming', () => {
     for (let codePoint = 0; codePoint <= 0x9f; codePoint += 1) {
       if (codePoint <= 0x1f || codePoint >= 0x7f) {
-        expect(validateDisplayName(`${String.fromCodePoint(codePoint)}AB`)).toMatch(/control characters/);
-        expect(validateDisplayName(`AB${String.fromCodePoint(codePoint)}`)).toMatch(/control characters/);
+        expect(validateDisplayName(`${String.fromCodePoint(codePoint)}AB`)).toMatch(strings.auth.displayNameControl);
+        expect(validateDisplayName(`AB${String.fromCodePoint(codePoint)}`)).toMatch(strings.auth.displayNameControl);
       }
     }
   });
@@ -43,23 +44,23 @@ describe('auth form validation', () => {
   it('matches the login request constraints', () => {
     const maximumDomain = Array.from({ length: 4 }, () => 'a'.repeat(63)).join('.');
     expect(validateLoginForm({ email: '', password: '   ' })).toEqual({
-      email: 'Email is required.',
-      password: 'Password is required.'
+      email: strings.auth.emailRequired,
+      password: strings.auth.passwordRequired
     });
     expect(validateLoginForm({ email: 'not-an-email', password: 'valid' })).toEqual({
-      email: 'Enter a valid email address.'
+      email: strings.auth.invalidEmail
     });
     expect(validateLoginForm({ email: `${'a'.repeat(64)}@${maximumDomain}`, password: 'valid' }))
       .toEqual({});
     expect(validateLoginForm({ email: `${'a'.repeat(65)}@${maximumDomain}`, password: 'valid' })).toEqual({
-      email: 'Email must be 320 characters or fewer.'
+      email: strings.auth.emailMaximum(320)
     });
     for (const password of ['x', 'x'.repeat(72), '密'.repeat(72), '😀'.repeat(36)]) {
       expect(validateLoginForm({ email: 'a@b.co', password })).toEqual({});
     }
     for (const password of ['x'.repeat(73), '😀'.repeat(37)]) {
       expect(validateLoginForm({ email: 'a@b.co', password })).toEqual({
-        password: 'Password must be 72 characters or fewer.'
+        password: strings.auth.passwordMaximum(72)
       });
     }
   });
@@ -72,13 +73,13 @@ describe('auth form validation', () => {
     `${'a'.repeat(65)}@example.com`
   ])('rejects %s consistently for login and registration', (email) => {
     expect(validateLoginForm({ email, password: 'valid' })).toEqual({
-      email: 'Enter a valid email address.'
+      email: strings.auth.invalidEmail
     });
     expect(validateRegistrationForm({
       email,
       password: 'valid-password',
       displayName: 'Viewer'
-    })).toEqual({ email: 'Enter a valid email address.' });
+    })).toEqual({ email: strings.auth.invalidEmail });
   });
 
   it.each([
@@ -96,8 +97,8 @@ describe('auth form validation', () => {
       password: '1234567',
       displayName: 'V'
     })).toEqual({
-      password: 'Password must be at least 8 characters.',
-      displayName: 'Display name must be at least 2 characters.'
+      password: strings.auth.passwordMinimum(8),
+      displayName: strings.auth.displayNameMinimum(2)
     });
     expect(validateRegistrationForm({
       email: 'viewer@example.com',
@@ -109,8 +110,8 @@ describe('auth form validation', () => {
       password: 'x'.repeat(73),
       displayName: 'x'.repeat(101)
     })).toEqual({
-      password: 'Password must be 72 characters or fewer.',
-      displayName: 'Display name must be 100 characters or fewer.'
+      password: strings.auth.passwordMaximum(72),
+      displayName: strings.auth.displayNameMaximum(100)
     });
   });
 
@@ -127,8 +128,8 @@ describe('auth form validation', () => {
     }), ['email', 'password']);
 
     expect(failure).toEqual({
-      message: 'Request validation failed',
-      fieldErrors: { email: 'must be a well-formed email address' }
+      message: strings.errors.byCode.VALIDATION_ERROR,
+      fieldErrors: { email: strings.auth.invalidEmail }
     });
   });
 });

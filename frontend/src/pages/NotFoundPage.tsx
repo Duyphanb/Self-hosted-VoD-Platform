@@ -1,3 +1,4 @@
+import { vi } from '../strings/vi';
 import { LinkButton } from '../components/Button';
 
 interface NotFoundLink {
@@ -12,12 +13,12 @@ interface NotFoundPageProps {
   link?: NotFoundLink;
 }
 
-const HOME_LINK: NotFoundLink = { to: '/', label: 'Return home' };
+const HOME_LINK: NotFoundLink = { to: '/', label: vi.common.backHome };
 
 /** Whole-page not-found view with its own `h1`; a detail page can pass its own copy and link. */
 export function NotFoundPage({
-  title = 'Page not found',
-  description = 'This address does not match any page.',
+  title = vi.layout.notFound,
+  description = vi.layout.addressNotFound,
   link = HOME_LINK
 }: NotFoundPageProps) {
   return (

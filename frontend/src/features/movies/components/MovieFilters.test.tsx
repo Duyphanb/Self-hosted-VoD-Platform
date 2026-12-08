@@ -1,16 +1,17 @@
+import { vi as strings } from '../../../strings/vi';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { MovieListFilters } from '../movieListParams';
 import { MovieFilters } from './MovieFilters';
 
 const NO_FILTERS: MovieListFilters = { genre: null, year: null, sort: 'latest' };
-const GENRE_ERROR = 'Enter a genre with at least one Latin letter (a–z) or digit.';
-const YEAR_ERROR = 'Enter a year from 1888 to 2100.';
+const GENRE_ERROR = strings.catalog.invalidGenreFilter;
+const YEAR_ERROR = strings.catalog.yearRange(1888, 2100);
 
 describe('MovieFilters', () => {
   it('applies a typed genre on Enter, not while typing', () => {
     const { onFiltersChange } = renderFilters();
-    const genre = screen.getByLabelText('Genre');
+    const genre = screen.getByLabelText(strings.catalog.genre);
 
     fireEvent.change(genre, { target: { value: 'Dra' } });
     fireEvent.change(genre, { target: { value: 'Drama ' } });
@@ -23,9 +24,9 @@ describe('MovieFilters', () => {
 
   it('applies typed values with Apply, never when a field loses focus', () => {
     const { onFiltersChange } = renderFilters({ ...NO_FILTERS, year: 2001 });
-    const genre = screen.getByLabelText('Genre');
-    const year = screen.getByLabelText('Year');
-    const apply = screen.getByRole('button', { name: 'Apply' });
+    const genre = screen.getByLabelText(strings.catalog.genre);
+    const year = screen.getByLabelText(strings.catalog.year);
+    const apply = screen.getByRole('button', { name: strings.catalog.apply });
 
     genre.focus();
     fireEvent.change(genre, { target: { value: '#' } });
@@ -45,14 +46,14 @@ describe('MovieFilters', () => {
   it('sends nothing when Apply has nothing new to apply', () => {
     const { onFiltersChange } = renderFilters({ ...NO_FILTERS, year: 2001 });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(screen.getByRole('button', { name: strings.catalog.apply }));
 
     expect(onFiltersChange).not.toHaveBeenCalled();
   });
 
   it('does not apply on the Enter that ends an IME composition', () => {
     const { onFiltersChange } = renderFilters();
-    const genre = screen.getByLabelText('Genre');
+    const genre = screen.getByLabelText(strings.catalog.genre);
     fireEvent.change(genre, { target: { value: 'Hài' } });
 
     const composing = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true });
@@ -66,12 +67,12 @@ describe('MovieFilters', () => {
 
   it.each(['!!!', '#', '-', 'Драма', '東京'])('flags the genre %j, whose slug is empty, and never sends it', (value) => {
     const { onFiltersChange } = renderFilters();
-    const genre = screen.getByLabelText('Genre');
+    const genre = screen.getByLabelText(strings.catalog.genre);
 
     fireEvent.change(genre, { target: { value } });
     expect(screen.queryByText(GENRE_ERROR)).not.toBeInTheDocument();
     fireEvent.keyDown(genre, { key: 'Enter' });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(screen.getByRole('button', { name: strings.catalog.apply }));
 
     expect(onFiltersChange).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent(GENRE_ERROR);
@@ -82,7 +83,7 @@ describe('MovieFilters', () => {
 
   it('hides the genre error while the value is edited and sends it once it is valid', () => {
     const { onFiltersChange } = renderFilters();
-    const genre = screen.getByLabelText('Genre');
+    const genre = screen.getByLabelText(strings.catalog.genre);
     fireEvent.change(genre, { target: { value: '#' } });
     fireEvent.keyDown(genre, { key: 'Enter' });
     expect(screen.getByText(GENRE_ERROR)).toBeInTheDocument();
@@ -97,10 +98,10 @@ describe('MovieFilters', () => {
 
   it('keeps the applied genre while an invalid draft is flagged', () => {
     const { onFiltersChange } = renderFilters({ ...NO_FILTERS, genre: 'Drama' });
-    const genre = screen.getByLabelText('Genre');
+    const genre = screen.getByLabelText(strings.catalog.genre);
     fireEvent.change(genre, { target: { value: '!!!' } });
 
-    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'title' } });
+    fireEvent.change(screen.getByLabelText(strings.catalog.sort), { target: { value: 'title' } });
 
     expect(onFiltersChange.mock.calls).toEqual([[{ genre: 'Drama', year: null, sort: 'title' }]]);
     expect(screen.getByText(GENRE_ERROR)).toBeInTheDocument();
@@ -108,7 +109,7 @@ describe('MovieFilters', () => {
 
   it('shows no year error while a year is being typed, but flags it on Enter or Apply', () => {
     const { onFiltersChange } = renderFilters();
-    const year = screen.getByLabelText('Year');
+    const year = screen.getByLabelText(strings.catalog.year);
 
     fireEvent.change(year, { target: { value: '19' } });
     expect(screen.queryByText(YEAR_ERROR)).not.toBeInTheDocument();
@@ -122,7 +123,7 @@ describe('MovieFilters', () => {
     expect(screen.queryByText(YEAR_ERROR)).not.toBeInTheDocument();
     fireEvent.blur(year);
     expect(screen.queryByText(YEAR_ERROR)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(screen.getByRole('button', { name: strings.catalog.apply }));
     expect(screen.getByText(YEAR_ERROR)).toBeInTheDocument();
 
     expect(onFiltersChange).not.toHaveBeenCalled();
@@ -136,7 +137,7 @@ describe('MovieFilters', () => {
     ['1e3', 'an exponent']
   ])('flags the year %j as soon as it has %s', (value) => {
     const { onFiltersChange } = renderFilters();
-    const year = screen.getByLabelText('Year');
+    const year = screen.getByLabelText(strings.catalog.year);
 
     fireEvent.change(year, { target: { value } });
 
@@ -149,7 +150,7 @@ describe('MovieFilters', () => {
 
   it('uses a numeric text field, so no typed value is silently dropped', () => {
     renderFilters();
-    const year = screen.getByLabelText('Year');
+    const year = screen.getByLabelText(strings.catalog.year);
 
     expect(year).toHaveAttribute('type', 'text');
     expect(year).toHaveAttribute('inputMode', 'numeric');
@@ -159,31 +160,31 @@ describe('MovieFilters', () => {
 
   it('keeps the applied year when its draft is invalid', () => {
     const { onFiltersChange } = renderFilters({ ...NO_FILTERS, year: 2000 });
-    const year = screen.getByLabelText('Year');
+    const year = screen.getByLabelText(strings.catalog.year);
     fireEvent.change(year, { target: { value: '20' } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(screen.getByRole('button', { name: strings.catalog.apply }));
     expect(onFiltersChange).not.toHaveBeenCalled();
     expect(screen.getByText(YEAR_ERROR)).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'title' } });
+    fireEvent.change(screen.getByLabelText(strings.catalog.sort), { target: { value: 'title' } });
     expect(onFiltersChange.mock.calls).toEqual([[{ genre: null, year: 2000, sort: 'title' }]]);
   });
 
   it('applies a sort change at once, together with valid typed values', () => {
     const { onFiltersChange } = renderFilters();
-    fireEvent.change(screen.getByLabelText('Genre'), { target: { value: 'Noir' } });
+    fireEvent.change(screen.getByLabelText(strings.catalog.genre), { target: { value: 'Noir' } });
 
-    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'title' } });
+    fireEvent.change(screen.getByLabelText(strings.catalog.sort), { target: { value: 'title' } });
 
     expect(onFiltersChange.mock.calls).toEqual([[{ genre: 'Noir', year: null, sort: 'title' }]]);
   });
 
   it('clears typed values without a request when no filter is applied, and focuses Genre', () => {
     const { onFiltersChange } = renderFilters();
-    const genre = screen.getByLabelText('Genre');
-    const year = screen.getByLabelText('Year');
-    const clear = screen.getByRole('button', { name: 'Clear filters' });
+    const genre = screen.getByLabelText(strings.catalog.genre);
+    const year = screen.getByLabelText(strings.catalog.year);
+    const clear = screen.getByRole('button', { name: strings.catalog.clearFilters });
     expect(clear).toBeDisabled();
 
     // Real focus moves, so leaving a field on the way to Clear is exercised as well.
@@ -205,23 +206,23 @@ describe('MovieFilters', () => {
 
   it('clears applied filters, keeps the sort and moves focus to Genre', () => {
     const { onFiltersChange } = renderFilters({ genre: 'Drama', year: 2019, sort: 'title' });
-    const clear = screen.getByRole('button', { name: 'Clear filters' });
+    const clear = screen.getByRole('button', { name: strings.catalog.clearFilters });
     clear.focus();
 
     fireEvent.click(clear);
 
     expect(onFiltersChange.mock.calls).toEqual([[{ genre: null, year: null, sort: 'title' }]]);
-    expect(screen.getByLabelText('Genre')).toHaveFocus();
+    expect(screen.getByLabelText(strings.catalog.genre)).toHaveFocus();
   });
 
   it('clears a filter it asked for that has not reached the URL yet', () => {
     const { onFiltersChange } = renderFilters();
-    const genre = screen.getByLabelText('Genre');
+    const genre = screen.getByLabelText(strings.catalog.genre);
     fireEvent.change(genre, { target: { value: 'Noir' } });
     fireEvent.keyDown(genre, { key: 'Enter' });
 
     // The router has not rendered ?genre=Noir yet, so the applied filters are still empty.
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    fireEvent.click(screen.getByRole('button', { name: strings.catalog.clearFilters }));
 
     expect(onFiltersChange.mock.calls).toEqual([
       [{ genre: 'Noir', year: null, sort: 'latest' }],
@@ -232,8 +233,8 @@ describe('MovieFilters', () => {
 
   it('follows filters changed elsewhere, such as Back or a rejected filter', () => {
     const { rerender, onFiltersChange } = renderFilters({ genre: 'Comedy', year: 2001, sort: 'latest' });
-    const genre = screen.getByLabelText('Genre');
-    const year = screen.getByLabelText('Year');
+    const genre = screen.getByLabelText(strings.catalog.genre);
+    const year = screen.getByLabelText(strings.catalog.year);
     fireEvent.change(year, { target: { value: '20x' } });
     expect(screen.getByText(YEAR_ERROR)).toBeInTheDocument();
 
@@ -257,7 +258,7 @@ describe('MovieFilters', () => {
 
   it('keeps a keystroke typed while its own change reaches the URL', () => {
     const { rerender, onFiltersChange } = renderFilters();
-    const genre = screen.getByLabelText('Genre');
+    const genre = screen.getByLabelText(strings.catalog.genre);
     fireEvent.change(genre, { target: { value: 'Dram' } });
     fireEvent.keyDown(genre, { key: 'Enter' });
     expect(onFiltersChange).toHaveBeenLastCalledWith({ genre: 'Dram', year: null, sort: 'latest' });
@@ -275,13 +276,13 @@ describe('MovieFilters', () => {
   it('labels every field and offers both sort orders', () => {
     renderFilters();
 
-    expect(screen.getByRole('search', { name: 'Movie filters' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Genre')).toHaveAttribute('placeholder', 'Any genre');
-    expect(screen.getByLabelText('Year')).toHaveAttribute('placeholder', 'Any year');
-    expect(screen.getByLabelText('Genre')).toHaveClass('placeholder:text-slate-400');
-    expect(screen.getByRole('option', { name: 'Recently added' })).toHaveValue('latest');
-    expect(screen.getByRole('option', { name: 'Title A–Z' })).toHaveValue('title');
-    expect(screen.getByRole('button', { name: 'Apply' })).toHaveAttribute('type', 'submit');
+    expect(screen.getByRole('search', { name: strings.catalog.filters })).toBeInTheDocument();
+    expect(screen.getByLabelText(strings.catalog.genre)).toHaveAttribute('placeholder', strings.catalog.anyGenre);
+    expect(screen.getByLabelText(strings.catalog.year)).toHaveAttribute('placeholder', strings.catalog.anyYear);
+    expect(screen.getByLabelText(strings.catalog.genre)).toHaveClass('placeholder:text-slate-400');
+    expect(screen.getByRole('option', { name: strings.catalog.recentlyAdded })).toHaveValue('latest');
+    expect(screen.getByRole('option', { name: strings.catalog.alphabetical })).toHaveValue('title');
+    expect(screen.getByRole('button', { name: strings.catalog.apply })).toHaveAttribute('type', 'submit');
   });
 });
 
