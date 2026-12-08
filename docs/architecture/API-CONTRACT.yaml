@@ -1405,7 +1405,7 @@ paths:
       summary: Mark an episode watched
       description: >
         A progress-service action (ADR-022 D7): advances the caller's progress
-        generation, then applies episode visibility (404 EPISODE_NOT_FOUND for a
+        generation when it changes a row, then applies episode visibility (404 EPISODE_NOT_FOUND for a
         missing or hidden episode, for every role). When the caller's progress row
         is already finished, nothing changes and no asset is required. Otherwise it
         requires the current asset (409 VIDEO_NOT_READY) and stores a finished
@@ -1439,7 +1439,7 @@ paths:
       summary: Mark an episode unwatched
       description: >
         A progress-service action (ADR-022 D7): advances the caller's progress
-        generation, then deletes the caller's progress row of the episode and sets
+        generation when it changes a row, then deletes the caller's progress row of the episode and sets
         completedAt of its history row to null. The history row stays, so the
         episode is still listed in history, as not completed; it no longer counts
         as watched in history, Continue Watching or the personal row. No asset is
@@ -1466,7 +1466,7 @@ paths:
       tags: [Progress]
       summary: Restart a title from the beginning
       description: >
-        "Xem lại từ đầu" (ADR-022 D6): advances the caller's progress generation,
+        "Xem lại từ đầu" (ADR-022 D6): advances the caller's progress generation when it changes a row,
         then deletes the caller's progress rows on every episode of the title. Watch
         history, completedAt included, the tracking status and the rating are
         unchanged. Idempotent: 204 whether or not rows existed. A missing or hidden
@@ -1696,7 +1696,9 @@ paths:
       summary: Set the caller's tracking status of a title
       description: >
         Creates the caller's library entry or changes its status (ADR-022 D1);
-        "Thêm vào danh sách" sends PLANNING. The same status again changes nothing,
+        "Thêm vào danh sách" sends PLANNING. Entering PLANNING advances the caller's
+        progress generation, so a save taken before it cannot move the title to
+        WATCHING (ADR-022 D4). The same status again changes nothing,
         statusUpdatedAt included, and concurrent first requests keep one entry. Any
         status may follow any other; only an accepted progress save changes a status
         automatically, from PLANNING to WATCHING, and nothing sets COMPLETED
@@ -1818,7 +1820,7 @@ paths:
       description: >
         Deletes every playback progress, watch history and Continue Watching hide
         row of the caller, whatever the visibility of their titles and episodes, in
-        one transaction after advancing the caller's progress generation (ADR-022
+        one transaction after advancing the caller's progress generation (when a row changes) (ADR-022
         D6); no playback position survives. scope=ALL is required, so a request
         without it deletes nothing and returns 400 VALIDATION_ERROR. Library entries
         and ratings are unchanged. Idempotent: 204 whether or not rows existed.
@@ -1849,7 +1851,7 @@ paths:
         Deletes the caller's progress and history rows on every episode of the
         title, hidden episodes included, and the caller's Continue Watching hide row
         of the title, in one transaction after advancing the caller's progress
-        generation (ADR-022 D6). Library entries and ratings are unchanged.
+        generation (when a row changes) (ADR-022 D6). Library entries and ratings are unchanged.
         Idempotent: 204 whether or not rows existed. A missing or hidden title
         returns 404 TITLE_NOT_FOUND for every role; a titleId that is not a UUID
         returns 400 VALIDATION_ERROR.
@@ -1873,7 +1875,7 @@ paths:
       summary: Delete the caller's history of an episode
       description: >
         Deletes the caller's progress and history rows of the episode, in one
-        transaction after advancing the caller's progress generation (ADR-022 D6).
+        transaction after advancing the caller's progress generation (when a row changes) (ADR-022 D6).
         Idempotent: 204 whether or not rows existed. A missing or hidden episode
         returns 404 EPISODE_NOT_FOUND for every role; an episodeId that is not a
         UUID returns 400 VALIDATION_ERROR.
@@ -1953,7 +1955,7 @@ paths:
       summary: Hide a title from the caller's Continue Watching
       description: >
         A progress-service action (ADR-022 D5): advances the caller's progress
-        generation, then records hiddenAt (server time) for the caller and title.
+        generation when it changes a row, then records hiddenAt (server time) for the caller and title.
         Continue Watching leaves the title out until progress newer than hiddenAt
         arrives on one of its visible episodes. Nothing is deleted, and no progress,
         history, tracking status, rating or recommendation changes. A repeated
@@ -2856,8 +2858,8 @@ components:
           format: int64
           minimum: 0
           description: >
-            The caller's progress generation when this response was built, 0 before
-            the first library action (ADR-022 D3). Every progress save of this
+            The caller's progress generation, 0 before the first library action, read
+            in the same snapshot as resumeSeconds (ADR-022 D3). Every progress save of this
             playback sends it back. Optional until the #300 library pull request
             makes it required.
 
@@ -3075,7 +3077,8 @@ components:
           format: date-time
         watchedEpisodeCount:
           description: >
-            Visible episodes of the title whose progress is finished. With
+            Playable episodes of the title (visible, with a current asset: the set
+            title.playableEpisodeCount counts) whose progress is finished. With
             title.playableEpisodeCount it gives "8/12 tập"; a restart, a deletion or a
             mark-as-unwatched lowers it (ADR-022 D10).
           type: integer
