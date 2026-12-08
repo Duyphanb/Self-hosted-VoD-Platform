@@ -1,5 +1,6 @@
+import { createTestQueryClient } from '../../test/queryClient';
 import { vietnameseStrings as strings } from '../../strings/vi';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import { StrictMode, type PropsWithChildren } from 'react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
@@ -16,7 +17,7 @@ const login = vi.mocked(api.login);
 const logout = vi.mocked(api.logout);
 
 function setup(storage?: Storage) {
-  const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const cache = createTestQueryClient();
   const redirect = vi.fn();
   const wrapper = ({ children }: PropsWithChildren) => (
     <StrictMode>

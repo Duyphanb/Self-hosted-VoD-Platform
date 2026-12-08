@@ -13,7 +13,7 @@ Frozen requirements and architecture govern implementation. Planning/status docu
 | Backlog issue, dependencies, planned next step | Specific issue in [BACKLOG.md](requirements/BACKLOG.md), [PROJECTPLAN.md](requirements/PROJECTPLAN.md); verify status against current code/GitHub when relevant |
 | Requirement coverage and risks | [TRACEABILITY.md](requirements/TRACEABILITY.md), [RISKREGISTER.md](requirements/RISKREGISTER.md) |
 | Runtime/module boundaries | [SYSTEM-ARCHITECTURE.md](architecture/SYSTEM-ARCHITECTURE.md), relevant [ADR](architecture/adr/) |
-| Tables, fields, constraints, migrations | [ERD.md](architecture/ERD.md); use frozen names such as `people`, `title_credits`, `watchlist_items` |
+| Tables, fields, constraints, migrations | [ERD.md](architecture/ERD.md); use frozen names such as `people`, `title_credits`, `episodes` |
 | HTTP methods, paths, payloads, status codes | [API-CONTRACT.yaml](architecture/API-CONTRACT.yaml), affected flow in [SEQUENCE-DIAGRAMS.md](architecture/SEQUENCE-DIAGRAMS.md) |
 | Authentication, authorization, uploads, HLS access | [SECURITY.md](architecture/SECURITY.md) and the affected API/sequence. [ADR-012](architecture/adr/ADR-012.md) covers browser sessions, refresh cookies and revocation. |
 | Upload transport, asset/current rules, encoding handoff and media cleanup | [ADR-010](architecture/adr/ADR-010.md), [ADR index](architecture/README.md#adr-index); Sprint 4-5 and the per-episode rules of ADR-013 S2 delivered; S5 activation and the VPS measurements (#124, #180) planned |
@@ -21,6 +21,7 @@ Frozen requirements and architecture govern implementation. Planning/status docu
 | Player control bar, hotkeys, menus, device preferences, fullscreen, picture-in-picture, theater mode, episode switches and Auto Next | [ADR-018](architecture/adr/ADR-018.md); proposed in #249, implemented by #249 and #304 (planned) |
 | Title, episode and franchise visibility, archive retention, catalog slugs and matching | [SECURITY.md](architecture/SECURITY.md#title-and-episode-visibility), [ADR-009](architecture/adr/ADR-009.md) |
 | Content model (franchises, titles, episodes), asset activation, Admin Preview, the movies-to-titles migration | [ADR-013](architecture/adr/ADR-013.md); S1-S3 delivered; S4-S5 planned |
+| Library and tracking: tracking statuses (the watchlist), history list and deletion, restart, mark watched or unwatched, hide from Continue Watching, ratings and their aggregates | [ADR-022](architecture/adr/ADR-022.md); proposed in #130, implemented by #300 and #301 (planned) |
 | Search, aliases, suggestions, similar titles, recommendations and the Home row order | [ADR-015](architecture/adr/ADR-015.md); SR-1/SR-2 delivered; SR-3 and later discovery slices planned |
 | Compose, network exposure, storage, environment configuration | [INFRASTRUCTURE.md](architecture/INFRASTRUCTURE.md); private buckets are `vod-raw`, `vod-hls`, `vod-thumbnails` |
 | Logs, health, metrics | [OBSERVABILITY.md](architecture/OBSERVABILITY.md) |

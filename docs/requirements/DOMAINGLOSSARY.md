@@ -40,7 +40,8 @@ Use these terms consistently across code, documentation, API contracts, and UI l
 | Newest video asset | The movie's asset with greatest (created_at, id), regardless of status. |
 | Superseded video asset | READY but not current, or FAILED but not newest; historical rows may reference manually purged objects. |
 | Watch History | A user's chronological record of watched or started movies. |
-| Watchlist | A user's saved list of movies to watch later. |
+| Tracking Status | A viewer's status of a title in the library (ADR-022): `PLANNING` ("Dự định xem"), `WATCHING` ("Đang xem"), `COMPLETED` ("Hoàn thành"), `PAUSED` ("Tạm dừng"), `DROPPED` ("Đã bỏ") or `REWATCHING` ("Xem lại"). |
+| Watchlist | A user's saved list of movies to watch later. Since ADR-022 it is "Danh sách của tôi": every title with a tracking status; adding a title sets `PLANNING`. |
 | Worker | The Spring Boot video-processing runtime responsible for consuming jobs, running FFprobe/FFmpeg, uploading HLS output, and updating status. |
 
 ## Reserved Status Values

@@ -10,7 +10,9 @@ interface ModalFocusOptions {
 /** Keeps a modal exclusive even after backdrop clicks or programmatic focus outside its subtree. */
 export function useModalFocus({ dialogRef, initialFocusRef, onEscape, returnFocus }: ModalFocusOptions) {
   const callbacks = useRef({ onEscape, returnFocus });
-  useLayoutEffect(() => { callbacks.current = { onEscape, returnFocus }; }, [onEscape, returnFocus]);
+  useLayoutEffect(() => {
+    callbacks.current = { onEscape, returnFocus };
+  }, [onEscape, returnFocus]);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -50,7 +52,10 @@ export function useModalFocus({ dialogRef, initialFocusRef, onEscape, returnFocu
       } else if (event.key === 'Tab') {
         event.preventDefault();
         const elements = focusable();
-        if (!elements.length) { dialog.focus(); return; }
+        if (!elements.length) {
+          dialog.focus();
+          return;
+        }
         const current = elements.findIndex((element) => element === document.activeElement);
         const next = current < 0 ? (event.shiftKey ? elements.length - 1 : 0)
           : (current + (event.shiftKey ? -1 : 1) + elements.length) % elements.length;

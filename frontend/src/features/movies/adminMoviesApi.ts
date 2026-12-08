@@ -73,13 +73,17 @@ export function decodeVideoAssetStatusResponse(value: unknown): VideoAssetStatus
     ...(value.message === undefined ? {} : { message: value.message }) };
 }
 
-export async function listAdminMovies(client: ApiClient, query: AdminMovieListQuery, signal?: AbortSignal): Promise<MoviePage> {
+export async function listAdminMovies(
+  client: ApiClient, query: AdminMovieListQuery, signal?: AbortSignal
+): Promise<MoviePage> {
   const search = new URLSearchParams({ page: String(query.page), size: String(query.size), sort: query.sort });
   if (query.status !== null) search.set('status', query.status);
   return decodeMoviePage(await client.request<unknown>(`/admin/titles?${search}`, { authenticated: true, signal }));
 }
 
-export async function createMovie(client: ApiClient, payload: UpsertMovieRequest, signal?: AbortSignal): Promise<MovieDetail> {
+export async function createMovie(
+  client: ApiClient, payload: UpsertMovieRequest, signal?: AbortSignal
+): Promise<MovieDetail> {
   return requireMovie(await client.request<unknown>('/admin/titles', {
     authenticated: true, method: 'POST', json: payload, signal
   }));
@@ -89,7 +93,9 @@ export async function getAdminMovie(client: ApiClient, movieId: string, signal?:
   return requireMovie(await client.request<unknown>(moviePath(movieId), { authenticated: true, signal }));
 }
 
-export async function updateMovie(client: ApiClient, movieId: string, payload: UpsertMovieRequest, signal?: AbortSignal): Promise<MovieDetail> {
+export async function updateMovie(
+  client: ApiClient, movieId: string, payload: UpsertMovieRequest, signal?: AbortSignal
+): Promise<MovieDetail> {
   return requireMovie(await client.request<unknown>(moviePath(movieId), { authenticated: true, method: 'PUT', json: payload, signal }));
 }
 

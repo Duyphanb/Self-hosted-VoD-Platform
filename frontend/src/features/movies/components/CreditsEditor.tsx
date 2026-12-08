@@ -47,7 +47,9 @@ export function CreditsEditor({ value, onChange, errors = {}, disabled = false, 
     const current = credits.find((credit) => credit.key === key);
     if (!current) return null;
     const next = { ...current, ...patch };
-    if (next.personId && credits.some((credit) => credit.key !== key && credit.personId === next.personId && credit.role === next.role)) {
+    if (next.personId && credits.some(credit =>
+      credit.key !== key && credit.personId === next.personId && credit.role === next.role
+    )) {
       return strings.credits.sameRole;
     }
     change(credits.map((credit) => credit.key === key ? next : credit));
@@ -115,7 +117,9 @@ interface CreditRowProps {
   onForbidden?: () => void;
 }
 
-function CreditRow({ credit, index, total, errors, disabled, onUpdate, onMove, onRemove, onForbidden }: CreditRowProps) {
+function CreditRow({
+  credit, index, total, errors, disabled, onUpdate, onMove, onRemove, onForbidden
+}: CreditRowProps) {
   const apiClient = useApiClient();
   const queryClient = useQueryClient();
   const [query, setQuery] = useState(credit.name);
@@ -144,7 +148,9 @@ function CreditRow({ credit, index, total, errors, disabled, onUpdate, onMove, o
   const forbidden = people.error instanceof ApiRequestError && people.error.status === 403;
   const busy = disabled || creating;
 
-  useLayoutEffect(() => { latestUpdate.current = onUpdate; }, [onUpdate]);
+  useLayoutEffect(() => {
+    latestUpdate.current = onUpdate;
+  }, [onUpdate]);
   useLayoutEffect(() => {
     if (!creating && !disabled && restoreCreationFocus.current) {
       restoreCreationFocus.current = false;
@@ -153,12 +159,17 @@ function CreditRow({ credit, index, total, errors, disabled, onUpdate, onMove, o
   }, [creating, disabled]);
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+    };
   }, []);
   useEffect(() => {
     // An unchanged (including initially blank) query must not reset a page the admin just chose.
     if (query === credit.name) return;
-    const timeout = window.setTimeout(() => { setQuery(credit.name); setPage(0); }, 250);
+    const timeout = window.setTimeout(() => {
+      setQuery(credit.name);
+      setPage(0);
+    }, 250);
     return () => window.clearTimeout(timeout);
   }, [credit.name, query]);
   useEffect(() => {
@@ -175,7 +186,10 @@ function CreditRow({ credit, index, total, errors, disabled, onUpdate, onMove, o
   const create = async () => {
     if (disabled || createInFlight.current) return;
     const invalid = validatePersonName(credit.name);
-    if (invalid) { setLocalError(invalid); return; }
+    if (invalid) {
+      setLocalError(invalid);
+      return;
+    }
     createInFlight.current = true;
     // Keep a stable focus target while this row's controls become disabled.
     rowRef.current?.focus();
@@ -269,7 +283,11 @@ function CreditRow({ credit, index, total, errors, disabled, onUpdate, onMove, o
             <Button
               variant="secondary"
               disabled={people.isFetching || page === 0}
-              onClick={() => { document.getElementById(inputId)?.focus(); setPage((current) => current - 1); setActive(-1); }}
+              onClick={() => {
+                document.getElementById(inputId)?.focus();
+                setPage((current) => current - 1);
+                setActive(-1);
+              }}
               onMouseDown={(event) => event.preventDefault()}
               type="button"
             >{strings.credits.previous}</Button>
@@ -279,7 +297,11 @@ function CreditRow({ credit, index, total, errors, disabled, onUpdate, onMove, o
             <Button
               variant="secondary"
               disabled={people.isFetching || page + 1 >= people.data.page.totalPages}
-              onClick={() => { document.getElementById(inputId)?.focus(); setPage((current) => current + 1); setActive(-1); }}
+              onClick={() => {
+                document.getElementById(inputId)?.focus();
+                setPage((current) => current + 1);
+                setActive(-1);
+              }}
               onMouseDown={(event) => event.preventDefault()}
               type="button"
             >{strings.credits.next}</Button>

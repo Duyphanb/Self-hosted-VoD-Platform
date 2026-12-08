@@ -56,7 +56,8 @@ function EpisodeUploadRequest({ movieId, episodeId }: { movieId: string; episode
 function MovieUploadRequest({ movieId }: { movieId: string }) {
   const movie = useAdminMovieDetail(movieId);
   const returnTo = getAdminMoviesReturnTo(useLocation().state);
-  if (!isCanonicalUuid(movieId) || (movie.isError && movie.error instanceof ApiRequestError && [400, 404].includes(movie.error.status))) {
+  if (!isCanonicalUuid(movieId)
+    || (movie.isError && movie.error instanceof ApiRequestError && [400, 404].includes(movie.error.status))) {
     return <NotFoundPage title={strings.catalog.titleMissing} description={strings.catalog.titleMissingDescription}
       link={{ to: returnTo, label: strings.catalog.backToTitles }} />;
   }
@@ -102,7 +103,10 @@ function MovieUploadForm({ movieId, episodeId, title, videoStatus, returnTo }: M
       {videoStatus === null ? strings.common.none : strings.videoStatuses[videoStatus]}
     </p>
     <LinkButton className="mt-4" variant="secondary" to={returnTo}>{strings.catalog.backToTitles}</LinkButton>
-    <form className="mt-6 grid gap-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <form className="mt-6 grid gap-4" onSubmit={(event) => {
+      event.preventDefault();
+      void submit();
+    }}>
       <Field id="movie-video-file" label={strings.upload.file} help={strings.upload.fileHelp(MAX_UPLOAD_SIZE_MB)}
         error={validation ?? undefined}>
         {attributes => <TextInput {...attributes} accept={VIDEO_FILE_ACCEPT} disabled={pending}

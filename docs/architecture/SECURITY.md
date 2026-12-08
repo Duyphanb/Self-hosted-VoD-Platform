@@ -73,7 +73,7 @@ Roles:
 Backend enforcement:
 
 - Public endpoints: register, login, refresh.
-- Authenticated user endpoints: profile, titles, episodes, franchises, playback, HLS, progress, watchlist, history, rating, search.
+- Authenticated user endpoints: profile, titles, episodes, franchises, playback, HLS, progress, library (the watchlist; ADR-022), history, rating, search.
 - Admin endpoints: title, episode and franchise management, genre and people management, upload, video asset listing, encoding retry.
 
 Admin endpoints are enforced by one URL authorization rule, `/api/v1/admin/**` (since ADR-013 S2 the catalog writes live under `/api/v1/admin/titles`; viewer routes such as `/api/v1/titles/{titleId}` and `/api/v1/episodes/{episodeId}/progress` are not admin endpoints), before request validation runs, with method-level `@PreAuthorize` as a second layer. A `ROLE_USER` request to an admin endpoint returns 403 even when its body is invalid or the target does not exist. A multipart body sent to any operation other than `POST /api/v1/admin/episodes/{episodeId}/video`, including other methods on that path, is rejected with 400 `MALFORMED_REQUEST` before authentication; the upload operation authorizes from headers before its multipart body is parsed. The old upload path is not kept.
@@ -87,9 +87,9 @@ Frontend route guards are UX only. Backend authorization is the security boundar
 User-owned data must always be scoped by authenticated user ID:
 
 - profile
-- watchlist
+- library entries (tracking statuses, which replace the watchlist in ADR-022)
 - watch history
-- playback progress
+- playback progress, its generation and Continue Watching hide rows (ADR-022)
 - ratings
 
 Users must not read or modify another user's records.
@@ -100,9 +100,9 @@ Title and episode visibility is the catalog access rule referenced by playback, 
 [ADR-009](adr/ADR-009.md) and [ADR-013 D3](adr/ADR-013.md#d3-visibility-at-three-levels).
 
 - An episode is visible when it and its title are `PUBLISHED`; a title is visible when it is `PUBLISHED`. The episode of a `MOVIE` title is always `PUBLISHED` and follows its title.
-- Except for the admin routes below, every endpoint that takes a title or episode ID, read or write (title detail, episode list and detail, playback, HLS, progress, rating, watchlist), returns the same 404 for a hidden item as for a missing one (`TITLE_NOT_FOUND`, `EPISODE_NOT_FOUND`). The response must not reveal that the item exists.
-- User-facing lists (titles, episodes, search, suggestions, watchlist, history, Continue Watching) contain only visible items, for every role, and counts exclude hidden items before paging.
-- The admin exceptions are exactly `/api/v1/admin/**` and, from S5, `/hls/admin/**`. `GET /api/v1/titles/{titleId}` is published-only for every role; the admin form reads `GET /api/v1/admin/titles/{titleId}`. For admins, playback, HLS, progress, rating and watchlist on hidden content still return 404.
+- Except for the admin routes below, every endpoint that takes a title or episode ID, read or write (title detail, episode list and detail, playback, HLS, progress, rating, library, history deletion, mark watched, restart, hide; ADR-022), returns the same 404 for a hidden item as for a missing one (`TITLE_NOT_FOUND`, `EPISODE_NOT_FOUND`). The response must not reveal that the item exists.
+- User-facing lists (titles, episodes, search, suggestions, library, history, rated titles, Continue Watching) contain only visible items, for every role, and counts exclude hidden items before paging.
+- The admin exceptions are exactly `/api/v1/admin/**` and, from S5, `/hls/admin/**`. `GET /api/v1/titles/{titleId}` is published-only for every role; the admin form reads `GET /api/v1/admin/titles/{titleId}`. For admins, playback, HLS, progress, rating and library operations on hidden content still return 404.
 - The catalog module owns one visibility check that other modules reuse; modules must not re-implement the status rule.
 - A franchise status gates its page, strip, references in viewer title responses and tier 7 matches. Hidden franchise detail returns FRANCHISE_NOT_FOUND for every role. Title and episode visibility is independent of the franchise status.
 

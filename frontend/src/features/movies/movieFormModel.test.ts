@@ -17,7 +17,9 @@ describe('movie form model', () => {
       title: '', slug: '', description: '', releaseYear: '', maturityRating: '', genres: [], people: [], status: 'DRAFT',
       partLabel: null
     });
-    expect(validateMovieForm(createEmptyMovieForm())).toMatchObject({ title: expect.any(String), slug: expect.any(String), description: expect.any(String), genres: expect.any(String) });
+    expect(validateMovieForm(createEmptyMovieForm())).toMatchObject({
+      title: expect.any(String), slug: expect.any(String), description: expect.any(String), genres: expect.any(String)
+    });
   });
 
   it('accepts each supported status/rating, both year bounds and empty credits', () => {
@@ -92,7 +94,8 @@ describe('movie form model', () => {
       key: `row-${index}`, personId: `${String(index).padStart(8, '0')}-f096-4462-ae63-4ba4702a9078`, name: `Person ${index}`, role: 'ACTOR'
     }));
     expect(validateMovieForm(valid({ people }))).toEqual({});
-    expect(toMoviePayload(valid({ people })).people.map((credit) => credit.personId)).toEqual(people.map((credit) => credit.personId));
+    expect(toMoviePayload(valid({ people })).people.map(credit => credit.personId))
+      .toEqual(people.map(credit => credit.personId));
     expect(validateMovieForm(valid({ people: [...people, { ...people[0], key: 'extra' }] })).people).toBeDefined();
   });
 
@@ -194,6 +197,8 @@ describe('server field-error mapping', () => {
 function valid(overrides: Partial<MovieFormValues> = {}): MovieFormValues {
   return { ...createEmptyMovieForm(), title: 'Movie', slug: 'movie', description: 'Description', genres: ['Drama'], ...overrides };
 }
-function apiError(status: number, code: string, fieldErrors: { field: string; message: string }[] = []): ApiRequestError {
+function apiError(
+  status: number, code: string, fieldErrors: { field: string; message: string }[] = []
+): ApiRequestError {
   return new ApiRequestError(status, { timestamp: '2026-10-28T00:00:00Z', status, code, message: 'Request rejected', fieldErrors });
 }

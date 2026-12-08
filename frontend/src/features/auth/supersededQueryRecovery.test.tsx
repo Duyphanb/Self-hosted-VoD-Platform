@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { createTestQueryClient } from '../../test/queryClient';
+import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthenticationSupersededError } from '../../lib/api/client';
@@ -66,7 +67,7 @@ describe('useSupersededQueryRecovery', () => {
 });
 
 function renderRecovery(queryFn: () => Promise<string>) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = createTestQueryClient();
   const sessions = { current: { revision: 0 } as object | null };
   const readSession = () => sessions.current;
 

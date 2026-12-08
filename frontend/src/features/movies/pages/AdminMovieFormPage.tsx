@@ -117,7 +117,12 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   });
   const pending = mutation.isPending;
 
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useEffect(() => {
     if (summaryRevision > 0) summaryRef.current?.focus();
   }, [summaryRevision]);
@@ -126,7 +131,9 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
     const next = formReducer(formState, patch).values;
     for (const credit of next.people) {
       const old = values.people.find((row) => row.key === credit.key);
-      if (old && (old.name !== credit.name || old.personId !== credit.personId || old.role !== credit.role)) touchedCredits.current.add(credit.key);
+      if (old && (old.name !== credit.name || old.personId !== credit.personId || old.role !== credit.role)) {
+        touchedCredits.current.add(credit.key);
+      }
     }
     const keepUnchanged = (current: MovieFormErrors) => Object.fromEntries(Object.entries(current).filter(([key]) =>
       JSON.stringify(formFieldValue(values, key)) === JSON.stringify(formFieldValue(next, key))));
@@ -156,7 +163,10 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
     setClientErrors(validation);
     setServerErrors({});
     setGeneralErrors([]);
-    if (Object.keys(validation).length) { focusSummary(); return; }
+    if (Object.keys(validation).length) {
+      focusSummary();
+      return;
+    }
     inFlight.current = true;
     try {
       await mutation.mutateAsync(toMoviePayload(values));

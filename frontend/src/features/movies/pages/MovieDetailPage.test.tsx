@@ -1,8 +1,9 @@
+import { createTestQueryClient, renderWithMemoryRouter } from '../../../test/queryClient';
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { filmEpisodeId, titlePayloadFixture } from '../../../test/titleWireFixture';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { filmEpisodeId, titleJsonResponse as jsonResponse } from '../../../test/titleWireFixture';
+import { QueryClient } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../../../app/AppRoutes';
 import { createQueryClient } from '../../../app/queryClient';
@@ -217,7 +218,9 @@ describe('MovieDetailPage through AppRoutes', () => {
 
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
     expect(within(headingSection(strings.catalog.otherCredits)).getAllByRole('listitem')).toHaveLength(2);
-    await act(async () => { await queryClient.invalidateQueries({ queryKey: movieKeys.detail(movieId) }); });
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: movieKeys.detail(movieId) });
+    });
 
     const credits = within(headingSection(strings.catalog.otherCredits)).getAllByRole('listitem');
     expect(credits.map((credit) => credit.textContent)).toEqual(['A Future Credit', 'A Future Credit']);
@@ -537,23 +540,19 @@ describe('MovieDetailPage through AppRoutes', () => {
 function renderDetail({
   path = `/titles/${movieId}`,
   user = regularUser,
-  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  queryClient = createTestQueryClient()
 }: { path?: string; user?: UserProfile | null; queryClient?: QueryClient } = {}) {
   if (user) persistSession(user);
   const redirectToLogin = vi.fn();
-  const view = render(
-    <MemoryRouter
-      initialEntries={[path]}
-    >
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider redirectToLogin={redirectToLogin}>
-          <LocationProbe />
-          <AppRoutes />
-        </AuthProvider>
-      </QueryClientProvider>
-    </MemoryRouter>
+  const view = renderWithMemoryRouter(
+    <AuthProvider redirectToLogin={redirectToLogin}>
+      <LocationProbe />
+      <AppRoutes />
+    </AuthProvider>,
+    { initialEntries: [path] },
+    queryClient
   );
-  return { ...view, queryClient, redirectToLogin };
+  return { ...view, redirectToLogin };
 }
 
 function LocationProbe() {
@@ -623,7 +622,9 @@ function announceStoredSession() {
 
 function deferredResponse() {
   let resolveResponse: (response: Response) => void = () => undefined;
-  const promise = new Promise<Response>((resolve) => { resolveResponse = resolve; });
+  const promise = new Promise<Response>((resolve) => {
+    resolveResponse = resolve;
+  });
   return {
     promise,
     release: (response: Response) => act(() => resolveResponse(response))
@@ -640,11 +641,4 @@ function authorizationOf(callIndex: number): string | null {
 
 function apiError(status: number, code: string, message: string, requestId?: string): Response {
   return jsonResponse({ timestamp: '2026-10-28T00:00:00Z', status, code, message, requestId }, status);
-}
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(titlePayloadFixture(body)), {
-    status,
-    headers: { 'Content-Type': 'application/json' }
-  });
 }

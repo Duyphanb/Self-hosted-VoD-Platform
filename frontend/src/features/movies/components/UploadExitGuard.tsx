@@ -26,14 +26,19 @@ export function UploadExitGuard({ pending, sending, cancel, outcomeRef, statusRe
       setSignOutOpener(opener instanceof HTMLElement ? opener : document.body);
     });
   }), [pending, registerExitGuard]);
-  useLayoutEffect(() => () => { signOutResolver.current?.(false); }, []);
+  useLayoutEffect(() => () => {
+    signOutResolver.current?.(false);
+  }, []);
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) => pending
     && currentLocation.pathname !== nextLocation.pathname
     && nextLocation.pathname !== '/login' && nextLocation.pathname !== '/forbidden');
   useEffect(() => {
     if (!pending) return;
-    const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
     window.addEventListener('beforeunload', beforeUnload);
     return () => window.removeEventListener('beforeunload', beforeUnload);
   }, [pending]);
@@ -43,8 +48,12 @@ export function UploadExitGuard({ pending, sending, cancel, outcomeRef, statusRe
     if (pending || !signOutOpener) return;
     // Let the committed dialog's focus callback see the terminal phase before closing it.
     let active = true;
-    queueMicrotask(() => { if (active) finishSignOut(false); });
-    return () => { active = false; };
+    queueMicrotask(() => {
+      if (active) finishSignOut(false);
+    });
+    return () => {
+      active = false;
+    };
   }, [pending, blocker, signOutOpener, finishSignOut]);
 
   if (signOutOpener) {

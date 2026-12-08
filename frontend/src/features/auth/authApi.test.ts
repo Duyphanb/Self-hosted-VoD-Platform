@@ -1,3 +1,4 @@
+import { jsonResponse } from '../../test/http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../../lib/api/client';
 import { InvalidAuthResponseError, login, refresh, register } from './authApi';
@@ -73,10 +74,3 @@ describe('auth API response decoding', () => {
     await expect(register(client, request)).rejects.toBeInstanceOf(InvalidAuthResponseError);
   });
 });
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' }
-  });
-}
