@@ -1666,7 +1666,7 @@ A post-encode stage with its own timeout, inside the encode's disk reservation, 
 **Description:**  
 One tracking status per viewer and title: "Dự định xem", "Đang xem", "Hoàn thành", "Tạm dừng", "Đã bỏ", "Xem lại". "Danh sách của tôi" is every title with a status, and the watchlist of Issue 8.1 becomes this view, so the library keeps one set of data and no second list. "Dự định xem" becomes "Đang xem" automatically on the first play after the title entered "Dự định xem", whether or not the title already has history (migrated watchlist entries included). The planned trigger is the first accepted progress save of any episode of the title after that moment, inside the progress transaction; the player sends it within 10 seconds of playback, or sooner on pause, seek, page hide or unmount (ADR-011 D13), and a playback too short to store any progress changes nothing, as for history. ADR-022 (#130) defines the trigger, and the owner approves it with that design. Nothing sets "Hoàn thành" automatically, because a series may still be releasing episodes, and the title shows "Đã xem hết tập hiện có" instead. A new Flyway migration carries the existing watchlist rows over as "Dự định xem".
 
-**Design ([ADR-022](../architecture/adr/ADR-022.md)):** D1 (entries and operations), D4 (the trigger, for the owner's approval on #130, with the save at the start of playback as the alternative) and D13 (the migration and rollback).
+**Design ([ADR-022](../architecture/adr/ADR-022.md)):** D1 (entries and operations), D4 (the trigger: the first accepted save, approved by the owner on 2026-12-08) and D13 (the migration and rollback).
 
 **Acceptance Criteria:**
 - Two users isolated; visibility applied before paging and counting; duplicate adds keep one entry
