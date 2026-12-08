@@ -45,6 +45,17 @@ info:
     admin's own data until ADR-014 allows a provider use.
     ADR-015 D17 lists every planned path and schema; info.version stays
     1.0.0-frozen.
+    ADR-022 (library and tracking, #130) replaces the watchlist with library
+    entries under /api/v1/me/library and adds history deletion, restart, mark
+    watched and unwatched, hiding from Continue Watching, rating DELETE and the
+    rated-titles list; none of these operations has code yet. Operations that are
+    already served gain only optional fields here (TitleSummary.ratingCount,
+    TitleDetail.libraryStatus, PlaybackInfo.progressGeneration and
+    ProgressRequest.progressGeneration), which the #300 pull requests make
+    required, and PUT progress adds 409 PROGRESS_SUPERSEDED. Library operations
+    apply ownership and visibility before paging and counting, end every list
+    order with a unique key, and leave the same state when a PUT or DELETE is
+    repeated. ADR-022 D12 lists every change; info.version stays 1.0.0-frozen.
 servers:
   - url: http://localhost
     description: Local Nginx edge
@@ -63,7 +74,7 @@ tags:
   - name: Upload
   - name: Stream
   - name: Search
-  - name: Watchlist
+  - name: Library
   - name: History
   - name: Progress
   - name: Rating
@@ -1183,6 +1194,8 @@ paths:
         400 VALIDATION_ERROR.
         Planned (ADR-013): from S5 the current asset is the one an admin activated, and the
         response adds timelineId and activationGeneration.
+        Planned (ADR-022 D3): the response carries the caller's progressGeneration,
+        which every progress save of this playback sends back.
       responses:
         "200":
           description: Playback info
@@ -1341,6 +1354,14 @@ paths:
         Planned (ADR-013): from S5 the request also carries activationGeneration;
         a value that is not the episode's current generation answers 409
         VIDEO_ASSET_NOT_CURRENT, and a position saved on another cut reads as 0.
+        Planned (ADR-022 D3, D4): the save takes the caller's progress generation
+        row shared before the checks, and after the asset checks answers 409
+        PROGRESS_SUPERSEDED, writing nothing, when progressGeneration is not the
+        caller's current generation: an explicit library action (mark watched or
+        unwatched, history deletion, restart, hide) ran after this playback read
+        it. progressGeneration becomes required with the #300 library pull request.
+        An accepted save of any episode moves the caller's PLANNING entry of the
+        title to WATCHING in the same transaction; nothing else changes a status.
       requestBody:
         required: true
         content:
@@ -1366,10 +1387,99 @@ paths:
             another episode of the title is playable.
             VIDEO_ASSET_NOT_CURRENT - videoAssetId is not the episode's current
             asset; fetch the playback info again.
+            PROGRESS_SUPERSEDED (planned, ADR-022 D3) - progressGeneration is not the
+            caller's current generation; drop the pending save, fetch the playback info
+            again and adopt its progressGeneration.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/episodes/{episodeId}/watched:
+    parameters:
+      - $ref: "#/components/parameters/EpisodeId"
+    put:
+      tags: [Progress]
+      summary: Mark an episode watched
+      description: >
+        A progress-service action (ADR-022 D7): advances the caller's progress
+        generation when it changes a row, then applies episode visibility (404 EPISODE_NOT_FOUND for a
+        missing or hidden episode, for every role). When the caller's progress row
+        is already finished, nothing changes and no asset is required. Otherwise it
+        requires the current asset (409 VIDEO_NOT_READY) and stores a finished
+        update at server time, positioned at the current asset's duration (the
+        stored position, or 0 for a new row, when the duration is unknown); the
+        history write sets completedAt if it was null. The tracking status is not
+        changed. An episodeId that is not a UUID returns 400 VALIDATION_ERROR.
+      responses:
+        "200":
+          description: The stored progress, normalized as GET progress returns it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProgressResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: VIDEO_NOT_READY - the visible episode has no current READY asset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    delete:
+      tags: [Progress]
+      summary: Mark an episode unwatched
+      description: >
+        A progress-service action (ADR-022 D7): advances the caller's progress
+        generation when it changes a row, then deletes the caller's progress row of the episode if it is finished and sets completedAt of its history row to null if it is set; an unfinished position is kept. The history row stays, so the
+        episode is still listed in history, as not completed; it no longer counts
+        as watched in history, Continue Watching or the personal row. No asset is
+        required, and the tracking status is not changed. Idempotent: 204 whether
+        or not the episode was watched. A missing or hidden episode returns 404
+        EPISODE_NOT_FOUND; an episodeId that is not a UUID returns 400
+        VALIDATION_ERROR.
+      responses:
+        "204":
+          description: The episode is not watched
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/titles/{titleId}/progress:
+    parameters:
+      - $ref: "#/components/parameters/TitleId"
+    delete:
+      tags: [Progress]
+      summary: Restart a title from the beginning
+      description: >
+        "Xem lại từ đầu" (ADR-022 D6): advances the caller's progress generation when it changes a row,
+        then deletes the caller's progress rows on every episode of the title. Watch
+        history, completedAt included, the tracking status and the rating are
+        unchanged. Idempotent: 204 whether or not rows existed. A missing or hidden
+        title returns 404 TITLE_NOT_FOUND for every role; a titleId that is not a
+        UUID returns 400 VALIDATION_ERROR.
+      responses:
+        "204":
+          description: No progress remains on the title
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
 
@@ -1379,6 +1489,12 @@ paths:
     put:
       tags: [Rating]
       summary: Create or update current user's rating
+      description: >
+        One rating per caller and title, an integer from 1 to 5 (ADR-022 D9). The
+        same value again changes nothing; another value replaces it. The response
+        carries the title's aggregate after the change. A missing or hidden title
+        returns 404 TITLE_NOT_FOUND for every role; a titleId that is not a UUID or
+        a rating outside 1-5 returns 400 VALIDATION_ERROR.
       requestBody:
         required: true
         content:
@@ -1392,6 +1508,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RatingResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    delete:
+      tags: [Rating]
+      summary: Delete current user's rating
+      description: >
+        Removes the caller's rating of the title (ADR-022 D9); the aggregate in every
+        TitleSummary follows on the next read. Idempotent: 204 whether or not a
+        rating existed. A missing or hidden title returns 404 TITLE_NOT_FOUND for
+        every role; a titleId that is not a UUID returns 400 VALIDATION_ERROR.
+      responses:
+        "204":
+          description: The caller has no rating of the title
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -1478,37 +1613,112 @@ paths:
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
 
-  /api/v1/me/watchlist:
+  /api/v1/me/library:
     get:
-      tags: [Watchlist]
-      summary: Get current user's watchlist
+      tags: [Library]
+      summary: List the caller's library
+      description: >
+        "Thư viện của tôi" (ADR-022 D1, D10). view=ALL (the default) lists every
+        visible title with a library entry or with a history row on a visible
+        episode; view=TRACKED lists the titles with an entry ("Danh sách của tôi");
+        status lists only the entries with that status, whatever view says.
+        Ownership and title and episode visibility apply before ordering, paging
+        and counting. sort=recent orders by activityAt descending, then title ID
+        descending; sort=title by lower-cased title ascending, then title ID
+        ascending. A page past the last returns no items and the real totals. An
+        invalid view, status, sort, page or size returns 400 VALIDATION_ERROR.
+      parameters:
+        - name: view
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ALL, TRACKED]
+            default: ALL
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/LibraryStatus"
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [recent, title]
+            default: recent
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
       responses:
         "200":
-          description: Watchlist
+          description: Library page
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/WatchlistItem"
+                $ref: "#/components/schemas/LibraryPage"
+              examples:
+                emptyPage:
+                  summary: No entry and no history (a page past the last keeps the real totals)
+                  value:
+                    items: []
+                    page: {page: 0, size: 20, totalElements: 0, totalPages: 0}
+                unratedTitle:
+                  summary: A title nobody has rated (averageRating null, ratingCount 0)
+                  value:
+                    items:
+                      - title:
+                          {id: 3f2a1b4c-5d6e-4f70-8a91-b2c3d4e5f601, title: "Ngày mưa", slug: ngay-mua,
+                           description: "Một bộ phim về những ngày mưa.", releaseYear: 2024, posterUrl: null,
+                           genres: [Drama], averageRating: null, ratingCount: 0, status: PUBLISHED,
+                           contentType: MOVIE, partLabel: null, episodeCount: 1, playableEpisodeCount: 1,
+                           availability: PLAYABLE}
+                        status: PLANNING
+                        addedAt: "2026-12-01T08:00:00Z"
+                        statusUpdatedAt: "2026-12-01T08:00:00Z"
+                        lastWatchedAt: null
+                        activityAt: "2026-12-01T08:00:00Z"
+                        watchedEpisodeCount: 0
+                        userRating: null
+                    page: {page: 0, size: 20, totalElements: 1, totalPages: 1}
+        "400":
+          $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
 
-  /api/v1/me/watchlist/{titleId}:
+  /api/v1/me/library/{titleId}:
     parameters:
       - $ref: "#/components/parameters/TitleId"
     put:
-      tags: [Watchlist]
-      summary: Add movie to watchlist
+      tags: [Library]
+      summary: Set the caller's tracking status of a title
+      description: >
+        Creates the caller's library entry or changes its status (ADR-022 D1);
+        "Thêm vào danh sách" sends PLANNING. Entering PLANNING advances the caller's
+        progress generation, so a save taken before it cannot move the title to
+        WATCHING (ADR-022 D4). The same status again changes nothing,
+        statusUpdatedAt included, and concurrent first requests keep one entry. Any
+        status may follow any other; only an accepted progress save changes a status
+        automatically, from PLANNING to WATCHING, and nothing sets COMPLETED
+        automatically. History, progress and ratings are unchanged. A missing or
+        hidden title returns 404 TITLE_NOT_FOUND for every role; a titleId that is
+        not a UUID or an invalid status returns 400 VALIDATION_ERROR.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LibraryEntryRequest"
       responses:
         "200":
-          description: Watchlist item
+          description: The caller's entry
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/WatchlistItem"
+                $ref: "#/components/schemas/LibraryEntry"
+        "400":
+          $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1516,14 +1726,19 @@ paths:
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
     delete:
-      tags: [Watchlist]
-      summary: Remove movie from watchlist
+      tags: [Library]
+      summary: Remove a title from the caller's library
       description: >
-        Idempotent for a published movie (204 whether or not it was in the
-        watchlist). A missing or non-published movie returns 404.
+        Removes the caller's entry, and so its status (ADR-022 D1). History,
+        progress, ratings and Continue Watching are unchanged. Idempotent: 204
+        whether or not the entry existed. A missing or hidden title returns 404
+        TITLE_NOT_FOUND for every role; a titleId that is not a UUID returns 400
+        VALIDATION_ERROR.
       responses:
         "204":
-          description: Removed
+          description: The title has no entry
+        "400":
+          $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1535,6 +1750,14 @@ paths:
     get:
       tags: [History]
       summary: Get current user's watch history
+      description: >
+        "Lịch sử" (ADR-022 D10): the caller's history rows on visible episodes, one
+        per episode, ordered by lastWatchedAt descending, then episode ID
+        descending. Ownership and visibility of the episode and its title apply
+        before paging and counting. completedAt is null for an episode that was
+        never finished or was marked unwatched. A page past the last returns no
+        items and the real totals; an invalid page or size returns 400
+        VALIDATION_ERROR.
       parameters:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
@@ -1545,6 +1768,150 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HistoryPageResponse"
+              examples:
+                emptyPage:
+                  summary: No history (a page past the last keeps the real totals)
+                  value:
+                    items: []
+                    page: {page: 0, size: 20, totalElements: 0, totalPages: 0}
+                tiedTimestamps:
+                  summary: Two rows with the same lastWatchedAt, ordered by episode ID descending
+                  value:
+                    items:
+                      - title:
+                          {id: 9a8b7c6d-1e2f-4a3b-8c4d-5e6f7a8b9c01, title: "Mùa hè xanh", slug: mua-he-xanh,
+                           description: "Một mùa hè ở vùng biển.", releaseYear: 2023, posterUrl: null,
+                           genres: [Drama], averageRating: 4.5, ratingCount: 2, status: PUBLISHED,
+                           contentType: MOVIE, partLabel: null, episodeCount: 1, playableEpisodeCount: 1,
+                           availability: PLAYABLE}
+                        episode:
+                          {id: e2000000-0000-4000-8000-000000000002, titleId: 9a8b7c6d-1e2f-4a3b-8c4d-5e6f7a8b9c01,
+                           ordinal: 1, displayLabel: "1", name: null, videoStatus: READY,
+                           progress: {episodeId: e2000000-0000-4000-8000-000000000002, currentSeconds: 5400,
+                                      durationSeconds: 5400, finished: true, lastPlayedAt: "2026-12-08T10:00:00Z"}}
+                        startedAt: "2026-12-08T08:30:00Z"
+                        lastWatchedAt: "2026-12-08T10:00:00Z"
+                        completedAt: "2026-12-08T10:00:00Z"
+                      - title:
+                          {id: 3f2a1b4c-5d6e-4f70-8a91-b2c3d4e5f601, title: "Ngày mưa", slug: ngay-mua,
+                           description: "Một bộ phim về những ngày mưa.", releaseYear: 2024, posterUrl: null,
+                           genres: [Drama], averageRating: null, ratingCount: 0, status: PUBLISHED,
+                           contentType: MOVIE, partLabel: null, episodeCount: 1, playableEpisodeCount: 1,
+                           availability: PLAYABLE}
+                        episode:
+                          {id: e1000000-0000-4000-8000-000000000001, titleId: 3f2a1b4c-5d6e-4f70-8a91-b2c3d4e5f601,
+                           ordinal: 1, displayLabel: "1", name: null, videoStatus: READY,
+                           progress: {episodeId: e1000000-0000-4000-8000-000000000001, currentSeconds: 1200,
+                                      durationSeconds: 6000, finished: false, lastPlayedAt: "2026-12-08T10:00:00Z"}}
+                        startedAt: "2026-12-08T09:40:00Z"
+                        lastWatchedAt: "2026-12-08T10:00:00Z"
+                        completedAt: null
+                    page: {page: 0, size: 20, totalElements: 2, totalPages: 1}
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    delete:
+      tags: [History]
+      summary: Delete all of the caller's history
+      description: >
+        Deletes every playback progress, watch history and Continue Watching hide
+        row of the caller, whatever the visibility of their titles and episodes, in
+        one transaction after advancing the caller's progress generation (when a row changes) (ADR-022
+        D6); no playback position survives. scope=ALL is required, so a request
+        without it deletes nothing and returns 400 VALIDATION_ERROR. Library entries
+        and ratings are unchanged. Idempotent: 204 whether or not rows existed.
+      parameters:
+        - name: scope
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [ALL]
+      responses:
+        "204":
+          description: The caller has no history and no progress
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/me/history/titles/{titleId}:
+    parameters:
+      - $ref: "#/components/parameters/TitleId"
+    delete:
+      tags: [History]
+      summary: Delete the caller's history of a title
+      description: >
+        Deletes the caller's progress and history rows on every episode of the
+        title, hidden episodes included, and the caller's Continue Watching hide row
+        of the title, in one transaction after advancing the caller's progress
+        generation (when a row changes) (ADR-022 D6). Library entries and ratings are unchanged.
+        Idempotent: 204 whether or not rows existed. A missing or hidden title
+        returns 404 TITLE_NOT_FOUND for every role; a titleId that is not a UUID
+        returns 400 VALIDATION_ERROR.
+      responses:
+        "204":
+          description: The caller has no history and no progress on the title
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/me/history/episodes/{episodeId}:
+    parameters:
+      - $ref: "#/components/parameters/EpisodeId"
+    delete:
+      tags: [History]
+      summary: Delete the caller's history of an episode
+      description: >
+        Deletes the caller's progress and history rows of the episode, in one
+        transaction after advancing the caller's progress generation (when a row changes) (ADR-022 D6).
+        Idempotent: 204 whether or not rows existed. A missing or hidden episode
+        returns 404 EPISODE_NOT_FOUND for every role; an episodeId that is not a
+        UUID returns 400 VALIDATION_ERROR.
+      responses:
+        "204":
+          description: The caller has no history and no progress on the episode
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/me/ratings:
+    get:
+      tags: [Rating]
+      summary: List the titles the caller rated
+      description: >
+        "Đã đánh giá" (ADR-022 D9, D10): the caller's ratings of visible titles,
+        ordered by ratedAt descending, then title ID descending. Ownership and
+        visibility apply before paging and counting. A page past the last returns no
+        items and the real totals; an invalid page or size returns 400
+        VALIDATION_ERROR.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: Rated titles page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RatedTitlePage"
+        "400":
+          $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":
@@ -1562,6 +1929,9 @@ paths:
         lastPlayedAt descending, then title ID descending, and limiting to 50.
         Each card carries title and episode summaries and the selected episode's
         normalized progress, or null if it has none (ADR-013 D8).
+        Planned (ADR-022 D5): a title the caller hid is left out, before ordering
+        and the limit, while its anchor's lastPlayedAt is not later than the hide's
+        hiddenAt.
       responses:
         "200":
           description: Continue-watching list
@@ -1573,6 +1943,34 @@ paths:
                   $ref: "#/components/schemas/ContinueWatchingItem"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/me/continue-watching/{titleId}/hidden:
+    parameters:
+      - $ref: "#/components/parameters/TitleId"
+    put:
+      tags: [History, Progress]
+      summary: Hide a title from the caller's Continue Watching
+      description: >
+        A progress-service action (ADR-022 D5): advances the caller's progress
+        generation when it changes a row, then records hiddenAt (server time) for the caller and title.
+        Continue Watching leaves the title out until progress newer than hiddenAt
+        arrives on one of its visible episodes. Nothing is deleted, and no progress,
+        history, tracking status, rating or recommendation changes. A request for
+        a title that is still hidden changes nothing; after newer progress brought
+        the title back, a new request hides it again with a new hiddenAt.
+        A missing or hidden title returns 404 TITLE_NOT_FOUND for every role; a
+        titleId that is not a UUID returns 400 VALIDATION_ERROR.
+      responses:
+        "204":
+          description: The title is hidden from Continue Watching
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
 
@@ -1864,7 +2262,7 @@ components:
             PAYLOAD_TOO_LARGE, UNSUPPORTED_VIDEO_TYPE, VIDEO_UPLOAD_IN_PROGRESS,
             UPLOAD_STORAGE_UNAVAILABLE, UPLOAD_DATABASE_ERROR, UPLOAD_OUTCOME_UNKNOWN,
             INTERNAL_ERROR, VIDEO_NOT_READY, VIDEO_ASSET_NOT_FOUND,
-            VIDEO_ASSET_NOT_CURRENT,
+            VIDEO_ASSET_NOT_CURRENT, PROGRESS_SUPERSEDED (planned, ADR-022),
             HLS_STORAGE_UNAVAILABLE, VIDEO_ASSET_NOT_RETRYABLE, ORIGIN_NOT_ALLOWED, AUTH_STATE_UNAVAILABLE,
             UPSTREAM_UNAVAILABLE and UPSTREAM_TIMEOUT. The list is not exhaustive.
         message:
@@ -2077,6 +2475,17 @@ components:
           nullable: true
           minimum: 1
           maximum: 5
+          description: >
+            Mean of the title's ratings rounded half up to one decimal place; null
+            when ratingCount is 0 (ADR-022 D9).
+        ratingCount:
+          type: integer
+          minimum: 0
+          description: >
+            Number of ratings of the title, never null; 0 means no rating
+            (ADR-022 D9). Optional until the ratings pull request of #300 makes it
+            required in the change that makes every producer emit it; until then it
+            is omitted, never sent as a placeholder zero.
         status:
           $ref: "#/components/schemas/MovieStatus"
         contentType:
@@ -2125,6 +2534,17 @@ components:
               maximum: 5
             inWatchlist:
               type: boolean
+              description: >
+                Planned (ADR-022 D1): replaced by libraryStatus in the #300 library
+                pull request, which removes this field together with its decoder.
+            libraryStatus:
+              type: string
+              nullable: true
+              enum: [PLANNING, WATCHING, COMPLETED, PAUSED, DROPPED, REWATCHING, null]
+              description: >
+                The caller's tracking status (a LibraryStatus), or null without a
+                library entry (ADR-022 D1). Optional until the #300 library pull
+                request makes it required.
             episode:
               description: The single playable unit for a MOVIE title.
               $ref: "#/components/schemas/EpisodeSummary"
@@ -2433,6 +2853,15 @@ components:
           type: integer
           nullable: true
           description: Duration of the current asset.
+        progressGeneration:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >
+            The caller's progress generation, 0 before the first library action, read
+            in the same snapshot as resumeSeconds (ADR-022 D3). Every progress save of this
+            playback sends it back. Optional until the #300 library pull request
+            makes it required.
 
     ProgressRequest:
       type: object
@@ -2457,6 +2886,15 @@ components:
             True when playback reached the end; the server then stores the
             position as the asset's duration. The server also sets finished at
             90% of the current asset's duration (ADR-011 D10).
+        progressGeneration:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >
+            PlaybackInfo.progressGeneration of the playback being saved, or the value
+            the player adopted after a 409 PROGRESS_SUPERSEDED (ADR-022 D3).
+            Required from the #300 library pull request; a save without it then
+            returns 400 VALIDATION_ERROR.
 
     ProgressResponse:
       type: object
@@ -2492,17 +2930,26 @@ components:
 
     RatingResponse:
       type: object
-      required: [titleId, rating]
+      required: [titleId, rating, averageRating, ratingCount]
       properties:
         titleId:
           type: string
           format: uuid
         rating:
           type: integer
+          minimum: 1
+          maximum: 5
         averageRating:
           type: number
           format: float
           nullable: true
+          minimum: 1
+          maximum: 5
+          description: The title's aggregate after the change (ADR-022 D9).
+        ratingCount:
+          type: integer
+          minimum: 1
+          description: The title's number of ratings after the change; the caller's own rating counts.
 
     SearchRequest:
       type: object
@@ -2567,15 +3014,117 @@ components:
           items:
             type: string
 
-    WatchlistItem:
+    LibraryStatus:
+      description: >
+        Tracking status of a library entry (ADR-022 D1), shown as "Dự định xem",
+        "Đang xem", "Hoàn thành", "Tạm dừng", "Đã bỏ" and "Xem lại".
+      type: string
+      enum: [PLANNING, WATCHING, COMPLETED, PAUSED, DROPPED, REWATCHING]
+
+    LibraryEntryRequest:
       type: object
-      required: [title, createdAt]
+      required: [status]
+      properties:
+        status:
+          $ref: "#/components/schemas/LibraryStatus"
+
+    LibraryEntry:
+      type: object
+      required: [titleId, status, addedAt, statusUpdatedAt]
+      properties:
+        titleId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/LibraryStatus"
+        addedAt:
+          type: string
+          format: date-time
+        statusUpdatedAt:
+          type: string
+          format: date-time
+
+    LibraryItem:
+      type: object
+      required: [title, status, addedAt, statusUpdatedAt, lastWatchedAt, activityAt, watchedEpisodeCount,
+                 userRating]
       properties:
         title:
           $ref: "#/components/schemas/TitleSummary"
-        createdAt:
+        status:
+          description: The caller's tracking status (a LibraryStatus), or null without an entry.
+          type: string
+          nullable: true
+          enum: [PLANNING, WATCHING, COMPLETED, PAUSED, DROPPED, REWATCHING, null]
+        addedAt:
+          description: When the entry was created; null without an entry.
           type: string
           format: date-time
+          nullable: true
+        statusUpdatedAt:
+          description: When the status last changed; null without an entry.
+          type: string
+          format: date-time
+          nullable: true
+        lastWatchedAt:
+          description: The latest lastWatchedAt of the caller's history on the title's visible episodes, or null.
+          type: string
+          format: date-time
+          nullable: true
+        activityAt:
+          description: The later of statusUpdatedAt and lastWatchedAt; the key of sort=recent.
+          type: string
+          format: date-time
+        watchedEpisodeCount:
+          description: >
+            Playable episodes of the title (visible, with a current asset: the set
+            title.playableEpisodeCount counts) whose progress is finished. With
+            title.playableEpisodeCount it gives "8/12 tập"; a restart, a deletion or a
+            mark-as-unwatched lowers it (ADR-022 D10).
+          type: integer
+          minimum: 0
+        userRating:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 5
+
+    LibraryPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LibraryItem"
+        page:
+          $ref: "#/components/schemas/PageMeta"
+
+    RatedTitle:
+      type: object
+      required: [title, rating, ratedAt]
+      properties:
+        title:
+          $ref: "#/components/schemas/TitleSummary"
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        ratedAt:
+          description: When the caller last created or changed the rating.
+          type: string
+          format: date-time
+
+    RatedTitlePage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RatedTitle"
+        page:
+          $ref: "#/components/schemas/PageMeta"
 
     HistoryItem:
       type: object
