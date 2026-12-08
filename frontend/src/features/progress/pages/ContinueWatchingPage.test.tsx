@@ -1,5 +1,7 @@
+import { jsonResponse } from '../../../test/http';
+import { createTestQueryClient } from '../../../test/queryClient';
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -374,7 +376,7 @@ function renderPage(path = PAGE_PATH, { withNavigation = false, staleTime = 0 } 
     createAuthSession({ user: VIEWER, accessToken: 'access-token', expiresInSeconds: 900 }),
     window.localStorage
   );
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime } } });
+  const queryClient = createTestQueryClient(staleTime);
   const view = render(
     <MemoryRouter initialEntries={[path]}>
       <QueryClientProvider client={queryClient}>
@@ -462,8 +464,4 @@ function item(movieId: string, title: string, progress: Partial<PlaybackProgress
 
 function apiError(status: number, code: string, message: string): Response {
   return jsonResponse({ timestamp: '2026-11-22T00:00:00Z', status, code, message }, status);
-}
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }

@@ -14,7 +14,9 @@ describe('admin movie video upload API', () => {
     FakeXhr.instances = [];
     vi.stubGlobal('XMLHttpRequest', FakeXhr);
   });
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
   it('posts exactly one file to the canonical lowercase upload route and keeps the original name and MIME', async () => {
     const file = new File(['synthetic'], 'Original.MOV', { type: 'video/mp4' });
@@ -108,7 +110,9 @@ function client(): ApiClient {
   });
 }
 
-function file(): File { return new File(['synthetic'], 'film.mp4', { type: 'video/mp4' }); }
+function file(): File {
+  return new File(['synthetic'], 'film.mp4', { type: 'video/mp4' });
+}
 
 function requiredFields(): string[] {
   const match = /\n {4}VideoAssetStatusResponse:\n {6}type: object\n {6}required: \[([^\]]*)\]/

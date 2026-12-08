@@ -34,13 +34,8 @@ export default defineConfig([
   },
   {
     files: [
-      'src/features/auth/**/*',
-      'src/features/player/**/*',
-      'src/features/progress/**/*',
-      'src/lib/api/**/*',
-      'src/test/fakeHls.ts',
-      'e2e/**/*',
-      'playwright.config.ts'
+      '**/*.{ts,tsx,mts,cts}',
+      'e2e/**/*'
     ],
     plugins: { '@stylistic': stylistic },
     rules: {

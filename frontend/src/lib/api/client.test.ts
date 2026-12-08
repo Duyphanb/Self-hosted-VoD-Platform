@@ -1,3 +1,4 @@
+import { jsonResponse } from '../../test/http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiClient,
@@ -287,11 +288,4 @@ function apiError(): object {
     code: 'UNAUTHORIZED',
     message: 'Authentication required'
   };
-}
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' }
-  });
 }

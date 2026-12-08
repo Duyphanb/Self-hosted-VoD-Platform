@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { renderWithQueryClient } from '../../../test/queryClient';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { vietnameseStrings as strings } from '../../../strings/vi';
@@ -18,15 +18,14 @@ const episodeId = '76232a44-744d-4bdf-b79f-550ac6b91bf5';
 const page = { page: 0, size: 100, totalElements: 2, totalPages: 1 };
 
 function renderPage(path: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}>
+  return renderWithQueryClient(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/admin/franchises/:franchiseId" element={<AdminFranchisePage />} />
         <Route path="/admin/titles/:movieId/episodes" element={<AdminEpisodesPage />} />
       </Routes>
     </MemoryRouter>
-  </QueryClientProvider>);
+  );
 }
 
 describe('Franchise and episode administration', () => {

@@ -1,13 +1,9 @@
+import { jsonResponse } from '../../test/http';
+import { renderWithMemoryRouter } from '../../test/queryClient';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import * as authApi from './authApi';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import {
-  MemoryRouter,
-  Route,
-  Routes,
-  useLocation
-} from 'react-router-dom';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -251,19 +247,15 @@ describe('RegisterPage', () => {
 });
 
 function renderAuthRoutes(initialEntry: string | { pathname: string; state?: unknown }) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <MemoryRouter initialEntries={[initialEntry]}>
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider redirectToLogin={vi.fn()}>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
-            <Route path="*" element={<LocationProbe />} />
-          </Routes>
-        </AuthProvider>
-      </QueryClientProvider>
-    </MemoryRouter>
+  return renderWithMemoryRouter(
+    <AuthProvider redirectToLogin={vi.fn()}>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="*" element={<LocationProbe />} />
+      </Routes>
+    </AuthProvider>,
+    { initialEntries: [initialEntry] }
   );
 }
 
@@ -285,11 +277,4 @@ function fillRegistrationForm() {
 
 function apiError(status: number, code: string, message: string) {
   return { timestamp: '2026-08-21T00:00:00Z', status, code, message };
-}
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' }
-  });
 }

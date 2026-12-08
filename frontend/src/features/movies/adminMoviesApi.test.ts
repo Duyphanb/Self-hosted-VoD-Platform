@@ -1,4 +1,4 @@
-import { filmEpisodeId, titlePayloadFixture } from '../../test/titleWireFixture';
+import { filmEpisodeId, titleJsonResponse as json } from '../../test/titleWireFixture';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient, ApiRequestError } from '../../lib/api/client';
 import {
@@ -32,7 +32,9 @@ describe('admin movie API', () => {
     fetchMock.mockReset();
     vi.stubGlobal('fetch', fetchMock);
   });
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
   it('lists every status without a filter and authenticates the request with its cancellation signal', async () => {
     fetchMock.mockResolvedValue(json({ items: [movie], page }));
@@ -134,11 +136,9 @@ function client(): ApiClient {
     refreshAccessToken: vi.fn(), onAuthenticationFailure: vi.fn()
   });
 }
-function url(): URL { return new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost'); }
-function path(): string { return url().pathname; }
-function json(value: unknown, status = 200): Response {
-  return new Response(JSON.stringify(titlePayloadFixture(value)), {
-    status,
-    headers: { 'Content-Type': 'application/json' }
-  });
+function url(): URL {
+  return new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost');
+}
+function path(): string {
+  return url().pathname;
 }

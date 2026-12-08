@@ -13,7 +13,9 @@ export function UnsavedMovieChanges({ dirty, pending, allowNavigation }: {
   const latest = useRef({ dirty, pending });
   const signOutResolver = useRef<((proceed: boolean) => void) | null>(null);
   const [signOutRequested, setSignOutRequested] = useState(false);
-  useLayoutEffect(() => { latest.current = { dirty, pending }; }, [dirty, pending]);
+  useLayoutEffect(() => {
+    latest.current = { dirty, pending };
+  }, [dirty, pending]);
 
   const confirmSignOut = useCallback(() => {
     if (allowNavigation.current || (!latest.current.dirty && !latest.current.pending)) return Promise.resolve(true);
@@ -23,7 +25,9 @@ export function UnsavedMovieChanges({ dirty, pending, allowNavigation }: {
     });
   }, [allowNavigation]);
   useEffect(() => registerExitGuard?.(confirmSignOut), [registerExitGuard, confirmSignOut]);
-  useEffect(() => () => { signOutResolver.current?.(false); }, []);
+  useEffect(() => () => {
+    signOutResolver.current?.(false);
+  }, []);
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) => (dirty || pending) && !allowNavigation.current
     && currentLocation.pathname !== nextLocation.pathname

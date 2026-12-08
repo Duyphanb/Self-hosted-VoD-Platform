@@ -1,7 +1,7 @@
+import { renderWithMemoryRouter } from '../test/queryClient';
 import { vietnameseStrings as strings } from '../strings/vi';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthResponse, UserProfile } from '../lib/api/types';
 import { AuthProvider } from '../features/auth/AuthContext';
@@ -111,19 +111,14 @@ describe('AppLayout auth navigation', () => {
 });
 
 function renderLayout() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <MemoryRouter>
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider redirectToLogin={vi.fn()}>
-          <Routes>
-            <Route element={<AppLayout />}>
-              <Route index element={<div>Home</div>} />
-            </Route>
-          </Routes>
-        </AuthProvider>
-      </QueryClientProvider>
-    </MemoryRouter>
+  return renderWithMemoryRouter(
+    <AuthProvider redirectToLogin={vi.fn()}>
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route index element={<div>Home</div>} />
+        </Route>
+      </Routes>
+    </AuthProvider>
   );
 }
 

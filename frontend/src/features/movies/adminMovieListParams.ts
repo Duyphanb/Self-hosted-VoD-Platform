@@ -30,7 +30,9 @@ export function toAdminMovieListQuery(params: AdminMovieListParams): AdminMovieL
 }
 
 /** Clear only rejected filters; leave unrelated validation errors visible instead of looping. */
-export function clearRejectedAdminFilters(params: AdminMovieListParams, fields: readonly string[]): AdminMovieListParams | null {
+export function clearRejectedAdminFilters(
+  params: AdminMovieListParams, fields: readonly string[]
+): AdminMovieListParams | null {
   const unnamed = fields.length === 0;
   const clearStatus = params.status !== null && (unnamed || fields.includes('status'));
   const clearSort = params.sort !== 'latest' && (unnamed || fields.includes('sort'));

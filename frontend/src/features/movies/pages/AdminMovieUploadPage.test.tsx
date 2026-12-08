@@ -1,6 +1,8 @@
+import { jsonResponse } from '../../../test/http';
+import { createTestQueryClient } from '../../../test/queryClient';
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { filmEpisodeId, titlePayloadFixture } from '../../../test/titleWireFixture';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { filmEpisodeId, titleJsonResponse as json } from '../../../test/titleWireFixture';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router-dom';
@@ -31,12 +33,16 @@ describe('AdminMovieUploadPage through the data router', () => {
     vi.stubGlobal('XMLHttpRequest', FakeXhr);
     serve();
   });
-  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it('rejects a non-canonical route id with no requests', async () => {
     renderUpload({ path: '/admin/titles/not-a-uuid/video' });
     expect(await screen.findByRole('heading', { name: strings.catalog.titleMissing })).toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalled(); expect(FakeXhr.instances.length).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(FakeXhr.instances.length).toBe(0);
   });
 
   it('does not automatically upload on a StrictMode mount', async () => {
@@ -80,7 +86,10 @@ describe('AdminMovieUploadPage through the data router', () => {
 
   it('does a fresh canonical GET before every click even with cached detail, and never lists video assets or refreshes a valid token', async () => {
     const observations: number[] = [];
-    serve(() => { observations.push(FakeXhr.instances.length); return json(detail()); });
+    serve(() => {
+      observations.push(FakeXhr.instances.length);
+      return json(detail());
+    });
     const { queryClient } = renderUpload({ path: `/admin/titles/${movieId.toUpperCase()}/video`, cached: detail() });
     await screen.findByLabelText(strings.upload.file);
     choose();
@@ -175,10 +184,15 @@ describe('AdminMovieUploadPage through the data router', () => {
     let calls = 0;
     serve(() => ++calls === 1 ? json(detail()) : check.promise);
     const view = renderUpload();
-    await screen.findByLabelText(strings.upload.file); choose(); fireEvent.click(uploadButton());
+    await screen.findByLabelText(strings.upload.file);
+    choose();
+    fireEvent.click(uploadButton());
     await screen.findByText(strings.upload.checking);
     view.unmount();
-    await act(async () => { check.resolve(json(detail())); await check.promise; });
+    await act(async () => {
+      check.resolve(json(detail()));
+      await check.promise;
+    });
     expect(FakeXhr.instances.length).toBe(0);
   });
 
@@ -187,12 +201,19 @@ describe('AdminMovieUploadPage through the data router', () => {
     let calls = 0;
     serve(() => ++calls === 1 ? json(detail()) : check.promise);
     renderUpload();
-    const input = await screen.findByLabelText(strings.upload.file); choose();
-    uploadButton().focus(); fireEvent.click(uploadButton()); fireEvent.click(uploadButton());
-    expect(uploadButton()).toBeDisabled(); expect(input).toBeDisabled();
+    const input = await screen.findByLabelText(strings.upload.file);
+    choose();
+    uploadButton().focus();
+    fireEvent.click(uploadButton());
+    fireEvent.click(uploadButton());
+    expect(uploadButton()).toBeDisabled();
+    expect(input).toBeDisabled();
     expect(screen.getByRole('status', { name: strings.upload.status })).toHaveFocus();
     expect(screen.queryByText(strings.upload.cancelUpload, { selector: 'button' })).not.toBeInTheDocument();
-    await act(async () => { check.resolve(json(detail())); await check.promise; });
+    await act(async () => {
+      check.resolve(json(detail()));
+      await check.promise;
+    });
     await waitFor(() => expect(FakeXhr.instances.length).toBe(1));
     expect(FakeXhr.instances[0].sendCount).toBe(1);
     act(() => FakeXhr.instances[0].progress(996, 1000));
@@ -202,11 +223,13 @@ describe('AdminMovieUploadPage through the data router', () => {
     expect(screen.getByText(strings.upload.saving)).toBeInTheDocument();
     expect(screen.queryByText(strings.upload.cancelUpload, { selector: 'button' })).not.toBeInTheDocument();
     expect(screen.getByRole('status', { name: strings.upload.status })).toHaveFocus();
-    expect(uploadButton()).toBeDisabled(); expect(input).toBeDisabled();
+    expect(uploadButton()).toBeDisabled();
+    expect(input).toBeDisabled();
   });
 
   it('switches to saving on upload load when progress length was not computable', async () => {
-    renderUpload(); await start();
+    renderUpload();
+    await start();
     act(() => FakeXhr.instances[0].progress(50, 0, false));
     expect(screen.getByText(strings.upload.sending)).toBeInTheDocument();
     act(() => FakeXhr.instances[0].uploadLoad(100));
@@ -214,7 +237,8 @@ describe('AdminMovieUploadPage through the data router', () => {
   });
 
   it.each([false, true])('upload 401 with bodySent=%s shows session expired, keeps the selection, and never refreshes or replays', async (sent) => {
-    renderUpload(); await start();
+    renderUpload();
+    await start();
     if (sent) act(() => FakeXhr.instances[0].finishBody(100));
     const requests = fetchMock.mock.calls.length;
     respondError(401, 'UNAUTHORIZED');
@@ -232,14 +256,17 @@ describe('AdminMovieUploadPage through the data router', () => {
       if (String(input) === `/api/v1/admin/titles/${movieId}`) return ++movieCalls === 2 ? apiError(401, 'UNAUTHORIZED') : json(detail());
       throw new Error('Unexpected request in upload refresh test');
     });
-    renderUpload(); await start();
+    renderUpload();
+    await start();
     expect(fetchMock.mock.calls.filter(([url]) => String(url) === '/api/v1/auth/refresh').length).toBe(1);
     expect(movieCalls).toBe(3);
-    expect(FakeXhr.instances.length).toBe(1); expect(FakeXhr.instances[0].sendCount).toBe(1);
+    expect(FakeXhr.instances.length).toBe(1);
+    expect(FakeXhr.instances[0].sendCount).toBe(1);
   });
 
   it('Cancel aborts once, keeps the file, focuses a conditional cancelled outcome and does not imply server rollback', async () => {
-    renderUpload(); await start();
+    renderUpload();
+    await start();
     fireEvent.click(screen.getByText(strings.upload.cancelUpload, { selector: 'button' }));
     const panel = await outcome(strings.upload.cancelled);
     expect(panel).toHaveTextContent(strings.upload.cancelled);
@@ -252,29 +279,39 @@ describe('AdminMovieUploadPage through the data router', () => {
   });
 
   it('a cancellation that settles after the body was fully sent is unknown', async () => {
-    renderUpload(); await start();
+    renderUpload();
+    await start();
     FakeXhr.instances[0].deferAbort = true;
     fireEvent.click(screen.getByText(strings.upload.cancelUpload, { selector: 'button' }));
-    act(() => { FakeXhr.instances[0].finishBody(100); FakeXhr.instances[0].fail('abort'); });
+    act(() => {
+      FakeXhr.instances[0].finishBody(100);
+      FakeXhr.instances[0].fail('abort');
+    });
     guidance(await outcome(strings.upload.unknownOutcome));
   });
 
   it.each([false, true])('status 0 with bodySent=%s has optional request details and no automatic replay', async (sent) => {
-    renderUpload(); await start();
+    renderUpload();
+    await start();
     if (sent) act(() => FakeXhr.instances[0].finishBody(100));
     act(() => FakeXhr.instances[0].fail('error'));
     const panel = await outcome(sent ? strings.upload.unknownOutcome : strings.upload.tooLargeOrOffline);
     expect(panel).not.toHaveTextContent(strings.common.requestId);
-    expect(uploadButton()).toBeEnabled(); expect(FakeXhr.instances.length).toBe(1);
+    expect(uploadButton()).toBeEnabled();
+    expect(FakeXhr.instances.length).toBe(1);
   });
 
   it.each([[502, 'UPSTREAM_UNAVAILABLE'], [503, 'UPSTREAM_UNAVAILABLE'], [504, 'UPSTREAM_TIMEOUT'],
     [500, 'UPLOAD_OUTCOME_UNKNOWN'], [500, 'INTERNAL_ERROR'], [500, 'UNMAPPED'], [503, 'UPLOAD_DATABASE_ERROR']] as const)(
     'classifies %s/%s as unknown with requestId and conditional re-upload guidance', async (status, code) => {
-      renderUpload(); await start(); respondError(status, code);
+      renderUpload();
+      await start();
+      respondError(status, code);
       const panel = await outcome(strings.upload.unknownOutcome);
-      expect(panel).toHaveTextContent(strings.common.requestIdText("upload-test-request")); guidance(panel);
-      expect(uploadButton()).toBeEnabled(); expect(FakeXhr.instances.length).toBe(1);
+      expect(panel).toHaveTextContent(strings.common.requestIdText("upload-test-request"));
+      guidance(panel);
+      expect(uploadButton()).toBeEnabled();
+      expect(FakeXhr.instances.length).toBe(1);
     });
 
   it.each([
@@ -296,48 +333,63 @@ describe('AdminMovieUploadPage through the data router', () => {
   it.each([[400, 'UNSUPPORTED_VIDEO_TYPE', strings.upload.invalidVideo], [413, 'PAYLOAD_TOO_LARGE', strings.upload.requestTooLarge(2048)],
     [409, 'VIDEO_UPLOAD_IN_PROGRESS', strings.upload.alreadySending]] as const)(
     'shows a focused specific %s/%s rejection', async (status, code, message) => {
-      renderUpload(); await start(); respondError(status, code);
+      renderUpload();
+      await start();
+      respondError(status, code);
       await outcome(message);
       expect(uploadButton()).toBeEnabled();
     });
 
   it('a non-ApiError 400 and non-JSON 500 do not invent Request ID details', async () => {
-    renderUpload(); await start();
+    renderUpload();
+    await start();
     act(() => FakeXhr.instances[0].respond(400, '<html>Bad request</html>'));
     expect(await outcome(strings.upload.rejected)).not.toHaveTextContent(strings.common.requestId);
-    fireEvent.click(uploadButton()); await waitFor(() => expect(FakeXhr.instances.length).toBe(2));
+    fireEvent.click(uploadButton());
+    await waitFor(() => expect(FakeXhr.instances.length).toBe(2));
     act(() => FakeXhr.instances[1].respond(500, '<html>Error</html>'));
     expect(await outcome(strings.upload.unknownOutcome)).not.toHaveTextContent(strings.common.requestId);
   });
 
   it.each([undefined, 'invalid'])('accepts 202 with %s optional/undecodable body and clears the selection', async (variant) => {
-    const { queryClient } = renderUpload(); await start();
+    const { queryClient } = renderUpload();
+    await start();
     const invalidation = vi.spyOn(queryClient, 'invalidateQueries');
     act(() => FakeXhr.instances[0].respond(202, variant === 'invalid' ? 'unreadable' : JSON.stringify({ videoAssetId: assetId, status: 'QUEUED' })));
     const panel = await outcome(variant === 'invalid' ? strings.upload.acceptedUnknown : strings.upload.accepted(strings.videoStatuses.QUEUED));
-    guidance(panel); expect(screen.getByText(strings.upload.noFile)).toBeInTheDocument();
+    guidance(panel);
+    expect(screen.getByText(strings.upload.noFile)).toBeInTheDocument();
     expect(uploadButton()).toBeDisabled();
     expect(invalidation).toHaveBeenCalledWith({ queryKey: movieKeys.all });
   });
 
   it('a 200 is unknown rather than accepted', async () => {
-    renderUpload(); await start();
+    renderUpload();
+    await start();
     act(() => FakeXhr.instances[0].respond(200, JSON.stringify({ videoAssetId: assetId, status: 'QUEUED' })));
-    await outcome(strings.upload.unknownOutcome); expect(uploadButton()).toBeEnabled();
+    await outcome(strings.upload.unknownOutcome);
+    expect(uploadButton()).toBeEnabled();
   });
 
   it('lost replacement response stays unknown even when a later detail refresh still says READY', async () => {
     serve(() => json(detail({ videoStatus: 'READY' })));
-    const { queryClient } = renderUpload(); await start();
-    act(() => { FakeXhr.instances[0].finishBody(100); FakeXhr.instances[0].fail('error'); });
+    const { queryClient } = renderUpload();
+    await start();
+    act(() => {
+      FakeXhr.instances[0].finishBody(100);
+      FakeXhr.instances[0].fail('error');
+    });
     guidance(await outcome(strings.upload.unknownOutcome));
-    await act(async () => { await queryClient.invalidateQueries({ queryKey: movieKeys.all }); });
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: movieKeys.all });
+    });
     expect(screen.getByRole('heading', { name: strings.upload.unknownOutcome })).toBeInTheDocument();
     expect(FakeXhr.instances.length).toBe(1);
   });
 
   it.each([false, true])('a superseded upload session bodySent=%s ends in a focused terminal state', async (sent) => {
-    renderUpload(); await start();
+    renderUpload();
+    await start();
     persist('replacement');
     if (sent) act(() => FakeXhr.instances[0].finishBody(100));
     act(() => FakeXhr.instances[0].respond(202, JSON.stringify({ videoAssetId: assetId, status: 'QUEUED' })));
@@ -346,38 +398,51 @@ describe('AdminMovieUploadPage through the data router', () => {
   });
 
   it('a superseded checking GET terminates without sending a body', async () => {
-    const check = deferred<Response>(); let calls = 0;
+    const check = deferred<Response>();
+    let calls = 0;
     serve(() => ++calls === 1 ? json(detail()) : check.promise);
-    renderUpload(); await screen.findByLabelText(strings.upload.file); choose(); fireEvent.click(uploadButton());
+    renderUpload();
+    await screen.findByLabelText(strings.upload.file);
+    choose();
+    fireEvent.click(uploadButton());
     persist('replacement');
-    await act(async () => { check.resolve(json(detail())); await check.promise; });
+    await act(async () => {
+      check.resolve(json(detail()));
+      await check.promise;
+    });
     await outcome(strings.upload.sessionChanged);
-    expect(uploadButton()).toBeEnabled(); expect(FakeXhr.instances.length).toBe(0);
+    expect(uploadButton()).toBeEnabled();
+    expect(FakeXhr.instances.length).toBe(0);
   });
 
   it('lets a saving upload finish after unmount and invalidates accepted queries without aborting it', async () => {
-    const { queryClient, unmount } = renderUpload(); await start();
+    const { queryClient, unmount } = renderUpload();
+    await start();
     const invalidation = vi.spyOn(queryClient, 'invalidateQueries');
-    act(() => FakeXhr.instances[0].finishBody(100)); unmount();
+    act(() => FakeXhr.instances[0].finishBody(100));
+    unmount();
     expect(FakeXhr.instances[0].abortCount).toBe(0);
     await act(async () => FakeXhr.instances[0].respond(202, JSON.stringify({ videoAssetId: assetId, status: 'QUEUED' })));
     expect(invalidation).toHaveBeenCalledWith({ queryKey: movieKeys.all });
   });
 
   it('aborts only the owned sender when unmounted during transfer', async () => {
-    const { unmount } = renderUpload(); await start();
+    const { unmount } = renderUpload();
+    await start();
     unmount();
     expect(FakeXhr.instances[0].abortCount).toBe(1);
     expect(FakeXhr.instances.length).toBe(1);
   });
 
   it('uses the filtered return link, blocks checking/saving navigation and removes beforeunload after settling', async () => {
-    const check = deferred<Response>(); let calls = 0;
+    const check = deferred<Response>();
+    let calls = 0;
     serve(() => ++calls === 1 ? json(detail()) : check.promise);
     renderUpload({ returnTo: '/admin/titles?status=ARCHIVED&page=2' });
     await screen.findByLabelText(strings.upload.file);
     expect(screen.getByText(strings.catalog.backToTitles)).toHaveAttribute('href', '/admin/titles?status=ARCHIVED&page=2');
-    choose(); fireEvent.click(uploadButton());
+    choose();
+    fireEvent.click(uploadButton());
     expect(beforeUnload().defaultPrevented).toBe(true);
     fireEvent.click(screen.getByText(strings.catalog.backToTitles));
     const dialog = await screen.findByRole('dialog');
@@ -385,17 +450,22 @@ describe('AdminMovieUploadPage through the data router', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('status', { name: strings.upload.status })).toHaveFocus();
-    await act(async () => { check.resolve(json(detail())); await check.promise; });
+    await act(async () => {
+      check.resolve(json(detail()));
+      await check.promise;
+    });
     await waitFor(() => expect(FakeXhr.instances.length).toBe(1));
     act(() => FakeXhr.instances[0].finishBody(100));
     fireEvent.click(screen.getByText(strings.catalog.backToTitles));
     expect(within(await screen.findByRole('dialog')).queryByText(strings.upload.cancelAndLeave)).not.toBeInTheDocument();
-    respondError(503, 'UPLOAD_STORAGE_UNAVAILABLE'); await outcome(strings.upload.storageUnavailable);
+    respondError(503, 'UPLOAD_STORAGE_UNAVAILABLE');
+    await outcome(strings.upload.storageUnavailable);
     expect(beforeUnload().defaultPrevented).toBe(false);
   });
 
   it('a response while the leave dialog is open resets navigation, closes it and focuses the outcome', async () => {
-    const { router } = renderUpload(); await start();
+    const { router } = renderUpload();
+    await start();
     fireEvent.click(screen.getByText(strings.catalog.backToTitles));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     act(() => FakeXhr.instances[0].respond(202, JSON.stringify({ videoAssetId: assetId, status: 'QUEUED' })));
@@ -406,7 +476,8 @@ describe('AdminMovieUploadPage through the data router', () => {
   });
 
   it('a rejected response resets blocked navigation before a manual retry', async () => {
-    const { router } = renderUpload(); await start();
+    const { router } = renderUpload();
+    await start();
     fireEvent.click(screen.getByText(strings.catalog.backToTitles));
     await screen.findByRole('dialog');
     respondError(503, 'UPLOAD_STORAGE_UNAVAILABLE');
@@ -418,8 +489,10 @@ describe('AdminMovieUploadPage through the data router', () => {
   });
 
   it('keeps keyboard focus elsewhere when sending finishes', async () => {
-    renderUpload(); await start();
-    const back = screen.getByText(strings.catalog.backToTitles); back.focus();
+    renderUpload();
+    await start();
+    const back = screen.getByText(strings.catalog.backToTitles);
+    back.focus();
     act(() => FakeXhr.instances[0].finishBody(100));
     expect(back).toHaveFocus();
   });
@@ -429,7 +502,8 @@ describe('AdminMovieUploadPage through the data router', () => {
     vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options) {
       if (!this.closest('[inert]')) focus.call(this, options);
     });
-    renderUpload(); await start();
+    renderUpload();
+    await start();
     fireEvent.click(screen.getByText(strings.catalog.backToTitles));
     const dialog = await screen.findByRole('dialog');
     within(dialog).getByText(strings.upload.cancelAndLeave).focus();
@@ -443,7 +517,8 @@ describe('AdminMovieUploadPage through the data router', () => {
   });
 
   it('an explicit Cancel upload and leave aborts the sender and follows the blocked link', async () => {
-    const { router } = renderUpload(); await start();
+    const { router } = renderUpload();
+    await start();
     fireEvent.click(screen.getByText(strings.catalog.backToTitles));
     fireEvent.click(within(await screen.findByRole('dialog')).getByText(strings.upload.cancelAndLeave));
     await waitFor(() => expect(router.state.location.pathname).toBe('/admin/titles'));
@@ -509,7 +584,9 @@ describe('AdminMovieUploadPage through the data router', () => {
     requestSignOut();
     await screen.findByRole('dialog');
 
-    await act(async () => { await router.navigate('/login'); });
+    await act(async () => {
+      await router.navigate('/login');
+    });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(logoutRequests()).toHaveLength(0);
     requestSignOut();
@@ -534,7 +611,9 @@ describe('AdminMovieUploadPage through the data router', () => {
     const dialog = await screen.findByRole('dialog');
     const stay = within(dialog).getByRole('button', { name: strings.catalog.stay });
     expect(within(dialog).getAllByRole('button')).toEqual([stay]);
-    if (phase === 'checking') await act(async () => { check.resolve(apiError(503, 'UPSTREAM_UNAVAILABLE')); });
+    if (phase === 'checking') await act(async () => {
+      check.resolve(apiError(503, 'UPSTREAM_UNAVAILABLE'));
+    });
     else respondError(503, 'UPLOAD_STORAGE_UNAVAILABLE');
     await outcome(phase === 'checking' ? strings.upload.checkFailed : strings.upload.storageUnavailable);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -544,8 +623,11 @@ describe('AdminMovieUploadPage through the data router', () => {
   });
 
   it.each(['/login', '/forbidden'])('lets automatic %s navigation through while sending', async (destination) => {
-    const { router } = renderUpload(); await start();
-    await act(async () => { await router.navigate(destination); });
+    const { router } = renderUpload();
+    await start();
+    await act(async () => {
+      await router.navigate(destination);
+    });
     expect(router.state.location.pathname).toBe(destination);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -555,7 +637,7 @@ function renderUpload({ path = uploadPath, returnTo, cached, strict = false, she
   path?: string; returnTo?: string; cached?: MovieDetail; strict?: boolean; shell?: boolean;
 } = {}) {
   persist();
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+  const queryClient = createTestQueryClient(60_000);
   if (cached) queryClient.setQueryData(movieKeys.adminDetail(movieId), cached);
   const providers = <QueryClientProvider client={queryClient}>
     <AuthProvider redirectToLogin={vi.fn()}><Outlet /></AuthProvider>
@@ -605,11 +687,19 @@ function detail(overrides: Partial<MovieDetail> = {}): MovieDetail {
     maturityRating: null, genres: [], people: [], averageRating: null, posterUrl: null, status: 'PUBLISHED', contentType: 'MOVIE', partLabel: null, videoStatus: null,
     userRating: null, inWatchlist: false, playbackProgress: null, episode: null, ...overrides };
 }
-function video() { return new File(['synthetic'], 'movie.mp4', { type: 'video/mp4' }); }
-function choose(file = video()) { fireEvent.change(screen.getByLabelText(strings.upload.file), { target: { files: [file] } }); }
-function uploadButton() { return screen.getByText(strings.upload.button, { selector: 'button' }); }
+function video() {
+  return new File(['synthetic'], 'movie.mp4', { type: 'video/mp4' });
+}
+function choose(file = video()) {
+  fireEvent.change(screen.getByLabelText(strings.upload.file), { target: { files: [file] } });
+}
+function uploadButton() {
+  return screen.getByText(strings.upload.button, { selector: 'button' });
+}
 async function start() {
-  await screen.findByLabelText(strings.upload.file); choose(); fireEvent.click(uploadButton());
+  await screen.findByLabelText(strings.upload.file);
+  choose();
+  fireEvent.click(uploadButton());
   await waitFor(() => expect(FakeXhr.instances.length).toBe(1));
 }
 function respondError(status: number, code: string) {
@@ -628,14 +718,20 @@ function guidance(panel: HTMLElement) {
   expect(panel).toHaveTextContent(strings.upload.newAssetNotice);
   expect(within(panel).queryByRole('link')).not.toBeInTheDocument();
 }
-function json(body: unknown) { return new Response(JSON.stringify(titlePayloadFixture(body)), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
-function apiError(status: number, code: string) { return new Response(JSON.stringify({ timestamp: '2026-11-02T00:00:00Z', status,
-  code, message: 'The movie could not be checked.' }), { status, headers: { 'Content-Type': 'application/json' } }); }
+function apiError(status: number, code: string) {
+  return jsonResponse({
+    timestamp: '2026-11-02T00:00:00Z', status, code, message: 'The movie could not be checked.'
+  }, status);
+}
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
 function beforeUnload() {
-  const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event;
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return event;
 }

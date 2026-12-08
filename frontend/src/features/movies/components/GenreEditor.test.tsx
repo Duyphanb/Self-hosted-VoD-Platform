@@ -1,9 +1,10 @@
+import { jsonResponse } from '../../../test/http';
+import { AuthenticatedTestProvider } from '../../../test/authenticatedQueries';
+import { renderWithQueryClient } from '../../../test/queryClient';
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { type PropsWithChildren, useState } from 'react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider, useAuth } from '../../auth/AuthContext';
 import { createAuthSession} from '../../auth/authStorage';
 import { installCookieSession as writeAuthSession } from '../../../test/cookieSession';
 import type { MovieFormErrors } from '../movieFormModel';
@@ -114,13 +115,5 @@ function renderEditor({ initial = [], errors = {}, draftChanged = vi.fn(), forbi
     const [value, setValue] = useState(initial);
     return <><GenreEditor errors={errors} onChange={setValue} onDraftChange={draftChanged} onForbidden={forbidden} value={value} /><output data-testid="genres-value">{JSON.stringify(value)}</output></>;
   }
-  return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><AuthProvider><Ready><ControlledEditor /></Ready></AuthProvider></QueryClientProvider>);
-}
-
-function Ready({ children }: PropsWithChildren) {
-  return useAuth().isAuthenticated ? children : null;
-}
-
-function jsonResponse(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  return renderWithQueryClient(<AuthenticatedTestProvider><ControlledEditor /></AuthenticatedTestProvider>);
 }
