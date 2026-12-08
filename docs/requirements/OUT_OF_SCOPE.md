@@ -2,7 +2,7 @@
 
 This document prevents scope creep. Features listed here must not be implemented unless a later task explicitly moves them into scope.
 
-On 2026-11-25 and 2026-11-26 the owner moved several items into scope (#258). Each section lists them under "Moved into scope" with the design that will govern them; until that design merges, the frozen ADRs govern. The "Allowed focus" lists keep the scope approved before 2026-11-25; `BACKLOG.md` and `TRACEABILITY.md`, not this document, say what is delivered. Items marked "conditional" start only when their trigger is met; the trigger is evidence, a dependency or a third party, never an "after MVP" label.
+On 2026-11-25 and 2026-11-26 the owner moved several items into scope (#258), and more on 2026-12-07 and 2026-12-08 ([#299](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/299)). Each section lists them under "Moved into scope" with the design that will govern them; until that design merges, the frozen ADRs govern. The "Allowed focus" lists keep the scope approved before 2026-11-25; `BACKLOG.md` and `TRACEABILITY.md`, not this document, say what is delivered. Items marked "conditional" start only when their trigger is met; the trigger is evidence, a dependency or a third party, never an "after MVP" label.
 
 ## Architecture And Platform
 
@@ -38,7 +38,8 @@ Out of scope:
 - subtitle authoring beyond importing timings, and OCR of bitmap subtitles
 - surround-sound passthrough (audio is encoded to AAC stereo)
 - importing an HLS package prepared elsewhere
-- automatic skipping of intros or endings, and automatic playback of the next episode
+- automatic skipping of intros or endings
+- automatic playback on page entry: a reload, back or forward, a deep link, Retry or a shared link never starts playback by itself (Auto Next, below, is the only automatic start)
 
 Moved into scope (owner, 2026-11-25/26):
 
@@ -49,9 +50,15 @@ Moved into scope (owner, 2026-11-25/26):
 - **HDR-to-SDR conversion (conditional):** a corrective conversion when HDR sources exist; native HDR output stays out
 - **an extra 720p rendition with adaptive switching (conditional):** only if #233 shows that viewers need it
 - **subtitles:** protected WebVTT tracks, SRT converted on upload, embedded text subtitles extracted by the worker, a remembered language preference; styled ASS and PGS rendering only if the #248 spike passes (ADR-019, planned; #247, #248)
-- **custom player controls:** an own control bar with focus-scoped hotkeys, menus and captions, with a temporary switch back to native controls until keyboard and screen-reader checks pass; picture-in-picture and Media Session later (ADR-018, planned; #249)
+- **custom player controls:** an own control bar with focus-scoped hotkeys, menus and captions, with a temporary switch back to native controls until keyboard and screen-reader checks pass; Media Session later, in Sprint 10 (ADR-018, planned; #249)
 - **timed markers:** intro, ending and chapter markers confirmed by the admin, shown as skip buttons and chapters
 - **"Tập tiếp theo" (next episode):** an explicit button that starts the next episode once; never on reload or a shared link
+
+Moved into scope (owner, 2026-12-07/08, #299):
+
+- **Auto Next (automatic playback of the next episode):** on by default, with a remembered setting to turn it off; only after the episode really ends (not at the 90 % completion mark), after a countdown the viewer can cancel; access and the asset checked again before the switch; never on reload, back or forward, a deep link or Retry; never past a hidden or unready episode, never to another title or franchise part; a manual play button when the browser blocks autoplay; "Bạn vẫn đang xem chứ?" after three consecutive automatic advances without interaction (ADR-018, planned, which amends ADR-011 D8 and ADR-013 D4; BACKLOG Issue 8.28)
+- **playback speed and picture-in-picture,** moved from Sprint 10 to Sprint 8, and **theater mode**; player preferences remembered on the device for each viewer (ADR-018, planned; BACKLOG Issue 8.29)
+- **subtitle text style:** size, colour and background of the subtitle overlay, remembered on the device (ADR-019, planned; BACKLOG Issue 8.30)
 
 Allowed focus:
 
@@ -122,9 +129,9 @@ Out of scope:
 - public profiles
 - notifications
 - learned or collaborative recommendation engines, and numeric "% match" scores
-- a trending row computed from this site's own viewers (a handful of private viewers is no meaningful population, and it would expose other accounts' history); provider trending charts are a different item, below
+- a trending row, section or page computed from this site's own viewers (a handful of private viewers is no meaningful population, and it would expose other accounts' history); the owner confirmed this on 2026-12-08 and dropped a local popularity section ("Phổ biến trên Yuumé") from the Sprint 8 plan; provider trending charts are a different item, below
 - sharing lists
-- a "Top Rated" row, brand hubs, a franchise type of collection, and third-party brand logos used as decoration (attribution that a provider's terms require, such as TMDB's, stays)
+- brand hubs, a franchise type of collection, and third-party brand logos used as decoration (attribution that a provider's terms require, such as TMDB's, stays)
 - mobile app
 - offline download
 - subscription plans
@@ -136,7 +143,14 @@ Moved into scope (owner, 2026-11-24 to 2026-11-26):
 - **collections:** editorial and smart collections built from the owner's own data, a Collections page and up to three pinned Home rows (ADR-021, planned)
 - **studio and creator pages (conditional):** once enough titles carry that data
 - **personal named lists (conditional):** only if the owner asks for them after using the watchlist
-- **worldwide trending:** first an admin-only list of trending titles missing from the library (provider charts, fetched on demand, nothing stored); a viewer row of playable titles only (conditional) after the provider terms allow it and a two-week pilot shows at least four playable matches on most days, hidden whenever fewer than four playable titles remain (ADR-014, planned)
+- **worldwide trending:** first an admin-only list of trending titles missing from the library (provider charts, fetched on demand, nothing stored); then, for viewers (conditional), a Home row and a "Trending" tab and page with a "Trending thế giới" section of playable library titles beside a separate "Phim nổi bật" section of titles the admin features, never merged into one ranking; it ships after the provider terms allow it and a two-week pilot shows at least four playable matches on most days, hides whenever fewer than four playable titles remain, and the tab appears only while the worldwide section is enabled (ADR-014, planned; BACKLOG Issue MU.8, owner decision 2026-12-08)
+
+Moved into scope (owner, 2026-12-07/08, #299):
+
+- **one library ("Thư viện của tôi"):** the watchlist, history, ratings, Continue Watching and per-title tracking statuses on one set of data, with the watchlist as one view of the statuses; hiding a title from Continue Watching, deleting history, marking an episode watched and restarting a title, each distinct (hiding ≠ deleting history ≠ resetting progress); "Dự định xem" becomes "Đang xem" automatically on the first play, and "Hoàn thành" is never set automatically (ADR-022, planned; #130; BACKLOG Issues 8.21-8.24)
+- **a "Đánh giá cao" (Top Rated) row** from this site's own ratings, with a minimum number of ratings and a damped average so one high rating cannot lead, hidden below four titles (ADR-015 amendment, planned; BACKLOG Issue 8.25)
+- **a "Mới cập nhật tập" row** of series with a newly playable episode (ADR-015 amendment, planned; BACKLOG Issue 8.26)
+- **a Home hero** of admin-managed entries in the admin's order (ADR-021, planned; BACKLOG Issue 8.27)
 
 Allowed focus:
 
@@ -196,4 +210,4 @@ A deferred item can be reconsidered only after:
 3. core tests and docs are updated
 4. the user explicitly asks to promote the item into scope
 
-The items moved on 2026-11-25/26 met these conditions: Sprint 6 verified the media flow end to end, and the owner promoted each item explicitly (#258).
+The items moved on 2026-11-25/26 met these conditions: Sprint 6 verified the media flow end to end, and the owner promoted each item explicitly (#258). The items moved on 2026-12-07/08 met them too: the owner approved each one explicitly (#299).
