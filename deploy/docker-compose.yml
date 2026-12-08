@@ -55,7 +55,7 @@ services:
       - vod_internal
 
   minio:
-    image: docker.io/pgsty/silo:RELEASE.2026-10-26T00-00-00Z@sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
     command: ["server", "/data"]
     environment:
       MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-vod_minio}
@@ -122,7 +122,7 @@ services:
       - vod_internal
 
   minio-init:
-    image: docker.io/pgsty/silo:RELEASE.2026-10-26T00-00-00Z@sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
     environment:
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-vod_minio}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-change-me}

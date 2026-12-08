@@ -12,13 +12,15 @@ from pathlib import Path
 import re
 import subprocess
 
-SOURCE = "c3ad836aed0d8a7d23c2e44a5eaa3009d08525e3"
-TAG = "RELEASE.2026-10-26T00-00-00Z"
-DIGEST = "sha256:7bb2aff6b89efe1cb1303c10fc21d579447434ed06649ac9ec05a5e2dbf30ad7"
+SOURCE = "44e848fedf8cec3d8c0da4b1aa8422390a2b7a8b"
+TAG = "RELEASE.2026-11-12T00-00-00Z"
+DIGEST = "sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329"
 IMAGE = f"docker.io/pgsty/silo:{TAG}@{DIGEST}"
+# Signed SPDX subjects: the per-architecture indexes (amd64, then arm64) that hold the same platform manifests
+# as DIGEST. ADR-004 records how they were taken from the registry.
 SBOMS = (
-    "sha256:9ff612f43439c768346a4fa403bc757dfb4a5b55181ac732fa630283de13b779",
-    "sha256:f0bde32599e2103953b33a24391b5faf2c3741d853e9b02bd0a0cc9b9ba2c632",
+    "sha256:95f049eaaaa02fd6862155021bc4a91294088026f9330ae704b94ad4594e8af4",
+    "sha256:0a8b1e933d276a33ec4f6fd5b1436b428002a13f44abc31ec9bb3f60259f8a9c",
 )
 
 SCRIPT_CHECKS = {
@@ -75,6 +77,94 @@ def validate_config(services):
         assert app["MINIO_SECRET_KEY"] != server["environment"]["MINIO_ROOT_PASSWORD"], "App must not use root secret"
 
 
+# Read as root in a disposable init container. Policy documents name only buckets and actions; the output also
+# holds access keys, so it is compared in memory and never printed.
+IAM_INVENTORY = ("mc --json admin policy info local vod-backend; "
+                 "mc --json admin policy info local vod-worker; "
+                 "mc --json admin policy entities local --policy vod-backend --policy vod-worker; "
+                 "mc --json admin user list local")
+SELF_CREDENTIAL_ACTIONS = ("admin:ChangeMyPassword", "admin:CreateServiceAccount")
+WRITE_ACTIONS = ("s3:AbortMultipartUpload", "s3:DeleteObject", "s3:PutObject")
+
+
+def json_documents(text):
+    decoder = json.JSONDecoder()
+    documents = []
+    position = 0
+    while True:
+        while position < len(text) and text[position].isspace():
+            position += 1
+        if position == len(text):
+            return documents
+        document, position = decoder.raw_decode(text, position)
+        documents.append(document)
+
+
+def as_set(value):
+    if value is None:
+        return frozenset()
+    if isinstance(value, str):
+        return frozenset({value})
+    return frozenset(value)
+
+
+def statement_key(statement):
+    # Silo may reorder actions; any key beyond these three (Condition, NotAction, Principal...) must fail.
+    extra_keys = frozenset(statement) - {"Effect", "Action", "Resource"}
+    return (statement.get("Effect"), as_set(statement.get("Action")), as_set(statement.get("Resource")), extra_keys)
+
+
+def expected_policies(init_environment):
+    raw_objects = "arn:aws:s3:::" + init_environment["MINIO_BUCKET_RAW"] + "/*"
+    hls_attempts = "arn:aws:s3:::" + init_environment["MINIO_BUCKET_HLS"] + "/video-assets/*/attempt-*/*"
+    deny = ("Deny", frozenset(SELF_CREDENTIAL_ACTIONS), frozenset(), frozenset())
+
+    def allow(actions, resource):
+        return ("Allow", frozenset(actions), frozenset({resource}), frozenset())
+
+    return {
+        "vod-backend": frozenset({deny, allow(WRITE_ACTIONS, raw_objects), allow({"s3:GetObject"}, hls_attempts)}),
+        "vod-worker": frozenset({deny, allow({"s3:GetObject"}, raw_objects), allow(WRITE_ACTIONS, hls_attempts)}),
+    }
+
+
+def iam_state(output):
+    policies = {}
+    attachments = {}
+    users = {}
+    for document in json_documents(output):
+        assert document.get("status") == "success", "IAM inventory command failed"
+        if "policyInfo" in document:
+            info = document["policyInfo"]
+            assert info["Policy"].get("Version") == "2012-10-17", "Unexpected scoped policy version"
+            policies[info["PolicyName"]] = frozenset(statement_key(item) for item in info["Policy"]["Statement"])
+        elif "result" in document:
+            for mapping in document["result"].get("policyMappings") or ():
+                attachments[mapping["policy"]] = (as_set(mapping.get("users")), as_set(mapping.get("groups")))
+        elif "accessKey" in document:
+            membership = json.dumps(document.get("memberOf") or [], sort_keys=True)
+            users[document["accessKey"]] = (document.get("policyName"), document.get("userStatus"), membership)
+        else:
+            raise AssertionError("Unexpected IAM inventory output")
+    return {"policies": policies, "attachments": attachments, "users": users}
+
+
+def validate_iam_state(state, init_environment):
+    backend = init_environment["MINIO_BACKEND_ACCESS_KEY"]
+    worker = init_environment["MINIO_WORKER_ACCESS_KEY"]
+    expected_attachments = {
+        "vod-backend": (frozenset({backend}), frozenset()),
+        "vod-worker": (frozenset({worker}), frozenset()),
+    }
+    expected_users = {
+        backend: ("vod-backend", "enabled", "[]"),
+        worker: ("vod-worker", "enabled", "[]"),
+    }
+    assert state["policies"] == expected_policies(init_environment), "Scoped policy documents changed"
+    assert state["attachments"] == expected_attachments, "Scoped policy attachments changed"
+    assert state["users"] == expected_users, "Unexpected storage identity inventory"
+
+
 def verify_artifacts():
     signer = f"https://github.com/pgsty/silo/.github/workflows/docker-release.yml@refs/tags/{TAG}"
     common = ["--repo", "pgsty/silo", "--cert-identity", signer,
@@ -86,7 +176,14 @@ def verify_artifacts():
     print("PASS signed provenance and both architecture SBOMs", flush=True)
 
 
+def require_assertions():
+    """Refuse `python -O`, which strips the assert statements that hold every guard and check."""
+    if not __debug__:
+        raise SmokeCommandError("Run without python -O: the guards and checks are assert statements")
+
+
 def main():
+    require_assertions()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True)
     parser.add_argument("--verify-only", action="store_true", help="Verify config/provenance/SBOMs before any image use")
@@ -106,19 +203,26 @@ def main():
     run(compose + ["up", "--wait", "--wait-timeout", "120", "--no-build", "minio"])
     container = run(compose + ["ps", "-q", "minio"]).stdout.strip()
     assert run(["docker", "inspect", "--format", '{{index .Config.Labels "com.docker.compose.project"}}', container]).stdout.strip() == args.project, "Storage container project label mismatch"
+    alias = 'printf \'%s\\n%s\\n\' "$MINIO_ACCESS_KEY" "$MINIO_SECRET_KEY" | mc alias set local http://minio:9000 >/dev/null 2>&1; '
+    def client(script):
+        command = compose + ["run", "--rm", "--no-deps", "--entrypoint", "/bin/sh", "minio-init", "-ec", script]
+        return require_script_success(run(command, check=False))
+    init_environment = config["services"]["minio-init"]["environment"]
     init_logs = []
+    iam_states = []
     for _ in range(2):
         result = run(compose + ["run", "--rm", "--no-deps", "minio-init"])
         init_logs.append(result.stdout + result.stderr)
+        iam_states.append(iam_state(client(alias + IAM_INVENTORY)))
+    for state in iam_states:
+        validate_iam_state(state, init_environment)
+    assert iam_states[0] == iam_states[1], "Second init changed the IAM state"
     listeners = run(compose + ["exec", "-T", "minio", "cat", "/proc/net/tcp", "/proc/net/tcp6"]).stdout
     ports = {int(parts[1].split(":")[1], 16) for line in listeners.splitlines()
              if len(parts := line.split()) > 3 and parts[3] == "0A"
              and parts[1].split(":")[0] != "0B00007F"}  # Docker DNS at 127.0.0.11
     assert ports == {9000}, "Unexpected object-store listener"
-    print("PASS digest pull, healthy, init twice, console off", flush=True)
-    alias = 'printf \'%s\\n%s\\n\' "$MINIO_ACCESS_KEY" "$MINIO_SECRET_KEY" | mc alias set local http://minio:9000 >/dev/null 2>&1; '
-    def client(script):
-        return require_script_success(run(compose + ["run", "--rm", "--no-deps", "--entrypoint", "/bin/sh", "minio-init", "-ec", script], check=False))
+    print("PASS digest pull, healthy, init twice with unchanged scoped IAM, console off", flush=True)
     client(alias + '''printf scope-test >/tmp/scope
 expect() { if [ "$1" != "$2" ]; then printf 'SMOKE_CHECK:%s\\n' "$3" >&2; exit 1; fi; }
 backend() { curl -sS --aws-sigv4 aws:amz:us-east-1:s3 --user "$MINIO_BACKEND_ACCESS_KEY:$MINIO_BACKEND_SECRET_KEY" -o /dev/null -w '%{http_code}' "$@"; }
