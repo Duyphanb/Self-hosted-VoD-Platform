@@ -1,8 +1,8 @@
+import { renderWithMemoryRouter } from '../../../test/queryClient';
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { titlePayloadFixture } from '../../../test/titleWireFixture';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { titleJsonResponse as jsonResponse } from '../../../test/titleWireFixture';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient, AuthenticationSupersededError } from '../../../lib/api/client';
 import type { AuthResponse, PageMeta, UserProfile } from '../../../lib/api/types';
@@ -688,26 +688,18 @@ describe('MovieListPage', () => {
 
 function renderMovieList(initialEntries: string[] = ['/titles']) {
   persistSession(regularUser);
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = render(
-    <MemoryRouter
-      initialEntries={initialEntries}
-      initialIndex={initialEntries.length - 1}
-    >
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider redirectToLogin={vi.fn()}>
-          <LocationProbe />
-          <Routes>
-            <Route element={<ProtectedRoute />}>
-              <Route path="/titles" element={<MovieListPage />} />
-            </Route>
-            <Route path="*" element={<p>Somewhere else</p>} />
-          </Routes>
-        </AuthProvider>
-      </QueryClientProvider>
-    </MemoryRouter>
+  return renderWithMemoryRouter(
+    <AuthProvider redirectToLogin={vi.fn()}>
+      <LocationProbe />
+      <Routes>
+        <Route element={<ProtectedRoute />}>
+          <Route path="/titles" element={<MovieListPage />} />
+        </Route>
+        <Route path="*" element={<p>Somewhere else</p>} />
+      </Routes>
+    </AuthProvider>,
+    { initialEntries, initialIndex: initialEntries.length - 1 }
   );
-  return { ...view, queryClient };
 }
 
 function LocationProbe() {
@@ -848,11 +840,4 @@ function validationError(fields: string[]): Response {
       ? { fieldErrors: fields.map((field) => ({ field, message: 'is not valid' })) }
       : {})
   }, 400);
-}
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(titlePayloadFixture(body)), {
-    status,
-    headers: { 'Content-Type': 'application/json' }
-  });
 }

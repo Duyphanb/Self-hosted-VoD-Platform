@@ -13,7 +13,9 @@ export function AppLayout() {
   const formExitGuard = useRef<FormExitGuard | null>(null);
   const registerFormExitGuard = useCallback((guard: FormExitGuard) => {
     formExitGuard.current = guard;
-    return () => { if (formExitGuard.current === guard) formExitGuard.current = null; };
+    return () => {
+      if (formExitGuard.current === guard) formExitGuard.current = null;
+    };
   }, []);
 
   const signOut = async () => {

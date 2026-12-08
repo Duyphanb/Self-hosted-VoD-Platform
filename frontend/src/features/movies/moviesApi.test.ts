@@ -1,4 +1,5 @@
-import { filmEpisodeId, titleFixture, titlePayloadFixture } from '../../test/titleWireFixture';
+import { jsonResponse as rawJsonResponse } from '../../test/http';
+import { filmEpisodeId, titleFixture, titleJsonResponse as jsonResponse } from '../../test/titleWireFixture';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import contract from '../../../../docs/architecture/API-CONTRACT.yaml?raw';
 import { ApiClient, type AuthenticationSnapshot } from '../../lib/api/client';
@@ -390,16 +391,5 @@ function apiClient(): ApiClient {
     }),
     refreshAccessToken: vi.fn(),
     onAuthenticationFailure: vi.fn()
-  });
-}
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return rawJsonResponse(titlePayloadFixture(body), status);
-}
-
-function rawJsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' }
   });
 }

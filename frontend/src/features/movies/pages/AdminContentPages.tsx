@@ -58,7 +58,10 @@ export function AdminFranchisesPage() {
     <h1 className="text-page font-semibold">{strings.admin.franchises}</h1>
     {!creating && <div><Button onClick={() => setCreating(true)}>{strings.admin.newFranchise}</Button></div>}
     {creating && <FranchiseEditor pending={mutation.isPending} save={create}
-      cancel={() => { mutation.reset(); setCreating(false); }} />}
+      cancel={() => {
+        mutation.reset();
+        setCreating(false);
+      }} />}
     {mutation.isError && <ErrorState error={mutation.error} title={strings.admin.saveError} />}
     {query.isPending && <LoadingState label={strings.admin.loading} />}
     {query.isError && <ErrorState error={query.error} title={strings.admin.loadError}
@@ -106,7 +109,10 @@ function FranchiseDetails({ id }: { id: string }) {
     <div><LinkButton variant="secondary" to={franchisesPath}>{strings.admin.franchises}</LinkButton></div>
     <h1 className="text-page font-semibold" ref={heading} tabIndex={-1}>{franchise.name}</h1>
     {editing ? <FranchiseEditor current={franchise} pending={mutation.isPending} save={save}
-      cancel={() => { mutation.reset(); setEditing(false); }} /> : <div className="flex flex-wrap items-center gap-3">
+      cancel={() => {
+        mutation.reset();
+        setEditing(false);
+      }} /> : <div className="flex flex-wrap items-center gap-3">
       <StatusBadge>{strings.catalogStatuses[franchise.status]}</StatusBadge>
       <Button variant="secondary" disabled={mutation.isPending} onClick={() => setEditing(true)}>
         {strings.admin.edit}
@@ -187,11 +193,17 @@ function Episodes({ titleId }: { titleId: string }) {
   if (title.isPending || query.isPending) return <LoadingState label={strings.admin.loading} />;
   if (title.isError || query.isError) {
     return <ErrorState error={title.error ?? query.error} title={strings.admin.loadError}
-      onRetry={() => { void title.refetch(); void query.refetch(); }} />;
+      onRetry={() => {
+        void title.refetch();
+        void query.refetch();
+      }} />;
   }
   const film = title.data.contentType === 'MOVIE';
   const items = query.data.items;
-  const cancel = () => { mutation.reset(); setEditing(null); };
+  const cancel = () => {
+    mutation.reset();
+    setEditing(null);
+  };
   return <section className="grid gap-4">
     <div><LinkButton variant="secondary" to={`/admin/titles/${titleId}/edit`}>{title.data.title}</LinkButton></div>
     <h1 className="text-page font-semibold" ref={heading} tabIndex={-1}>{strings.admin.episodes}</h1>
@@ -289,7 +301,9 @@ function ArchiveButton({ text, disabled, archived, archive, successFocus }: {
   const cancel = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const succeeded = useRef(false);
-  const close = () => { if (!pending) setOpen(false); };
+  const close = () => {
+    if (!pending) setOpen(false);
+  };
   const confirm = async () => {
     setError(null);
     dialog.current?.focus();

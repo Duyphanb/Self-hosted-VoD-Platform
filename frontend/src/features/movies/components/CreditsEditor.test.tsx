@@ -1,9 +1,10 @@
+import { jsonResponse } from '../../../test/http';
+import { AuthenticatedTestProvider } from '../../../test/authenticatedQueries';
+import { renderWithQueryClient } from '../../../test/queryClient';
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { type PropsWithChildren, useState } from 'react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider, useAuth } from '../../auth/AuthContext';
 import { createAuthSession} from '../../auth/authStorage';
 import { installCookieSession as writeAuthSession } from '../../../test/cookieSession';
 import type { MovieFormCredit, MovieFormErrors } from '../movieFormModel';
@@ -19,7 +20,10 @@ describe('CreditsEditor', () => {
     fetchMock.mockResolvedValue(peopleResponse());
     vi.stubGlobal('fetch', fetchMock);
   });
-  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it('adds distinct credit rows when randomUUID is unavailable on an HTTP origin', async () => {
     vi.stubGlobal('crypto', { randomUUID: undefined });
@@ -35,8 +39,12 @@ describe('CreditsEditor', () => {
   it('preserves both person IDs when two explicit creations finish in the same render batch', async () => {
     let finishAlpha: (response: Response) => void = () => undefined;
     let finishBeta: (response: Response) => void = () => undefined;
-    const alpha = new Promise<Response>((resolve) => { finishAlpha = resolve; });
-    const beta = new Promise<Response>((resolve) => { finishBeta = resolve; });
+    const alpha = new Promise<Response>((resolve) => {
+      finishAlpha = resolve;
+    });
+    const beta = new Promise<Response>((resolve) => {
+      finishBeta = resolve;
+    });
     fetchMock.mockImplementation(async (_input, init) => init?.method === 'POST'
       ? JSON.parse(String(init.body)).name === 'Alpha' ? alpha : beta
       : peopleResponse());
@@ -58,7 +66,9 @@ describe('CreditsEditor', () => {
 
   it('keeps search feedback in the same mounted live region from loading through no results', async () => {
     let finishSearch: (response: Response) => void = () => undefined;
-    fetchMock.mockReturnValue(new Promise<Response>((resolve) => { finishSearch = resolve; }));
+    fetchMock.mockReturnValue(new Promise<Response>((resolve) => {
+      finishSearch = resolve;
+    }));
     renderEditor();
     fireEvent.click(await screen.findByRole('button', { name: strings.credits.add }));
     const status = screen.getByRole('status', { name: strings.credits.feedback(1) });
@@ -66,7 +76,8 @@ describe('CreditsEditor', () => {
     fireEvent.focus(screen.getByLabelText(strings.credits.personAt(1)));
     expect(screen.getByRole('status', { name: strings.credits.feedback(1) })).toBe(status);
     expect(status).toHaveTextContent(strings.credits.searching);
-    await act(async () => finishSearch(jsonResponse({ items: [], page: { page: 0, size: 20, totalElements: 0, totalPages: 0 } })));
+    const empty = jsonResponse({ items: [], page: { page: 0, size: 20, totalElements: 0, totalPages: 0 } });
+    await act(async () => finishSearch(empty));
     await waitFor(() => expect(status).toHaveTextContent(strings.credits.noMatches));
     fireEvent.keyDown(screen.getByLabelText(strings.credits.personAt(1)), { key: 'Escape' });
     expect(screen.getByRole('status', { name: strings.credits.feedback(1) })).toBe(status);
@@ -122,7 +133,9 @@ describe('CreditsEditor', () => {
 
   it('browses people with a blank search and selects an existing ID from another results page', async () => {
     let releaseSecondPage: (response: Response) => void = () => undefined;
-    const secondPage = new Promise<Response>((resolve) => { releaseSecondPage = resolve; });
+    const secondPage = new Promise<Response>((resolve) => {
+      releaseSecondPage = resolve;
+    });
     fetchMock.mockImplementation(async (input) => {
       const url = new URL(String(input), 'http://localhost');
       const page = Number(url.searchParams.get('page'));
@@ -144,7 +157,9 @@ describe('CreditsEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: strings.credits.next }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => new URL(String(url), 'http://localhost').searchParams.get('page') === '1')).toBe(true));
     // A slower second page must not be reset by the initial blank-query debounce timer.
-    await act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 350)); });
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 350));
+    });
     expect(screen.queryByRole('option', { name: new RegExp(`Same Name.*${firstId}`) })).not.toBeInTheDocument();
     act(() => releaseSecondPage(jsonResponse({ items: [{ id: secondId, name: 'Same Name', slug: 'same-name-2' }], page: { page: 1, size: 20, totalElements: 21, totalPages: 2 } })));
     await screen.findByRole('option', { name: new RegExp(`Same Name.*${secondId}`) });
@@ -182,7 +197,9 @@ describe('CreditsEditor', () => {
 
   it('creates a person only after explicit action and guards against double submission', async () => {
     let complete: (response: Response) => void = () => undefined;
-    const pending = new Promise<Response>((resolve) => { complete = resolve; });
+    const pending = new Promise<Response>((resolve) => {
+      complete = resolve;
+    });
     fetchMock.mockImplementation(async (_input, init) => init?.method === 'POST' ? pending : peopleResponse());
     renderEditor();
     fireEvent.click(await screen.findByRole('button', { name: strings.credits.add }));
@@ -255,7 +272,11 @@ describe('CreditsEditor', () => {
   });
 });
 
-function renderEditor({ initial = [], errors = {}, forbidden = vi.fn() }: { initial?: MovieFormCredit[]; errors?: MovieFormErrors; forbidden?: () => void } = {}) {
+function renderEditor({ initial = [], errors = {}, forbidden = vi.fn() }: {
+  initial?: MovieFormCredit[];
+  errors?: MovieFormErrors;
+  forbidden?: () => void;
+} = {}) {
   writeAuthSession(createAuthSession({
     user: { id: '3fcf25c2-f096-4462-ae63-4ba4702a9078', email: 'admin@example.com', displayName: 'Admin', roles: ['ROLE_ADMIN'] },
     accessToken: 'access-token', expiresInSeconds: 900
@@ -264,14 +285,18 @@ function renderEditor({ initial = [], errors = {}, forbidden = vi.fn() }: { init
     const [value, setValue] = useState(initial);
     return <><CreditsEditor errors={errors} onChange={setValue} onForbidden={forbidden} value={value} /><output data-testid="credits-value">{JSON.stringify(value)}</output></>;
   }
-  return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><AuthProvider><Ready><ControlledEditor /></Ready></AuthProvider></QueryClientProvider>);
+  return renderWithQueryClient(<AuthenticatedTestProvider><ControlledEditor /></AuthenticatedTestProvider>);
 }
 
-function Ready({ children }: PropsWithChildren) { return useAuth().isAuthenticated ? children : null; }
-function credit(personId: string, name: string): MovieFormCredit { return { key: personId, personId, name, role: 'ACTOR' }; }
-function credits(): MovieFormCredit[] { return JSON.parse(screen.getByTestId('credits-value').textContent ?? '[]') as MovieFormCredit[]; }
-function postRequests() { return fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST'); }
+function credit(personId: string, name: string): MovieFormCredit {
+  return { key: personId, personId, name, role: 'ACTOR' };
+}
+function credits(): MovieFormCredit[] {
+  return JSON.parse(screen.getByTestId('credits-value').textContent ?? '[]') as MovieFormCredit[];
+}
+function postRequests() {
+  return fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
+}
 function peopleResponse() {
   return jsonResponse({ items: [{ id: firstId, name: 'First Person', slug: 'first-person' }, { id: secondId, name: 'Second Person', slug: 'second-person' }], page: { page: 0, size: 20, totalElements: 2, totalPages: 1 } });
 }
-function jsonResponse(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }); }

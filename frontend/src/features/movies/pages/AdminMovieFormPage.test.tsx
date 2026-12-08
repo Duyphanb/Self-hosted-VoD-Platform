@@ -1,6 +1,7 @@
+import { createTestQueryClient } from '../../../test/queryClient';
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { titlePayloadFixture } from '../../../test/titleWireFixture';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { titleJsonResponse as json } from '../../../test/titleWireFixture';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,8 +23,15 @@ const fetchMock = vi.fn<typeof fetch>();
 // Query native actions by label/text to avoid accessible-name scans over the whole form.
 // Keep role queries for the navigation, modal and focus/accessibility assertions.
 describe('AdminMovieFormPage through the data router', () => {
-  beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal('fetch', fetchMock); serve(); });
-  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+    serve();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it('starts a new movie as Draft and suggests a Vietnamese slug until it is manually edited', async () => {
     renderForm();
@@ -230,7 +238,9 @@ describe('AdminMovieFormPage through the data router', () => {
     fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
     if (departure === 'header') chooseAccountAction(strings.layout.admin);
     else if (departure === 'sign-out') chooseAccountAction(strings.auth.signOut);
-    else await act(async () => { await router.navigate(-1); });
+    else await act(async () => {
+      await router.navigate(-1);
+    });
 
     const dialog = await screen.findByRole('dialog', { name: strings.catalog.savingTitle });
     expect(within(dialog).queryByRole('button', { name: strings.catalog.discard })).not.toBeInTheDocument();
@@ -633,7 +643,9 @@ describe('AdminMovieFormPage through the data router', () => {
     const dialog = await screen.findByRole('dialog', { name: strings.catalog.discardPrompt });
     const logoutRequests = () => fetchMock.mock.calls.filter(([input]) => new URL(String(input), 'http://localhost').pathname === '/api/v1/auth/logout');
     expect(logoutRequests()).toHaveLength(0);
-    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: strings.catalog.keepEditing })); });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: strings.catalog.keepEditing }));
+    });
     expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('Keep this draft until sign-out is confirmed');
     expect(logoutRequests()).toHaveLength(0);
     chooseAccountAction(strings.auth.signOut);
@@ -647,12 +659,16 @@ describe('AdminMovieFormPage through the data router', () => {
     const { router } = renderForm({ entries: ['/account', '/admin/titles/new'] });
     await screen.findByLabelText(strings.catalog.title);
     change(strings.catalog.title, 'Unsaved movie');
-    await act(async () => { await router.navigate(-1); });
+    await act(async () => {
+      await router.navigate(-1);
+    });
     expect(await screen.findByRole('dialog', { name: strings.catalog.discardPrompt })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: strings.catalog.keepEditing }));
     expect(router.state.location.pathname).toBe('/admin/titles/new');
     expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('Unsaved movie');
-    await act(async () => { await router.navigate(-1); });
+    await act(async () => {
+      await router.navigate(-1);
+    });
     fireEvent.click(await screen.findByText(strings.catalog.discard, { selector: 'button' }));
     expect(await screen.findByRole('heading', { name: strings.common.account })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/account');
@@ -681,7 +697,9 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(await screen.findByText(mode === 'new' ? strings.catalog.created : strings.catalog.updated)).toBeInTheDocument();
     expect(`${router.state.location.pathname}${router.state.location.search}`).toBe(listPath);
     expect(screen.getByRole('heading', { level: 1, name: strings.catalog.titles })).toHaveFocus();
-    await act(async () => { await router.navigate(-1); });
+    await act(async () => {
+      await router.navigate(-1);
+    });
     expect(`${router.state.location.pathname}${router.state.location.search}`).toBe(listPath);
     expect(screen.queryByLabelText(strings.catalog.title)).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -711,10 +729,12 @@ describe('AdminMovieFormPage through the data router', () => {
 
 function renderForm({ path = '/admin/titles/new', entries, user = admin }: { path?: string; entries?: string[]; user?: UserProfile } = {}) {
   persist(user);
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = createTestQueryClient();
   const router = createMemoryRouter([{
     path: '*',
-    element: <QueryClientProvider client={queryClient}><AuthProvider redirectToLogin={vi.fn()}><AppRoutes /></AuthProvider></QueryClientProvider>
+    element: <QueryClientProvider client={queryClient}>
+      <AuthProvider redirectToLogin={vi.fn()}><AppRoutes /></AuthProvider>
+    </QueryClientProvider>
   }], { initialEntries: entries ?? [path], initialIndex: entries ? entries.length - 1 : 0 });
   const view = render(<RouterProvider router={router} />);
   return { ...view, router, queryClient };
@@ -734,20 +754,28 @@ async function searchPerson(label: string, value: string) {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     change(label, value);
-    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
   } finally {
     vi.useRealTimers();
   }
 }
 
-function change(label: string, value: string) { fireEvent.change(screen.getByLabelText(label), { target: { value } }); }
+function change(label: string, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
 function errorSummary(): HTMLElement {
   const summary = screen.getByText(strings.catalog.titleSaveFailed, { selector: 'h2' }).closest<HTMLElement>('[role="alert"]');
   if (!summary) throw new Error('Error summary is missing');
   return summary;
 }
-function mutations() { return fetchMock.mock.calls.filter(([, init]) => ['POST', 'PUT'].includes(init?.method ?? 'GET')); }
+function mutations() {
+  return fetchMock.mock.calls.filter(([, init]) => ['POST', 'PUT'].includes(init?.method ?? 'GET'));
+}
 function persist(user: UserProfile, prefix = '') {
   const response: AuthResponse = { user, accessToken: `${prefix ? `${prefix}-` : ''}access-token`, expiresInSeconds: 900 };
   writeAuthSession(createAuthSession(response), window.localStorage);
@@ -782,12 +810,15 @@ function movieDetail(overrides: Partial<MovieDetail> = {}): MovieDetail {
 function adminPage(movie: MovieDetail, page = 0): Response {
   return json({ items: [movie], page: { page, size: 20, totalElements: page * 20 + 1, totalPages: page + 1 } });
 }
-function json(body: unknown, status = 200) { return new Response(JSON.stringify(titlePayloadFixture(body)), { status, headers: { 'Content-Type': 'application/json' } }); }
-function apiError(status: number, code: string, fieldErrors?: Array<{ field: string; message: string }>, requestId?: string) {
+function apiError(
+  status: number, code: string, fieldErrors?: Array<{ field: string; message: string }>, requestId?: string
+) {
   return json({ timestamp: '2026-10-28T00:00:00Z', status, code, message: 'Request could not be completed', fieldErrors, requestId }, status);
 }
 function deferredResponse() {
   let resolveResponse: (response: Response) => void = () => undefined;
-  const promise = new Promise<Response>((resolve) => { resolveResponse = resolve; });
+  const promise = new Promise<Response>((resolve) => {
+    resolveResponse = resolve;
+  });
   return { promise, release: (response: Response) => act(() => resolveResponse(response)) };
 }

@@ -1,3 +1,4 @@
+import { jsonResponse } from '../../test/http';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -1070,8 +1071,4 @@ function progressResponse() {
 
 function apiError(status: number, code: string) {
   return { timestamp: '2026-11-22T00:00:00Z', status, code, message: 'Fixture' };
-}
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }

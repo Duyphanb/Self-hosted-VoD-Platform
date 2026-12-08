@@ -1,8 +1,10 @@
+import { episodeJsonResponse as jsonResponse } from '../../../test/titleWireFixture';
+import { renderWithMemoryRouter } from '../../../test/queryClient';
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { episodeFixture, filmEpisodeId, titleFixture } from '../../../test/titleWireFixture';
-import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { filmEpisodeId, titleFixture } from '../../../test/titleWireFixture';
+import { onlineManager } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../../../app/AppRoutes';
 import { AuthenticationSupersededError } from '../../../lib/api/client';
@@ -604,20 +606,15 @@ function renderWatchPage(
     createAuthSession({ user: VIEWER, accessToken: 'access-token', expiresInSeconds: 900 }),
     window.localStorage
   );
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = render(
-    <MemoryRouter initialEntries={[path]}>
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider redirectToLogin={() => undefined}>
-          {withSignInOtherViewer ? <SignInOtherViewer /> : null}
-          {withSecondMovieLink ? <GoToSecondMovie /> : null}
-          {withLeaveAndReturn ? <LeaveAndReturn /> : null}
-          <AppRoutes />
-        </AuthProvider>
-      </QueryClientProvider>
-    </MemoryRouter>
+  return renderWithMemoryRouter(
+    <AuthProvider redirectToLogin={() => undefined}>
+      {withSignInOtherViewer ? <SignInOtherViewer /> : null}
+      {withSecondMovieLink ? <GoToSecondMovie /> : null}
+      {withLeaveAndReturn ? <LeaveAndReturn /> : null}
+      <AppRoutes />
+    </AuthProvider>,
+    { initialEntries: [path] }
   );
-  return { ...view, queryClient };
 }
 
 /** In-app navigation to another watch address and back: the same page component stays mounted. */
@@ -737,11 +734,4 @@ function playbackInfo(overrides: Partial<PlaybackInfo> = {}): PlaybackInfo {
 
 function apiError(status: number, code: string, message: string): Response {
   return jsonResponse({ timestamp: '2026-11-22T00:00:00Z', status, code, message }, status);
-}
-
-function jsonResponse(body: unknown, status = 200): Response {
-  const isFilmDetail = body !== null && typeof body === 'object' && 'playbackProgress' in body
-    && !('episodeCount' in body);
-  const payload = isFilmDetail ? episodeFixture(body as MovieDetail) : body;
-  return new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } });
 }

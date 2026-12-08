@@ -9,7 +9,9 @@ beforeEach(() => {
   let tail: Promise<unknown> = Promise.resolve();
   Object.defineProperty(navigator, 'locks', { configurable: true, value: {
     request: (_name: string, callback: () => Promise<unknown>) => {
-      const result = tail.then(callback, callback); tail = result.catch(() => undefined); return result;
+      const result = tail.then(callback, callback);
+      tail = result.catch(() => undefined);
+      return result;
     }
   } });
 });
