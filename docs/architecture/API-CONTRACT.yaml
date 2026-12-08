@@ -1658,7 +1658,7 @@ paths:
                 $ref: "#/components/schemas/LibraryPage"
               examples:
                 emptyPage:
-                  summary: No entry and no history, or a page past the last
+                  summary: No entry and no history (a page past the last keeps the real totals)
                   value:
                     items: []
                     page: {page: 0, size: 20, totalElements: 0, totalPages: 0}
@@ -1770,7 +1770,7 @@ paths:
                 $ref: "#/components/schemas/HistoryPageResponse"
               examples:
                 emptyPage:
-                  summary: No history, or a page past the last
+                  summary: No history (a page past the last keeps the real totals)
                   value:
                     items: []
                     page: {page: 0, size: 20, totalElements: 0, totalPages: 0}
