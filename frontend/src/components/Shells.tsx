@@ -2,13 +2,15 @@ import { vietnameseStrings as strings } from '../strings/vi';
 import { useEffect, useRef, type PropsWithChildren, type RefObject } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { AccountMenu } from './AccountMenu';
+import { SearchBox } from '../features/search/SearchBox';
 
 
-export function ShellHeader({ initializing, authenticated, isAdmin, pending, signOut }: {
+export function ShellHeader({ initializing, authenticated, isAdmin, pending, searchEnabled, signOut }: {
   initializing: boolean;
   authenticated: boolean;
   isAdmin: boolean;
   pending: boolean;
+  searchEnabled: boolean;
   signOut: () => void;
 }) {
   const header = useRef<HTMLElement>(null);
@@ -58,6 +60,7 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sig
             <AccountMenu isAdmin={isAdmin} pending={pending} signOut={signOut} />
           </div>
         )}
+        {!initializing && authenticated && !pending && searchEnabled && <SearchBox />}
       </div>
     </header>
   );

@@ -92,6 +92,98 @@ async function scan(page: Page) {
   expect(issues).toEqual([]);
 }
 
+test('search waits for IME and selects the correct same-name title by keyboard', async ({ page }) => {
+  await signIn(page);
+  const otherId = '5de14e0d-f577-415c-b900-4a42a686a839';
+  const requests: unknown[] = [];
+  await page.route('**/api/v1/search/suggestions', async (route) => {
+    const request = route.request();
+    expect(request.method()).toBe('POST');
+    expect(new URL(request.url()).search).toBe('');
+    expect(request.headers().authorization).toBe('Bearer fixture-synthetic-token');
+    requests.push(request.postDataJSON());
+    await route.fulfill({ json: {
+      query: '夜行列車',
+      items: [titleId, otherId].map((id, index) => ({
+        titleId: id, displayTitle: title.title, matchedName: '夜行列車', contentType: 'MOVIE',
+        partLabel: `Phần ${index + 1}`, releaseYear: 2025, franchiseName: null
+      }))
+    } });
+  });
+  await page.route(`**/api/v1/titles/${otherId}`, (route) => route.fulfill({
+    json: { ...detail, id: otherId, episode: { ...episode, titleId: otherId } }
+  }));
+  const input = page.getByRole('combobox', { name: strings.search.query });
+  await input.focus();
+  await input.evaluate((element: HTMLInputElement) => {
+    element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(element, '夜行');
+    element.dispatchEvent(new InputEvent('input', { data: '夜行', bubbles: true, isComposing: true }));
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }));
+    element.form?.requestSubmit();
+  });
+  await page.waitForTimeout(350);
+  expect(requests).toEqual([]);
+  await expect(page).toHaveURL(/\/titles$/);
+  await input.evaluate((element: HTMLInputElement) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(element, '夜行列車');
+    element.dispatchEvent(new CompositionEvent('compositionend', { data: '夜行列車', bubbles: true }));
+    element.dispatchEvent(new InputEvent('input', { data: '夜行列車', bubbles: true }));
+  });
+  const options = page.getByRole('listbox', { name: strings.search.suggestions }).getByRole('option');
+  await expect(options).toHaveCount(2);
+  expect(requests).toEqual([{ q: '夜行列車' }]);
+  await input.press('ArrowDown');
+  await input.press('ArrowDown');
+  const second = options.nth(1);
+  await expect(second).toHaveAttribute('aria-selected', 'true');
+  await expect(input).toHaveAttribute('aria-activedescendant', (await second.getAttribute('id')) ?? '');
+  await scan(page);
+  await input.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`/titles/${otherId}$`));
+});
+
+test('search keeps query, filters and paging in the fragment and opens result cards', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/api/v1/search/suggestions', (route) => route.fulfill({
+    json: { query: route.request().postDataJSON().q, items: [] }
+  }));
+  const requests: unknown[] = [];
+  await page.route('**/api/v1/search?*', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    expect(request.method()).toBe('POST');
+    expect([...url.searchParams.keys()]).toEqual(['page', 'size']);
+    const body = request.postDataJSON();
+    const pageNumber = Number(url.searchParams.get('page'));
+    requests.push({ page: pageNumber, ...body });
+    await route.fulfill({ json: {
+      query: body.q, approximate: true, items: [{ title, matchedName: null }],
+      page: { page: pageNumber, size: 20, totalElements: 21, totalPages: 2 }
+    } });
+  });
+  const input = page.getByRole('combobox', { name: strings.search.query });
+  await input.fill('Tàu đêm');
+  await input.press('Enter');
+  await expect(page.getByText(strings.search.approximate)).toBeVisible();
+  expect(new URL(page.url()).search).toBe('');
+  expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('q')).toBe('Tàu đêm');
+  await page.getByLabel(strings.catalog.genre, { exact: true }).fill('Phim Hài');
+  await page.getByLabel(strings.catalog.year, { exact: true }).fill('2025');
+  await page.getByLabel(strings.search.type).selectOption('MOVIE');
+  await page.getByRole('button', { name: strings.catalog.apply }).click();
+  const filtered = { q: 'Tàu đêm', genre: 'Phim Hài', year: 2025, type: 'MOVIE' };
+  await expect.poll(() => requests.at(-1)).toEqual({ page: 0, ...filtered });
+  await page.getByRole('button', { name: strings.common.page(2), exact: true }).click();
+  await expect.poll(() => requests.at(-1)).toEqual({ page: 1, ...filtered });
+  await page.reload();
+  await expect(page.getByText(strings.search.approximate)).toBeVisible();
+  expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('page')).toBe('2');
+  await scan(page);
+  await page.getByRole('link', { name: title.title }).click();
+  await expect(page).toHaveURL(new RegExp(`/titles/${titleId}$`));
+});
+
 test('cold login redirect and the retry banner keep Skip to content first', async ({ page }) => {
   await page.route('**/api/v1/auth/logout', route => route.fulfill({ status: 503 }));
   await page.addInitScript(() => {

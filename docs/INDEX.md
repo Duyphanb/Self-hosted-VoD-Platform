@@ -22,7 +22,7 @@ Frozen requirements and architecture govern implementation. Planning/status docu
 | Title, episode and franchise visibility, archive retention, catalog slugs and matching | [SECURITY.md](architecture/SECURITY.md#title-and-episode-visibility), [ADR-009](architecture/adr/ADR-009.md) |
 | Content model (franchises, titles, episodes), asset activation, Admin Preview, the movies-to-titles migration | [ADR-013](architecture/adr/ADR-013.md); S1-S3 delivered; S4-S5 planned |
 | Library and tracking: tracking statuses (the watchlist), history list and deletion, restart, mark watched or unwatched, hide from Continue Watching, ratings and their aggregates | [ADR-022](architecture/adr/ADR-022.md); proposed in #130, implemented by #300 and #301 (planned) |
-| Search, aliases, suggestions, similar titles, recommendations and the Home row order | [ADR-015](architecture/adr/ADR-015.md); SR-1/SR-2 delivered; SR-3 and later discovery slices planned |
+| Search, aliases, suggestions, similar titles, recommendations and the Home row order | [ADR-015](architecture/adr/ADR-015.md); SR-1 through SR-3 delivered; SR-4, RC-1 and RC-2 planned |
 | Compose, network exposure, storage, environment configuration | [INFRASTRUCTURE.md](architecture/INFRASTRUCTURE.md); private buckets are `vod-raw`, `vod-hls`, `vod-thumbnails` |
 | Logs, health, metrics | [OBSERVABILITY.md](architecture/OBSERVABILITY.md) |
 

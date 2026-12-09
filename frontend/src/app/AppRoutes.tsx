@@ -12,6 +12,7 @@ import { AdminEpisodesPage, AdminFranchisePage, AdminFranchisesPage } from '../f
 import { AdminMovieUploadPage } from '../features/movies/pages/AdminMovieUploadPage';
 import { WatchPage } from '../features/player/pages/WatchPage';
 import { ContinueWatchingPage } from '../features/progress/pages/ContinueWatchingPage';
+import { SearchPage } from '../features/search/SearchPage';
 import { AccountPage, ForbiddenPage } from '../pages/AccessPages';
 import { HomePage } from '../pages/HomePage';
 import { NotFoundPage } from '../pages/NotFoundPage';
@@ -28,6 +29,7 @@ export function AppRoutes() {
         <Route path="forbidden" element={<ForbiddenPage />} />
         <Route element={<ProtectedRoute />}>
           <Route path="titles" element={<MovieListPage />} />
+          <Route path="search" element={<SearchPage />} />
           <Route path="titles/:movieId" element={<MovieDetailPage />} />
           <Route path="watch/:episodeId" element={<WatchPage />} />
           <Route path="movies" element={<LegacyTitleRedirect />} />

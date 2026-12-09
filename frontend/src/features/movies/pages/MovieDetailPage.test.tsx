@@ -329,7 +329,8 @@ describe('MovieDetailPage through AppRoutes', () => {
     fetchMock.mockReturnValue(response.promise);
     renderDetail();
 
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(strings.catalog.loadingTitle));
+    await waitFor(() => expect(within(screen.getByRole('main')).getByRole('status'))
+      .toHaveTextContent(strings.catalog.loadingTitle));
     expect(screen.getByRole('heading', { level: 1, name: strings.catalog.details })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.queryByRole('link', { name: strings.layout.watch })).not.toBeInTheDocument();

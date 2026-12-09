@@ -408,6 +408,21 @@ export const vietnameseStrings = {
     upload: 'Tải video lên',
     noVideo: 'Chưa có video'
   },
+  search: {
+    heading: 'Tìm kiếm',
+    query: 'Tìm tựa phim',
+    suggestions: 'Gợi ý tựa phim',
+    loadingSuggestions: 'Đang tải gợi ý…',
+    suggestionError: 'Không thể tải gợi ý.',
+    noSuggestions: 'Không có gợi ý phù hợp.',
+    start: 'Nhập tên tựa phim để tìm kiếm',
+    loading: 'Đang tìm tựa phim…',
+    empty: 'Không tìm thấy tựa phim phù hợp',
+    error: 'Không thể tải kết quả tìm kiếm',
+    approximate: 'Kết quả gần đúng',
+    type: 'Loại nội dung',
+    anyType: 'Mọi loại nội dung'
+  },
   contentTypes: {
     MOVIE: 'Phim lẻ',
     TV_SEASON: 'Mùa phim bộ',

@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 SEARCH = "/api/v1/search"
+SUGGESTIONS = SEARCH + "/suggestions"
 TITLES = "/api/v1/titles"
 
 
@@ -106,10 +107,11 @@ def main():
     assert status == 200, "Fixture login failed"
     token = login["accessToken"]
     body = json.dumps({"q": marker})
-    status, search = request(port, SEARCH, body=body, token=token)
-    assert status == 200 and search["query"] == marker and search["items"] == [], "Expected a valid empty search"
-    status, invalid = request(port, SEARCH, body='{"q":"' + marker, token=token)
-    assert status == 400 and invalid["code"] == "MALFORMED_REQUEST", "Malformed JSON did not reach search"
+    for path in (SEARCH, SUGGESTIONS):
+        status, search = request(port, path, body=body, token=token)
+        assert status == 200 and search["query"] == marker and search["items"] == [], f"Expected empty {path}"
+        status, invalid = request(port, path, body='{"q":"' + marker, token=token)
+        assert status == 400 and invalid["code"] == "MALFORMED_REQUEST", f"Malformed JSON did not reach {path}"
     assert request(port, TITLES + "?genre=" + marker, token=token)[0] == 200, "Catalog filter failed"
     assert request(port, "/?q=" + marker)[0] == 200, "Static server check failed"
     assert rejected_header(port, SEARCH + "?probe=" + marker) == 400, "Nginx did not reject invalid headers"
