@@ -50,7 +50,7 @@ Moved into scope (owner, 2026-11-25/26):
 - **HDR-to-SDR conversion (conditional):** a corrective conversion when HDR sources exist; native HDR output stays out
 - **an extra 720p rendition with adaptive switching (conditional):** only if #233 shows that viewers need it
 - **subtitles:** protected WebVTT tracks, SRT converted on upload, embedded text subtitles extracted by the worker, a remembered language preference; styled ASS and PGS rendering only if the #248 spike passes (ADR-019, planned; #247, #248)
-- **custom player controls:** an own control bar with focus-scoped hotkeys, menus and captions, with a temporary switch back to native controls until keyboard and screen-reader checks pass; Media Session later, in Sprint 10 (ADR-018, planned; #249)
+- **custom player controls:** an own control bar with focus-scoped hotkeys, menus and captions, with a temporary switch back to native controls until the keyboard checks pass; Media Session later, in Sprint 10 (ADR-018, planned; #249)
 - **timed markers:** intro, ending and chapter markers confirmed by the admin, shown as skip buttons and chapters
 - **"Tập tiếp theo" (next episode):** an explicit button that starts the next episode once; never on reload or a shared link
 
