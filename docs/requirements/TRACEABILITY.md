@@ -69,7 +69,7 @@ The matrix follows the owner's scope decisions in [#258](https://github.com/Duyp
 | NFR-014 | F-021, F-022 | Compose service-name verification |
 | NFR-015 | Backend API features | Contract ApiError tests, edge 413/502/503/504 JSON/status/requestId, backend upload 503 `AUTH_STATE_UNAVAILABLE`/`UPLOAD_STORAGE_UNAVAILABLE` and 500 `UPLOAD_DATABASE_ERROR`/`UPLOAD_OUTCOME_UNKNOWN`/`INTERNAL_ERROR` with requestId, and SPA not-accepted versus unknown-result/no-auto-resubmit handling even while videoStatus stays READY |
 | NFR-016 | Frontend features | UI state tests or manual checklist |
-| NFR-017 | Frontend features | Planned (NFR-017 is added to `NFR.md` by the UI brief pull request under #200): UI-BRIEF §13 evidence per UI change (token contrast test, axe scan, keyboard walk-through, reduced-motion/forced-colours, applicable manual WCAG checks; the manual screen-reader pass is optional by owner decision 2026-12-09) |
+| NFR-017 | Frontend features | UI-BRIEF §13 evidence per UI change (token contrast test, axe scan, keyboard walk-through, reduced-motion/forced-colours, applicable manual WCAG checks; the manual screen-reader pass is optional by owner decision 2026-12-09). The shell and admin pages carry it from #278 and #308 (#200); later UI changes add theirs |
 
 ## Sprint 4 design-to-test plan
 
