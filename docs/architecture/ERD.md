@@ -48,12 +48,13 @@ Per [ADR-010](adr/ADR-010.md), insert a new asset and attempt-1 job together as 
 stateDiagram-v2
     [*] --> QUEUED: raw stored, asset and job committed
     QUEUED --> PROCESSING: conditional paired claim
+    QUEUED --> FAILED: disk reservation refused past the wait bound (ADR-016 D6, planned)
     PROCESSING --> READY: conditional paired finish and HLS keys
     PROCESSING --> FAILED: safe failure or startup WORKER_INTERRUPTED
     FAILED --> QUEUED: newest asset only, new job attempt
 ```
 
-The diagram is the asset lifecycle. Each job has QUEUED -> PROCESSING -> READY/FAILED only; retry inserts a new job rather than resetting a terminal job. Claims/finishes update job and asset atomically with expected-state predicates. There is no age-based QUEUED timeout. One non-overlapping worker fails orphaned PROCESSING rows before starting its listener.
+The diagram is the asset lifecycle. Each job has QUEUED -> PROCESSING -> READY/FAILED only (and, once ADR-016 D6 is implemented, QUEUED -> FAILED with `INSUFFICIENT_DISK` when its disk reservation stays refused); retry inserts a new job rather than resetting a terminal job. Claims/finishes update job and asset atomically with expected-state predicates. There is no age-based QUEUED timeout. One non-overlapping worker fails orphaned PROCESSING rows before starting its listener.
 
 Newest means greatest `(created_at, id)` per episode. Current is greatest `(created_at, id)` among the episode's READY assets; no pointer column is added to `episodes`. The view `current_episode_assets` is the one definition of current that every reader uses ([ADR-013 D6](adr/ADR-013.md#d6-media-per-episode-s2)). `videoStatus` is READY if current exists, otherwise newest status, or null without assets. Superseded means READY but not current, or FAILED but not newest. Retry accepts only newest FAILED.
 
