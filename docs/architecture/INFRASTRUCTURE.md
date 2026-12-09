@@ -19,6 +19,7 @@ Nginx is the only public edge in both local Compose and VPS runtime.
 | `postgres` | PostgreSQL | Source-of-truth database | Internal only |
 | `rabbitmq` | RabbitMQ 4.4 (Docker official alpine image, digest pinned; see Broker runtime image) | Encoding job queue | Internal only |
 | `minio` | PGSTY Silo (MinIO-compatible, digest pinned) | Private object storage | Internal only; console disabled |
+| `media-sandbox` (planned, [ADR-016 D8](adr/ADR-016.md#d8-the-media-sandbox-interface)) | The worker image with the sandbox command | Decodes untrusted admin images; no network, IPC or credentials | No network at all |
 
 ## Public Routing
 
@@ -84,10 +85,18 @@ Required named volumes:
 - `rabbitmq_data`
 - `minio_data`
 - `worker_temp` (Issue 5.8)
+- `media_sandbox` (planned, [ADR-016 D8](adr/ADR-016.md#d8-the-media-sandbox-interface)): the disk-backed exchange
+  volume shared by the worker and the sandbox, holding only per-job directories
 
 Redis is absent from both Compose stacks (#234). Playback progress is committed directly to PostgreSQL, and search uses PostgreSQL only. See [ADR-011 D9](adr/ADR-011.md#playback-progress-d9-d14) for the conditions for reintroducing a cache and the [upgrade note](../deployment/README.md#redis-removal-upgrade-234) for legacy volumes.
 
 `worker_temp` is the worker's only configured writable volume under its read-only root (Issue 5.8). Compose mounts this named, disk-backed volume (never tmpfs) on `/tmp`, so it holds `WORKER_TEMP_DIR` (`/tmp/vod-worker`, owned by the worker's uid 10001) and the JVM's `java.io.tmpdir` (`/tmp`, where embedded Tomcat keeps its base directory). A new volume copies the image's `/tmp` on first use. Keeping `WORKER_TEMP_DIR` below `/tmp` is an operator requirement. Most other paths are on the read-only root, where the worker refuses to start, but Docker keeps its implicit writable `/dev/shm` tmpfs even with `read_only: true`, and the worker does not reject a path there; that path would put job files in memory instead of on disk. `worker-stack-smoke.py` asserts the deployed value is below `/tmp`. The volume shares the Docker data root's filesystem, so the two-step free-disk check and watchdog of ADR-010 D27 measure the real free space, and the reserve also protects the co-located PostgreSQL and Silo data. The volume needs no backup: it holds only owned `job-*` working copies, which the startup sweep removes, plus JVM scratch files. Backend `TEMP_UPLOAD_DIR` is separate and stays in the backend container layer.
+
+All of these share one capacity domain, the Docker data root. Planned ([ADR-016](adr/ADR-016.md) D1-D7, #190): the
+backend and the worker reserve disk in a PostgreSQL ledger before they write (upload spool and raw PUT, worker download,
+copies, encode and HLS upload, sandbox jobs), against the live free space minus `DISK_HEADROOM_MB` and the growth other
+holders still owe; the D27 watchdog stays as the last line of defence. #137 checks that the Docker root and these
+volumes are one device.
 
 ## MinIO Buckets
 
@@ -116,7 +125,7 @@ Required configuration groups:
 - `MINIO_*`
 - upload size, MIME allowlist and `TEMP_UPLOAD_DIR`
 - `FFMPEG_PATH`, `FFPROBE_PATH`, `WORKER_TEMP_DIR`, `WORKER_CONCURRENCY`, `WORKER_PREFETCH`, `HLS_SEGMENT_SECONDS`, `HLS_TARGET_HEIGHT`, `HLS_VIDEO_MAXRATE_KBPS` and `WORKER_FFMPEG_THREADS`
-- the worker media safeguards `WORKER_FFPROBE_TIMEOUT_SECONDS`, `WORKER_FFMPEG_TIMEOUT_*`, `WORKER_MAX_*`, `WORKER_OUTPUT_BUDGET_KBPS` and `WORKER_DISK_RESERVE_MB`
+- the worker media safeguards `WORKER_FFPROBE_TIMEOUT_SECONDS`, `WORKER_FFMPEG_TIMEOUT_*`, `WORKER_MAX_*`, `WORKER_OUTPUT_BUDGET_KBPS` and `WORKER_DISK_RESERVE_MB` (planned: `DISK_HEADROOM_MB` for both backend and worker, plus the [ADR-016 D12](adr/ADR-016.md#d12-settings) settings)
 - `NGINX_HTTP_PORT` and `NGINX_HTTPS_PORT`; the HTTPS work (#250) adds its domain and certificate variables when a Compose file reads them
 - production JVM options: optional `BACKEND_JAVA_TOOL_OPTIONS` and `WORKER_JAVA_TOOL_OPTIONS` overrides of the overlay's `JAVA_TOOL_OPTIONS` defaults (#124; see the [deployment preflight](../deployment/README.md#production-credential-preflight))
 
@@ -212,7 +221,8 @@ These are the approved settings to wire into `.env.example`, application configu
 | `HLS_TARGET_HEIGHT` | 720; even integer 240-1080; output fits a box of this short side and a long side of 16/9 of it (1280×720, or 720×1280 for portrait), never upscaled |
 | `HLS_VIDEO_MAXRATE_KBPS` | 4000; passed as `-maxrate:v 4000k -bufsize:v 8000k` (the `k` suffix is required; ADR-010 D27) |
 | `WORKER_FFMPEG_THREADS` | 1; integer 1-16; FFmpeg `-threads` and `-filter_threads`; revisit from #124 |
-| `WORKER_OUTPUT_BUDGET_KBPS`, `WORKER_DISK_RESERVE_MB` | 5000 and 5120; the output bytes budgeted per media second and the free-space reserve of the ADR-010 D27 disk checks and watchdog; #124/#180 calibrate them |
+| `WORKER_OUTPUT_BUDGET_KBPS`, `WORKER_DISK_RESERVE_MB` | 5000 and 5120; the output bytes budgeted per media second and the free-space reserve of the ADR-010 D27 disk checks and watchdog; #124/#180 calibrate them. Planned ([ADR-016 D12](adr/ADR-016.md#d12-settings)): `DISK_HEADROOM_MB`, read by the backend and the worker, replaces `WORKER_DISK_RESERVE_MB` with the same value; #137 calibrates it on A1 |
+| `WORKER_DISK_WAIT_SECONDS`, `WORKER_MAX_INPUT_STREAMS`, `WORKER_MAX_AUDIO_TRACKS`, `WORKER_POST_ENCODE_TIMEOUT_SECONDS`, `MEDIA_SANDBOX_DIR` | Planned ([ADR-016 D12](adr/ADR-016.md#d12-settings)): 1800, 32 and 4, a positive stage timeout, and the sandbox exchange directory |
 
 Media settings have no application defaults: the worker fails startup when one is missing or invalid. The first PR that makes a setting required writes its value into `.env.example` and both Compose files, because CI starts the stack with `--env-file /dev/null`; tests inject explicit test values. The timeouts come from #124, which runs the Issue 5.5 command line in the worker image on arm64 at the product caps with a high-entropy source (ADR-010 D28). Document bounded storage/JDBC waits per operation in Issue 5.7. DB outage at claim/finish holds delivery and retries in-process with capped backoff delays, never FAILED or DLQ; it has no retry-exhaustion shutdown path. Worker `stop_grace_period` is 30s. Before the listener starts: sweep owned temp dirs, conditionally fail orphaned PROCESSING job/asset pairs, delete their attempt prefixes, then start consumption. No backend PROCESSING reconciler or QUEUED age timeout. Recovery assumes one backend relay and one non-overlapping worker.
 

@@ -530,3 +530,25 @@ erDiagram
   `watch_history` index (above). Restoring the pre-upgrade dump is allowed only at the fenced checkpoint, before the new
   backend or worker runs; afterwards the way back is forward. The old table holds no data a client wrote ([ADR-022 D13](adr/ADR-022.md#d13-migration-and-rollback)).
 - `ratings` is unchanged: aggregates are computed per page of title IDs through `ix_ratings_title_id`.
+
+## Disk ledger and stream report (ADR-016)
+
+Planned in [ADR-016](adr/ADR-016.md) (#190); the disk admission pull request of #190 adds one Flyway migration with
+the three ledger tables, the `media` domain row and the worker grants, and the stream selection pull request of #302
+adds the `video_assets` column. Each regenerates the snapshot. The tables have no foreign key to media rows:
+`subject_id` names an asset, job or session only for the operator and the orphan audit.
+
+- New `disk_domains`: `name` varchar(32) PK (`media`), `mode` varchar(16) not null, check `OPEN`/`PAUSED`, and
+  `updated_at` timestamptz not null. Every ledger write locks its domain row first
+  ([ADR-016 D2](adr/ADR-016.md#d2-the-accounting-rule)).
+- New `disk_ledger_holders`: one row per role (`BACKEND`, `WORKER`) with the current `incarnation` uuid, the
+  `filesystem_bytes` and `headroom_bytes` that process measured and configured, `admission_hold` boolean and
+  `registered_at`. A ledger write is valid only while the caller's incarnation is registered
+  ([ADR-016 D4](adr/ADR-016.md#d4-holders-fencing-and-reclaim)).
+- New `disk_reservations`: holder-generated `id` uuid PK, `domain`, `kind` (`UPLOAD_REQUEST`, `UPLOAD_SESSION`,
+  `ENCODE_JOB`, `SANDBOX_JOB`), `holder_role` and `holder_incarnation`, nullable `subject_id`, `reserved_bytes` > 0,
+  `materialized_bytes` between 0 and `reserved_bytes`, `created_at` and `updated_at`; index
+  `ix_disk_reservations_holder` on (`holder_role`, `holder_incarnation`). Rows are deleted on release, never by age
+  ([ADR-016 D11](adr/ADR-016.md#d11-ledger-schema-and-grants) has the DDL).
+- New `video_assets.source_streams` jsonb null: at most 32 stream entries written in the finish transaction, as the
+  `SourceStream` schema of the API contract ([ADR-016 D9](adr/ADR-016.md#d9-two-stage-probe-and-stream-selection)).

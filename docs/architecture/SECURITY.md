@@ -188,12 +188,17 @@ Owner-approved 2026-10-29 in #100/#103/#116 ([ADR-010](adr/ADR-010.md)):
   the body was fully sent, any 5xx or network error means the upload result is unknown, with three confirmed
   pre-acceptance exceptions. These are `AUTH_STATE_UNAVAILABLE` (503 before multipart parsing),
   `UPLOAD_STORAGE_UNAVAILABLE` (503), and `UPLOAD_DATABASE_ERROR` (500). Show a failure and allow manual retry
-  for those responses. Edge 502/503/504, `UPLOAD_OUTCOME_UNKNOWN` (raw retained), `INTERNAL_ERROR` and unmapped
+  for those responses; [ADR-016](adr/ADR-016.md) D5 (planned) adds a fourth, 503 `UPLOAD_CAPACITY_UNAVAILABLE`.
+  Edge 502/503/504, `UPLOAD_OUTCOME_UNKNOWN` (raw retained), `INTERNAL_ERROR` and unmapped
   500s stay unknown; never infer the result from TitleDetail.episode.videoStatus. Upload error bodies carry a safe
   `requestId` and no keys, URLs, bucket names or SDK text. Deliberate re-upload is safe: in-flight returns 409
   VIDEO_UPLOAD_IN_PROGRESS; after completion it creates a newer asset with extra storage for manual purge. Never
   auto-resubmit; a direct newest-asset view arrives with #168, not a new endpoint here.
 - Since [ADR-013](adr/ADR-013.md) S2 the upload operation is `POST /api/v1/admin/episodes/{episodeId}/video`, with these safeguards unchanged.
+- Planned ([ADR-016](adr/ADR-016.md) D5, #190): after authorization and before any multipart parsing, every upload
+  route reserves twice its admitted body length (`Content-Length`, or the route maximum without one) in the shared
+  disk ledger. A refusal answers 503 `UPLOAD_CAPACITY_UNAVAILABLE` without reading the body and creates no spool file,
+  raw object or asset/job pair; the reservation is released when the request completes, whatever its outcome.
 
 Deferred safeguards:
 
@@ -221,6 +226,19 @@ Sprint 5 must enforce the following before passing uploaded bytes to FFprobe/FFm
   - [Worker runtime image](INFRASTRUCTURE.md#worker-runtime-image) has the versions, the pids sizing and the update procedure.
 
 Residual MVP risk accepted in ADR-010: a decoder exploit still shares the worker's network and can reach service credentials/process data. Since #106 those are only the worker's own [scoped identities](#service-identities-and-network-isolation), and the worker's network has no egress. MIME/signature/protocol checks do not isolate a decoder RCE. Stronger per-invocation namespace/network isolation (for example nsjail/bubblewrap/gVisor) is post-MVP; known decoder fixes are applied as soon as the selected source ships them. CVEs that Debian postpones between advisories are assessed per ADR-010 D25 (reachability, monthly review, 90-day expiry, switch to an artifact with the fix), and the D26 decoder allowlist reduces the reachable decoders.
+
+Planned ([ADR-016](adr/ADR-016.md), Sprint 8):
+
+- The probe runs in two stages (D9): an inventory that opens no decoder (`-max_streams` 32, a codec whitelist that
+  names none), then the unchanged D26 strict probe on an encode input that holds only selected, allowlisted streams.
+  PGS is copied to `.sup` files without a decoder; titles and other free-text stream tags are never stored.
+- Untrusted admin images are decoded only in the media sandbox (D8): the worker image without network
+  (`network_mode: none`), IPC namespace or `/dev/shm`, with a read-only root, no capabilities, CPU, memory and PID
+  limits, no credentials and one writable exchange volume. Requests name an operation from a closed enum; argument
+  lists are fixed in code. Outputs are untrusted until the worker checks signature, dimensions and size; a crafted
+  bitstream aimed at a browser decoder remains a residual risk.
+- The post-encode stage (D10) decodes only the worker's own validated H.264 output (`mpegts` demuxer, `h264`
+  whitelist), so it needs no sandbox; its failure never fails READY.
 
 The negative fixtures of #123 (delivered in #201; see [Worker media tests](../testing/README.md#worker-media-tests-123)) cover:
 - a key/content family mismatch (EBML bytes under a `.mp4` key);
