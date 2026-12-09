@@ -85,8 +85,9 @@ Required named volumes:
 - `rabbitmq_data`
 - `minio_data`
 - `worker_temp` (Issue 5.8)
-- `media_sandbox` (planned, [ADR-016 D8](adr/ADR-016.md#d8-the-media-sandbox-interface)): the disk-backed exchange
-  volume shared by the worker and the sandbox, holding only per-job directories
+- `media_sandbox` (planned, [ADR-016 D8](adr/ADR-016.md#d8-the-media-sandbox-interface)): the exchange volume shared
+  by the worker and the sandbox, holding only per-job directories; a tmpfs of fixed size, so sandbox writes never reach
+  the disk
 
 Redis is absent from both Compose stacks (#234). Playback progress is committed directly to PostgreSQL, and search uses PostgreSQL only. See [ADR-011 D9](adr/ADR-011.md#playback-progress-d9-d14) for the conditions for reintroducing a cache and the [upgrade note](../deployment/README.md#redis-removal-upgrade-234) for legacy volumes.
 
@@ -94,7 +95,7 @@ Redis is absent from both Compose stacks (#234). Playback progress is committed 
 
 All of these share one capacity domain, the Docker data root. Planned ([ADR-016](adr/ADR-016.md) D1-D7, #190): the
 backend and the worker reserve disk in a PostgreSQL ledger before they write (upload spool and raw PUT, worker download,
-copies, encode and HLS upload, sandbox jobs), against the live free space minus `DISK_HEADROOM_MB` and the growth other
+copies, encode and HLS upload, the stored outputs of sandbox jobs), against the live free space minus `DISK_HEADROOM_MB` and the growth other
 holders still owe; the D27 watchdog stays as the last line of defence. #137 checks that the Docker root and these
 volumes are one device.
 
@@ -222,7 +223,7 @@ These are the approved settings to wire into `.env.example`, application configu
 | `HLS_VIDEO_MAXRATE_KBPS` | 4000; passed as `-maxrate:v 4000k -bufsize:v 8000k` (the `k` suffix is required; ADR-010 D27) |
 | `WORKER_FFMPEG_THREADS` | 1; integer 1-16; FFmpeg `-threads` and `-filter_threads`; revisit from #124 |
 | `WORKER_OUTPUT_BUDGET_KBPS`, `WORKER_DISK_RESERVE_MB` | 5000 and 5120; the output bytes budgeted per media second and the free-space reserve of the ADR-010 D27 disk checks and watchdog; #124/#180 calibrate them. Planned ([ADR-016 D12](adr/ADR-016.md#d12-settings)): `DISK_HEADROOM_MB`, read by the backend and the worker, replaces `WORKER_DISK_RESERVE_MB` with the same value; #137 calibrates it on A1 |
-| `WORKER_DISK_WAIT_SECONDS`, `WORKER_MAX_INPUT_STREAMS`, `WORKER_MAX_AUDIO_TRACKS`, `WORKER_POST_ENCODE_TIMEOUT_SECONDS`, `MEDIA_SANDBOX_DIR` | Planned ([ADR-016 D12](adr/ADR-016.md#d12-settings)): 1800, 32 and 4, a positive stage timeout, and the sandbox exchange directory |
+| `WORKER_DISK_WAIT_SECONDS`, `WORKER_MAX_INPUT_STREAMS`, `WORKER_MAX_AUDIO_TRACKS`, `WORKER_POST_ENCODE_TIMEOUT_SECONDS`, `MEDIA_SANDBOX_DIR` | Planned ([ADR-016 D12](adr/ADR-016.md#d12-settings)): 1800, 32 and 4, a positive stage timeout, and the sandbox exchange directory; `MEDIA_SANDBOX_EXCHANGE_MB` (256 to start) sizes the exchange tmpfs |
 
 Media settings have no application defaults: the worker fails startup when one is missing or invalid. The first PR that makes a setting required writes its value into `.env.example` and both Compose files, because CI starts the stack with `--env-file /dev/null`; tests inject explicit test values. The timeouts come from #124, which runs the Issue 5.5 command line in the worker image on arm64 at the product caps with a high-entropy source (ADR-010 D28). Document bounded storage/JDBC waits per operation in Issue 5.7. DB outage at claim/finish holds delivery and retries in-process with capped backoff delays, never FAILED or DLQ; it has no retry-exhaustion shutdown path. Worker `stop_grace_period` is 30s. Before the listener starts: sweep owned temp dirs, conditionally fail orphaned PROCESSING job/asset pairs, delete their attempt prefixes, then start consumption. No backend PROCESSING reconciler or QUEUED age timeout. Recovery assumes one backend relay and one non-overlapping worker.
 
@@ -315,7 +316,7 @@ Once the body was fully sent, the SPA reports an unknown upload result for any 5
 
 Under `/api/v1/`, map edge-generated 413/502/503/504 through separate named error locations (or an equivalent status-preserving map) to `application/json` `ApiError`: `timestamp=$time_iso8601`, numeric original `status`, safe fixed `message`, `requestId=$request_id`, and codes `PAYLOAD_TOO_LARGE`, `UPSTREAM_UNAVAILABLE` (502/503), `UPSTREAM_TIMEOUT` (504). Use the same request ID sent upstream as `X-Request-ID`; keep `proxy_intercept_errors off` so backend JSON is not replaced. Ensure an early body-limit error selects the JSON mapping. Do not use a single named return that flattens every status to 413.
 
-#52 runtime evidence: small/auth routes reject >1 MiB; upload permits a valid 2 MiB request and rejects >2048 MiB; edge errors match JSON schema/status/request ID; HLS/health routing stays unchanged. The stub needs its own `client_max_body_size 0` and a marker/202 upload response (stock Nginx's 1m would reject the accepted case). Use deterministic unavailable and accept-without-response stubs for 502/504; a test-only short timeout can accelerate the 504, with an assertion that production stays 600s. Add backend-direct oversize/413, unauthorized-before-parse/no-temp-file and cancelled-upload tests. Issue 4.6/4.7 records a synthetic 2,000,000,000-byte transport/storage rehearsal in a `workflow_dispatch` job on a GitHub-hosted runner; it is not VPS evidence and proves neither encoding, ARM throughput nor VPS disk headroom. The genuine 2 GB upload on the target ARM VPS moves to #180, which blocks public deployment: client duration over WAN, saving wait after 100%, temp-spool peak, memory peak, actual VPS disk size/data root and concurrent-upload temp-disk headroom with the `limit_conn`/fallback decision, all **to be measured**. No such run is claimed here.
+#52 runtime evidence: small/auth routes reject >1 MiB; upload permits a valid 2 MiB request and rejects >2048 MiB; edge errors match JSON schema/status/request ID; HLS/health routing stays unchanged. The stub needs its own `client_max_body_size 0` and a marker/202 upload response (stock Nginx's 1m would reject the accepted case). Use deterministic unavailable and accept-without-response stubs for 502/504; a test-only short timeout can accelerate the 504, with an assertion that production stays 600s. Add backend-direct oversize/413, unauthorized-before-parse/no-temp-file and cancelled-upload tests. Issue 4.6/4.7 records a synthetic 2,000,000,000-byte transport/storage rehearsal in a `workflow_dispatch` job on a GitHub-hosted runner; it is not VPS evidence and proves neither encoding, ARM throughput nor VPS disk headroom. The genuine 2 GB upload on the target ARM VPS moves to #180, which blocks public deployment: client duration over WAN, saving wait after 100%, temp-spool peak, memory peak, actual VPS disk size/data root and concurrent-upload temp-disk headroom with the `limit_conn`/fallback decision, all **to be measured**. Planned ([ADR-016](adr/ADR-016.md) D5): the disk ledger refuses an upload that would not fit before its body is parsed, so #180 no longer decides a disk fallback; it still measures time, memory and the 2 GB run. No such run is claimed here.
 
 ## VPS Deployment Baseline
 

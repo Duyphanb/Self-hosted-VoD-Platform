@@ -234,7 +234,7 @@ Planned ([ADR-016](adr/ADR-016.md), Sprint 8):
   PGS is copied to `.sup` files without a decoder; titles and other free-text stream tags are never stored.
 - Untrusted admin images are decoded only in the media sandbox (D8): the worker image without network
   (`network_mode: none`), IPC namespace or `/dev/shm`, with a read-only root, no capabilities, CPU, memory and PID
-  limits, no credentials and one writable exchange volume. Requests name an operation from a closed enum; argument
+  limits, no credentials and one writable exchange volume, a fixed-size tmpfs that keeps its writes off the disk. Requests name an operation from a closed enum; argument
   lists are fixed in code. Outputs are untrusted until the worker checks signature, dimensions and size; a crafted
   bitstream aimed at a browser decoder remains a residual risk.
 - The post-encode stage (D10) decodes only the worker's own validated H.264 output (`mpegts` demuxer, `h264`
