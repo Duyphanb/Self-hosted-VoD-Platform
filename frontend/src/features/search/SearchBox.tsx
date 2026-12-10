@@ -27,7 +27,7 @@ function SearchInput({ search }: { search: SearchState }) {
   const [composing, setComposing] = useState(false);
   const [active, setActive] = useState(-1);
   const [response, setResponse] = useState<{ query: string; items: Suggestions | null }>();
-  const current = useRef<AbortController>();
+  const latestRequest = useRef<AbortController>();
   const inComposition = useRef(false);
   const query = draft.trim();
   const show = open && !composing && query !== '';
@@ -38,12 +38,12 @@ function SearchInput({ search }: { search: SearchState }) {
   useEffect(() => {
     if (!show) return;
     const request = new AbortController();
-    current.current = request;
+    latestRequest.current = request;
     const timeout = window.setTimeout(() => {
       void findSuggestions(client, draft, request.signal).then((items) => {
-        if (current.current === request && !request.signal.aborted) setResponse({ query, items });
+        if (latestRequest.current === request && !request.signal.aborted) setResponse({ query, items });
       }, (error: unknown) => {
-        if (current.current === request && !request.signal.aborted
+        if (latestRequest.current === request && !request.signal.aborted
           && !(error instanceof AuthenticationSupersededError)) {
           setResponse({ query, items: null });
         }
@@ -56,7 +56,7 @@ function SearchInput({ search }: { search: SearchState }) {
   }, [client, query, show, draft]);
 
   const clearSuggestions = () => {
-    current.current?.abort();
+    latestRequest.current?.abort();
     setActive(-1);
     setResponse(undefined);
   };
@@ -92,10 +92,10 @@ function SearchInput({ search }: { search: SearchState }) {
       if (!query) return;
       event.preventDefault();
       setOpen(true);
-      if (expanded) {
-        setActive((index) => event.key === 'ArrowDown'
-          ? (index + 1) % items.length
-          : index <= 0 ? items.length - 1 : index - 1);
+      if (expanded && event.key === 'ArrowDown') {
+        setActive((index) => (index + 1) % items.length);
+      } else if (expanded) {
+        setActive((index) => index <= 0 ? items.length - 1 : index - 1);
       }
     }
   };
@@ -103,7 +103,7 @@ function SearchInput({ search }: { search: SearchState }) {
   return (
     <form
       aria-label={strings.search.heading}
-      className="relative flex min-w-0 flex-1 basis-full gap-2 lg:basis-60"
+      className="relative ml-auto flex min-w-0 basis-full gap-2 lg:w-80 lg:basis-auto"
       onSubmit={submit}
       role="search"
     >
@@ -114,6 +114,7 @@ function SearchInput({ search }: { search: SearchState }) {
         aria-controls={expanded ? listId : undefined}
         aria-expanded={expanded}
         autoComplete="off"
+        className="min-w-0"
         id={`${listId}-input`}
         onBlur={close}
         onChange={(event) => {
@@ -137,7 +138,9 @@ function SearchInput({ search }: { search: SearchState }) {
         role="combobox"
         value={draft}
       />
-      <Button type="submit" variant="secondary">{strings.search.heading}</Button>
+      <Button className="shrink-0 whitespace-nowrap" type="submit" variant="secondary">
+        {strings.search.heading}
+      </Button>
       {expanded && (
         <ul
           aria-label={strings.search.suggestions}
@@ -148,7 +151,7 @@ function SearchInput({ search }: { search: SearchState }) {
           {items.map((item, index) => (
             <li
               aria-selected={index === active}
-              className="cursor-pointer rounded-control px-3 py-2 hover:bg-selected-bg aria-selected:bg-selected-bg"
+              className="yuume-selectable-option min-h-9 cursor-pointer rounded-control px-3 py-2 hover:bg-selected-bg"
               id={`${listId}-${item.titleId}`}
               key={item.titleId}
               onMouseDown={(event) => event.preventDefault()}

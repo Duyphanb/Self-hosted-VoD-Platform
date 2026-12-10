@@ -2,6 +2,7 @@ package com.vodplatform.search;
 
 import static com.vodplatform.common.contract.ContractValidation.offContract;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -171,6 +172,24 @@ class SearchApiIntegrationTests implements PostgresTestDatabase {
         assertThat(items.get(1).path("releaseYear").asInt()).isEqualTo(2026);
         for (String query : List.of("Suggestiondocumenttoken", GENRE, ACTOR, "Fixture Sugestrank")) {
             assertThat(suggestions(query, viewer).path("items")).isEmpty();
+        }
+    }
+
+    @Test
+    void appliesSuggestionLimitAfterFilteringHiddenTitlesForBothRoles() throws Exception {
+        String name = "Fixture Suggestion Visibility";
+        for (int index = 0; index < 3; index++) {
+            title(name, "Fixture description", List.of("Fixture Neutral"), List.of(),
+                    MovieStatus.DRAFT, ContentType.MOVIE);
+        }
+        archive(title(name));
+        archive(title(name));
+        UUID visible = title(name + " Published");
+
+        for (String bearer : List.of(viewer, admin)) {
+            JsonNode items = suggestions(name, bearer).path("items");
+            assertThat(items.valueStream().map(item -> item.path("titleId").asString()))
+                    .containsExactly(visible.toString());
         }
     }
 
@@ -532,7 +551,7 @@ class SearchApiIntegrationTests implements PostgresTestDatabase {
                         .contentType("application/json")
                         .content(mapper.writeValueAsString(new SearchSuggestionRequest(query))))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
                 .andReturn();
         return mapper.readTree(result.getResponse().getContentAsByteArray());
     }

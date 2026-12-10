@@ -47,7 +47,7 @@ export async function findTitles(client: ApiClient, { page, ...body }: SearchSta
 function decodeSuggestion(value: unknown): SearchSuggestion {
   if (!isRecord(value) || !isCanonicalUuid(value.titleId) || typeof value.displayTitle !== 'string'
     || !nullableText(value.matchedName) || !nullableText(value.partLabel) || !nullableText(value.franchiseName)
-    || !(value.releaseYear === null || (typeof value.releaseYear === 'number' && Number.isInteger(value.releaseYear)))) {
+    || !nullableYear(value.releaseYear)) {
     throw new Error('Invalid search suggestion');
   }
   const contentType = CONTENT_TYPES.find((type) => type === value.contentType);
@@ -65,6 +65,10 @@ function decodeSuggestion(value: unknown): SearchSuggestion {
 
 function nullableText(value: unknown): value is string | null {
   return value === null || typeof value === 'string';
+}
+
+function nullableYear(value: unknown): value is number | null {
+  return value === null || (typeof value === 'number' && Number.isInteger(value));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

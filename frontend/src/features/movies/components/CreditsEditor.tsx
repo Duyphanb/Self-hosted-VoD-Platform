@@ -266,7 +266,7 @@ function CreditRow({
             id={listId} role="listbox">
             {options.map((person, position) => (
               <li aria-selected={position === active} id={`${listId}-${position}`} key={person.id} role="option"
-                className="yuume-credit-option min-h-9 cursor-pointer break-words rounded-control p-2 hover:bg-surface"
+                className="yuume-selectable-option min-h-9 cursor-pointer break-words rounded-control p-2 hover:bg-surface"
                 onClick={() => select(person)} onMouseDown={event => event.preventDefault()}>
                 {person.name}<span className="ml-2 text-xs text-text-muted">{person.id}</span>
               </li>

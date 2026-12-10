@@ -1,5 +1,5 @@
 import { vietnameseStrings as strings } from '../src/strings/vi';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import axe from 'axe-core';
 
 test.use({ extraHTTPHeaders: { 'X-Fixture-App': '1' } });
@@ -92,7 +92,7 @@ async function scan(page: Page) {
   expect(issues).toEqual([]);
 }
 
-test('search waits for IME and selects the correct same-name title by keyboard', async ({ page }) => {
+test('search waits for IME and selects the correct same-name title by keyboard', async ({ page }, info) => {
   await signIn(page);
   const otherId = '5de14e0d-f577-415c-b900-4a42a686a839';
   const requests: unknown[] = [];
@@ -138,17 +138,40 @@ test('search waits for IME and selects the correct same-name title by keyboard',
   const second = options.nth(1);
   await expect(second).toHaveAttribute('aria-selected', 'true');
   await expect(input).toHaveAttribute('aria-activedescendant', (await second.getAttribute('id')) ?? '');
+  await expect(second).toHaveCSS('box-shadow', /0px 0px 0px 2px inset/);
+  await expect(options.first()).toHaveCSS('box-shadow', 'none');
+  await assertSearchTargets(page);
   await scan(page);
+  await captureSearchDesktop(page, info, 'suggestions');
+  await second.hover();
+  await expect(second).toBeVisible();
+  await input.press('Escape');
+  await expect(options).toHaveCount(0);
+  await expect(input).toBeFocused();
+  await input.press('ArrowDown');
+  await expect(options).toHaveCount(2);
+  await input.press('ArrowDown');
+  await input.press('ArrowDown');
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expect(second).toHaveCSS('outline-style', 'solid');
+  await expect(second).toHaveCSS('outline-width', '2px');
+  await expect(options.first()).toHaveCSS('outline-style', 'none');
+  await expect(input).toHaveCSS('outline-style', 'solid');
+  await expect(input).toBeFocused();
   await input.press('Enter');
   await expect(page).toHaveURL(new RegExp(`/titles/${otherId}$`));
 });
 
-test('search keeps query, filters and paging in the fragment and opens result cards', async ({ page }) => {
+test('search keeps query, filters and paging in the fragment and opens result cards', async ({ page }, info) => {
   await signIn(page);
   await page.route('**/api/v1/search/suggestions', (route) => route.fulfill({
     json: { query: route.request().postDataJSON().q, items: [] }
   }));
   const requests: unknown[] = [];
+  let releaseFirstResponse = () => {};
+  const firstResponse = new Promise<void>((resolve) => {
+    releaseFirstResponse = resolve;
+  });
   await page.route('**/api/v1/search?*', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -157,18 +180,29 @@ test('search keeps query, filters and paging in the fragment and opens result ca
     const body = request.postDataJSON();
     const pageNumber = Number(url.searchParams.get('page'));
     requests.push({ page: pageNumber, ...body });
+    if (requests.length === 1) await firstResponse;
     await route.fulfill({ json: {
       query: body.q, approximate: true, items: [{ title, matchedName: null }],
       page: { page: pageNumber, size: 20, totalElements: 21, totalPages: 2 }
     } });
   });
   const input = page.getByRole('combobox', { name: strings.search.query });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await input.fill('Tàu đêm');
   await input.press('Enter');
+  await expect(page.getByText(strings.search.loading)).toBeAttached();
+  expect(await page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running')))
+    .toHaveLength(0);
+  releaseFirstResponse();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(page.getByText(strings.search.approximate)).toBeVisible();
   expect(new URL(page.url()).search).toBe('');
   expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('q')).toBe('Tàu đêm');
-  await page.getByLabel(strings.catalog.genre, { exact: true }).fill('Phim Hài');
+  const genre = page.getByLabel(strings.catalog.genre, { exact: true });
+  await genre.fill('!!!');
+  await page.getByRole('button', { name: strings.catalog.apply }).click();
+  await expect(page.getByRole('alert')).toHaveText(strings.catalog.invalidGenreFilter);
+  await genre.fill('Phim Hài');
   await page.getByLabel(strings.catalog.year, { exact: true }).fill('2025');
   await page.getByLabel(strings.search.type).selectOption('MOVIE');
   await page.getByRole('button', { name: strings.catalog.apply }).click();
@@ -180,9 +214,52 @@ test('search keeps query, filters and paging in the fragment and opens result ca
   await expect(page.getByText(strings.search.approximate)).toBeVisible();
   expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('page')).toBe('2');
   await scan(page);
+  await captureSearchDesktop(page, info, 'results');
+  await page.setViewportSize({ width: 320, height: 840 });
+  await assertSearchLayout(page);
+  await assertSearchTargets(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const resizeStyle = await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  await assertSearchLayout(page);
+  await resizeStyle.evaluate(element => element.parentNode?.removeChild(element));
+  await page.addStyleTag({
+    content: '* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; }'
+  });
+  await assertSearchLayout(page);
+  await expect(page.getByRole('button', { name: strings.catalog.apply })).toBeVisible();
   await page.getByRole('link', { name: title.title }).click();
   await expect(page).toHaveURL(new RegExp(`/titles/${titleId}$`));
 });
+
+async function captureSearchDesktop(page: Page, info: TestInfo, state: string) {
+  if (info.project.name !== 'chromium') return;
+  for (const [width, height] of [[1280, 800], [1440, 900], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    await page.screenshot({ path: info.outputPath(`search-review-${state}-${width}x${height}.png`) });
+  }
+}
+
+async function assertSearchLayout(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(await page.evaluate(() => innerWidth));
+  const submit = page.getByRole('button', { name: strings.search.heading, exact: true });
+  const account = page.getByRole('button', { name: strings.layout.accountMenu });
+  const buttonBox = (await submit.boundingBox())!;
+  const accountBox = (await account.boundingBox())!;
+  expect(accountBox.y >= buttonBox.y + buttonBox.height
+    || accountBox.x >= buttonBox.x + buttonBox.width).toBe(true);
+  await expect(submit).toHaveCSS('white-space', 'nowrap');
+}
+
+async function assertSearchTargets(page: Page) {
+  const controls = page.locator('header input, header button, main input, main select, main button, main a')
+    .or(page.getByRole('listbox', { name: strings.search.suggestions }).getByRole('option'))
+    .filter({ visible: true });
+  for (const control of await controls.all()) {
+    const { width, height } = (await control.boundingBox())!;
+    expect(Math.min(width, height), await control.evaluate(element => element.outerHTML.slice(0, 100)))
+      .toBeGreaterThanOrEqual(24);
+  }
+}
 
 test('cold login redirect and the retry banner keep Skip to content first', async ({ page }) => {
   await page.route('**/api/v1/auth/logout', route => route.fulfill({ status: 503 }));
@@ -243,6 +320,10 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   await page.getByRole('link', { name: strings.layout.browse, exact: true }).focus();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: strings.progress.continueWatching, exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('combobox', { name: strings.search.query })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: strings.search.heading, exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(trigger).toBeFocused();
   await page.keyboard.press('ArrowDown');
