@@ -184,12 +184,13 @@ class SessionStateCacheTest {
                         .isInstanceOf(ExecutionException.class)
                         .hasCauseInstanceOf(AuthStateUnavailableException.class);
                 assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2));
+                // The caller that started the read is bounded by the same timeout. The read stays stalled until
+                // this check, so a starter that reaches its wait late cannot receive the result instead.
+                assertThatThrownBy(() -> loader.get(10, TimeUnit.SECONDS))
+                        .hasCauseInstanceOf(AuthStateUnavailableException.class);
             } finally {
                 releaseRead.countDown();
             }
-            // The caller that started the read is bounded by the same timeout.
-            assertThatThrownBy(() -> loader.get(10, TimeUnit.SECONDS))
-                    .hasCauseInstanceOf(AuthStateUnavailableException.class);
         }
         verify(reader, times(1)).read(SESSION_ID, false);
     }
