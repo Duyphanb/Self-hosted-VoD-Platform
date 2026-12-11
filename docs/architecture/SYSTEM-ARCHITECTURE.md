@@ -111,7 +111,7 @@ Exactly one worker replica may run, with no overlap on recreation. Listener star
 ### Upload And Queue
 
 1. Admin submits a video upload to `/api/v1/admin/episodes/{episodeId}/video`.
-2. Nginx streams only this route unbuffered; backend authorizes headers before parsing, spools to dedicated temp disk and validates size, non-empty file, declared MIME and signature family.
+2. Nginx streams only this route unbuffered; backend authorizes headers before parsing, reserves disk in the shared ledger before parsing ([ADR-016](adr/ADR-016.md) D5, planned; refusal is 503 `UPLOAD_CAPACITY_UNAVAILABLE`), spools to dedicated temp disk and validates size, non-empty file, declared MIME and signature family.
 3. Backend generates a new asset ID and stores `{titleId}/{videoAssetId}.{ext}` in private `vod-raw`, streaming with known length.
 4. In one transaction serialized per episode (episode row lock), insert the new asset and attempt-1 job as `QUEUED`, with `published_at NULL`. The partial unique in-flight index rejects a concurrent loser with 409 `VIDEO_UPLOAD_IN_PROGRESS`; an uncommitted failure compensates only this request's raw key.
 5. Commit before publishing the version-1 IDs-only persistent message with mandatory/returns and correlated confirms; set `published_at` on confirm without rewriting status.

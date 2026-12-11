@@ -1104,6 +1104,9 @@ paths:
         Backend failures return ApiError with requestId. The upload was not accepted and manual retry is allowed
         for 503 AUTH_STATE_UNAVAILABLE (before multipart parsing), 503 UPLOAD_STORAGE_UNAVAILABLE
         (raw storage or spool I/O), and 500 UPLOAD_DATABASE_ERROR.
+        Planned (ADR-016 D5): after authorization and before multipart parsing the backend
+        reserves disk for the request; 503 UPLOAD_CAPACITY_UNAVAILABLE means the reservation
+        was refused, the body was not read and the upload was not accepted (manual retry).
         500 UPLOAD_OUTCOME_UNKNOWN means the commit could not be confirmed and the
         raw object is retained. Once the body was fully sent, treat any other 5xx
         (including INTERNAL_ERROR and edge 502/503/504) or a network error as an
@@ -1168,6 +1171,10 @@ paths:
             The upload was not accepted. Manual retry is allowed.
             UPLOAD_STORAGE_UNAVAILABLE from the backend - raw storage or spool I/O
             failed before commit; the upload was not accepted; manual retry allowed.
+            UPLOAD_CAPACITY_UNAVAILABLE (planned, ADR-016 D5) - the disk ledger refused the
+            request before multipart parsing (too little capacity, uploads paused or held, or
+            the ledger unavailable); the upload was not accepted; manual retry allowed. A
+            browser may report this early refusal as a connection error.
             UPSTREAM_UNAVAILABLE from the edge - no backend was reachable; once the
             body was sent the result is unknown.
           content:
@@ -2263,6 +2270,7 @@ components:
             GENRE_NOT_FOUND, PERSON_NOT_FOUND, TITLE_SLUG_CONFLICT, GENRE_CONFLICT,
             PAYLOAD_TOO_LARGE, UNSUPPORTED_VIDEO_TYPE, VIDEO_UPLOAD_IN_PROGRESS,
             UPLOAD_STORAGE_UNAVAILABLE, UPLOAD_DATABASE_ERROR, UPLOAD_OUTCOME_UNKNOWN,
+            UPLOAD_CAPACITY_UNAVAILABLE (planned, ADR-016),
             INTERNAL_ERROR, VIDEO_NOT_READY, VIDEO_ASSET_NOT_FOUND,
             VIDEO_ASSET_NOT_CURRENT, PROGRESS_SUPERSEDED (planned, ADR-022),
             HLS_STORAGE_UNAVAILABLE, VIDEO_ASSET_NOT_RETRYABLE, ORIGIN_NOT_ALLOWED, AUTH_STATE_UNAVAILABLE,
@@ -2437,6 +2445,45 @@ components:
           nullable: true
           enum: [UPLOADED, QUEUED, PROCESSING, READY, FAILED, null]
         status: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED] }
+        sourceStreams:
+          type: array
+          nullable: true
+          maxItems: 32
+          description: >
+            Planned (ADR-016 D9, Issue 8.18): the stream report of the episode's newest
+            asset, in input stream order; null when that asset has no report yet (no asset,
+            not yet probed, or processed before the report existed). Admin only.
+          items:
+            $ref: "#/components/schemas/SourceStream"
+    SourceStream:
+      type: object
+      required: [index, type, codec, language, outcome, reason]
+      properties:
+        index: { type: integer, minimum: 0 }
+        type: { type: string, enum: [VIDEO, AUDIO, SUBTITLE, ATTACHMENT, DATA] }
+        codec:
+          type: string
+          nullable: true
+          description: FFmpeg codec name from the inventory; null when FFmpeg reports none.
+        language:
+          type: string
+          nullable: true
+          pattern: "^[a-z]{2,3}$"
+          description: Language tag of the stream when it matches the pattern, otherwise null.
+        outcome: { type: string, enum: [ENCODED, PRESERVED, DROPPED] }
+        reason:
+          type: string
+          nullable: true
+          enum:
+            - ATTACHED_PICTURE
+            - ATTACHMENT
+            - TEXT_SUBTITLE
+            - DATA_STREAM
+            - UNSUPPORTED_CODEC
+            - AUDIO_NOT_PACKAGED
+            - AUDIO_TRACK_CAP
+            - null
+          description: Why a DROPPED stream was dropped; null for every other outcome.
     AdminEpisodePage:
       type: object
       required: [items, page]
