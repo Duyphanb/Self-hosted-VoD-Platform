@@ -8,6 +8,7 @@ const titles = [
   ['/register', strings.auth.register],
   ['/forbidden', strings.layout.accessForbidden],
   ['/titles', strings.catalog.titles],
+  ['/search', strings.search.heading],
   ['/titles/:id', strings.catalog.details],
   ['/watch/:id', strings.layout.watch],
   ['/movies/:id/watch', strings.layout.watch],

@@ -2,13 +2,15 @@ import { vietnameseStrings as strings } from '../strings/vi';
 import { useEffect, useRef, type PropsWithChildren, type RefObject } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { AccountMenu } from './AccountMenu';
+import { SearchBox } from '../features/search/SearchBox';
 
 
-export function ShellHeader({ initializing, authenticated, isAdmin, pending, signOut }: {
+export function ShellHeader({ initializing, authenticated, isAdmin, pending, searchEnabled, signOut }: {
   initializing: boolean;
   authenticated: boolean;
   isAdmin: boolean;
   pending: boolean;
+  searchEnabled: boolean;
   signOut: () => void;
 }) {
   const header = useRef<HTMLElement>(null);
@@ -31,6 +33,7 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sig
   }, []);
 
   const link = 'yuume-nav-link inline-flex min-h-9 items-center rounded-control px-2 text-text';
+  const showSearch = !initializing && authenticated && !pending && searchEnabled;
   return (
     <header className="z-20 border-b border-line bg-surface lg:sticky lg:top-0" ref={header}>
       <div className="shell-frame flex flex-wrap items-center gap-x-5 gap-y-2 py-3">
@@ -53,8 +56,9 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sig
             </>
           ))}
         </nav>
+        {showSearch && <SearchBox />}
         {!initializing && (authenticated || pending) && (
-          <div className="ml-auto text-metadata">
+          <div className={showSearch ? 'ml-auto text-metadata lg:ml-0' : 'ml-auto text-metadata'}>
             <AccountMenu isAdmin={isAdmin} pending={pending} signOut={signOut} />
           </div>
         )}

@@ -153,6 +153,14 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(2))
                 .andExpect(jsonPath("$.items[0].id").value(zulu.toString()));
         assertThat(searchIds(oldName)).containsExactly(zulu, alpha);
+        for (String bearer : List.of(viewer, admin)) {
+            mvc.perform(suggest(oldName, bearer)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items.length()").value(2))
+                    .andExpect(jsonPath("$.items[0].titleId").value(zulu.toString()))
+                    .andExpect(jsonPath("$.items[1].titleId").value(alpha.toString()))
+                    .andExpect(jsonPath("$.items[0].matchedName").value(oldName))
+                    .andExpect(jsonPath("$.items[0].franchiseName").value(oldName));
+        }
         mvc.perform(post("/api/v1/search").header("Authorization", viewer)
                         .contentType("application/json").content(json(Map.of("q", oldName))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].matchedName").value(oldName))
@@ -184,6 +192,14 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
             }
             assertThat(searchIds(renamed)).isEmpty();
             assertThat(searchIds("Part")).containsExactly(alpha, zulu);
+            for (String bearer : List.of(viewer, admin)) {
+                mvc.perform(suggest(renamed, bearer)).andExpect(status().isOk())
+                        .andExpect(jsonPath("$.items").isEmpty());
+                mvc.perform(suggest("Part", bearer)).andExpect(status().isOk())
+                        .andExpect(jsonPath("$.items[0].titleId").value(alpha.toString()))
+                        .andExpect(jsonPath("$.items[1].titleId").value(zulu.toString()))
+                        .andExpect(jsonPath("$.items[0].franchiseName").value(org.hamcrest.Matchers.nullValue()));
+            }
             mvc.perform(get("/api/v1/franchises/{id}", franchise).header("Authorization", admin))
                     .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("FRANCHISE_NOT_FOUND"));
             mvc.perform(get("/api/v1/titles/{id}", alpha).header("Authorization", viewer))
@@ -356,6 +372,12 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
         List<UUID> ids = new ArrayList<>();
         result.path("items").forEach(hit -> ids.add(id(hit.path("title"))));
         return ids;
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder suggest(
+            String query, String bearer) {
+        return post("/api/v1/search/suggestions").header("Authorization", bearer)
+                .contentType("application/json").content(json(Map.of("q", query)));
     }
 
     private JsonNode body(ResultActions actions) throws Exception {

@@ -17,6 +17,11 @@ public class SearchController {
         this.search = search;
     }
 
+    @PostMapping("/api/v1/search/suggestions")
+    public SearchSuggestionResponse suggest(@RequestBody SearchSuggestionRequest request) {
+        return search.suggest(request);
+    }
+
     @PostMapping("/api/v1/search")
     public SearchResponse search(
             @Valid @RequestBody SearchRequest request,

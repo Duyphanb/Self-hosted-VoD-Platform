@@ -15,7 +15,8 @@ public class TitleSearchReader {
     static final float TYPO_THRESHOLD = 0.42f;
     private static final String ELIGIBLE = """
             WITH eligible AS NOT MATERIALIZED (
-                SELECT titles.id, titles.title, franchises.id AS franchise_id,
+                SELECT titles.id, titles.title, titles.content_type, titles.part_label, titles.release_year,
+                       franchises.id AS franchise_id, franchises.name AS franchise_name,
                        coalesce(franchises.name, titles.title) AS group_name,
                        CASE WHEN franchises.id IS NOT NULL THEN titles.franchise_order END AS franchise_order
                 FROM titles
@@ -55,8 +56,7 @@ public class TitleSearchReader {
             ORDER BY %s
             """.formatted(SCORE_ORDER, SCORE_ORDER);
 
-    static final String SELECT = ELIGIBLE + """
-            candidates AS (
+    private static final String NAME_CANDIDATES = """
                 SELECT names.title_id, names.source, names.alias_id, names.exact_key, names.name,
                        CASE names.source WHEN 'DISPLAY_TITLE' THEN 1 ELSE 2 END AS tier,
                        1.0::double precision AS score
@@ -88,6 +88,9 @@ public class TitleSearchReader {
                 WHERE names.exact_key = :exact OR names.folded_key = :folded OR names.compact_key = :compact
                    OR names.folded_key LIKE :foldedPrefix ESCAPE '!' OR names.compact_key LIKE :compactPrefix ESCAPE '!'
                    OR (:substring AND names.folded_key LIKE :infix ESCAPE '!')
+            """;
+
+    static final String SELECT = ELIGIBLE + "candidates AS (\n" + NAME_CANDIDATES + """
                 UNION ALL
                 SELECT documents.title_id, NULL, NULL, NULL, NULL, 8,
                        ts_rank(documents.document, plainto_tsquery('pg_catalog.simple', :folded), 0)
@@ -101,6 +104,19 @@ public class TitleSearchReader {
                 FROM best JOIN eligible ON eligible.id = best.title_id
             ),
             """ + PAGE;
+
+    private static final String SUGGESTIONS = ELIGIBLE + "candidates AS (\n" + NAME_CANDIDATES + "),\n"
+            + BEST_NAME + """
+            matches AS (
+                SELECT best.*, eligible.title, eligible.group_name, eligible.franchise_order,
+                       eligible.content_type, eligible.part_label, eligible.release_year, eligible.franchise_name
+                FROM best JOIN eligible ON eligible.id = best.title_id
+            )
+            SELECT title_id, title, matched_name, content_type, part_label, release_year, franchise_name
+            FROM matches
+            ORDER BY %s
+            LIMIT :size
+            """.formatted(SCORE_ORDER);
 
     private static final String APPROXIMATE = ELIGIBLE + """
             candidates AS (
@@ -134,6 +150,14 @@ public class TitleSearchReader {
                               MovieVisibility visibility, int page, int size) {
         return select(APPROXIMATE, parameters(query, genre, year, type, visibility, page, size)
                 .addValue("threshold", TYPO_THRESHOLD));
+    }
+
+    List<SearchSuggestionResponse.SearchSuggestion> suggest(SearchQuery query, MovieVisibility visibility, int size) {
+        return jdbc.query(SUGGESTIONS, parameters(query, null, null, null, visibility, 0, size),
+                (row, index) -> new SearchSuggestionResponse.SearchSuggestion(
+                        row.getObject("title_id", UUID.class), row.getString("title"), row.getString("matched_name"),
+                        ContentType.valueOf(row.getString("content_type")), row.getString("part_label"),
+                        row.getObject("release_year", Integer.class), row.getString("franchise_name")));
     }
 
     private RankedPage select(String statement, MapSqlParameterSource parameters) {

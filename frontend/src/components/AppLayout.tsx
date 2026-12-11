@@ -51,6 +51,7 @@ export function AppLayout() {
           initializing={isInitializing}
           isAdmin={isAdmin}
           pending={isLoggingOut}
+          searchEnabled={Shell === ViewerShell}
           signOut={() => void signOut()}
         />
         <Shell mainRef={main}><Outlet /></Shell>

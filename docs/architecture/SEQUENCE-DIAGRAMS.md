@@ -353,7 +353,7 @@ An authentication-state outage keeps the cookie and leaves the request retryable
 
 ## Search (ADR-015)
 
-SR-2's POST search API is delivered (#279), including franchise matching from S3 (#287). The UI and suggestion calls in the diagram are planned for SR-3 (#264).
+SR-2 delivered the POST search API (#279), S3 added franchise matching (#287), and SR-3 implements the search page and suggestion calls (#264).
 
 ```mermaid
 sequenceDiagram

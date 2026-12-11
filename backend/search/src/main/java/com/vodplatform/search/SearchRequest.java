@@ -17,12 +17,16 @@ public record SearchRequest(
     @JsonCreator(mode = JsonCreator.Mode.PROPERTIES)
     static SearchRequest fromJson(@JsonProperty("q") JsonNode query, @JsonProperty("genre") String genre,
                                   @JsonProperty("year") Integer year, @JsonProperty("type") ContentType type) {
+        return new SearchRequest(readQuery(query), genre, year, type);
+    }
+
+    static String readQuery(JsonNode query) {
         if (query == null || query.isNull()) {
-            return new SearchRequest(null, genre, year, type);
+            return null;
         }
         if (!query.isTextual()) {
             throw new IllegalArgumentException("q must be a JSON string");
         }
-        return new SearchRequest(query.asString(), genre, year, type);
+        return query.asString();
     }
 }

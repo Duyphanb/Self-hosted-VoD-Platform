@@ -34,8 +34,7 @@ info:
     URL; it bounds q to 1-100 code points after trimming
     (400 VALIDATION_ERROR otherwise), adds the genre, year and type filters,
     and returns SearchHit items (a TitleSummary and matchedName) with an
-    approximate flag. SR-3 plans to replace GET /api/v1/search/suggestions with
-    POST /api/v1/search/suggestions ({q} body) returning at most five typed
+    approximate flag. SR-3 serves POST /api/v1/search/suggestions ({q} body) returning at most five typed
     title suggestions.
     RC-1 adds GET /api/v1/titles/{titleId}/similar and RC-2 adds
     GET /api/v1/me/recommendations (Cache-Control no-store). Search,
@@ -1590,24 +1589,21 @@ paths:
           $ref: "#/components/responses/AuthStateUnavailable"
 
   /api/v1/search/suggestions:
-    get:
+    post:
       tags: [Search]
-      summary: Get search suggestions
+      summary: Suggest published titles
       description: >
-        MVP core helper for US-012 using persisted catalog metadata.
-        Planned (ADR-015 SR-3, not yet implemented): replaced by
-        POST /api/v1/search/suggestions with q in a JSON body, the q rules of
-        the search operation, and at most five typed title suggestions (titleId,
-        displayTitle, matchedName, contentType, partLabel, releaseYear,
-        franchiseName) from the name tiers only, never genres, people or the
-        typo fallback, in the search total order.
-      parameters:
-        - name: q
-          in: query
-          required: true
-          schema:
-            type: string
-            minLength: 1
+        Returns at most five PUBLISHED titles for every role in the search total order.
+        Only name tiers 1-7 apply, with no full-text, person, genre or typo matches.
+        There are no filters or paging. q follows the search operation's validation rules.
+        A query without any letter or digit returns an empty list.
+        Missing or malformed JSON returns 400 MALFORMED_REQUEST.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SearchSuggestionRequest"
       responses:
         "200":
           description: Suggestions
@@ -1615,6 +1611,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SearchSuggestionResponse"
+        "400":
+          description: MALFORMED_REQUEST for missing or malformed JSON, or VALIDATION_ERROR for invalid q.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":
@@ -3050,16 +3052,54 @@ components:
         page:
           $ref: "#/components/schemas/PageMeta"
 
+    SearchSuggestionRequest:
+      type: object
+      required: [q]
+      properties:
+        q:
+          type: string
+          description: Search text, 1 to 100 Unicode code points after trimming.
+
     SearchSuggestionResponse:
       type: object
-      required: [query, suggestions]
+      required: [query, items]
       properties:
         query:
           type: string
-        suggestions:
+          description: The trimmed q.
+        items:
           type: array
+          maxItems: 5
           items:
-            type: string
+            $ref: "#/components/schemas/SearchSuggestion"
+
+    SearchSuggestion:
+      type: object
+      required: [titleId, displayTitle, matchedName, contentType, partLabel, releaseYear, franchiseName]
+      properties:
+        titleId:
+          type: string
+          format: uuid
+        displayTitle:
+          type: string
+        matchedName:
+          type: string
+          nullable: true
+          description: Winning alias or visible franchise name, or null when the display title won.
+        contentType:
+          $ref: "#/components/schemas/ContentType"
+        partLabel:
+          type: string
+          nullable: true
+        releaseYear:
+          type: integer
+          nullable: true
+          minimum: 1888
+          maximum: 2100
+        franchiseName:
+          type: string
+          nullable: true
+          description: The franchise name while it is visible, or null.
 
     LibraryStatus:
       description: >

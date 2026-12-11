@@ -20,6 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class TitleSearchService {
     private static final MovieVisibility VISIBILITY = MovieVisibility.PUBLISHED_ONLY;
+    private static final int MAX_SUGGESTIONS = 5;
 
     private final TitleSearchReader reader;
     private final MovieService catalog;
@@ -43,6 +44,14 @@ public class TitleSearchService {
         }
         // Both the ranked page (including its count) and the catalog's batch read see the same snapshot.
         return snapshot.execute(status -> rankAndHydrate(query, genreSlug, request, page, size));
+    }
+
+    public SearchSuggestionResponse suggest(SearchSuggestionRequest request) {
+        SearchQuery query = SearchQuery.parse(request.q());
+        if (!query.searchable()) {
+            return new SearchSuggestionResponse(query.text(), List.of());
+        }
+        return new SearchSuggestionResponse(query.text(), reader.suggest(query, VISIBILITY, MAX_SUGGESTIONS));
     }
 
     private SearchResponse rankAndHydrate(SearchQuery query, String genreSlug, SearchRequest request,

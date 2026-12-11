@@ -2,6 +2,7 @@ package com.vodplatform.search;
 
 import static com.vodplatform.common.contract.ContractValidation.offContract;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -56,6 +57,7 @@ import tools.jackson.databind.ObjectMapper;
 class SearchApiIntegrationTests implements PostgresTestDatabase {
     private static final Logger log = LoggerFactory.getLogger(SearchApiIntegrationTests.class);
     private static final String PATH = "/api/v1/search";
+    private static final String SUGGESTIONS = PATH + "/suggestions";
     private static final String ADMIN_TITLES = "/api/v1/admin/titles";
     private static final MovieVisibility PUBLISHED = MovieVisibility.PUBLISHED_ONLY;
     private static final String GENRE = "Phim Hài Fixture";
@@ -119,6 +121,76 @@ class SearchApiIntegrationTests implements PostgresTestDatabase {
         assertThat(search("\u202F" + bound + " \u00A0").path("query").asString()).isEqualTo(bound);
         assertThat(search("!!!").path("page").path("totalElements").asLong()).isZero();
         assertThat(search("%").path("items")).isEmpty();
+    }
+
+    @Test
+    void suggestionsRequireBearerAndUseTheSameJsonAndQueryRules() throws Exception {
+        mvc.perform(post(SUGGESTIONS).contentType("application/json").content("{\"q\":\"hai\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get(SUGGESTIONS).param("q", "hai").header("Authorization", admin)
+                        .with(offContract("GET suggestions is no longer a contract operation")))
+                .andExpect(status().isMethodNotAllowed());
+        mvc.perform(post(SUGGESTIONS).header("Authorization", viewer)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        for (String invalid : List.of("{\"q\":", "{\"q\":12}", "[]")) {
+            mvc.perform(post(SUGGESTIONS).header("Authorization", viewer)
+                            .contentType("application/json").content(invalid))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        }
+        for (String invalid : List.of(" ", "q\t", "字".repeat(101), "\uFDFA".repeat(17))) {
+            mvc.perform(post(SUGGESTIONS).header("Authorization", viewer).contentType("application/json")
+                            .content(mapper.writeValueAsString(new SearchSuggestionRequest(invalid))))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+        String bound = "𠮷".repeat(100);
+        assertThat(suggestions(" " + bound + " ", viewer).path("query").asString()).isEqualTo(bound);
+        assertThat(suggestions("%", viewer).path("items")).isEmpty();
+    }
+
+    @Test
+    void suggestionsAreRankedCappedAndUseOnlyOwnNamesAndAliases() throws Exception {
+        String name = "Fixture Suggestrank";
+        UUID exact = title(name);
+        UUID alias = title("Fixture Alternative");
+        aliases(alias, name);
+        UUID folded = title("Fixture Suggéstrank");
+        UUID foldedAlias = title("Fixture Alternative Folded");
+        aliases(foldedAlias, "Fixture Suggéstrank");
+        UUID prefix = title(name + " One");
+        title(name + " Longer");
+        title("Unrelated Fixture", "Suggestiondocumenttoken", List.of(GENRE),
+                List.of(new MovieCreditInput(null, ACTOR, CreditRole.ACTOR)), MovieStatus.PUBLISHED, ContentType.MOVIE);
+
+        JsonNode items = suggestions(name, viewer).path("items");
+        assertThat(items.valueStream().map(item -> item.path("titleId").asString())).containsExactly(
+                exact.toString(), alias.toString(), folded.toString(), foldedAlias.toString(), prefix.toString());
+        assertThat(items.get(0).path("matchedName").isNull()).isTrue();
+        assertThat(items.get(1).path("matchedName").asString()).isEqualTo(name);
+        assertThat(items.get(1).path("displayTitle").asString()).isEqualTo("Fixture Alternative");
+        assertThat(items.get(1).path("partLabel").asString()).isEqualTo("Fixture part");
+        assertThat(items.get(1).path("contentType").asString()).isEqualTo("MOVIE");
+        assertThat(items.get(1).path("releaseYear").asInt()).isEqualTo(2026);
+        for (String query : List.of("Suggestiondocumenttoken", GENRE, ACTOR, "Fixture Sugestrank")) {
+            assertThat(suggestions(query, viewer).path("items")).isEmpty();
+        }
+    }
+
+    @Test
+    void appliesSuggestionLimitAfterFilteringHiddenTitlesForBothRoles() throws Exception {
+        String name = "Fixture Suggestion Visibility";
+        for (int index = 0; index < 3; index++) {
+            title(name, "Fixture description", List.of("Fixture Neutral"), List.of(),
+                    MovieStatus.DRAFT, ContentType.MOVIE);
+        }
+        archive(title(name));
+        archive(title(name));
+        UUID visible = title(name + " Published");
+
+        for (String bearer : List.of(viewer, admin)) {
+            JsonNode items = suggestions(name, bearer).path("items");
+            assertThat(items.valueStream().map(item -> item.path("titleId").asString()))
+                    .containsExactly(visible.toString());
+        }
     }
 
     @Test
@@ -206,8 +278,13 @@ class SearchApiIntegrationTests implements PostgresTestDatabase {
             JsonNode result = search(new SearchRequest("fixture marker", null, null, null), bearer, 0, 1);
             assertIds(result, visible);
             assertThat(result.path("items").get(0).path("matchedName").asString()).isEqualTo("Fixture marker");
-            for (String query : List.of("hidden alias", "archived alias", "hidden genre", "hidden actor")) {
+            JsonNode suggested = suggestions("fixture marker", bearer).path("items");
+            assertThat(suggested.size()).isEqualTo(1);
+            assertThat(suggested.get(0).path("titleId").asString()).isEqualTo(visible.toString());
+            for (String query : List.of("hidden alias", "archived alias", "archived selection",
+                    "hidden genre", "hidden actor")) {
                 assertIds(search(new SearchRequest(query, null, null, null), bearer, 0, 1));
+                assertThat(suggestions(query, bearer).path("items")).isEmpty();
             }
         }
     }
@@ -467,6 +544,16 @@ class SearchApiIntegrationTests implements PostgresTestDatabase {
 
     private JsonNode search(String query) throws Exception {
         return search(new SearchRequest(query, null, null, null), viewer, 0, 20);
+    }
+
+    private JsonNode suggestions(String query, String bearer) throws Exception {
+        var result = mvc.perform(post(SUGGESTIONS).header("Authorization", bearer)
+                        .contentType("application/json")
+                        .content(mapper.writeValueAsString(new SearchSuggestionRequest(query))))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andReturn();
+        return mapper.readTree(result.getResponse().getContentAsByteArray());
     }
 
     private JsonNode search(SearchRequest request, String bearer, int page, int size) throws Exception {
