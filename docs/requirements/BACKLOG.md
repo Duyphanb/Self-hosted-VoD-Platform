@@ -1493,11 +1493,11 @@ Add rating component on movie detail page. User can submit or update their ratin
 **GitHub:** [#249](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249) (this issue and Issue 8.29; the core moved from Sprint 10 by owner decision 2026-11-26, the milestone on 2026-12-08)
 
 **Description:**  
-An own React control bar on the current hls.js player: play and pause, ±10 s, volume, time, fullscreen, focus-scoped hotkeys with click-to-focus, auto-hide, status announcements and the accessible menu-button pattern the subtitle and audio menus reuse. A temporary build-time switch returns to native controls until the keyboard and screen-reader checks pass.
+An own React control bar on the current hls.js player: play and pause, ±10 s, volume, time, fullscreen, focus-scoped hotkeys with click-to-focus, auto-hide, status announcements and the accessible menu-button pattern the subtitle and audio menus reuse. A temporary build-time switch returns to native controls until the keyboard checks pass.
 
 **Acceptance Criteria:**
 - Hotkeys ignore text inputs, IME composition and modifiers; auto-hide never hides a focused control; one `Hls` instance; request counts of the ADR-011 2026-11-22 addendum unchanged
-- Chrome run on the real stack: 60 s playback, keyboard seek and fullscreen; axe scan; manual keyboard-only and screen-reader rows in Chrome or Edge and Firefox
+- Chrome run on the real stack: 60 s playback, keyboard seek and fullscreen; axe scan; manual keyboard-only rows in Chrome or Edge and Firefox (a screen-reader row is optional, owner decision 2026-12-09)
 
 **Dependencies:** ADR-018 merged, Chrome smoke on pull requests (#255)
 
@@ -1859,7 +1859,7 @@ Each feature pull request records its own evidence; the closeout re-checks it. R
 **Acceptance Criteria:**
 - SQL statement counts and p95 of new endpoints on the 500-title seed (#129); Home and library cold and warm
 - Player startup time, rebuffering, dropped frames and memory after repeated mounts for the control bar, subtitles and Auto Next
-- Playwright fixture runs in Chromium and Firefox, the Chrome smoke on the real stack, axe and manual keyboard and screen-reader rows
+- Playwright fixture runs in Chromium and Firefox, the Chrome smoke on the real stack, axe and manual keyboard rows
 - Lighthouse desktop and k6 only after their dependency review is approved, labelled as lab runs; the JaCoCo report stays without a gate (#135)
 
 **Dependencies:** none; each feature issue carries its part
@@ -1881,7 +1881,7 @@ Each feature pull request records its own evidence; the closeout re-checks it. R
 - [ ] Postman collection includes watchlist, history, rating endpoints
 - [ ] Manual test: add to watchlist, watch, rate, verify in UI
 - [ ] Library features work at the title level (watchlist, rating) and episode level (history), per ADR-013
-- [ ] Own control bar with keyboard and screen-reader rows passed; subtitles with the language preference in Chrome and Firefox
+- [ ] Own control bar with its keyboard rows passed; subtitles with the language preference in Chrome and Firefox
 - [ ] Viewer pages, franchise and episode pages, "Tương tự", the personal Home row and editorial collections on real data
 - [ ] Disk admission (#190) and the media sandbox in place before their consumers; stream selection with DTS/TrueHD; protected images and worker frames
 - [ ] Library tracking statuses with the watchlist as one view, hide from Continue Watching, history deletion, mark as watched and restart, rating deletion, and the unified library page with the profile edit UI (#131)
@@ -2663,6 +2663,7 @@ After Sprint 10 and the Metadata and Upload milestone, and as the Pre-production
 | 2026-11-26 | 1.8 | Owner scope decisions of 2026-11-25/26 (#258): Sprint 7 rewritten on the content model and search (Issues 7.1-7.7, GitHub #259-#264 and #129); Sprint 8 renamed, its items keyed on titles and episodes, Issues 8.8-8.20 added; Sprint 9 renamed, Issues 9.6-9.18 added; the Metadata and Upload milestone (Issues MU.1-MU.7); Issues 10.9-10.11; the Pre-production gate section with conditional items; the dependency flow, Assumptions 3 and 4, external and internal dependencies |
 | 2026-12-08 | 1.9 | Owner scope decisions of 2026-12-07/08 (#299): Sprint 8 goal, scope decisions, design authority (ADR-022 added, ADR-017 moved) and GitHub issue lines; library notes on Issues 8.1-8.3, 8.5 and 8.6; Issues 8.11 and 8.12 expanded, with an ADR-013 amendment for the Browse `type` filter and the expected episode count; Issues 8.21-8.33 added (library tracking, hide from Continue Watching, history deletion and mark as watched, the library page, Top Rated, new episodes, the hero, Auto Next, speed, picture-in-picture and theater mode, the subtitle text style, the admin image upload moved from Issue 9.15, image variants, performance evidence); the Sprint 8 Definition of Done; Issue 9.15 moved to Sprint 8 and the ADR-016 amendment at the Sprint 9 start; ADR-017 at the start of the Metadata and Upload milestone and Issue MU.8 (worldwide trending for viewers, which replaces the conditional viewer trending row of the Pre-production gate); Issue 10.9 reduced to Media Session and the shortcut list |
 | 2026-12-08 | 1.10 | Library design (ADR-022, #130): contract notes under Issues 8.1-8.7 name the `/api/v1/me/library`, history, rating and ratings-list operations that replace their watchlist, array and rating wording; design pointers under Issues 8.21-8.23 (the first-play trigger, hiding, the progress generation, mark unwatched and the migration) |
+| 2026-12-09 | 1.11 | Owner decision of 2026-12-09 (#200): the manual screen-reader rows of Issues 8.8 and 8.33 and the Sprint 8 Definition of Done are optional and no longer a gate; the automated accessibility checks and the manual keyboard rows stay (UI-BRIEF section 13, NFR-017) |
 
 ---
 
