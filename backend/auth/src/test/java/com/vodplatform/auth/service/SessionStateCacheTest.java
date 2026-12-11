@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.atLeast;
@@ -48,6 +49,8 @@ class SessionStateCacheTest {
     // Physical reads run here, as on the reader's executor; each one calls the stubbed synchronous read.
     private final ExecutorService readThreads = Executors.newCachedThreadPool();
 
+    // Tests re-stub these with doReturn(...).when(reader): when(reader.readAsync(...)) would call the mock and run
+    // the answer below, and a read that answer starts on another thread can take over the stubbing.
     @BeforeEach
     void stubTheAsynchronousRead() {
         when(reader.timeout()).thenReturn(Duration.ofSeconds(10));
@@ -162,7 +165,7 @@ class SessionStateCacheTest {
 
     @Test
     void theStarterAndASharingCallerOfAStalledLoadGetUnavailableAfterTheReaderTimeout() throws Exception {
-        when(reader.timeout()).thenReturn(Duration.ofMillis(200));
+        doReturn(Duration.ofMillis(200)).when(reader).timeout();
         var reading = new CountDownLatch(1);
         var releaseRead = new CountDownLatch(1);
         when(reader.read(SESSION_ID, false)).thenAnswer(invocation -> {
@@ -181,12 +184,13 @@ class SessionStateCacheTest {
                         .isInstanceOf(ExecutionException.class)
                         .hasCauseInstanceOf(AuthStateUnavailableException.class);
                 assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2));
+                // The caller that started the read is bounded by the same timeout. The read stays stalled until
+                // this check, so a starter that reaches its wait late cannot receive the result instead.
+                assertThatThrownBy(() -> loader.get(10, TimeUnit.SECONDS))
+                        .hasCauseInstanceOf(AuthStateUnavailableException.class);
             } finally {
                 releaseRead.countDown();
             }
-            // The caller that started the read is bounded by the same timeout.
-            assertThatThrownBy(() -> loader.get(10, TimeUnit.SECONDS))
-                    .hasCauseInstanceOf(AuthStateUnavailableException.class);
         }
         verify(reader, times(1)).read(SESSION_ID, false);
     }
@@ -219,10 +223,12 @@ class SessionStateCacheTest {
     }
 
     @Test
-    void callersThatGiveUpOnAStalledReadShareItAndItsResultStillArrives() {
-        when(reader.timeout()).thenReturn(Duration.ofMillis(100));
+    void callersThatGiveUpOnAStalledReadShareItAndItsResultStillArrives() throws Exception {
+        doReturn(Duration.ofMillis(100)).when(reader).timeout();
+        var reading = new CountDownLatch(1);
         var releaseRead = new CountDownLatch(1);
         when(reader.read(SESSION_ID, false)).thenAnswer(invocation -> {
+            reading.countDown();
             assertThat(releaseRead.await(10, TimeUnit.SECONDS)).isTrue();
             return ACTIVE;
         });
@@ -232,8 +238,10 @@ class SessionStateCacheTest {
         }
         verify(reader, times(1)).readAsync(SESSION_ID, false);
 
+        // The read thread has made its only call on the mock, so it cannot take over the re-stub below.
+        assertThat(reading.await(10, TimeUnit.SECONDS)).isTrue();
         releaseRead.countDown();
-        when(reader.timeout()).thenReturn(Duration.ofSeconds(10));
+        doReturn(Duration.ofSeconds(10)).when(reader).timeout();
         assertThat(cache.read(SESSION_ID)).isEqualTo(ACTIVE);
         verify(reader, times(1)).read(SESSION_ID, false);
     }
@@ -284,10 +292,11 @@ class SessionStateCacheTest {
     @Test
     void aLoadRetiredUnreadInTheQueueLetsItsCallersReadAgain() {
         when(reader.read(SESSION_ID, false)).thenReturn(ACTIVE);
-        when(reader.readAsync(SESSION_ID, false))
-                .thenReturn(CompletableFuture.failedFuture(new SessionStateReader.RetiredUnreadException()))
-                .thenAnswer(invocation -> CompletableFuture.supplyAsync(
-                        () -> reader.read(SESSION_ID, false), readThreads));
+        doReturn(CompletableFuture.failedFuture(new SessionStateReader.RetiredUnreadException()))
+                .doAnswer(invocation -> CompletableFuture.supplyAsync(
+                        () -> reader.read(SESSION_ID, false), readThreads))
+                .when(reader)
+                .readAsync(SESSION_ID, false);
 
         assertThat(cache.read(SESSION_ID)).isEqualTo(ACTIVE);
         verify(reader, times(2)).readAsync(SESSION_ID, false);
