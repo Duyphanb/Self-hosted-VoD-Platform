@@ -309,6 +309,26 @@ bearer and body shape implicit. Session tests cover token storage. A second canc
 can interrupt cleanup. A forced kill can leave Newman's temporary raw report on the disposable CI runner
 until the runner is discarded.
 
+## Development catalogue fixture
+
+Use Python 3.10+ and a local development Compose stack. Register a local account through the app first. Pass the Compose project name shown by `docker compose ls`; the default is `vod-platform`. Use the configured loopback HTTP origin in place of `http://localhost` if needed.
+
+```bash
+python deploy/catalog_fixture.py make-admin --project vod-platform --email admin@example.test
+python deploy/catalog_fixture.py seed --base-url http://localhost --email admin@example.test
+python deploy/catalog_fixture.py seed --base-url http://localhost --email admin@example.test --count 500
+```
+
+The wrapper runs the documented [First Administrator procedure](../deployment/README.md#first-administrator) on the local Compose Postgres container. The seed signs in with a password prompt and uses the admin API for every catalogue write. The four curated titles are the first four of the 500-title set. All fixtures are published movies, each with the episode created by the title API and Vietnamese, Japanese and romaji names across the display title and aliases. Slugs start with `vod-fixture-`. Reruns keep existing titles and aliases, add any missing fixture aliases, and stop on a conflicting title slug. The fixture includes metadata and episodes. There are no media uploads.
+
+For timings, build the current revision in a separate local Compose project named `vod-sr4-*` with fresh volumes, its own proxy subnet and its own loopback port and auth origin. Register a viewer for the measurements. Seed exactly 500 titles before running the command below. The command restarts that project's backend once per cold sample. The PostgreSQL container stays up.
+
+```bash
+python deploy/catalog_fixture.py measure --project vod-sr4-demo --base-url http://127.0.0.1:18087 --email viewer@example.test
+```
+
+See [the SR-4 record](SPRINT-7-SEED-TIMINGS.md) for the workload, cold/warm definitions and measured margins.
+
 ## Boundary
 
 Do not put requirements or architecture source-of-truth here. Link back to `docs/requirements/` and
