@@ -137,6 +137,7 @@ Checked on GitHub at the closeout. Each pull request has at least one independen
     - Frontend: Vitest 1,084 in 58 files, and Playwright 90.
     - The Flyway migration, the schema snapshot and the populated upgrade smokes passed.
     - The 252 deploy unit tests, the storage, broker, identity, edge, auth, catalog and worker stack smokes, the four Newman collections and the search log-privacy smoke passed.
+  - The non-required [arm64 worker](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/48941409700) run passed.
   - [Chrome playback smoke](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/48941409706) (`push`). Attempt 1 ([job](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/48941409706/job/150527028573)) failed before any browser step: `build Compose images failed (exit 1)`. The smoke's allowlisted output does not include the build log, so the cause is not visible. The same failure occurred once on another pull request at 2026-12-12 06:14 UTC ([run 48940163132](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/48940163132)), and that branch passed on its next commit. The failed job was re-run without any change.
   - [Attempt 2](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/48941409706/job/150528871972) passed:
     - READY after 10.86 s.
