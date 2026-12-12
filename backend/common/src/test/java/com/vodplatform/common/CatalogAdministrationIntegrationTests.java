@@ -80,6 +80,45 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
     }
 
     @Test
+    void adminFranchiseListIncludesHiddenFranchisesAndRejectsViewer() throws Exception {
+        UUID draft = franchise("Draft franchise list fixture", "DRAFT");
+        UUID archived = franchise("Archived franchise list fixture", "ARCHIVED");
+        var result = body(mvc.perform(get(FRANCHISES).param("size", "100").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page.size").value(100)));
+        List<JsonNode> items = new ArrayList<>();
+        result.path("items").forEach(items::add);
+
+        assertThat(items).filteredOn(item -> id(item).equals(draft)).singleElement().satisfies(item -> {
+            assertThat(item.path("name").asString()).isEqualTo("Draft franchise list fixture");
+            assertThat(item.path("status").asString()).isEqualTo("DRAFT");
+        });
+        assertThat(items).filteredOn(item -> id(item).equals(archived)).singleElement().satisfies(item ->
+                assertThat(item.path("status").asString()).isEqualTo("ARCHIVED"));
+        mvc.perform(get(FRANCHISES).header("Authorization", viewer))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void adminEpisodeDetailReturnsDraftEpisodeAndRejectsViewer() throws Exception {
+        UUID series = createTitle(titleInput("Admin episode fixture", ContentType.TV_SEASON,
+                MovieStatus.DRAFT, null, null));
+        UUID draft = episode(series, "Unreleased episode", "DRAFT");
+
+        mvc.perform(get(EPISODES + "/{id}", draft).header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(draft.toString()))
+                .andExpect(jsonPath("$.titleId").value(series.toString()))
+                .andExpect(jsonPath("$.ordinal").value(1))
+                .andExpect(jsonPath("$.name").value("Unreleased episode"))
+                .andExpect(jsonPath("$.status").value("DRAFT"));
+        mvc.perform(get(EPISODES + "/{id}", draft).header("Authorization", viewer))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
     void draftSeriesCanPrepareEpisodesAndPublishingTheTitleIsGuardedUntilS4() throws Exception {
         var input = titleInput("Serial fixture", ContentType.TV_SEASON, MovieStatus.DRAFT, null, null);
         UUID title = createTitle(input);

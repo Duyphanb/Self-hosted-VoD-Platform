@@ -6,6 +6,7 @@ This folder contains the executable sprint collections and their shared environm
 - `vod-platform-sprint-3-catalog.postman_collection.json`
 - `vod-platform-sprint-4-upload.postman_collection.json`
 - `vod-platform-sprint-6-streaming.postman_collection.json`
+- `vod-platform-sprint-7-catalog-search.postman_collection.json`
 - `vod-platform-local.postman_environment.json`
 
 The Sprint 2 collection verifies registration, login, refresh-token rotation and rejection, authenticated profile access, and logout. It is intentionally not the comprehensive all-MVP collection owned by backlog Issue 10.3.
@@ -152,6 +153,34 @@ the start. The two viewers register and sign in with the shared synthetic passwo
 `Origin`. The cookie jar is disabled and each logout sends its own refresh cookie explicitly. The CI wrapper
 allows only static item and assertion names in failure diagnostics. Dispose of the test project and its volumes
 to remove the two users, their progress, and the media and catalog fixtures.
+
+## Sprint 7 Catalog and Search Collection
+
+[VoD Platform - Sprint 7 Catalog and Search](vod-platform-sprint-7-catalog-search.postman_collection.json)
+covers search and suggestions, alias replacement and reads, franchise CRUD and member order, admin episode CRUD
+and order, and the viewer episode list and detail. A published movie, a draft movie, and an archived series share
+an alias. The collection checks that search and suggestions return only the published match for both roles, and
+that search counts exclude the hidden matches. It covers the ADR-015 D6 query rules, missing bodies, and viewer
+403 responses on the admin endpoints.
+
+Run the entire collection against a disposable Compose project with a loopback edge listed in
+`CORS_ALLOWED_ORIGINS`. The collection creates its own catalog fixtures through the admin API, and registers a
+fresh viewer on every run. Provision a synthetic admin with the existing helper, then use the same command as
+the [Skeleton full-stack step](../../../.github/workflows/ci.yml). Set `COMPOSE_PROJECT_NAME`,
+`NEWMAN_ADMIN_EMAIL`, `NEWMAN_ADMIN_PASSWORD`, and `base_url` for that test project.
+
+```bash
+export NEWMAN_ADMIN_EMAIL NEWMAN_ADMIN_PASSWORD
+python3 deploy/tests/newman-catalog-admin.py --project "$COMPOSE_PROJECT_NAME" --base-url "$base_url"
+python3 deploy/tests/newman-safe.py docs/testing/postman/vod-platform-sprint-7-catalog-search.postman_collection.json \
+  -e docs/testing/postman/vod-platform-local.postman_environment.json --env-var "baseUrl=$base_url" \
+  --env-var "adminEmail=$NEWMAN_ADMIN_EMAIL" --env-var "adminPassword=$NEWMAN_ADMIN_PASSWORD"
+```
+
+For Postman, set `baseUrl`, `adminEmail` and `adminPassword` in the active environment. Auth requests send the
+configured Origin. The cookie jar is disabled and each logout sends its own refresh cookie. Keep credentials
+and tokens out of exports. The wrapper emits allowlisted item and assertion names on failure. Remove the
+disposable project's volumes to clear the synthetic accounts and catalog fixtures.
 
 ## Test Data and Secret Safety
 
