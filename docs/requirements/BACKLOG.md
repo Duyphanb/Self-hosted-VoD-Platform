@@ -1172,7 +1172,7 @@ Also in this sprint, outside the numbered items: the decision record [#258](http
 
 ### Issue 7.1: Rename Movies to Titles Without Behaviour Change
 
-**GitHub:** [#259](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/259)
+**GitHub:** [#259](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/259), delivered by [PR #272](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/272)
 
 **Description:**  
 A new Flyway migration renames the movie catalogue tables and their `movie_id` columns to titles, with no route, request or response change, so every later slice works on the final names.
@@ -1190,7 +1190,7 @@ A new Flyway migration renames the movie catalogue tables and their `movie_id` c
 
 ### Issue 7.2: Episode Cutover in One Deployable Step
 
-**GitHub:** [#260](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/260)
+**GitHub:** [#260](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/260), delivered by [PR #274](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/274)
 
 **Description:**  
 Introduce episodes and re-key media, progress and history from the movie to the episode. Backend, Nginx and SPA routes change in one deployable step, or behind a tested bridge that keeps both route families working until the SPA switch lands.
@@ -1212,7 +1212,7 @@ Introduce episodes and re-key media, progress and history from the movie to the 
 
 ### Issue 7.3: Franchises and Series Administration
 
-**GitHub:** [#262](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/262)
+**GitHub:** [#262](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/262), delivered by [PR #287](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/287)
 
 **Description:**  
 The admin groups titles into an optional franchise and manages episodes. A DRAFT or ARCHIVED franchise hides only its own page, strip, references and search name; its PUBLISHED titles stay watchable.
@@ -1231,7 +1231,7 @@ The admin groups titles into an optional franchise and manages episodes. A DRAFT
 
 ### Issue 7.4: Search Foundation: Normalizer, Search Tables, Indexer and Aliases
 
-**GitHub:** [#261](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/261)
+**GitHub:** [#261](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/261), delivered by [PR #277](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/277)
 
 **Description:**  
 A versioned Java text normalizer (exact and accent-folded keys, Vietnamese đ/Đ included, Japanese kana kept) replaces the `unaccent` extension, which the Compose Flyway role cannot create. Search-owned name and document tables stay in step with every catalog write; the admin manages aliases. Provider descriptions are never indexed; eligible AniList name aliases are, once imported; other TMDB-derived values stay out of the index unless TMDB's permission is recorded in ADR-014.
@@ -1248,7 +1248,7 @@ A versioned Java text normalizer (exact and accent-folded keys, Vietnamese đ/Đ
 
 ### Issue 7.5: Backend Search API
 
-**GitHub:** [#263](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/263)
+**GitHub:** [#263](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/263), delivered by [PR #279](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/279)
 
 **Description:**  
 Shipped in #279. `POST /api/v1/search` accepts a JSON body per ADR-015 and returns ranked titles with deterministic ordering and stable paging. Each PUBLISHED match has one card. A title with nothing playable stays visible with its catalog availability label ("Đang xử lý" or "Chưa có tập"). Filters use the admin's own data. TMDB-imported genres, cast or year join a filter only after ADR-014 records that TMDB's terms allow that use.
@@ -1266,7 +1266,7 @@ Shipped in #279. `POST /api/v1/search` accepts a JSON body per ADR-015 and retur
 
 ### Issue 7.6: Search Suggestions and Search Page
 
-**GitHub:** [#264](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/264)
+**GitHub:** [#264](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/264), delivered by [PR #317](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/317)
 
 **Description:**  
 Title suggestions (`POST /api/v1/search/suggestions` with a JSON body per ADR-015 D10) and the search page with a suggestion combobox, in the new design system and Vietnamese strings.
@@ -1284,7 +1284,7 @@ Title suggestions (`POST /api/v1/search/suggestions` with a JSON body per ADR-01
 
 ### Issue 7.7: Seed Script and Search Timings
 
-**GitHub:** [#129](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/129)
+**GitHub:** [#129](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/129), delivered by [PR #319](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/319)
 
 **Description:**  
 An idempotent seed script through the admin API creates titles with episodes, aliases, and Vietnamese and Japanese names, including a 500-title option; list, search and suggestion timings are recorded for NFR-010.
@@ -1299,14 +1299,16 @@ An idempotent seed script through the admin API creates titles with episodes, al
 
 ### Sprint 7 Definition of Done
 
-- [ ] ADR-013 and ADR-015 merged, and the requirements record (#258) merged
-- [ ] Titles and episodes live: a populated database upgraded with the bijection check, old watch links redirect, the Chrome smoke passes on the new routes
-- [ ] Franchise and episode administration works with visibility tests at three levels
-- [ ] Search on titles: accent-insensitive, aliases, title suggestions, hidden titles never leaked, total order across pages
-- [ ] Search page and suggestions work with loading, empty and error states
+- [x] ADR-013 and ADR-015 merged, and the requirements record (#258) merged
+- [x] Titles and episodes live: a populated database upgraded with the bijection check, old watch links redirect, the Chrome smoke passes on the new routes
+- [x] Franchise and episode administration works with visibility tests at three levels
+- [x] Search on titles: accent-insensitive, aliases, title suggestions, hidden titles never leaked, total order across pages
+- [x] Search page and suggestions work with loading, empty and error states
 - [x] Seeded 500-title timings recorded ([SR-4 evidence](../testing/SPRINT-7-SEED-TIMINGS.md), #129)
-- [ ] UI overhaul phase 1 (#200) and the dev proxy (#121) delivered
-- [ ] Unit, PostgreSQL integration and browser tests cover the above; Postman includes the new endpoints
+- [x] UI overhaul phase 1 (#200) and the dev proxy (#121) delivered
+- [ ] Unit, PostgreSQL integration and browser tests cover the above; Postman includes the new endpoints (tests met, apart from two admin reads without a backend test; the Postman part is not met at the closeout: no Newman collection calls the search, suggestion, alias, franchise or admin episode endpoints)
+
+Verified against `main` at `09662df` on 2026-12-12; see the [Sprint 7 closeout evidence](../testing/SPRINT-7-CLOSEOUT.md) for the mapping of each item to its issue, pull request, tests, CI run and the Chrome playback smoke, and for the limits. Seven items are met. The last item is met for unit, PostgreSQL integration and browser tests, apart from `GET /api/v1/admin/franchises` and `GET /api/v1/admin/episodes/{episodeId}`, which no backend test calls, but not for Postman. "Live" means the Compose stack and the fenced upgrade rehearsals of V7, V8 and V11 on disposable stacks; no deployed environment exists yet. The 500-title timings are recorded, and the first request after a backend start missed the 1-second target for list and search in the slowest of 10 cold starts (#321). Titles that are not a MOVIE stay unpublishable until Issue 8.12 (ADR-013 S4).
 
 ---
 
@@ -2664,6 +2666,7 @@ After Sprint 10 and the Metadata and Upload milestone, and as the Pre-production
 | 2026-12-08 | 1.9 | Owner scope decisions of 2026-12-07/08 (#299): Sprint 8 goal, scope decisions, design authority (ADR-022 added, ADR-017 moved) and GitHub issue lines; library notes on Issues 8.1-8.3, 8.5 and 8.6; Issues 8.11 and 8.12 expanded, with an ADR-013 amendment for the Browse `type` filter and the expected episode count; Issues 8.21-8.33 added (library tracking, hide from Continue Watching, history deletion and mark as watched, the library page, Top Rated, new episodes, the hero, Auto Next, speed, picture-in-picture and theater mode, the subtitle text style, the admin image upload moved from Issue 9.15, image variants, performance evidence); the Sprint 8 Definition of Done; Issue 9.15 moved to Sprint 8 and the ADR-016 amendment at the Sprint 9 start; ADR-017 at the start of the Metadata and Upload milestone and Issue MU.8 (worldwide trending for viewers, which replaces the conditional viewer trending row of the Pre-production gate); Issue 10.9 reduced to Media Session and the shortcut list |
 | 2026-12-08 | 1.10 | Library design (ADR-022, #130): contract notes under Issues 8.1-8.7 name the `/api/v1/me/library`, history, rating and ratings-list operations that replace their watchlist, array and rating wording; design pointers under Issues 8.21-8.23 (the first-play trigger, hiding, the progress generation, mark unwatched and the migration) |
 | 2026-12-09 | 1.11 | Owner decision of 2026-12-09 (#200): the manual screen-reader rows of Issues 8.8 and 8.33 and the Sprint 8 Definition of Done are optional and no longer a gate; the automated accessibility checks and the manual keyboard rows stay (UI-BRIEF section 13, NFR-017) |
+| 2026-12-12 | 1.12 | Sprint 7 closeout: `**GitHub:**` lines under Issues 7.1-7.7 name their pull requests, and the Sprint 7 DoD is ticked except its last item, whose Postman part is not met, with a verified note |
 
 ---
 
