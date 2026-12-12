@@ -198,7 +198,8 @@ Owner-approved 2026-10-29 in #100/#103/#116 ([ADR-010](adr/ADR-010.md)):
 - Planned ([ADR-016](adr/ADR-016.md) D5, #190): after authorization and before any multipart parsing, every upload
   route reserves twice its admitted body length (`Content-Length`, or the route maximum without one) in the shared
   disk ledger. A refusal answers 503 `UPLOAD_CAPACITY_UNAVAILABLE` without reading the body and creates no spool file,
-  raw object or asset/job pair; the reservation is released when the request completes, whatever its outcome.
+  raw object or asset/job pair; the reservation is released when the request completes, whatever its outcome, once
+  the storage-tail wait of D4 has passed.
 
 Deferred safeguards:
 
