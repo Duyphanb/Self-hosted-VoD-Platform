@@ -44,20 +44,20 @@ Out of scope:
 Moved into scope (owner, 2026-11-25/26):
 
 - **1080p default for new encodes (conditional):** after the target-VM gate (#124, #233) passes, with preset, CRF and maxrate taken from that measurement; no upscaling; existing 720p assets stay as they are (ADR-016, planned)
-- **multi-audio:** every usable audio track of the source (up to four), packaged so the player can switch tracks (ADR-016, ADR-018, planned)
+- **multi-audio:** every usable audio track of the source (up to four), packaged so the player can switch tracks (ADR-016 and ADR-018, frozen in #316 and #313; implementation planned)
 - **wider source support:** DTS and TrueHD audio converted to AAC; MPEG-2 video once real samples and a deinterlace policy exist (conditional); VC-1 only after Debian fixes CVE-2026-125199 and a media sandbox exists (conditional); PGS subtitles always preserved as `.sup` files, whether or not rendering ships, never dropped silently (ADR-016, planned)
 - **remux:** a spike only; copying source video into the package ships only if the spike measures a gain on the target VM (ADR-016, planned)
 - **HDR-to-SDR conversion (conditional):** a corrective conversion when HDR sources exist; native HDR output stays out
 - **an extra 720p rendition with adaptive switching (conditional):** only if #233 shows that viewers need it
 - **subtitles:** protected WebVTT tracks, SRT converted on upload, embedded text subtitles extracted by the worker, a remembered language preference; styled ASS and PGS rendering only if the #248 spike passes (ADR-019, planned; #247, #248)
-- **custom player controls:** an own control bar with focus-scoped hotkeys, menus and captions, with a temporary switch back to native controls until the keyboard checks pass; Media Session later, in Sprint 10 (ADR-018, planned; #249)
+- **custom player controls:** an own control bar with focus-scoped hotkeys, menus and captions, with a temporary switch back to native controls until the keyboard checks pass; Media Session later, in Sprint 10 (ADR-018, frozen in #313; implementation planned in #249)
 - **timed markers:** intro, ending and chapter markers confirmed by the admin, shown as skip buttons and chapters
 - **"Tập tiếp theo" (next episode):** an explicit button that starts the next episode once; never on reload or a shared link
 
 Moved into scope (owner, 2026-12-07/08, #299):
 
-- **Auto Next (automatic playback of the next episode):** on by default, with a remembered setting to turn it off; only after the episode really ends (not at the 90 % completion mark), after a 3-second countdown the viewer can cancel (owner, 2026-12-09, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)); access and the asset checked again before the switch; never on reload, back or forward, a deep link or Retry; never past a hidden or unready episode, never to another title or franchise part; a manual play button when the browser blocks autoplay; "Bạn vẫn đang xem chứ?" after three consecutive automatic advances without interaction (ADR-018, planned, which amends ADR-011 D8 and ADR-013 D4; BACKLOG Issue 8.28)
-- **playback speed and picture-in-picture,** moved from Sprint 10 to Sprint 8, and **theater mode**; player preferences remembered on the device for each viewer (ADR-018, planned; BACKLOG Issue 8.29)
+- **Auto Next (automatic playback of the next episode):** on by default, with a remembered setting to turn it off; only after the episode really ends (not at the 90 % completion mark), after a 3-second countdown the viewer can cancel (owner, 2026-12-09, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)); access and the asset checked again before the switch; never on reload, back or forward, a deep link or Retry; never past a hidden or unready episode, never to another title or franchise part; a manual play button when the browser blocks autoplay; "Bạn vẫn đang xem chứ?" after three consecutive automatic advances without interaction (ADR-018, frozen in #313 and amended in #328, which amends ADR-011 D8 and ADR-013 D4; implementation planned in BACKLOG Issue 8.28)
+- **playback speed and picture-in-picture,** moved from Sprint 10 to Sprint 8, and **theater mode**; player preferences remembered on the device for each viewer (ADR-018, frozen in #313; implementation planned in BACKLOG Issue 8.29)
 - **subtitle text style:** size, colour and background of the subtitle overlay, remembered on the device (ADR-019, planned; BACKLOG Issue 8.30)
 
 Allowed focus:

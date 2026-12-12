@@ -242,7 +242,7 @@ Acceptance criteria:
 
 - User can follow and unfollow a title, independently of the library (Issue 8.35).
 - A followed title notifies the user in the app once per new episode, only for episodes that become watchable after the follow; several new episodes gather in one unread notification per title.
-- Re-encoding or replacing a video of an episode that was already watchable never notifies again; hidden titles and episodes never appear in a notification.
+- An episode notifies once, when it first becomes watchable, whatever made it so; re-encoding, replacing its video or republishing after that never notifies again; hidden titles and episodes never appear in a notification.
 - No push, chat or email notification is sent.
 
 ### US-022 - See My Viewing Statistics
@@ -273,4 +273,4 @@ Acceptance criteria:
 
 - Home shows one section with the tabs "Mới thêm" and "Mới cập nhật tập" (Issue 8.26).
 - A title counts as new from the moment it first becomes watchable; a title with nothing watchable yet is not new.
-- Re-encoding, replacing a video or republishing a title that was already watchable never makes it look new again; a title first made watchable by a republish counts from then.
+- A title or episode counts from the moment it first becomes watchable, whatever made it so; re-encoding, replacing a video or republishing after that never makes it look new again.
