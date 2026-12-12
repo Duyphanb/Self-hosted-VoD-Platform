@@ -1602,7 +1602,7 @@ Admin-curated collections with a Collections page, title chips and up to three p
 **GitHub:** [#190](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/190) (ADR-016 and the local implementation, Sprint 8 milestone since 2026-12-08; its target-VM measurement is a row of #137 in the Pre-production gate)
 
 **Description:**  
-One disk ledger for the one-shot upload spool, resumable upload sessions, encode downloads, the post-encode stage and image jobs, with a pause and drain switch for backups and a free-disk pre-check.
+One disk ledger for the one-shot upload spool, resumable upload sessions, encode downloads, the post-encode stage and image jobs, with a disk-admission pause and drain for disk maintenance and a free-disk pre-check. The backup drain of Issue 9.12 and a queue pause are separate mechanisms that never share this switch (ADR-016 D7).
 
 **Acceptance Criteria:**
 - Refusal before the multipart body is parsed; a running encode's reservation is never reclaimed by time alone; crash and ambiguous-commit tests
@@ -1650,7 +1650,7 @@ Images served by an authenticated GET to a Blob URL with `no-store`, following t
 ### Issue 8.20: Worker Frames and the Post-Encode Stage
 
 **Description:**  
-A post-encode stage with its own timeout, inside the encode's disk reservation, that never fails READY; WebP frames under the attempt prefix; frames used only on 16:9 surfaces; seek thumbnails reuse the stage later.
+A post-encode stage with its own timeout, inside the encode's disk reservation, whose own failures never fail READY and are logged with a reason (a damaged HLS segment fails the attempt through the integrity decode of every segment that precedes the stage, ADR-016 D10); WebP frames under the attempt prefix; frames used only on 16:9 surfaces; seek thumbnails reuse the stage later.
 
 **Acceptance Criteria:**
 - Generated fixtures incl. black first frames; a stage failure keeps READY; cost per media hour measured; backups include the frames
@@ -2091,7 +2091,7 @@ The worker extracts embedded SRT, mov_text and WebVTT subtitles (ASS kept, with 
 ### Issue 9.12: Backup Manifest, Receipts and Coverage
 
 **Description:**  
-A capture manifest (database dump, package IDs, sizes and checksums, including subtitles, fonts, PGS files, frames and thumbnails) taken while writers are drained; verification of the off-VM copy of the dump and small files; automatic restore checks of the dump; an admin banner when the newest valid receipt is older than 8 days or the last run failed; an admin download of one title's HLS package with checksums.
+A capture manifest (database dump, package IDs, sizes and checksums, including subtitles, fonts, PGS files, frames and thumbnails) taken while writers are drained by the backup drain, a mechanism of its own, never the ADR-016 D7 disk-admission pause; verification of the off-VM copy of the dump and small files; automatic restore checks of the dump; an admin banner when the newest valid receipt is older than 8 days or the last run failed; an admin download of one title's HLS package with checksums.
 
 **Acceptance Criteria:**
 - A capture during an encode, a finalizing upload and an activation still matches the dump; tampered receipts rejected; the download verified by the PC script
