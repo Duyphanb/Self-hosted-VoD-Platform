@@ -66,7 +66,7 @@ As a user, I want to view movie details so that I can decide whether to watch it
 
 Acceptance criteria:
 
-- Detail page shows title, description, release year, genres, people metadata, rating summary, and video availability status.
+- Detail page shows title, description, release year, genres, people metadata, the viewer's own rating, and video availability status. Since 2026-12-09 no average or count of this site's ratings is shown ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)).
 - Missing movie IDs return a not-found response.
 - The page does not expose admin-only controls to regular users.
 
@@ -167,13 +167,13 @@ Acceptance criteria:
 
 ### US-015 - Rate Movie
 
-As a user, I want to rate a movie so that my feedback is stored and reflected in the catalog.
+As a user, I want to give a title my own score so that I can remember how much I liked it and find it again.
 
 Acceptance criteria:
 
-- User can create or update their own rating for a movie.
-- Rating values are validated against the accepted range.
-- Aggregate rating can be returned with movie details.
+- User can create, update or remove their own rating for a title.
+- A rating is an integer from 1 to 10 (owner decision, 2026-12-09, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)); other values are rejected.
+- The rating is personal: no average or count of this site's ratings is returned or shown anywhere.
 - Users cannot submit ratings for another user.
 
 ### US-016 - Admin Encoding Status And Retry
@@ -218,3 +218,59 @@ Acceptance criteria:
 - Display name validation matches registration rules.
 - Response returns the updated profile DTO.
 - Users cannot update email, roles, password, or another user's profile through this endpoint.
+
+## Stories Added 2026-12-13
+
+The owner decided these on 2026-12-09 and 2026-12-12 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)); the BACKLOG issue of each is named in brackets.
+
+### US-020 - Keep Personal Lists
+
+As a user, I want to keep my own named lists of titles so that I can group titles my way, apart from my tracking statuses.
+
+Acceptance criteria:
+
+- User can create, rename and delete private lists and add or remove titles; one title can be in several lists (Issue 8.34).
+- Lists are never visible to another user, admin included, and are never shared.
+- Deleting a list leaves tracking statuses, ratings, follows and history unchanged.
+- A user has at most 50 lists of at most 1,000 titles each.
+
+### US-021 - Follow a Title
+
+As a user, I want to follow a title so that the app tells me when new episodes become watchable.
+
+Acceptance criteria:
+
+- User can follow and unfollow a title, independently of the library (Issue 8.35).
+- A followed title notifies the user in the app once per new episode, only for episodes that become watchable after the follow; several new episodes gather in one unread notification per title.
+- Re-encoding or replacing a video never notifies again; hidden titles and episodes never appear in a notification.
+- No push, chat or email notification is sent.
+
+### US-022 - See My Viewing Statistics
+
+As a user, I want simple statistics of my library so that I can see what and how much I have watched.
+
+Acceptance criteria:
+
+- Statistics show titles per tracking status, completed episodes, rated titles with my own average and a 1-10 distribution, and my top genres (Issue 8.36).
+- A total duration of completed episodes is labelled as an estimate, never as viewing time.
+- Only my own data and visible titles count.
+
+### US-023 - Manage My Settings
+
+As a user, I want one Settings page so that I can change my profile and my player preferences in one place.
+
+Acceptance criteria:
+
+- The page edits the display name (US-019) and the player preferences Auto Next, hotkeys and default speed, later also subtitle and audio language (Issue 8.40).
+- Player preferences are stored on this device for this user and take effect in the player.
+- Avatar, password change and theme are not offered (deferred by the owner, 2026-12-12).
+
+### US-024 - See What Is New
+
+As a user, I want to see newly added titles and newly added episodes so that I notice new things to watch.
+
+Acceptance criteria:
+
+- Home shows one section with the tabs "Mới thêm" and "Mới cập nhật tập" (Issue 8.26).
+- A title counts as new from the moment it first becomes watchable; a title with nothing watchable yet is not new.
+- Re-encoding, replacing a video or republishing never makes a title look new again.
