@@ -1780,7 +1780,7 @@ When an episode really ends (the media `ended` event, not the 90 % completion ma
 - After the last available episode the page says there is no next episode; it says everything available is watched only when every available episode is completed, so a finale opened by a deep link with earlier episodes unwatched does not claim it
 - A blocked `play()` shows a manual play button; sign-out during the countdown cancels it
 - The final progress save at `ended` is kept; the "Bạn vẫn đang xem chứ?" pause writes no extra progress
-- The countdown lasts 3 seconds; keyboard focus inside the end card holds it, and it starts again from 3 seconds when focus leaves the card; Escape in the player cancels it with "Phím tắt" on or off
+- The countdown lasts 3 seconds; keyboard focus inside the end card holds it, and it starts again from 3 seconds when focus leaves the card unless the countdown was cancelled meanwhile; Escape in the player cancels it with "Phím tắt" on or off
 
 **Dependencies:** ADR-018 merged, Issue 8.12
 
@@ -1904,11 +1904,11 @@ A viewer follows a title with a bell on the title page. Following is independent
 
 **Description:**
 
-A "Thống kê" tab of the library page: the number of titles in each tracking status; the titles whose available episodes are all watched; the episodes completed in the history, marked-as-watched ones included; the number of titles the viewer rated, the average of the viewer's own ratings and their distribution over 1 to 10 (personal figures, never across viewers, so not a community score of Issue 8.3); the top genres by titles with a completed episode; and the total duration of the completed episodes, labelled as an estimate from each episode's current video and never called viewing time. Measuring real viewing time comes later, with recorded viewing sessions and a retention policy (owner, 2026-12-09). Only visible titles and episodes count, and nothing is precomputed or stored. The ADR-022 amendment designs the queries.
+A "Thống kê" tab of the library page: the number of titles in each tracking status; the titles whose available episodes are all watched; the episodes completed in the history, marked-as-watched ones included; the number of titles the viewer rated; the average of the viewer's own ratings and their distribution over 1 to 10, only if the owner confirms them when approving the statistics mockup (proposed in the Sprint 8 plan of 2026-12-12; the owner's "no aggregate" of 2026-12-09 names no exception for a viewer's own figures, so they wait for that confirmation; never across viewers in any case); the top genres by titles with a completed episode; and the total duration of the completed episodes, labelled as an estimate from each episode's current video and never called viewing time. Measuring real viewing time comes later, with recorded viewing sessions and a retention policy (owner, 2026-12-09). Only visible titles and episodes count, and nothing is precomputed or stored. The ADR-022 amendment designs the queries.
 
 **Acceptance Criteria:**
 - A restart keeps the completed-episode count from history; marking an episode unwatched lowers it
-- The distribution shows every score from 1 to 10, zero counts included; the average is empty without ratings
+- If the owner confirms them, the distribution shows every score from 1 to 10, zero counts included, and the average is empty without ratings
 - Visibility before counting; two users isolated; `Cache-Control: no-store`
 
 **Dependencies:** the ADR-022 amendment merged, Issues 8.3, 8.21, 8.23 and 8.24

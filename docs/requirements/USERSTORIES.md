@@ -251,7 +251,7 @@ As a user, I want simple statistics of my library so that I can see what and how
 
 Acceptance criteria:
 
-- Statistics show titles per tracking status, completed episodes, rated titles with my own average and a 1-10 distribution, and my top genres (Issue 8.36).
+- Statistics show titles per tracking status, completed episodes, the number of titles I rated, and my top genres (Issue 8.36); my own rating average and 1-10 distribution only if the owner confirms them with the statistics mockup.
 - A total duration of completed episodes is labelled as an estimate, never as viewing time.
 - Only my own data and visible titles count.
 
