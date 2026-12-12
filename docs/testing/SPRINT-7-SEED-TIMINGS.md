@@ -60,4 +60,4 @@ The index-biased plans did not improve execution on the fixture. The measured SQ
 | List | 461.72 / 42.87 | 491.93 / 41.62 |
 | Search | 478.08 / 49.56 | 498.82 / 48.75 |
 
-The paired probes show a repeatable first-request penalty. They did not reproduce the two original maxima or attribute the penalty to a particular stage. The evidence supports profiling the cold request path before changing a query, index or cache. SR-4 keeps the existing ADR-015 cache policy. A dedicated cold-path follow-up is pending. [Issue #233](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/233) covers the separate mixed-load comparison.
+The paired probes show a repeatable first-request penalty. They did not reproduce the two original maxima or attribute the penalty to a particular stage. The evidence supports profiling the cold request path before changing a query, index or cache. SR-4 keeps the existing ADR-015 cache policy. [Issue #321](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/321) tracks first-request latency after a backend start. [Issue #233](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/233) covers the separate mixed-load comparison.
