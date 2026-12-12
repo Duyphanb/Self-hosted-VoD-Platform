@@ -195,8 +195,9 @@ A fresh CI runner starts with empty BuildKit cache mounts, so the `Skeleton buil
 carries the backend and worker image repositories between runs (#323). It restores the copies that an
 earlier run saved with `actions/cache`, keyed by the Dockerfiles, `.mvn/` and the POMs.
 `python3 deploy/tests/maven-image-cache.py seed` copies them into the Dockerfiles' go-offline cache
-mounts before the image builds, and `export` copies the mounts back out afterwards and reports how many
-artifact files the builds added. A pull request run saves only into its own cache scope. Artifacts the
+mounts before the image builds. When the key is new, `export` copies the mounts back out afterwards,
+reports how many artifact files the builds added, and the job saves the copies. A pull request run
+saves only into its own cache scope. Artifacts the
 POMs no longer use stay in the carried copies. The Dockerfiles do not depend on any of this: a local
 build without a saved copy resolves from Maven Central.
 

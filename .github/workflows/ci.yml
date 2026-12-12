@@ -172,8 +172,10 @@ jobs:
       - name: Build worker image
         run: docker build -t vod-worker-skeleton ./worker
 
-      # Also reports how many artifact files the image builds added to the restored copies.
+      # Only a new key needs a new copy; an exact hit saves nothing. The export also reports how many artifact
+      # files the image builds added to the restored copies.
       - name: Export the image Maven repositories
+        if: ${{ steps.image-maven-cache.outputs.cache-hit != 'true' }}
         run: python3 deploy/tests/maven-image-cache.py export --dir "$RUNNER_TEMP/image-maven" backend worker
 
       - name: Save the image Maven repositories
