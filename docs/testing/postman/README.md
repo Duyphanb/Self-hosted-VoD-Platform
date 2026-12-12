@@ -165,8 +165,11 @@ that search counts exclude the hidden matches. It covers the ADR-015 D6 query ru
 
 Run the entire collection against a disposable Compose project with a loopback edge listed in
 `CORS_ALLOWED_ORIGINS`. The collection creates its own catalog fixtures through the admin API, and registers a
-fresh viewer on every run. Provision a synthetic admin with the existing helper, then use the same command as
-the [Skeleton full-stack step](../../../.github/workflows/ci.yml). Set `COMPOSE_PROJECT_NAME`,
+fresh viewer on every run. The admin franchise check reads the first 100 entries sorted by name. If a reused
+project puts the new franchise on a later page, rerun against a fresh disposable project.
+
+Provision a synthetic admin with the existing helper, then use the same command as the
+[Skeleton full-stack step](../../../.github/workflows/ci.yml). Set `COMPOSE_PROJECT_NAME`,
 `NEWMAN_ADMIN_EMAIL`, `NEWMAN_ADMIN_PASSWORD`, and `base_url` for that test project.
 
 ```bash
