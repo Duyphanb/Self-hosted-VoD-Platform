@@ -198,7 +198,8 @@ Owner-approved 2026-10-29 in #100/#103/#116 ([ADR-010](adr/ADR-010.md)):
 - Planned ([ADR-016](adr/ADR-016.md) D5, #190): after authorization and before any multipart parsing, every upload
   route reserves twice its admitted body length (`Content-Length`, or the route maximum without one) in the shared
   disk ledger. A refusal answers 503 `UPLOAD_CAPACITY_UNAVAILABLE` without reading the body and creates no spool file,
-  raw object or asset/job pair; the reservation is released when the request completes, whatever its outcome.
+  raw object or asset/job pair; the reservation is released when the request completes, whatever its outcome, once
+  the storage-tail wait of D4 has passed.
 
 Deferred safeguards:
 
@@ -215,7 +216,7 @@ Sprint 5 must enforce the following before passing uploaded bytes to FFprobe/FFm
 - Clear inherited environment except the required `PATH`, `LANG`, `HOME`; drain stdout (`-progress`) and stderr concurrently with bounded readers, so a full pipe can never stall FFmpeg into `ENCODE_TIMEOUT`, and bound FFprobe JSON output. Do not expose raw diagnostics, local paths, media metadata secrets or credentials through errors/logs.
 - Enforce env-driven FFprobe timeout, duration/width/height/stream-count caps and FFmpeg timeout `max(WORKER_FFMPEG_TIMEOUT_MIN_SECONDS, WORKER_FFMPEG_TIMEOUT_FACTOR * durationSeconds)`. Kill the process tree on deadline. The product caps are owner policy (ADR-010 D26: 3 hours, long side 1920, short side 1080, 8 streams, either orientation); deadline values are **to be measured using #124**, not copied from research examples. Settings are listed in [INFRASTRUCTURE.md](INFRASTRUCTURE.md#upload-and-encoding-settings). A codec check on the FFprobe JSON does not protect decoders opened during probing; the D26 `-codec_whitelist` does, but it does not restrict demuxers or parsers. Select the first video stream that is not an attached picture; use its duration, or the format duration when it has none, as the one media duration for caps, deadline, disk budget and output validation; require that duration and the rotation-corrected dimensions to be finite and positive; and accept only 0/90/180/270-degree rotation after rounding and normalizing modulo 360 (FFprobe reports −90 for a 270-degree Display Matrix).
 - Bound storage/JDBC operations too. Check free space twice as ADR-010 D27 specifies (before download: raw size plus reserve; after probe: reserve plus max(B, 2B − R)), and stop with `INSUFFICIENT_DISK` when a watchdog sees free space fall below the reserve; use a job-scoped directory. Remove the downloaded raw copy after FFmpeg exits, before HLS upload. Clean owned `job-*` directories before starting the listener and on every job exit; do not follow symlinks or permit directory escape.
-- Exit 0 is not success. Before READY, validate the HLS output: `#EXT-X-PLAYLIST-TYPE:VOD` and `#EXT-X-ENDLIST`; at least one segment; every URI matches `^segments/[A-Za-z0-9._-]+\.ts$` and names an existing non-empty file; no unreferenced file; and the EXTINF sum is within 1 second of the ADR-010 D26 media duration. Otherwise fail with `ENCODE_FAILED`. FFmpeg runs with `-xerror`.
+- Exit 0 is not success. Before READY, validate the HLS output: `#EXT-X-PLAYLIST-TYPE:VOD` and `#EXT-X-ENDLIST`; at least one segment; every URI matches `^segments/[A-Za-z0-9._-]+\.ts$` and names an existing non-empty file; no unreferenced file; and the EXTINF sum is within 1 second of the ADR-010 D26 media duration. Then decode every segment directly, never through the playlist, which can exit 0 on a corrupt segment ([ADR-016 D10](adr/ADR-016.md#d10-the-post-encode-stage)). Otherwise fail with `ENCODE_FAILED`; a decode that passes its deadline fails with `ENCODE_TIMEOUT`. FFmpeg runs with `-xerror`.
 - Use exactly one worker replica with concurrency/prefetch 1, no overlapping recreation, and a 30s stop grace. Startup conditionally fails orphaned PROCESSING pairs as `WORKER_INTERRUPTED` before consumption. Conditional DB claim/finish bounds a crashing input; DB outages hold delivery with capped in-process backoff, never a poison-message requeue loop.
 - Container hardening (Issue 5.8):
   - The worker image runs as the fixed non-root uid/gid 10001 (`vodworker`, no login shell or home).
@@ -239,8 +240,10 @@ Planned ([ADR-016](adr/ADR-016.md), Sprint 8):
   a compromised sandbox cannot redirect its writes. Requests name an operation from a closed enum; argument lists
   are fixed in code. Outputs are untrusted until the worker checks signature, dimensions and size; a crafted
   bitstream aimed at a browser decoder remains a residual risk.
-- The post-encode stage (D10) decodes only the worker's own validated H.264 output (`mpegts` demuxer, `h264`
-  whitelist), so it needs no sandbox; its failure never fails READY.
+- Before READY, the worker decodes every HLS segment directly (D10), never through the playlist, with `-xerror` and
+  `-err_detect explode`; a segment that does not decode cleanly fails the attempt as `ENCODE_FAILED`. The
+  post-encode stage then decodes only that validated H.264 output (`mpegts` demuxer, `h264` whitelist), so it needs
+  no sandbox; its own failures never fail READY and are logged with a reason, without raw FFmpeg diagnostics.
 
 The negative fixtures of #123 (delivered in #201; see [Worker media tests](../testing/README.md#worker-media-tests-123)) cover:
 - a key/content family mismatch (EBML bytes under a `.mp4` key);
