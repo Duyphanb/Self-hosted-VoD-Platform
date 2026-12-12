@@ -191,6 +191,15 @@ backoff unless Central sends `Retry-After`; it applies to developer builds, CI j
 Every CI job that runs Maven keeps its own `~/.m2/repository` cache, keyed by the job and the POMs,
 and restores the job's previous repository after a POM change.
 
+A fresh CI runner starts with empty BuildKit cache mounts, so the `Skeleton build checks` job also
+carries the backend and worker image repositories between runs (#323). It restores the copies that an
+earlier run saved with `actions/cache`, keyed by the Dockerfiles, `.mvn/` and the POMs.
+`python3 deploy/tests/maven-image-cache.py seed` copies them into the Dockerfiles' go-offline cache
+mounts before the image builds, and `export` copies the mounts back out afterwards and reports how many
+artifact files the builds added. A pull request run saves only into its own cache scope. Artifacts the
+POMs no longer use stay in the carried copies. The Dockerfiles do not depend on any of this: a local
+build without a saved copy resolves from Maven Central.
+
 ## Worker media tests (#123)
 
 Test media is generated at test time; no media file is committed. `worker/test-support`
