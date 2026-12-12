@@ -4,6 +4,8 @@ Audit date: 2026-12-12. Implementation baseline: `09662df` on `main`, after [PR 
 
 Seven of the eight Sprint 7 DoD items have evidence within the limits stated at the end. The eighth is met for unit, PostgreSQL integration and browser tests, apart from two admin reads that no backend test calls. It is not met for Postman: no Newman collection calls the search, suggestion, alias, franchise or admin episode endpoints. Each item maps to the backlog issues below. This is verification evidence, not a replacement for the frozen contracts ([ADR-013](../architecture/adr/ADR-013.md) D1-D14, [ADR-015](../architecture/adr/ADR-015.md) D1-D19 and the documents they amend).
 
+[Issue #325 coverage evidence](#post-closeout-coverage) addresses the gaps recorded at this baseline.
+
 Sprint 7 moved the catalogue from movies to titles and episodes with optional franchises. Its content-model migrations V7, V8 and V11 were each rehearsed with the fenced upgrade sequence on a disposable stack. It built search on titles: a Java normalizer, aliases, search tables, ranked search with a `pg_trgm` typo fallback (V9, V10), title suggestions and a search page. A 500-title seed recorded list, search and suggestion timings. UI overhaul phase 1 rebuilt the shell and admin pages on a design system, and a Vite proxy serves the SPA in development. Sprint 7 does not establish:
 - a fenced upgrade on a deployed environment, because none exists yet;
 - a first request after a backend start within the 1-second target (#321);
@@ -75,7 +77,7 @@ The eight checklist entries in [BACKLOG.md](../requirements/BACKLOG.md#sprint-7-
 | Search page and suggestions work with loading, empty and error states | Met | 7.6 (FE), with the UI-BRIEF section 13 evidence in the #317 description. |
 | Seeded 500-title timings recorded | Met, with a miss recorded | 7.7. Warm timings are far inside the 1-second target. The slowest of 10 cold starts misses it for list and search; #321 (Pre-production gate) tracks the first-request path. |
 | UI overhaul phase 1 (#200) and the dev proxy (#121) delivered | Met | #268, #278, #296, #308 and #315 for #200; #273 for #121. The manual screen-reader pass became optional on 2026-12-09 (#315). |
-| Unit, PostgreSQL integration and browser tests cover the above; Postman includes the new endpoints | Partly met | Tests: met for the items above (B-mvn, FLYWAY, FE, CHROME), apart from two admin reads that have no backend test (see the Global DoD). Postman covers the renamed title routes (Sprint 3), the episode upload route (Sprint 4) and episode playback, progress and Continue Watching (Sprint 6). No collection calls `POST /api/v1/search` or `POST /api/v1/search/suggestions`. The alias, franchise and admin episode routes, `GET /api/v1/titles/{titleId}/episodes` and `GET /api/v1/episodes/{episodeId}` are missing too. STACK reaches search through Nginx only in the log-privacy smoke. No issue tracks the gap at the closeout. |
+| Unit, PostgreSQL integration and browser tests cover the above; Postman includes the new endpoints | Partly met | Tests: met for the items above (B-mvn, FLYWAY, FE, CHROME), apart from two admin reads that have no backend test (see the Global DoD). Postman covers the renamed title routes (Sprint 3), the episode upload route (Sprint 4) and episode playback, progress and Continue Watching (Sprint 6). No collection calls `POST /api/v1/search` or `POST /api/v1/search/suggestions`. The alias, franchise and admin episode routes, `GET /api/v1/titles/{titleId}/episodes` and `GET /api/v1/episodes/{episodeId}` are missing too. STACK reaches search through Nginx only in the log-privacy smoke. See the [post-closeout coverage](#post-closeout-coverage). |
 
 ### Global Definition of Done
 
@@ -128,6 +130,18 @@ Checked on GitHub at the closeout. Each pull request has at least one independen
 | [#319](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/319) | `09662df` | #129 | [review](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/319#issuecomment-7645609576), [re-check](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/319#issuecomment-7646067104) | [#129](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/129#issuecomment-7630752576) |
 
 #239 closed without a pull request: its [closing comment](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/239#issuecomment-7257326328) links the audit report and the triage.
+
+## Post-closeout coverage
+
+[Issue #325](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/325) adds the
+[Sprint 7 collection](postman/README.md#sprint-7-catalog-and-search-collection) to the
+[Skeleton full-stack step](../../.github/workflows/ci.yml). It exercises the missing Sprint 7 routes through
+Nginx and uses the admin API for catalog fixtures.
+
+[`CatalogAdministrationIntegrationTests`](../../backend/common/src/test/java/com/vodplatform/common/CatalogAdministrationIntegrationTests.java)
+checks that the admin franchise list includes hidden franchises and that admin episode detail returns the
+expected draft episode. Both tests verify the viewer receives 403 on the same operation, using the full
+Spring context and PostgreSQL. The issue links the CI and failing-assertion evidence.
 
 ## Verification
 
