@@ -66,7 +66,7 @@ As a user, I want to view movie details so that I can decide whether to watch it
 
 Acceptance criteria:
 
-- Detail page shows title, description, release year, genres, people metadata, the viewer's own rating, and video availability status. Since 2026-12-09 no average or count of this site's ratings is shown ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)).
+- Detail page shows title, description, release year, genres, people metadata, the viewer's own rating, and video availability status. Since 2026-12-09 no average or count of this site's ratings across viewers is shown ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)).
 - Missing movie IDs return a not-found response.
 - The page does not expose admin-only controls to regular users.
 
@@ -173,7 +173,7 @@ Acceptance criteria:
 
 - User can create, update or remove their own rating for a title.
 - A rating is an integer from 1 to 10 (owner decision, 2026-12-09, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)); other values are rejected.
-- The rating is personal: no average or count of this site's ratings is returned or shown anywhere.
+- The rating is personal: no average or count of this site's ratings across viewers is returned or shown anywhere; the viewer's own statistics (US-022) count only their own ratings.
 - Users cannot submit ratings for another user.
 
 ### US-016 - Admin Encoding Status And Retry
@@ -242,7 +242,7 @@ Acceptance criteria:
 
 - User can follow and unfollow a title, independently of the library (Issue 8.35).
 - A followed title notifies the user in the app once per new episode, only for episodes that become watchable after the follow; several new episodes gather in one unread notification per title.
-- Re-encoding or replacing a video never notifies again; hidden titles and episodes never appear in a notification.
+- Re-encoding or replacing a video of an episode that was already watchable never notifies again; hidden titles and episodes never appear in a notification.
 - No push, chat or email notification is sent.
 
 ### US-022 - See My Viewing Statistics
@@ -273,4 +273,4 @@ Acceptance criteria:
 
 - Home shows one section with the tabs "Mới thêm" and "Mới cập nhật tập" (Issue 8.26).
 - A title counts as new from the moment it first becomes watchable; a title with nothing watchable yet is not new.
-- Re-encoding, replacing a video or republishing never makes a title look new again.
+- Re-encoding, replacing a video or republishing a title that was already watchable never makes it look new again; a title first made watchable by a republish counts from then.

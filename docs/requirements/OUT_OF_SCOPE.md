@@ -133,7 +133,7 @@ Out of scope:
 - public profiles
 - notification channels outside the website: Web Push, Discord and Telegram (removed by the owner on 2026-12-09, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)); email about new episodes is later work that needs its own design (address verification, opt-in and unsubscribe). In-app notifications moved into scope, below
 - public reviews and a social feed (removed by the owner on 2026-12-09); a personal rating is not a review
-- a community score: an average or count of this site's ratings anywhere, admin included, and any ranking computed from them, such as a Top Rated row (owner, 2026-12-09 and 2026-12-12)
+- a community score: an average or count of this site's ratings across viewers anywhere, admin included, and any ranking computed from them, such as a Top Rated row (owner, 2026-12-09 and 2026-12-12)
 - measuring real viewing time, which needs recorded viewing sessions and a retention policy (owner, 2026-12-09: later); the basic statistics do not need it
 - avatar, password change and a theme choice on the Settings page (owner, 2026-12-12: "chưa phải option của MVP"); the owner reconsiders them under the rule at the end of this document
 - learned or collaborative recommendation engines, and numeric "% match" scores
