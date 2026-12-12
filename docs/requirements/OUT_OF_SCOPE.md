@@ -43,10 +43,10 @@ Out of scope:
 
 Moved into scope (owner, 2026-11-25/26):
 
-- **1080p default for new encodes (conditional):** after the target-VM gate (#124, #233) passes, with preset, CRF and maxrate taken from that measurement; no upscaling; existing 720p assets stay as they are (ADR-016, planned)
+- **1080p default for new encodes (conditional):** after the target-VM gate (#124, #233) passes, with preset, CRF and maxrate taken from that measurement; no upscaling; existing 720p assets stay as they are (ADR-016, frozen in #316)
 - **multi-audio:** every usable audio track of the source (up to four), packaged so the player can switch tracks (ADR-016 and ADR-018, frozen in #316 and #313; implementation planned)
-- **wider source support:** DTS and TrueHD audio converted to AAC; MPEG-2 video once real samples and a deinterlace policy exist (conditional); VC-1 only after Debian fixes CVE-2026-125199 and a media sandbox exists (conditional); PGS subtitles always preserved as `.sup` files, whether or not rendering ships, never dropped silently (ADR-016, planned)
-- **remux:** a spike only; copying source video into the package ships only if the spike measures a gain on the target VM (ADR-016, planned)
+- **wider source support:** DTS and TrueHD audio converted to AAC; MPEG-2 video once real samples and a deinterlace policy exist (conditional); VC-1 only after Debian fixes CVE-2026-125199 and a media sandbox exists (conditional); PGS subtitles always preserved as `.sup` files, whether or not rendering ships, never dropped silently (ADR-016, frozen in #316)
+- **remux:** a spike only; copying source video into the package ships only if the spike measures a gain on the target VM (ADR-016, frozen in #316)
 - **HDR-to-SDR conversion (conditional):** a corrective conversion when HDR sources exist; native HDR output stays out
 - **an extra 720p rendition with adaptive switching (conditional):** only if #233 shows that viewers need it
 - **subtitles:** protected WebVTT tracks, SRT converted on upload, embedded text subtitles extracted by the worker, a remembered language preference; styled ASS and PGS rendering only if the #248 spike passes (ADR-019, planned; #247, #248)
@@ -155,7 +155,7 @@ Moved into scope (owner, 2026-11-24 to 2026-11-26):
 
 Moved into scope (owner, 2026-12-07/08, #299):
 
-- **one library ("Thư viện của tôi"):** the watchlist, history, ratings, Continue Watching and per-title tracking statuses on one set of data, with the watchlist as one view of the statuses; hiding a title from Continue Watching, deleting history, marking an episode watched and restarting a title, each distinct (hiding ≠ deleting history ≠ resetting progress); "Dự định xem" becomes "Đang xem" automatically on the first play, and "Hoàn thành" is never set automatically (ADR-022, planned; #130; BACKLOG Issues 8.21-8.24)
+- **one library ("Thư viện của tôi"):** the watchlist, history, ratings, Continue Watching and per-title tracking statuses on one set of data, with the watchlist as one view of the statuses; hiding a title from Continue Watching, deleting history, marking an episode watched and restarting a title, each distinct (hiding ≠ deleting history ≠ resetting progress); "Dự định xem" becomes "Đang xem" automatically on the first play, and "Hoàn thành" is never set automatically (ADR-022, frozen in #311; #130; BACKLOG Issues 8.21-8.24)
 - **a "Đánh giá cao" (Top Rated) row** from this site's own ratings: superseded 2026-12-12 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)). The rating is a personal score from 1 to 10 with no community score (2026-12-09), and Top Rated moved to the Metadata and Upload milestone, ranked by one verified external score (Metadata And Providers, above; BACKLOG Issues 8.25 and MU.10)
 - **a "Mới cập nhật tập" row** of series with a newly playable episode: superseded 2026-12-09 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)): "Mới thêm" and "Mới cập nhật tập" are one Home section with two tabs, keyed on the moment an episode first becomes truly playable (owner, 2026-12-12; ADR-015 amendment and ADR-023, planned; BACKLOG Issue 8.26)
 - **a Home hero** of admin-managed entries in the admin's order (ADR-021, planned; BACKLOG Issue 8.27)
@@ -187,8 +187,8 @@ Out of scope:
 Moved into scope (owner, 2026-11-25/26):
 
 - **activation of encoded assets with Admin Preview:** a separate admin-only preview route, audited, `no-store`, writing no viewer progress or history ([ADR-013](../architecture/adr/ADR-013.md); ADR-019, planned)
-- **release of source files (conditional):** originals are archived long-term on the owner's PC or NAS, not on the VM; a file on the VM is released only after activation, a verified SHA-256 of the off-VM archive copy, the current HLS package in a verified backup set and a passed R2 volume-restore drill (#136), with an explicit owner confirmation for the exact files released (ADR-016, planned)
-- **backups:** a database dump, small files and one verified archive copy are mandatory; block-volume backups with rotation inside the free limit; restore tests; a disaster-recovery document; an admin download of one title's HLS package. No step may cost money or delete the source volume without the owner's consent (ADR-016, planned; #136)
+- **release of source files (conditional):** originals are archived long-term on the owner's PC or NAS, not on the VM; a file on the VM is released only after activation, a verified SHA-256 of the off-VM archive copy, the current HLS package in a verified backup set and a passed R2 volume-restore drill (#136), with an explicit owner confirmation for the exact files released (ADR-016, frozen in #316)
+- **backups:** a database dump, small files and one verified archive copy are mandatory; block-volume backups with rotation inside the free limit; restore tests; a disaster-recovery document; an admin download of one title's HLS package. No step may cost money or delete the source volume without the owner's consent (ADR-016, frozen in #316; #136)
 
 Allowed focus:
 
@@ -213,7 +213,7 @@ Allowed focus:
 - basic logs
 - Docker health checks if useful
 - bounded internal metrics (#232)
-- backup-failure email alerts and an admin banner (ADR-016, planned)
+- backup-failure email alerts and an admin banner (ADR-016, frozen in #316)
 
 ## Rule For Reconsidering Scope
 

@@ -1726,7 +1726,7 @@ A viewer deletes history for one episode, one title or everything, after a confi
 
 ### Issue 8.25: Top Rated Row (superseded)
 
-Superseded by the owner's decisions of 2026-12-09 and 2026-12-12 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)): no average, count or ranking of this site's own ratings is computed (Issue 8.3), so a row ranked from them cannot exist. A Top Rated row ranked by one verified external score moved to the Metadata and Upload milestone (Issue MU.10). The number is kept so that existing references stay valid; #305 no longer carries it.
+Superseded by the owner's decisions of 2026-12-09 and 2026-12-12 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)): no average, count or ranking of this site's own ratings across viewers is computed (Issue 8.3), so a row ranked from them cannot exist. A Top Rated row ranked by one verified external score moved to the Metadata and Upload milestone (Issue MU.10). The number is kept so that existing references stay valid; #305 no longer carries it.
 
 ---
 
@@ -2021,7 +2021,7 @@ ADR-017 is not part of this Definition of Done: it moved to the start of the Met
 **Related Stories:** US-008, US-010, US-016
 **Related NFRs:** NFR-004, NFR-007, NFR-009, NFR-011, NFR-016
 
-**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (merged: assets per episode, `active`/`candidate`, activation) and, planned, ADR-016, ADR-019, ADR-020 and ADR-021 (planned). Issues 9.1-9.5 work per episode as ADR-013 amends ADR-010; their paths follow the amended contract. GitHub issues for Issues 9.6-9.18 are created at the sprint start; the metadata design (ADR-014, [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245)/[#246](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/246)) is written in this sprint.
+**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (merged: assets per episode, `active`/`candidate`, activation) and [ADR-016](../architecture/adr/ADR-016.md) (merged in #316), and, planned, ADR-019, ADR-020 and ADR-021. Issues 9.1-9.5 work per episode as ADR-013 amends ADR-010; their paths follow the amended contract. GitHub issues for Issues 9.6-9.18 are created at the sprint start; the metadata design (ADR-014, [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245)/[#246](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/246)) is written in this sprint.
 
 **ADR-016 amendment at the sprint start (2026-12-08, #299):** Sprint 8 writes only the part of ADR-016 its own items need (the disk ledger, the sandbox interface, the probe and stream selection, the post-encode stage). An amendment at the start of this sprint, before Issues 9.9 and 9.12-9.14, adds multi-audio packaging, backups, source-file tracking and remux.
 
@@ -2747,7 +2747,7 @@ The sprint order intentionally addresses high-priority risks from RISKREGISTER.m
 
 1. Backend and worker use Spring Boot 4.x with Java 21 (ADR-002, amended 2026-10-18); frontend uses React 18 with TypeScript.
 2. Docker Compose is used for local and VPS deployment; no Kubernetes.
-3. One video quality per asset: 720p today, a 1080p default for new encodes after the target-VM gate (#124, #233); several audio tracks per asset are in scope (ADR-016, planned); an extra rendition only on #233 evidence.
+3. One video quality per asset: 720p today, a 1080p default for new encodes after the target-VM gate (#124, #233); several audio tracks per asset are in scope (ADR-016, frozen in #316); an extra rendition only on #233 evidence.
 4. PostgreSQL full-text search with a Java accent-folding normalizer and aliases shipped in #277/#279 (ADR-015). Reconsider Elasticsearch only if a relevance fixture shows PostgreSQL falls short.
 5. MinIO buckets are private; HLS delivered through authenticated backend proxy.
 6. Worker concurrency is 1 for MVP stability.
