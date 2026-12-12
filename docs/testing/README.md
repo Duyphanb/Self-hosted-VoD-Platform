@@ -309,6 +309,42 @@ bearer and body shape implicit. Session tests cover token storage. A second canc
 can interrupt cleanup. A forced kill can leave Newman's temporary raw report on the disposable CI runner
 until the runner is discarded.
 
+## Development catalogue fixture
+
+Use Python 3.10+ and a local development Compose stack. Register a local account through the app first. Pass the Compose project name shown by `docker compose ls`. The default is `vod-platform`. Use the configured loopback HTTP origin in place of `http://localhost` if needed. The client connects to IPv4 even for `localhost` and sends the configured origin verbatim for the login allowlist.
+
+```bash
+python deploy/catalog_fixture.py make-admin --project vod-platform --email admin@example.test
+python deploy/catalog_fixture.py seed --base-url http://localhost --email admin@example.test
+python deploy/catalog_fixture.py seed --base-url http://localhost --email admin@example.test --count 500
+```
+
+The wrapper runs the documented [First Administrator procedure](../deployment/README.md#first-administrator) on the local Compose Postgres container. The seed signs in with a password prompt and uses the admin API for every catalogue write. The four curated titles are the first four of the 500-title set. All fixtures are published movies, each with the episode created by the title API and Vietnamese, Japanese and romaji names across the display title and aliases. Slugs start with `vod-fixture-`. Reruns keep existing titles and aliases, add any missing fixture aliases, and stop on a conflicting title slug. The fixture includes metadata and episodes. There are no media uploads.
+
+For timings, start a fresh local project named `vod-sr4-*`. Prepare an environment file outside the checkout using [the local stack configuration](../../README.md#run-the-local-stack), with independent disposable secrets and these example settings. Pick an unused port and proxy subnet.
+
+```dotenv
+NGINX_HTTP_PORT=127.0.0.1:18087
+APP_BASE_URL=http://localhost:18087
+CORS_ALLOWED_ORIGINS=http://localhost:18087
+VOD_PROXY_SUBNET=10.97.214.0/29
+VOD_PROXY_NGINX_IP=10.97.214.2
+VOD_PROXY_BACKEND_IP=10.97.214.3
+```
+
+In the commands below, replace `/path/to/sr4.env` with that file's path. After bringing up Nginx, register two separate disposable accounts through the app, then promote the seed account.
+
+```bash
+docker compose --env-file /path/to/sr4.env -p vod-sr4-demo -f deploy/docker-compose.yml up -d --build --wait nginx
+python deploy/catalog_fixture.py make-admin --project vod-sr4-demo --email admin@example.test
+python deploy/catalog_fixture.py seed --base-url http://localhost:18087 --email admin@example.test --count 500
+python deploy/catalog_fixture.py measure --project vod-sr4-demo --base-url http://localhost:18087 --email viewer@example.test > sr4-timings.jsonl
+```
+
+The last command restarts only this project's backend once per cold sample and leaves PostgreSQL up. The JSONL output records each elapsed time by endpoint, mode and trial, followed by summaries. Keep it with the machine and commit details. The default 10 cold samples per endpoint report p50 and the observed maximum. Use at least 20 cold samples to report p95 and at least 100 for p99.
+
+See [the SR-4 record](SPRINT-7-SEED-TIMINGS.md) for the workload, cold/warm definitions and measured margins.
+
 ## Boundary
 
 Do not put requirements or architecture source-of-truth here. Link back to `docs/requirements/` and

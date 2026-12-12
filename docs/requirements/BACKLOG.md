@@ -1304,7 +1304,7 @@ An idempotent seed script through the admin API creates titles with episodes, al
 - [ ] Franchise and episode administration works with visibility tests at three levels
 - [ ] Search on titles: accent-insensitive, aliases, title suggestions, hidden titles never leaked, total order across pages
 - [ ] Search page and suggestions work with loading, empty and error states
-- [ ] Seeded 500-title timings recorded (#129)
+- [x] Seeded 500-title timings recorded ([SR-4 evidence](../testing/SPRINT-7-SEED-TIMINGS.md), #129)
 - [ ] UI overhaul phase 1 (#200) and the dev proxy (#121) delivered
 - [ ] Unit, PostgreSQL integration and browser tests cover the above; Postman includes the new endpoints
 
