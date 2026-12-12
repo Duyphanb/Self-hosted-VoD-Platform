@@ -13,17 +13,20 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
-import re
 import subprocess
+import sys
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from first_admin import documented_first_admin_procedure
+
+
 # The developer's own local stack (name: in deploy/docker-compose.yml) is never a smoke target.
 LOCAL_STACK_PROJECT = "vod-platform"
-DEPLOYMENT_README = Path(__file__).resolve().parents[2] / "docs" / "deployment" / "README.md"
 VIEWER_TITLES = "/api/v1/titles"
 ADMIN_TITLES = "/api/v1/admin/titles"
 SUMMARY_KEYS = {"id", "title", "slug", "description", "releaseYear", "posterUrl", "genres", "averageRating",
@@ -32,15 +35,6 @@ DETAIL_KEYS = SUMMARY_KEYS | {"maturityRating", "people", "userRating", "inWatch
 CONTROL = "must not contain control characters"
 SLUG_PATTERN = 'must match "^[a-z0-9]+(-[a-z0-9]+)*$"'
 AMBIGUOUS_NAME = "is required because more than one person has this name"
-
-
-def documented_first_admin_procedure():
-    """The psql command and SQL of the README's First Administrator section, as written there."""
-    text = DEPLOYMENT_README.read_text(encoding="utf-8")
-    section = text.split("\n## First Administrator\n", 1)[1].split("\n## ", 1)[0]
-    match = re.search(r"exec -T postgres \\\n\s*sh -c '([^']*)' sh \"\$ADMIN_EMAIL\" <<'SQL'\n(.*?\n)SQL\n", section, re.S)
-    assert match, "First-administrator procedure not found in docs/deployment/README.md"
-    return match.group(1), match.group(2)
 
 
 def main():
