@@ -149,11 +149,41 @@ jobs:
       - name: Verify backend and worker image build contexts
         run: python3 deploy/tests/maven-build-context-smoke.py
 
+      # #323: a fresh runner starts with empty BuildKit cache mounts, so each image build downloaded its whole
+      # Maven tree and Maven Central sometimes answered 429. The image repositories that an earlier run saved
+      # are seeded into the Dockerfiles' go-offline cache mounts. A pull request run saves only into its own
+      # cache scope, which main and other pull requests never restore.
+      - name: Restore the image Maven repositories
+        id: image-maven-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/image-maven
+          key: >-
+            image-maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('backend/Dockerfile', 'backend/.mvn/**',
+            'backend/**/pom.xml', 'worker/Dockerfile', 'worker/.mvn/**', 'worker/**/pom.xml') }}
+          restore-keys: image-maven-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Seed the image Maven cache mounts
+        run: python3 deploy/tests/maven-image-cache.py seed --dir "$RUNNER_TEMP/image-maven" backend worker
+
       - name: Build backend image
         run: docker build -t vod-backend-skeleton ./backend
 
       - name: Build worker image
         run: docker build -t vod-worker-skeleton ./worker
+
+      # Only a new key needs a new copy; an exact hit saves nothing. The export also reports how many artifact
+      # files the image builds added to the restored copies.
+      - name: Export the image Maven repositories
+        if: ${{ steps.image-maven-cache.outputs.cache-hit != 'true' }}
+        run: python3 deploy/tests/maven-image-cache.py export --dir "$RUNNER_TEMP/image-maven" backend worker
+
+      - name: Save the image Maven repositories
+        if: ${{ steps.image-maven-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/image-maven
+          key: ${{ steps.image-maven-cache.outputs.cache-primary-key }}
 
       # Issue 5.8 (ADR-010 D25): non-root default user, the recorded ffmpeg floor and the installed versions.
       - name: Verify worker image user and media package floor
