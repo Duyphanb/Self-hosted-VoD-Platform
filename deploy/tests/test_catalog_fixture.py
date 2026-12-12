@@ -1,8 +1,14 @@
+from contextlib import redirect_stdout
+from io import StringIO
+import json
 import os
 import unittest
 from unittest.mock import Mock, patch
 
-from deploy.catalog_fixture import ADMIN, CatalogClient, FixtureError, fixture_titles, local_service, percentile, seed_catalog
+from deploy.catalog_fixture import (
+    ADMIN_TITLES_PATH, CURATED, CatalogClient, FixtureError, fixture_titles, local_service,
+    measure, percentile, seed_catalog,
+)
 
 
 class CatalogFixtureTests(unittest.TestCase):
@@ -10,10 +16,13 @@ class CatalogFixtureTests(unittest.TestCase):
         full = list(fixture_titles(500))
         self.assertEqual(list(fixture_titles(4)), full[:4])
         self.assertEqual(len({title["slug"] for title, _ in full}), 500)
+        genres = {entry.genre for entry in CURATED}
         for title, aliases in full:
             self.assertEqual((title["contentType"], title["status"]), ("MOVIE", "PUBLISHED"))
             self.assertIn("ja-Latn", {alias["locale"] for alias in aliases})
             self.assertTrue(any(ord(letter) > 127 for letter in title["title"]))
+            self.assertEqual(len(title["genres"]), 1)
+            self.assertIn(title["genres"][0], genres)
 
     def test_missing_aliases_resume_without_replacing_other_catalog_data(self):
         (body, aliases), *_ = fixture_titles(4)
@@ -28,7 +37,7 @@ class CatalogFixtureTests(unittest.TestCase):
 
         self.assertEqual(seed_catalog(client, 1),
                          {"requested_titles": 1, "created_titles": 0, "updated_alias_sets": 1})
-        client.request.assert_called_with("PUT", f"{ADMIN}/fixture-id/aliases", {
+        client.request.assert_called_with("PUT", f"{ADMIN_TITLES_PATH}/fixture-id/aliases", {
             "aliases": [{key: unrelated[key] for key in ("name", "locale", "kind")}, *aliases],
         })
 
@@ -54,18 +63,77 @@ class CatalogFixtureTests(unittest.TestCase):
 
     def test_client_only_accepts_loopback_origins(self):
         for url in ("https://localhost:8080", "http://remote.example.test", "http://127.0.0.1/path",
-                    "http://127.0.0.1@remote.example.test", "http://localhost?q=fixture"):
+                    "http://fixture@127.0.0.1", "http://@localhost", "http://localhost?q=fixture"):
             with self.subTest(url=url), self.assertRaises(FixtureError):
                 CatalogClient(url)
         self.assertEqual(CatalogClient("http://127.0.0.1:18087").port, 18087)
+
+    def test_localhost_connects_to_ipv4_and_keeps_the_auth_origin(self):
+        client = CatalogClient("http://localhost:18087")
+        with patch("deploy.catalog_fixture.HTTPConnection") as connect:
+            response = connect.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b"{}"
+            client.request("POST", "/api/v1/auth/login", {})
+        connect.assert_called_once_with("127.0.0.1", 18087, timeout=10)
+        self.assertEqual(connect.return_value.request.call_args.kwargs["headers"]["Origin"],
+                         "http://localhost:18087")
+
+    def test_refuses_a_matching_title_without_the_movie_episode(self):
+        (body, _), *_ = fixture_titles(4)
+        client = Mock()
+        client.request.return_value = {
+            "items": [dict(body, episodeCount=0)], "page": {"totalPages": 1},
+        }
+        with self.assertRaisesRegex(FixtureError, "must have the one episode"):
+            seed_catalog(client, 1)
+        client.request.assert_called_once()
+
+    def test_measure_rejects_regular_project_before_inspecting_or_restarting_it(self):
+        client = Mock()
+        with patch("deploy.catalog_fixture.docker") as docker:
+            with self.assertRaisesRegex(FixtureError, "disposable vod-sr4"):
+                measure(client, "vod-platform", "", "", 1, 1)
+        docker.assert_not_called()
+        client.request.assert_not_called()
+
+    def test_measure_rejects_an_edge_binding_from_another_stack_before_restart(self):
+        client = Mock(port=18087)
+        with patch("deploy.catalog_fixture.local_service", return_value="nginx") as service, patch(
+            "deploy.catalog_fixture.docker", return_value="127.0.0.1:18088",
+        ) as docker:
+            with self.assertRaisesRegex(FixtureError, "selected project's loopback edge"):
+                measure(client, "vod-sr4-test", "", "", 1, 1)
+        service.assert_called_once_with("vod-sr4-test", "nginx")
+        docker.assert_called_once_with("port", "nginx", "80/tcp")
+        client.request.assert_not_called()
+
+    def test_measure_prints_ordered_samples_and_uses_max_for_small_sample_sizes(self):
+        client = Mock(port=18087, last_ms=12.345)
+        with patch("deploy.catalog_fixture.local_service", side_effect=["nginx", "backend"]), patch(
+            "deploy.catalog_fixture.docker", return_value="127.0.0.1:18087",
+        ), patch("deploy.catalog_fixture.wait_for_backend"), patch(
+            "deploy.catalog_fixture.probe",
+        ), redirect_stdout(StringIO()) as output:
+            measure(client, "vod-sr4-test", "", "", 2, 1)
+        rows = [json.loads(line) for line in output.getvalue().splitlines()]
+        cold = [row for row in rows if row["type"] == "sample" and row["mode"] == "cold"]
+        self.assertEqual([(row["trial"], row["endpoint"]) for row in cold],
+                         [(trial, name) for trial in (1, 2) for name in ("list", "search", "suggestions")])
+        self.assertTrue(all(row["elapsed_ms"] == 12.345 for row in cold))
+        summaries = [row for row in rows if row["type"] == "summary"]
+        self.assertEqual(len(summaries), 6)
+        self.assertTrue(all("max_ms" in row and "p95_ms" not in row and "p99_ms" not in row for row in summaries))
 
     def test_nearest_rank_percentiles(self):
         samples = list(range(100, 0, -1))
         self.assertEqual([percentile(samples, p) for p in (50, 95, 99)], [50, 95, 99])
 
     def test_explicit_remote_context_takes_precedence_over_a_local_host(self):
-        with patch.dict(os.environ, {"DOCKER_CONTEXT": "remote", "DOCKER_HOST": "unix:///var/run/docker.sock"},
-                        clear=True), patch("deploy.catalog_fixture.docker", return_value="ssh://fixture.test") as docker:
+        environ = {"DOCKER_CONTEXT": "remote", "DOCKER_HOST": "unix:///var/run/docker.sock"}
+        with patch.dict(os.environ, environ, clear=True), patch(
+            "deploy.catalog_fixture.docker", return_value="ssh://fixture.test",
+        ) as docker:
             with self.assertRaisesRegex(FixtureError, "local Docker daemon"):
                 local_service("vod-sr4-test", "backend")
         self.assertEqual(docker.call_count, 1)
@@ -73,7 +141,7 @@ class CatalogFixtureTests(unittest.TestCase):
     def test_refuses_a_service_from_a_production_overlay(self):
         with patch.dict(os.environ, {"DOCKER_HOST": "unix:///var/run/docker.sock"}, clear=True), patch(
             "deploy.catalog_fixture.docker",
-            side_effect=["fixture-id", "/repo/deploy/docker-compose.yml,/repo/deploy/docker-compose.prod.yml"],
+            side_effect=["fixture-id", "/repo/deploy/docker-compose.prod.yml,/repo/deploy/docker-compose.yml"],
         ):
             with self.assertRaisesRegex(FixtureError, "development Compose file alone"):
                 local_service("vod-sr4-test", "backend")

@@ -10,23 +10,17 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from first_admin import documented_first_admin_procedure
+
+
 LOCAL_STACK_PROJECT = "vod-platform"
-DEPLOYMENT_README = Path(__file__).resolve().parents[2] / "docs" / "deployment" / "README.md"
-
-
-def documented_first_admin_procedure():
-    """The psql command and SQL of the README's First Administrator section, as written there."""
-    text = DEPLOYMENT_README.read_text(encoding="utf-8")
-    section = text.split("\n## First Administrator\n", 1)[1].split("\n## ", 1)[0]
-    match = re.search(r"exec -T postgres \\\n\s*sh -c '([^']*)' sh \"\$ADMIN_EMAIL\" <<'SQL'\n(.*?\n)SQL\n", section, re.S)
-    assert match, "First-administrator procedure not found in docs/deployment/README.md"
-    return match.group(1), match.group(2)
 
 
 def main():

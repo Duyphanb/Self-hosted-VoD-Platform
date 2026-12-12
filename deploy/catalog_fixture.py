@@ -8,20 +8,35 @@ from http.client import HTTPConnection, HTTPException
 import json
 import math
 import os
-from pathlib import Path
 import re
 import subprocess
 import time
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
+if __package__:
+    from .first_admin import documented_first_admin_procedure
+else:
+    from first_admin import documented_first_admin_procedure
 
-ADMIN = "/api/v1/admin/titles"
+
+ADMIN_TITLES_PATH = "/api/v1/admin/titles"
 PAGE_SIZE = 100
+
+
+class FixtureTitle(NamedTuple):
+    title: str
+    alternate: str
+    locale: str
+    romaji: str
+    genre: str
+
+
 CURATED = (
-    ("Đêm Trên Sông", "川の夜", "ja", "Kawa no Yoru", "Điện ảnh"),
-    ("Vườn Ánh Sao", "星の庭", "ja", "Hoshi no Niwa", "Phiêu lưu"),
-    ("夏の図書館", "Thư Viện Mùa Hè", "vi", "Natsu no Toshokan", "Gia đình"),
-    ("Gió Qua Bến Cũ", "古い港の風", "ja", "Furui Minato no Kaze", "Điện ảnh"),
+    FixtureTitle("Đêm Trên Sông", "川の夜", "ja", "Kawa no Yoru", "Điện ảnh"),
+    FixtureTitle("Vườn Ánh Sao", "星の庭", "ja", "Hoshi no Niwa", "Phiêu lưu"),
+    FixtureTitle("夏の図書館", "Thư Viện Mùa Hè", "vi", "Natsu no Toshokan", "Gia đình"),
+    FixtureTitle("Gió Qua Bến Cũ", "古い港の風", "ja", "Furui Minato no Kaze", "Điện ảnh"),
 )
 
 
@@ -32,10 +47,14 @@ class FixtureError(RuntimeError):
 class CatalogClient:
     def __init__(self, base_url):
         url = urlsplit(base_url)
-        if (url.scheme != "http" or url.hostname not in ("127.0.0.1", "localhost")
-                or url.username or url.password or url.path not in ("", "/") or url.query or url.fragment):
+        http_loopback = url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost")
+        has_userinfo = url.username is not None or url.password is not None
+        origin_only = url.path in ("", "/") and not url.query and not url.fragment
+        if not http_loopback or has_userinfo or not origin_only:
             raise FixtureError("Use an HTTP loopback origin with no path, such as http://127.0.0.1:8080")
-        self.host, self.port = url.hostname, url.port or 80
+        # Compose binds IPv4 only. Keep the configured auth origin while avoiding an IPv6 connection timeout.
+        self.host = "127.0.0.1"
+        self.port = url.port if url.port is not None else 80
         self.origin = f"http://{url.netloc}"
         self.token = None
         self.last_ms = 0
@@ -69,29 +88,35 @@ class CatalogClient:
 
 def fixture_titles(count):
     for number in range(1, count + 1):
+        curated = CURATED[(number - 1) % len(CURATED)]
         if number <= len(CURATED):
-            title, alternate, locale, romaji, genre = CURATED[number - 1]
+            entry = curated
         else:
-            vi = f"Đèn Bên Sông {number:03}"
-            ja = f"川辺の灯 {number:03}"
-            title, alternate, locale = (vi, ja, "ja") if number % 2 == 0 else (ja, vi, "vi")
-            romaji, genre = f"Kawabe no Akari {number:03}", CURATED[(number - 1) % len(CURATED)][3]
-        yield {
-            "title": title, "slug": f"vod-fixture-{number:03}",
+            vietnamese = f"Đèn Bên Sông {number:03}"
+            japanese = f"川辺の灯 {number:03}"
+            romaji = f"Kawabe no Akari {number:03}"
+            if number % 2 == 0:
+                entry = FixtureTitle(vietnamese, japanese, "ja", romaji, curated.genre)
+            else:
+                entry = FixtureTitle(japanese, vietnamese, "vi", romaji, curated.genre)
+        title = {
+            "title": entry.title, "slug": f"vod-fixture-{number:03}",
             "description": "Hồ sơ catalog thử nghiệm. mocphieudemo",
             "contentType": "MOVIE", "status": "PUBLISHED", "releaseYear": 2000 + number % 26,
-            "genres": [genre], "people": [],
-        }, [
-            {"name": alternate, "locale": locale, "kind": "LOCALIZED"},
-            {"name": romaji, "locale": "ja-Latn", "kind": "ROMAJI"},
+            "genres": [entry.genre], "people": [],
+        }
+        aliases = [
+            {"name": entry.alternate, "locale": entry.locale, "kind": "LOCALIZED"},
+            {"name": entry.romaji, "locale": "ja-Latn", "kind": "ROMAJI"},
             {"name": f"Bến Mây Tư Liệu {number:03}", "locale": "vi", "kind": "SYNONYM"},
         ]
+        yield title, aliases
 
 
 def admin_titles(client):
     page = 0
     while True:
-        result = client.request("GET", f"{ADMIN}?page={page}&size={PAGE_SIZE}&sort=title")
+        result = client.request("GET", f"{ADMIN_TITLES_PATH}?page={page}&size={PAGE_SIZE}&sort=title")
         yield from result["items"]
         page += 1
         if page >= result["page"]["totalPages"]:
@@ -100,18 +125,19 @@ def admin_titles(client):
 
 def seed_catalog(client, count):
     existing = {item["slug"]: item for item in admin_titles(client)}
-    created_titles = updated_aliases = 0
+    created_titles = 0
+    updated_aliases = 0
     for body, aliases in fixture_titles(count):
         title = existing.get(body["slug"])
         if title is None:
-            title = client.request("POST", ADMIN, body, expected=201)
+            title = client.request("POST", ADMIN_TITLES_PATH, body, expected=201)
             created_titles += 1
         for field in ("title", "description", "status", "contentType"):
             if title[field] != body[field]:
                 raise FixtureError(f"Fixture slug conflict at {body['slug']}: {field} differs")
         if title["episodeCount"] != 1:
             raise FixtureError(f"{body['slug']} must have the one episode created by the MOVIE API")
-        path = f"{ADMIN}/{title['id']}/aliases"
+        path = f"{ADMIN_TITLES_PATH}/{title['id']}/aliases"
         current = client.request("GET", path)
         existing_names = {item["name"] for item in current}
         missing = [item for item in aliases if item["name"] not in existing_names]
@@ -149,16 +175,9 @@ def local_service(project, service):
 
 
 def make_admin(project, email):
-    readme = Path(__file__).resolve().parents[1] / "docs" / "deployment" / "README.md"
-    section = readme.read_text(encoding="utf-8").split("\n## First Administrator\n", 1)[1]
-    match = re.search(
-        r"""exec -T postgres \\\n\s*sh -c '([^']*)' sh "\$ADMIN_EMAIL" <<'SQL'\n(.*?)\nSQL\n""",
-        section.split("\n## ", 1)[0], re.S,
-    )
-    if not match:
-        raise FixtureError("First Administrator procedure not found")
+    command, statements = documented_first_admin_procedure()
     postgres = local_service(project, "postgres")
-    output = docker("exec", "-i", postgres, "sh", "-c", match[1], "sh", email, input=match[2] + "\n")
+    output = docker("exec", "-i", postgres, "sh", "-c", command, "sh", email, input=statements + "\n")
     if not re.search(r"admin_role_granted\s*\n[-+ ]+\n\s*1\s*\n", output):
         raise FixtureError("No registered account matches that email")
 
@@ -179,6 +198,18 @@ def percentile(samples, percent):
     return round(sorted(samples)[math.ceil(len(samples) * percent / 100) - 1], 2)
 
 
+def probe(client, operation):
+    name, method, path, body = operation
+    result = client.request(method, path, body)
+    if name == "suggestions":
+        if len(result["items"]) != 5:
+            raise FixtureError("Expected five suggestions in the 500-title fixture")
+        return
+    first_page = result["page"]["totalElements"] == 500 and len(result["items"]) == 20
+    if not first_page or result.get("approximate"):
+        raise FixtureError(f"Expected the first page of 500 strict matches from {name}")
+
+
 def measure(client, project, email, password, cold_samples, warm_samples):
     if not project.startswith("vod-sr4-"):
         raise FixtureError("Measure only on a disposable vod-sr4-* project")
@@ -194,39 +225,40 @@ def measure(client, project, email, password, cold_samples, warm_samples):
     )
     samples = defaultdict(list)
 
-    def probe(mode, operation):
-        name, method, path, body = operation
-        result = client.request(method, path, body)
-        if name == "suggestions":
-            if len(result["items"]) != 5:
-                raise FixtureError("Expected five suggestions in the 500-title fixture")
-        elif result["page"]["totalElements"] != 500 or len(result["items"]) != 20 or result.get("approximate"):
-            raise FixtureError(f"Expected the first page of 500 strict matches from {name}")
-        if mode:
-            samples[name, mode].append(client.last_ms)
+    def record(mode, trial, operation):
+        probe(client, operation)
+        endpoint = operation[0]
+        elapsed = client.last_ms
+        samples[endpoint, mode].append(elapsed)
+        sample = dict(type="sample", endpoint=endpoint, mode=mode, trial=trial, elapsed_ms=elapsed)
+        print(json.dumps(sample), flush=True)
 
     client.login(email, password)
     for operation in operations:
-        probe(None, operation)
-    for trial in range(cold_samples):
+        probe(client, operation)
+    for trial in range(1, cold_samples + 1):
         for operation in operations:
             # Renew before restart so the measured endpoint is the first catalog request in that JVM.
             client.login(email, password)
             docker("restart", backend)
             wait_for_backend(client)
-            probe("cold", operation)
-        print(f"Cold cycle {trial + 1}/{cold_samples}", flush=True)
+            record("cold", trial, operation)
     client.login(email, password)
     for _ in range(5):
         for operation in operations:
-            probe(None, operation)
-    for _ in range(warm_samples):
+            probe(client, operation)
+    for trial in range(1, warm_samples + 1):
         for operation in operations:
-            probe("warm", operation)
+            record("warm", trial, operation)
     for (name, mode), timings in samples.items():
-        print(json.dumps(dict(endpoint=name, mode=mode, samples=len(timings), p50_ms=percentile(timings, 50),
-                              p95_ms=percentile(timings, 95), p99_ms=percentile(timings, 99),
-                              max_ms=round(max(timings), 2))))
+        summary = dict(type="summary", endpoint=name, mode=mode, samples=len(timings),
+                       p50_ms=percentile(timings, 50), max_ms=round(max(timings), 2))
+        # With fewer samples, these nearest ranks are necessarily just the observed maximum.
+        if len(timings) >= 20:
+            summary["p95_ms"] = percentile(timings, 95)
+        if len(timings) >= 100:
+            summary["p99_ms"] = percentile(timings, 99)
+        print(json.dumps(summary))
 
 
 def main():
