@@ -1,4 +1,5 @@
 from contextlib import redirect_stdout
+from datetime import datetime, timezone
 from io import StringIO
 import json
 import os
@@ -109,7 +110,7 @@ class CatalogFixtureTests(unittest.TestCase):
         client.request.assert_not_called()
 
     def test_measure_prints_ordered_samples_and_uses_max_for_small_sample_sizes(self):
-        client = Mock(port=18087, last_ms=12.345)
+        client = Mock(port=18087, origin="http://localhost:18087", last_ms=12.345)
         with patch("deploy.catalog_fixture.local_service", side_effect=["nginx", "backend"]), patch(
             "deploy.catalog_fixture.docker", return_value="127.0.0.1:18087",
         ), patch("deploy.catalog_fixture.wait_for_backend"), patch(
@@ -121,9 +122,28 @@ class CatalogFixtureTests(unittest.TestCase):
         self.assertEqual([(row["trial"], row["endpoint"]) for row in cold],
                          [(trial, name) for trial in (1, 2) for name in ("list", "search", "suggestions")])
         self.assertTrue(all(row["elapsed_ms"] == 12.345 for row in cold))
+        self.assertTrue(all(datetime.fromisoformat(row["started_at_utc"]).tzinfo == timezone.utc for row in cold))
         summaries = [row for row in rows if row["type"] == "summary"]
         self.assertEqual(len(summaries), 6)
         self.assertTrue(all("max_ms" in row and "p95_ms" not in row and "p99_ms" not in row for row in summaries))
+
+    def test_measure_only_restarts_for_selected_endpoints_and_polls_health_without_auth(self):
+        client = Mock(port=18087, origin="http://localhost:18087", last_ms=12.345, token="viewer")
+        with patch("deploy.catalog_fixture.local_service", side_effect=["nginx", "backend"]), patch(
+            "deploy.catalog_fixture.docker", return_value="127.0.0.1:18087",
+        ) as docker, patch("deploy.catalog_fixture.wait_for_backend") as health, patch(
+            "deploy.catalog_fixture.probe",
+        ), redirect_stdout(StringIO()) as output:
+            measure(client, "vod-sr4-test", "", "", 2, 1, endpoints=("list", "search"))
+        docker_restarts = [call.args for call in docker.call_args_list if call.args[0] == "restart"]
+        self.assertEqual(docker_restarts, [("restart", "backend")] * 4)
+        self.assertEqual(health.call_count, 4)
+        for (health_client,), _ in health.call_args_list:
+            self.assertEqual(health_client.origin, client.origin)
+            self.assertIsNone(health_client.token)
+        self.assertEqual(client.token, "viewer")
+        rows = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual({row["endpoint"] for row in rows}, {"list", "search"})
 
     def test_nearest_rank_percentiles(self):
         samples = list(range(100, 0, -1))

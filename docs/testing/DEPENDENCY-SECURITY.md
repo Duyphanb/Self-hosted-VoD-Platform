@@ -5,7 +5,10 @@
 The dependency-security workflow applies two complementary production-dependency gates:
 
 - `npm audit --package-lock-only --omit=dev --audit-level=high` fails on high or critical production npm advisories without installing packages or running lifecycle scripts.
-- Trivy scans the packaged backend and worker executable JARs for high or critical library vulnerabilities. The workflow stages the same `common-0.1.0-SNAPSHOT.jar` and `queue-0.1.0-SNAPSHOT.jar` artifacts copied into the runtime images, then uses a root-filesystem scan so ignored Maven `target/` directories cannot make the gate silently fall back to manifest-only coverage.
+- Trivy scans the packaged backend and worker executable JARs for high or critical library vulnerabilities.
+  The staged `common-0.1.0-SNAPSHOT.jar` contains the libraries extracted into the backend image. The worker image
+  copies the staged `queue-0.1.0-SNAPSHOT.jar` directly. The workflow uses a root-filesystem scan of the staged archives
+  to keep coverage of the packaged libraries when Maven `target/` directories are ignored.
 
 The gates report findings without applying dependency upgrades. Any suppression requires a dedicated issue with evidence that the advisory is not applicable.
 

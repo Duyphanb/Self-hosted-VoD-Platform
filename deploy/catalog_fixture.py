@@ -3,6 +3,7 @@
 
 import argparse
 from collections import defaultdict
+from datetime import datetime, timezone
 from getpass import getpass
 from http.client import HTTPConnection, HTTPException
 import json
@@ -22,6 +23,11 @@ else:
 
 ADMIN_TITLES_PATH = "/api/v1/admin/titles"
 PAGE_SIZE = 100
+TIMED_OPERATIONS = (
+    ("list", "GET", "/api/v1/titles?page=0&size=20", None),
+    ("search", "POST", "/api/v1/search?page=0&size=20", {"q": "mocphieudemo"}),
+    ("suggestions", "POST", "/api/v1/search/suggestions", {"q": "ben may tu lieu"}),
+)
 
 
 class FixtureTitle(NamedTuple):
@@ -210,7 +216,7 @@ def probe(client, operation):
         raise FixtureError(f"Expected the first page of 500 strict matches from {name}")
 
 
-def measure(client, project, email, password, cold_samples, warm_samples):
+def measure(client, project, email, password, cold_samples, warm_samples, endpoints=()):
     if not project.startswith("vod-sr4-"):
         raise FixtureError("Measure only on a disposable vod-sr4-* project")
     nginx = local_service(project, "nginx")
@@ -218,19 +224,18 @@ def measure(client, project, email, password, cold_samples, warm_samples):
     if binding != f"127.0.0.1:{client.port}":
         raise FixtureError("The benchmark URL must be the selected project's loopback edge")
     backend = local_service(project, "backend")
-    operations = (
-        ("list", "GET", "/api/v1/titles?page=0&size=20", None),
-        ("search", "POST", "/api/v1/search?page=0&size=20", {"q": "mocphieudemo"}),
-        ("suggestions", "POST", "/api/v1/search/suggestions", {"q": "ben may tu lieu"}),
-    )
+    health = CatalogClient(client.origin)
+    operations = [operation for operation in TIMED_OPERATIONS if not endpoints or operation[0] in endpoints]
     samples = defaultdict(list)
 
     def record(mode, trial, operation):
+        started_at = datetime.now(timezone.utc).isoformat()
         probe(client, operation)
         endpoint = operation[0]
         elapsed = client.last_ms
         samples[endpoint, mode].append(elapsed)
-        sample = dict(type="sample", endpoint=endpoint, mode=mode, trial=trial, elapsed_ms=elapsed)
+        sample = dict(type="sample", endpoint=endpoint, mode=mode, trial=trial,
+                      started_at_utc=started_at, elapsed_ms=elapsed)
         print(json.dumps(sample), flush=True)
 
     client.login(email, password)
@@ -241,7 +246,7 @@ def measure(client, project, email, password, cold_samples, warm_samples):
             # Renew before restart so the measured endpoint is the first catalog request in that JVM.
             client.login(email, password)
             docker("restart", backend)
-            wait_for_backend(client)
+            wait_for_backend(health)
             record("cold", trial, operation)
     client.login(email, password)
     for _ in range(5):
@@ -270,6 +275,8 @@ def main():
     benchmark = commands.add_parser("measure", help="measure a disposable 500-title stack")
     benchmark.add_argument("--cold-samples", type=int, default=10)
     benchmark.add_argument("--warm-samples", type=int, default=100)
+    benchmark.add_argument("--endpoint", action="append", choices=[op[0] for op in TIMED_OPERATIONS],
+                           help="select an endpoint, repeat for more endpoints (default: all)")
     for command in (seed, admin, benchmark):
         command.add_argument("--email", required=True)
     for command in (admin, benchmark):
@@ -291,7 +298,7 @@ def main():
         else:
             if args.cold_samples < 1 or args.warm_samples < 1:
                 raise FixtureError("Sample counts must be positive")
-            measure(client, args.project, args.email, password, args.cold_samples, args.warm_samples)
+            measure(client, args.project, args.email, password, args.cold_samples, args.warm_samples, args.endpoint)
     except (FixtureError, ValueError, OSError, HTTPException, subprocess.SubprocessError) as error:
         parser.exit(1, f"Fixture failed: {error}\n")
 

@@ -351,9 +351,14 @@ python deploy/catalog_fixture.py seed --base-url http://localhost:18087 --email 
 python deploy/catalog_fixture.py measure --project vod-sr4-demo --base-url http://localhost:18087 --email viewer@example.test > sr4-timings.jsonl
 ```
 
-The last command restarts only this project's backend once per cold sample and leaves PostgreSQL up. The JSONL output records each elapsed time by endpoint, mode and trial, followed by summaries. Keep it with the machine and commit details. The default 10 cold samples per endpoint report p50 and the observed maximum. Use at least 20 cold samples to report p95 and at least 100 for p99.
+The last command restarts only this project's backend once per cold sample and leaves PostgreSQL up. The JSONL
+output records each elapsed time by endpoint, mode, trial and UTC start time, followed by summaries. Keep it with the
+machine and commit details. The default 10 cold samples per endpoint report p50 and the observed maximum. Use at least
+20 cold samples to report p95 and at least 100 for p99. To run only list and search with 30 restarts each, add
+`--endpoint list --endpoint search --cold-samples 30` to the measure command.
 
 See [the SR-4 record](SPRINT-7-SEED-TIMINGS.md) for the workload, cold/warm definitions and measured margins.
+See [the cold-start follow-up](CATALOG-COLD-START.md) for the capped restart study and Dockerfile verification.
 
 ## Boundary
 

@@ -1,0 +1,179 @@
+endpoint	trial	mode	metric	value
+list	1	cold	Compilations	310
+list	1	cold	HTTP class loads	569
+list	1	cold	sample / Catalog / search	1
+list	1	cold	sample / JWT / auth state	15
+list	1	cold	sample / Jackson	2
+list	1	cold	sample / MVC / validation	1
+list	1	cold	sample / ORM / JDBC / pool	7
+list	1	cold	Compilation overlap union ms	767.79
+list	1	cold	GC pause ms	20.61
+list	1	cold	HTTP class-load union ms	395.18
+list	1	cold	Postgres socket read / JWT / auth state ms	4.29
+list	1	cold	Postgres socket read / ORM / JDBC / pool ms	12.34
+list	1	cold	jdk.ThreadPark / JWT / auth state ms	220.71
+list	1	cold	Cgroup periods (12 elapsed)	11
+list	1	repeat	Compilations	113
+list	1	repeat	HTTP class loads	1
+list	1	repeat	sample / JWT / auth state	1
+list	1	repeat	sample / MVC / validation	2
+list	1	repeat	sample / ORM / JDBC / pool	2
+list	1	repeat	Compilation overlap union ms	31.63
+list	1	repeat	HTTP class-load union ms	0.68
+list	1	repeat	Postgres socket read / ORM / JDBC / pool ms	5.91
+list	1	repeat	Cgroup periods (1 elapsed)	0
+search	1	cold	Compilations	295
+search	1	cold	HTTP class loads	709
+search	1	cold	sample / JWT / auth state	8
+search	1	cold	sample / Jackson	2
+search	1	cold	sample / MVC / validation	1
+search	1	cold	sample / ORM / JDBC / pool	5
+search	1	cold	Compilation overlap union ms	905.05
+search	1	cold	GC pause ms	18.20
+search	1	cold	HTTP class-load union ms	523.08
+search	1	cold	Postgres socket read / JWT / auth state ms	4.05
+search	1	cold	Postgres socket read / ORM / JDBC / pool ms	22.15
+search	1	cold	jdk.ThreadPark / JWT / auth state ms	233.51
+search	1	cold	Cgroup periods (13 elapsed)	13
+search	1	repeat	Compilations	117
+search	1	repeat	sample / Catalog / search	1
+search	1	repeat	sample / ORM / JDBC / pool	3
+search	1	repeat	Compilation overlap union ms	23.47
+search	1	repeat	Postgres socket read / JWT / auth state ms	0.38
+search	1	repeat	Postgres socket read / ORM / JDBC / pool ms	11.22
+search	1	repeat	Cgroup periods (2 elapsed)	0
+list	2	cold	Compilations	303
+list	2	cold	HTTP class loads	570
+list	2	cold	sample / Catalog / search	3
+list	2	cold	sample / JWT / auth state	11
+list	2	cold	sample / Jackson	1
+list	2	cold	sample / MVC / validation	1
+list	2	cold	sample / ORM / JDBC / pool	3
+list	2	cold	Compilation overlap union ms	758.12
+list	2	cold	GC pause ms	7.64
+list	2	cold	HTTP class-load union ms	396.42
+list	2	cold	Postgres socket read / JWT / auth state ms	5.76
+list	2	cold	Postgres socket read / ORM / JDBC / pool ms	10.85
+list	2	cold	jdk.ThreadPark / JWT / auth state ms	254.75
+list	2	cold	Cgroup periods (12 elapsed)	11
+list	2	repeat	Compilations	107
+list	2	repeat	HTTP class loads	1
+list	2	repeat	sample / JWT / auth state	1
+list	2	repeat	sample / ORM / JDBC / pool	3
+list	2	repeat	Compilation overlap union ms	22.75
+list	2	repeat	HTTP class-load union ms	0.57
+list	2	repeat	Postgres socket read / ORM / JDBC / pool ms	4.34
+list	2	repeat	Cgroup periods (2 elapsed)	0
+search	2	cold	Compilations	315
+search	2	cold	HTTP class loads	711
+search	2	cold	sample / Catalog / search	3
+search	2	cold	sample / JWT / auth state	7
+search	2	cold	sample / MVC / validation	2
+search	2	cold	sample / ORM / JDBC / pool	4
+search	2	cold	Compilation overlap union ms	1004.26
+search	2	cold	GC pause ms	17.72
+search	2	cold	HTTP class-load union ms	502.08
+search	2	cold	Postgres socket read / JWT / auth state ms	4.13
+search	2	cold	Postgres socket read / ORM / JDBC / pool ms	37.41
+search	2	cold	jdk.ThreadPark / JWT / auth state ms	234.87
+search	2	cold	Cgroup periods (13 elapsed)	13
+search	2	repeat	Compilations	122
+search	2	repeat	HTTP class loads	1
+search	2	repeat	sample / ORM / JDBC / pool	4
+search	2	repeat	Compilation overlap union ms	40.00
+search	2	repeat	HTTP class-load union ms	0.60
+search	2	repeat	Postgres socket read / JWT / auth state ms	0.34
+search	2	repeat	Postgres socket read / ORM / JDBC / pool ms	11.81
+search	2	repeat	Cgroup periods (2 elapsed)	0
+list	3	cold	Compilations	310
+list	3	cold	HTTP class loads	570
+list	3	cold	sample / JWT / auth state	9
+list	3	cold	sample / Jackson	1
+list	3	cold	sample / MVC / validation	2
+list	3	cold	sample / ORM / JDBC / pool	3
+list	3	cold	Compilation overlap union ms	707.18
+list	3	cold	GC pause ms	6.85
+list	3	cold	HTTP class-load union ms	390.79
+list	3	cold	Postgres socket read / JWT / auth state ms	4.18
+list	3	cold	Postgres socket read / ORM / JDBC / pool ms	13.67
+list	3	cold	jdk.ThreadPark / JWT / auth state ms	266.34
+list	3	cold	Cgroup periods (11 elapsed)	11
+list	3	repeat	Compilations	102
+list	3	repeat	HTTP class loads	1
+list	3	repeat	sample / Jackson	1
+list	3	repeat	sample / ORM / JDBC / pool	4
+list	3	repeat	Compilation overlap union ms	20.13
+list	3	repeat	HTTP class-load union ms	0.62
+list	3	repeat	Postgres socket read / ORM / JDBC / pool ms	5.12
+list	3	repeat	Cgroup periods (1 elapsed)	0
+search	3	cold	Compilations	304
+search	3	cold	HTTP class loads	710
+search	3	cold	sample / Catalog / search	1
+search	3	cold	sample / JWT / auth state	16
+search	3	cold	sample / Jackson	4
+search	3	cold	sample / MVC / validation	1
+search	3	cold	sample / ORM / JDBC / pool	5
+search	3	cold	Compilation overlap union ms	711.64
+search	3	cold	GC pause ms	31.37
+search	3	cold	HTTP class-load union ms	634.60
+search	3	cold	Postgres socket read / JWT / auth state ms	54.22
+search	3	cold	Postgres socket read / ORM / JDBC / pool ms	28.43
+search	3	cold	jdk.ThreadPark / JWT / auth state ms	404.21
+search	3	cold	Cgroup periods (15 elapsed)	15
+search	3	repeat	Compilations	118
+search	3	repeat	HTTP class loads	1
+search	3	repeat	sample / JWT / auth state	1
+search	3	repeat	sample / ORM / JDBC / pool	3
+search	3	repeat	Compilation overlap union ms	35.20
+search	3	repeat	HTTP class-load union ms	0.52
+search	3	repeat	Postgres socket read / JWT / auth state ms	0.32
+search	3	repeat	Postgres socket read / ORM / JDBC / pool ms	12.92
+search	3	repeat	Cgroup periods (2 elapsed)	0
+list	1	cold	Nginx upstream ms	1101.0
+list	1	cold	All-thread class loads	841
+list	1	cold	Hibernate acquiring connections ms	0.10
+list	1	cold	Hibernate executing statements ms	35.95
+list	1	repeat	Nginx upstream ms	52.0
+list	1	repeat	All-thread class loads	1
+list	1	repeat	Hibernate acquiring connections ms	0.04
+list	1	repeat	Hibernate executing statements ms	8.29
+search	1	cold	Nginx upstream ms	1167.0
+search	1	cold	All-thread class loads	978
+search	1	cold	Hibernate acquiring connections ms	0.10
+search	1	cold	Hibernate executing statements ms	18.60
+search	1	repeat	Nginx upstream ms	49.0
+search	1	repeat	All-thread class loads	1
+search	1	repeat	Hibernate acquiring connections ms	0.03
+search	1	repeat	Hibernate executing statements ms	5.20
+list	2	cold	Nginx upstream ms	1008.0
+list	2	cold	All-thread class loads	841
+list	2	cold	Hibernate acquiring connections ms	0.07
+list	2	cold	Hibernate executing statements ms	22.42
+list	2	repeat	Nginx upstream ms	41.0
+list	2	repeat	All-thread class loads	1
+list	2	repeat	Hibernate acquiring connections ms	0.03
+list	2	repeat	Hibernate executing statements ms	5.93
+search	2	cold	Nginx upstream ms	1250.0
+search	2	cold	All-thread class loads	979
+search	2	cold	Hibernate acquiring connections ms	0.07
+search	2	cold	Hibernate executing statements ms	72.67
+search	2	repeat	Nginx upstream ms	52.0
+search	2	repeat	All-thread class loads	1
+search	2	repeat	Hibernate acquiring connections ms	0.10
+search	2	repeat	Hibernate executing statements ms	5.26
+list	3	cold	Nginx upstream ms	1109.0
+list	3	cold	All-thread class loads	841
+list	3	cold	Hibernate acquiring connections ms	0.14
+list	3	cold	Hibernate executing statements ms	23.20
+list	3	repeat	Nginx upstream ms	44.0
+list	3	repeat	All-thread class loads	1
+list	3	repeat	Hibernate acquiring connections ms	0.04
+list	3	repeat	Hibernate executing statements ms	7.14
+search	3	cold	Nginx upstream ms	1399.0
+search	3	cold	All-thread class loads	978
+search	3	cold	Hibernate acquiring connections ms	0.82
+search	3	cold	Hibernate executing statements ms	72.56
+search	3	repeat	Nginx upstream ms	54.0
+search	3	repeat	All-thread class loads	1
+search	3	repeat	Hibernate acquiring connections ms	0.05
+search	3	repeat	Hibernate executing statements ms	6.28
