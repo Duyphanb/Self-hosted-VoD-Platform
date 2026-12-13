@@ -1994,6 +1994,8 @@ paths:
         containsTitle is null. A missing or hidden titleId returns 404
         TITLE_NOT_FOUND for every role; a titleId that is not a UUID returns 400
         VALIDATION_ERROR. No other viewer and no admin reads these lists.
+        Every response carries Cache-Control: no-cache, no-store, max-age=0,
+        must-revalidate (ADR-022 D11).
       parameters:
         - name: titleId
           in: query
@@ -2039,6 +2041,8 @@ paths:
         idempotent: a create retried after a lost response gets 409 LIST_NAME_TAKEN
         (or LIST_LIMIT_REACHED when that list was the 50th) and makes no second
         list.
+        Every response carries Cache-Control: no-cache, no-store, max-age=0,
+        must-revalidate (ADR-022 D11).
       requestBody:
         required: true
         content:
@@ -2073,6 +2077,8 @@ paths:
         included; a change of case only is a rename. A name another of the caller's lists has returns 409
         LIST_NAME_TAKEN. Another viewer's list or an unknown ID returns 404
         LIST_NOT_FOUND for every role.
+        Every response carries Cache-Control: no-cache, no-store, max-age=0,
+        must-revalidate (ADR-022 D11).
       requestBody:
         required: true
         content:
@@ -2104,6 +2110,8 @@ paths:
         statuses, ratings, history, progress and the other lists are unchanged.
         Another viewer's list or an unknown ID returns 404 LIST_NOT_FOUND for every
         role, and so does a repeated request.
+        Every response carries Cache-Control: no-cache, no-store, max-age=0,
+        must-revalidate (ADR-022 D11).
       responses:
         "204":
           description: The list is deleted
@@ -2130,6 +2138,8 @@ paths:
         returns no items and the real totals. Another viewer's list or an unknown ID
         returns 404 LIST_NOT_FOUND for every role; an invalid page or size returns
         400 VALIDATION_ERROR.
+        Every response carries Cache-Control: no-cache, no-store, max-age=0,
+        must-revalidate (ADR-022 D11).
       parameters:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
@@ -2173,6 +2183,8 @@ paths:
         Another viewer's list or an unknown ID returns 404 LIST_NOT_FOUND for every
         role; then a missing or hidden title returns 404 TITLE_NOT_FOUND for every
         role. A listId or titleId that is not a UUID returns 400 VALIDATION_ERROR.
+        Every response carries Cache-Control: no-cache, no-store, max-age=0,
+        must-revalidate (ADR-022 D11).
       responses:
         "204":
           description: The list holds the title
@@ -2195,6 +2207,8 @@ paths:
         returns 404 LIST_NOT_FOUND for every role; then a missing or hidden title
         returns 404 TITLE_NOT_FOUND for every role. A listId or titleId that is not
         a UUID returns 400 VALIDATION_ERROR.
+        Every response carries Cache-Control: no-cache, no-store, max-age=0,
+        must-revalidate (ADR-022 D11).
       responses:
         "204":
           description: The list does not hold the title

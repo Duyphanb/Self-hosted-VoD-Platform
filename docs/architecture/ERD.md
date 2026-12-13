@@ -554,10 +554,10 @@ erDiagram
   | `updated_at` | timestamptz | not null | Last change of the name or the titles; a request that changes nothing leaves it |
 
   Unique `ux_custom_lists_user_name` on (`user_id`, `lower(name)`): names are unique per viewer ignoring case under the
-  cluster's locale (ICU `vi`, ADR-009), and create inserts with `ON CONFLICT DO NOTHING` on it, so a duplicate answers
-  409 `LIST_NAME_TAKEN` without an error that would log the name. It also serves the per-viewer read, the count and the
-  account cascade; an ICU version change requires `REINDEX`. At most 50 lists per viewer: create and rename first take a
-  per-viewer advisory lock.
+  cluster's locale (ICU `vi`, ADR-009), and create inserts with `ON CONFLICT DO NOTHING` on it, so a duplicate create
+  answers 409 `LIST_NAME_TAKEN` without an error that would log the name. It also serves the per-viewer read, the count
+  and the account cascade; an ICU version change requires `REINDEX`. At most 50 lists per viewer: create and rename
+  first take a per-viewer advisory lock.
 - New `custom_list_items` (library): `list_id` uuid, FK -> `custom_lists.id` on delete cascade; `title_id` uuid,
   FK -> `titles.id` on delete restrict; `added_at` timestamptz not null; PK (`list_id`, `title_id`), so a title sits
   once in a list and may sit in several lists. At most 1,000 rows per list, hidden titles included, kept by the list
