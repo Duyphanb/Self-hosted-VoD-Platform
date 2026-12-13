@@ -2035,17 +2035,15 @@ paths:
       tags: [Library]
       summary: Create a custom list
       description: >
-        Creates a private list of the caller (ADR-022 D16). The name is trimmed and
-        each run of whitespace becomes one space; a blank name, a control character
-        or an unpaired surrogate returns 400 VALIDATION_ERROR. Names are unique per
-        viewer ignoring case. A viewer with 50 lists gets 409 LIST_LIMIT_REACHED,
-        and otherwise a name the viewer already has gets 409 LIST_NAME_TAKEN. Not
-        idempotent: a create retried after a lost response gets 409 LIST_NAME_TAKEN
-        (or LIST_LIMIT_REACHED when that list was the 50th) and makes no second
-        list.
-        Every backend response carries Cache-Control: no-cache, no-store,
-        max-age=0, must-revalidate (ADR-022 D11); the edge's own 413, 502, 503
-        and 504 errors carry no list data.
+        Creates a private list of the caller (ADR-022 D16). The name is trimmed and each run of
+        whitespace becomes one space; a blank name, a control character or an unpaired
+        surrogate returns 400 VALIDATION_ERROR. Names are unique per viewer ignoring
+        case. A viewer with 50 lists gets 409 LIST_LIMIT_REACHED, and otherwise a name
+        the viewer already has gets 409 LIST_NAME_TAKEN. Not idempotent: a create
+        retried after a lost response gets 409 LIST_NAME_TAKEN (or LIST_LIMIT_REACHED
+        when the caller holds 50 lists by then) and makes no second list. Every backend
+        response carries Cache-Control: no-cache, no-store, max-age=0, must-revalidate
+        (ADR-022 D11); the edge's own 413, 502, 503 and 504 errors carry no list data.
       requestBody:
         required: true
         content:
