@@ -2546,13 +2546,13 @@ components:
           items: { $ref: "#/components/schemas/AdminEpisode" }
         page: { $ref: "#/components/schemas/PageMeta" }
     TitleSummary:
+      type: object
+      required: [id, title, slug, description, releaseYear, posterUrl, genres, averageRating, status,
+                 contentType, partLabel, episodeCount, playableEpisodeCount, availability]
       description: >
         Planned (ADR-022 D9, D12, amended 2026-12-13): ratings are personal, so the
         #300 ratings pull request removes averageRating and ratingCount together
         with every producer and decoder; until then averageRating is always null.
-      type: object
-      required: [id, title, slug, description, releaseYear, posterUrl, genres, averageRating, status,
-                 contentType, partLabel, episodeCount, playableEpisodeCount, availability]
       properties:
         id:
           type: string
