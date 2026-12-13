@@ -312,6 +312,12 @@ jobs:
             --env-var "readyEpisodeId=${STREAMING_IDS[0]}" --env-var "readyAssetId=${STREAMING_IDS[1]}" \
             --env-var "hiddenEpisodeId=${STREAMING_IDS[2]}" --env-var "emptyEpisodeId=${STREAMING_IDS[3]}"
           echo "PASS Newman Sprint 6 streaming collection"
+          python3 deploy/tests/newman-safe.py \
+            docs/testing/postman/vod-platform-sprint-7-catalog-search.postman_collection.json \
+            -e docs/testing/postman/vod-platform-local.postman_environment.json \
+            --env-var baseUrl=http://127.0.0.1:18087 \
+            --env-var "adminEmail=$NEWMAN_ADMIN_EMAIL" --env-var "adminPassword=$NEWMAN_ADMIN_PASSWORD"
+          echo "PASS Newman Sprint 7 catalog and search collection"
           # D15 checks refused upstream requests too, so this is the last smoke before teardown.
           python3 deploy/tests/search-log-privacy-smoke.py --project "$COMPOSE_PROJECT_NAME" --base-url http://127.0.0.1:18087
 
