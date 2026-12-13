@@ -1928,7 +1928,7 @@ Browse keeps its basic filters (type, genre, year and sorting, as Issue 8.11) an
 - AND and OR genre matching; a title without a year is left out when a year range is set; a genre used only by hidden titles is never listed
 - Two users isolated; results that use the viewer's data are `no-store`
 
-**Dependencies:** the ADR-013 amendment (#304), the ADR-022 amendment, Issues 8.11 and 8.21
+**Dependencies:** the ADR-013 amendment (#304), the ADR-022 amendment, Issues 8.3, 8.11, 8.21 and 8.23
 
 ---
 
@@ -2455,7 +2455,7 @@ A Home row "Đánh giá cao" of visible, playable titles ranked by the external 
 - Hidden below four eligible titles; only visible, playable titles with a verified mapping; deterministic order on ties
 - Fixed query count; `Cache-Control: no-store`
 
-**Dependencies:** Issue MU.9, Issue 8.11
+**Dependencies:** Issue MU.9, Issue 8.11, an ADR-015 amendment that places the row in the Home order (D14)
 
 ---
 
