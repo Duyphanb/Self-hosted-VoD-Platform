@@ -3313,17 +3313,20 @@ components:
           description: >
             Visible titles with at least one playable episode whose playable
             episodes all have a finished progress row of the caller ("Đã xem hết tập
-            hiện có"). It drops only when a restart, a history deletion or a
-            mark-as-unwatched removes the finished progress row of a playable
-            episode of a counted title.
+            hiện có"). It follows the current rows: a restart, a history deletion or
+            a mark-as-unwatched that removes the finished progress row of a playable
+            episode of a counted title lowers it, and so do a replay save that leaves
+            that row unfinished, a new playable episode and a title that becomes
+            hidden.
           type: integer
           minimum: 0
         completedEpisodeCount:
           description: >
             The caller's history rows with completedAt set on visible episodes,
-            mark-as-watched included. A restart keeps it; it drops only when a
-            mark-as-unwatched clears, or a history deletion removes, such a
-            completedAt.
+            mark-as-watched included. It follows the current rows: a restart and a
+            replay save keep it; a mark-as-unwatched that clears such a completedAt
+            and a history deletion that removes one lower it, and so does a title or
+            episode that becomes hidden.
           type: integer
           minimum: 0
         topGenres:
