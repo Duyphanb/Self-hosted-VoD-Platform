@@ -73,7 +73,7 @@ Roles:
 Backend enforcement:
 
 - Public endpoints: register, login, refresh.
-- Authenticated user endpoints: profile, titles, episodes, franchises, playback, HLS, progress, library (the watchlist; ADR-022), history, rating, search.
+- Authenticated user endpoints: profile, titles, episodes, franchises, playback, HLS, progress, library (the watchlist; ADR-022), history, rating, personal statistics (ADR-022), search.
 - Admin endpoints: title, episode and franchise management, genre and people management, upload, video asset listing, encoding retry.
 
 Admin endpoints are enforced by one URL authorization rule, `/api/v1/admin/**` (since ADR-013 S2 the catalog writes live under `/api/v1/admin/titles`; viewer routes such as `/api/v1/titles/{titleId}` and `/api/v1/episodes/{episodeId}/progress` are not admin endpoints), before request validation runs, with method-level `@PreAuthorize` as a second layer. A `ROLE_USER` request to an admin endpoint returns 403 even when its body is invalid or the target does not exist. A multipart body sent to any operation other than `POST /api/v1/admin/episodes/{episodeId}/video`, including other methods on that path, is rejected with 400 `MALFORMED_REQUEST` before authentication; the upload operation authorizes from headers before its multipart body is parsed. The old upload path is not kept.
@@ -93,6 +93,13 @@ User-owned data must always be scoped by authenticated user ID:
 - ratings
 
 Users must not read or modify another user's records.
+
+Ratings are personal ([ADR-022 D9](adr/ADR-022.md#d9-personal-ratings), amended 2026-12-13): no endpoint,
+`/api/v1/admin/**` included, returns the number or the average of a title's ratings, and no query combines the
+ratings of several viewers. `GET /api/v1/me/stats` ([ADR-022 D17](adr/ADR-022.md#d17-personal-statistics)) reads
+only the caller's own library entries, history, progress and ratings on visible titles and episodes, takes no user
+parameter, stores nothing and answers with `Cache-Control: no-cache, no-store, max-age=0, must-revalidate`, like
+every library response (ADR-022 D11).
 
 ## Title and Episode Visibility
 
