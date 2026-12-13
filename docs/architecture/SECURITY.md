@@ -106,7 +106,9 @@ Custom lists are private ([ADR-022 D16](adr/ADR-022.md#d16-personal-custom-lists
 the caller answers 404 `LIST_NOT_FOUND` for every role, `ROLE_ADMIN` included, with the same body whether the list
 belongs to another viewer or does not exist, and every statement that loads a list filters by the caller's user ID.
 No `/api/v1/admin/**` operation reads lists, nothing shares or publishes them, and no other module reads them. List
-names are personal data that no log line, error message or metric carries. Every list response carries the same
+names are personal data that no log line, PostgreSQL's server log included, error message or metric carries: create
+inserts with `ON CONFLICT DO NOTHING` on the unique name index, so a duplicate raises no error whose detail would log
+the name. Every list response carries the same
 `no-store` header.
 
 ## Title and Episode Visibility
