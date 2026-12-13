@@ -1527,7 +1527,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/RatingResponse"
         "400":
-          $ref: "#/components/responses/ValidationError"
+          description: >
+            VALIDATION_ERROR for a titleId that is not a UUID or a rating that is
+            missing, null or outside 1-10; MALFORMED_REQUEST for missing or
+            malformed JSON, or a rating written with a fraction, an exponent or as a
+            string.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -3305,14 +3313,17 @@ components:
           description: >
             Visible titles with at least one playable episode whose playable
             episodes all have a finished progress row of the caller ("Đã xem hết tập
-            hiện có"). A restart, a history deletion or a mark-as-unwatched lowers it.
+            hiện có"). It drops only when a restart, a history deletion or a
+            mark-as-unwatched removes the finished progress row of a playable
+            episode of a counted title.
           type: integer
           minimum: 0
         completedEpisodeCount:
           description: >
             The caller's history rows with completedAt set on visible episodes,
-            mark-as-watched included. A restart keeps it; a mark-as-unwatched or a
-            history deletion lowers it.
+            mark-as-watched included. A restart keeps it; it drops only when a
+            mark-as-unwatched clears, or a history deletion removes, such a
+            completedAt.
           type: integer
           minimum: 0
         topGenres:
