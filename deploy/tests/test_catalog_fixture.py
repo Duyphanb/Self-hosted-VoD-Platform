@@ -1,4 +1,4 @@
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from io import StringIO
 import json
@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from deploy.catalog_fixture import (
-    ADMIN_TITLES_PATH, CURATED, CatalogClient, FixtureError, fixture_titles, local_service,
+    ADMIN_TITLES_PATH, CURATED, CatalogClient, FixtureError, fixture_titles, local_service, main,
     measure, percentile, seed_catalog,
 )
 
@@ -144,6 +144,31 @@ class CatalogFixtureTests(unittest.TestCase):
         self.assertEqual(client.token, "viewer")
         rows = [json.loads(line) for line in output.getvalue().splitlines()]
         self.assertEqual({row["endpoint"] for row in rows}, {"list", "search"})
+
+    def test_measure_cli_passes_repeated_endpoint_options(self):
+        args = ["catalog_fixture.py", "measure", "--base-url", "http://127.0.0.1:18087",
+                "--project", "vod-sr4-test", "--email", "viewer@example.test",
+                "--endpoint", "list", "--endpoint", "search"]
+        with patch("sys.argv", args), patch(
+            "deploy.catalog_fixture.getpass", return_value="fixture-password",
+        ), patch("deploy.catalog_fixture.measure") as run_measure:
+            main()
+        client, project, email, password, cold, warm, endpoints = run_measure.call_args.args
+        self.assertEqual(client.origin, "http://127.0.0.1:18087")
+        self.assertEqual((project, email, password, cold, warm, endpoints),
+                         ("vod-sr4-test", "viewer@example.test", "fixture-password", 10, 100, ["list", "search"]))
+
+    def test_measure_cli_rejects_unknown_endpoint_before_prompting(self):
+        args = ["catalog_fixture.py", "measure", "--base-url", "http://127.0.0.1:18087",
+                "--project", "vod-sr4-test", "--email", "viewer@example.test", "--endpoint", "unknown"]
+        with patch("sys.argv", args), redirect_stderr(StringIO()) as stderr, patch(
+            "deploy.catalog_fixture.getpass",
+        ) as prompt, patch("deploy.catalog_fixture.measure") as run_measure, self.assertRaises(SystemExit) as failure:
+            main()
+        self.assertEqual(failure.exception.code, 2)
+        self.assertIn("invalid choice: 'unknown'", stderr.getvalue())
+        prompt.assert_not_called()
+        run_measure.assert_not_called()
 
     def test_nearest_rank_percentiles(self):
         samples = list(range(100, 0, -1))

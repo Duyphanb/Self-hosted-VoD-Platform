@@ -1,7 +1,7 @@
 # Catalogue first-request latency after a backend restart
 
 [Issue #321](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/321) follows up on the cold tail in the
-[SR-4 record](SPRINT-7-SEED-TIMINGS.md) . The [1,000 ms target](../requirements/NFR.md#mvp-performance-targets)
+[SR-4 record](SPRINT-7-SEED-TIMINGS.md). The [1,000 ms target](../requirements/NFR.md#mvp-performance-targets)
 applies to the list and search APIs with up to 500 seeded movies.
 
 ## Environment and measurement
@@ -16,12 +16,15 @@ cold data.
 
 The development backend had no CPU or memory cap. The second run applied the production **backend** CPU and memory
 limits to the same development container. Docker reported 1 CPU and 805,306,368 bytes of memory. The memory-plus-swap
-limit was also 805,306,368 bytes, so the benchmark disabled container swap. The other services kept their development
-settings. These are local x86 measurements. [The A1 mixed-load run](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/233)
+limit was also 805,306,368 bytes, so the benchmark disabled container swap. The constrained baseline and final
+verification used the default JVM heap ceiling of about 192 MiB. Production sets
+`JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=65 -XX:+ExitOnOutOfMemoryError`, which gives a ceiling of about 499 MiB at
+the same memory cap. The latency effect was unmeasured. Follow-up measurements should use the production JVM
+options. The other services kept their development settings. These are local x86 measurements. [The A1 mixed-load run](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/233)
 covers the separate ARM deployment.
 
 The same 500 titles were published through the admin API, using the
-[development catalogue fixture](README.md#development-catalogue-fixture) . Each authenticated viewer request read
+[development catalogue fixture](README.md#development-catalogue-fixture). Each authenticated viewer request read
 the first 20 items. List counted 500 visible titles. Search counted 500 strict text matches and returned
 `approximate: false`. Python's monotonic timer starts before opening the HTTP connection and ends after reading the
 entire response through loopback Nginx. Response validation is outside that timer.
@@ -121,7 +124,7 @@ six-start sample. AppCDS improved the pilot medians and would require per-image,
 and verification. Internal reads also reduced the request times in the pilot and perform catalogue queries before
 the service comes up. The Dockerfile implements the extracted layout as a build-time packaging change. The runtime
 still runs `java -jar /opt/app/backend.jar`. The change uses
-[Spring Boot's efficient JAR layout](https://docs.spring.io/spring-boot/4.1/reference/packaging/efficient.html) .
+[Spring Boot's efficient JAR layout](https://docs.spring.io/spring-boot/4.1/reference/packaging/efficient.html).
 
 ## Verification of the Dockerfile
 
@@ -146,8 +149,9 @@ Every one of the 136 runtime library JARs matched its SHA-256 in the original ex
 same build. The 14 application classes in the launcher JAR also matched byte for byte. The Trivy gate continues to
 scan the executable archive.
 
-Relative to the constrained baseline, cold p95 fell by 260.85 ms for list and 590.58 ms for search. Both still
-exceed the target under the production backend caps on the local x86 fixture. The A1 repeat belongs to the
+The verification window had a lower median host load than the constrained baseline. Its observed cold p95 was
+260.85 ms lower for list and 590.58 ms lower for search. Both exceeded the target on the local x86 fixture under
+the production container caps with the default JVM heap settings. The A1 repeat belongs to the
 pre-production gate or the separate #233 run.
 
 A follow-up can train and validate AppCDS for each target image, or warm the services before health reports UP.

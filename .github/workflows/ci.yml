@@ -169,6 +169,11 @@ jobs:
       - name: Build backend image
         run: docker build -t vod-backend-skeleton ./backend
 
+      - name: Verify backend image library parity
+        run: |
+          docker build --target build -t vod-backend-skeleton-build ./backend
+          python3 deploy/tests/backend-image-check.py vod-backend-skeleton vod-backend-skeleton-build
+
       - name: Build worker image
         run: docker build -t vod-worker-skeleton ./worker
 
