@@ -1508,10 +1508,11 @@ paths:
         ratedAt included; another value replaces it and sets ratedAt to now. The
         response carries only the caller's own rating: no response of any
         endpoint carries a count or an average of a title's ratings. A missing or
-        hidden title returns 404 TITLE_NOT_FOUND for every role; a titleId that
-        is not a UUID, or a rating that is not a JSON integer from 1 to 10 (0, 11,
-        7.5, 8.0, "8", null or missing), returns 400 VALIDATION_ERROR. Ratings
-        change no status, progress or progress generation.
+        hidden title returns 404 TITLE_NOT_FOUND for every role. A titleId that
+        is not a UUID, or a rating that is missing, null, 0 or 11, returns 400
+        VALIDATION_ERROR; a rating written with a fraction or an exponent (7.5,
+        8.0) or as a string ("8") returns 400 MALFORMED_REQUEST. Ratings change
+        no status, progress or progress generation.
       requestBody:
         required: true
         content:
@@ -1944,7 +1945,8 @@ paths:
       description: >
         "Thống kê" (ADR-022 D17): figures over the caller's own library entries,
         history, progress and ratings, computed on each request with a fixed
-        number of grouped statements; nothing is stored. Only visible titles and
+        number of grouped statements in one read-only snapshot; nothing is
+        stored. Only visible titles and
         episodes count, filtered before counting, and no figure combines the data
         of several viewers. The response carries Cache-Control: no-cache,
         no-store, max-age=0, must-revalidate (ADR-022 D11).
@@ -3026,9 +3028,9 @@ components:
       properties:
         rating:
           description: >
-            The caller's personal rating, a JSON integer from 1 to 10; a fraction or
-            an exponent (7.5, 8.0), a string ("8") and null are refused with 400
-            VALIDATION_ERROR (ADR-022 D9).
+            The caller's personal rating, a JSON integer from 1 to 10 (ADR-022 D9):
+            null or a value outside 1-10 is 400 VALIDATION_ERROR, and a fraction, an
+            exponent (7.5, 8.0) or a string ("8") is 400 MALFORMED_REQUEST.
           type: integer
           minimum: 1
           maximum: 10
