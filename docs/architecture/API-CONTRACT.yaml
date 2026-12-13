@@ -61,7 +61,10 @@ info:
     TitleSummary.ratingCount, which no producer sends, are removed, and
     TitleDetail.userRating takes 1 to 10, by the #300 ratings pull request
     together with their producers and decoders. ADR-022 D12 lists every change;
-    info.version stays 1.0.0-frozen.
+    info.version stays 1.0.0-frozen. The ADR-022 custom lists amendment of
+    2026-12-13 (#331, D16) adds the caller's private lists under
+    /api/v1/me/lists, which no code serves yet: another viewer's list answers
+    404 LIST_NOT_FOUND for every role, admins included.
 servers:
   - url: http://localhost
     description: Local Nginx edge
@@ -1723,7 +1726,7 @@ paths:
       summary: Set the caller's tracking status of a title
       description: >
         Creates the caller's library entry or changes its status (ADR-022 D1);
-        "Thêm vào danh sách" sends PLANNING. Entering PLANNING advances the caller's
+        "Dự định xem" sends PLANNING. Entering PLANNING advances the caller's
         progress generation, so a save taken before it cannot move the title to
         WATCHING (ADR-022 D4). The same status again changes nothing,
         statusUpdatedAt included, and concurrent first requests keep one entry. Any
@@ -1979,6 +1982,231 @@ paths:
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
 
+  /api/v1/me/lists:
+    get:
+      tags: [Library]
+      summary: List the caller's custom lists
+      description: >
+        "Danh sách riêng" (ADR-022 D16): the caller's private lists, at most 50,
+        ordered by lower-cased name ascending, then ID ascending. itemCount counts
+        only visible titles. With titleId, each list tells whether it holds that
+        title (containsTitle), for the "Thêm vào danh sách" control; without it,
+        containsTitle is null. A missing or hidden titleId returns 404
+        TITLE_NOT_FOUND for every role; a titleId that is not a UUID returns 400
+        VALIDATION_ERROR. No other viewer and no admin reads these lists.
+      parameters:
+        - name: titleId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The caller's lists
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 50
+                items:
+                  $ref: "#/components/schemas/CustomList"
+              examples:
+                withTitle:
+                  summary: Two lists, read with titleId; the first holds the title
+                  value:
+                    - {id: c1000000-0000-4000-8000-000000000001, name: "Cuối tuần", itemCount: 3,
+                       createdAt: "2026-12-10T08:00:00Z", updatedAt: "2026-12-12T09:30:00Z", containsTitle: true}
+                    - {id: c2000000-0000-4000-8000-000000000002, name: "Phim hay", itemCount: 0,
+                       createdAt: "2026-12-11T08:00:00Z", updatedAt: "2026-12-11T08:00:00Z", containsTitle: false}
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    post:
+      tags: [Library]
+      summary: Create a custom list
+      description: >
+        Creates a private list of the caller (ADR-022 D16). The name is trimmed and
+        each run of whitespace becomes one space; a blank name, a control character
+        or an unpaired surrogate returns 400 VALIDATION_ERROR. Names are unique per
+        viewer ignoring case. A viewer with 50 lists gets 409 LIST_LIMIT_REACHED,
+        and otherwise a name the viewer already has gets 409 LIST_NAME_TAKEN. Not
+        idempotent: a create retried after a lost response gets 409 LIST_NAME_TAKEN
+        (or LIST_LIMIT_REACHED when that list was the 50th) and makes no second
+        list.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomListRequest"
+      responses:
+        "201":
+          description: The new list, with itemCount 0
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/me/lists/{listId}:
+    parameters:
+      - $ref: "#/components/parameters/ListId"
+    put:
+      tags: [Library]
+      summary: Rename a custom list
+      description: >
+        Sets the name of the caller's list (ADR-022 D16), with the rules of create.
+        A name equal to the stored one after trimming changes nothing, updatedAt
+        included; a change of case only is a rename. A name another of the caller's lists has returns 409
+        LIST_NAME_TAKEN. Another viewer's list or an unknown ID returns 404
+        LIST_NOT_FOUND for every role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomListRequest"
+      responses:
+        "200":
+          description: The renamed list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    delete:
+      tags: [Library]
+      summary: Delete a custom list
+      description: >
+        Deletes the caller's list and its memberships (ADR-022 D16); tracking
+        statuses, ratings, history, progress and the other lists are unchanged.
+        Another viewer's list or an unknown ID returns 404 LIST_NOT_FOUND for every
+        role, and so does a repeated request.
+      responses:
+        "204":
+          description: The list is deleted
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/me/lists/{listId}/items:
+    parameters:
+      - $ref: "#/components/parameters/ListId"
+    get:
+      tags: [Library]
+      summary: List the titles of a custom list
+      description: >
+        The caller's list with a page of its visible titles (ADR-022 D16), ordered by
+        addedAt descending, then title ID descending. A hidden title keeps its
+        membership but is left out before paging and counting, and returns when it is
+        restored; list.itemCount equals page.totalElements. A page past the last
+        returns no items and the real totals. Another viewer's list or an unknown ID
+        returns 404 LIST_NOT_FOUND for every role; an invalid page or size returns
+        400 VALIDATION_ERROR.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: The list and a page of its titles
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomListItemPage"
+              examples:
+                emptyList:
+                  summary: A list with no visible title (a page past the last keeps the real totals)
+                  value:
+                    list: {id: c2000000-0000-4000-8000-000000000002, name: "Phim hay", itemCount: 0,
+                           createdAt: "2026-12-11T08:00:00Z", updatedAt: "2026-12-11T08:00:00Z",
+                           containsTitle: null}
+                    items: []
+                    page: {page: 0, size: 20, totalElements: 0, totalPages: 0}
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/me/lists/{listId}/items/{titleId}:
+    parameters:
+      - $ref: "#/components/parameters/ListId"
+      - $ref: "#/components/parameters/TitleId"
+    put:
+      tags: [Library]
+      summary: Add a title to a custom list
+      description: >
+        Adds the title to the caller's list (ADR-022 D16). Idempotent: a title the
+        list already holds changes nothing, addedAt included, even in a full list.
+        A list holds at most 1,000 titles, hidden ones included: 409
+        LIST_LIMIT_REACHED. Tracking statuses, ratings and progress are unchanged.
+        Another viewer's list or an unknown ID returns 404 LIST_NOT_FOUND for every
+        role; then a missing or hidden title returns 404 TITLE_NOT_FOUND for every
+        role. A listId or titleId that is not a UUID returns 400 VALIDATION_ERROR.
+      responses:
+        "204":
+          description: The list holds the title
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    delete:
+      tags: [Library]
+      summary: Remove a title from a custom list
+      description: >
+        Removes the title from the caller's list (ADR-022 D16). Idempotent: 204
+        whether or not the list held it. Another viewer's list or an unknown ID
+        returns 404 LIST_NOT_FOUND for every role; then a missing or hidden title
+        returns 404 TITLE_NOT_FOUND for every role. A listId or titleId that is not
+        a UUID returns 400 VALIDATION_ERROR.
+      responses:
+        "204":
+          description: The list does not hold the title
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
   /api/v1/me/continue-watching:
     get:
       tags: [History, Progress]
@@ -2166,6 +2394,17 @@ components:
       schema:
         type: string
         format: uuid
+    ListId:
+      name: listId
+      in: path
+      required: true
+      description: >
+        A custom list of the caller (ADR-022 D16). Another viewer's list and an
+        unknown ID both return 404 LIST_NOT_FOUND, for every role; a value that is
+        not a UUID returns 400 VALIDATION_ERROR.
+      schema:
+        type: string
+        format: uuid
     GenreId:
       name: genreId
       in: path
@@ -2326,6 +2565,7 @@ components:
             UPLOAD_CAPACITY_UNAVAILABLE (planned, ADR-016),
             INTERNAL_ERROR, VIDEO_NOT_READY, VIDEO_ASSET_NOT_FOUND,
             VIDEO_ASSET_NOT_CURRENT, PROGRESS_SUPERSEDED (planned, ADR-022),
+            LIST_NOT_FOUND, LIST_NAME_TAKEN and LIST_LIMIT_REACHED (planned, ADR-022 D16),
             HLS_STORAGE_UNAVAILABLE, VIDEO_ASSET_NOT_RETRYABLE, ORIGIN_NOT_ALLOWED, AUTH_STATE_UNAVAILABLE,
             UPSTREAM_UNAVAILABLE and UPSTREAM_TIMEOUT. The list is not exhaustive.
         message:
@@ -3409,6 +3649,76 @@ components:
               count:
                 type: integer
                 minimum: 0
+
+    CustomListRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          description: >
+            The list name (ADR-022 D16): at most 100 code points as sent, then
+            trimmed with each run of whitespace collapsed to one space; it must not be
+            blank or contain a control character or an unpaired surrogate (400
+            VALIDATION_ERROR). Unique per viewer ignoring case (409 LIST_NAME_TAKEN).
+          type: string
+          minLength: 1
+          maxLength: 100
+
+    CustomList:
+      description: A private list of the caller (ADR-022 D16).
+      type: object
+      required: [id, name, itemCount, createdAt, updatedAt, containsTitle]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          description: The stored name, trimmed with whitespace runs collapsed.
+          type: string
+          minLength: 1
+          maxLength: 100
+        itemCount:
+          description: The visible titles of the list; a hidden title is not counted until it is restored.
+          type: integer
+          minimum: 0
+          maximum: 1000
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          description: When the name or the titles of the list last changed; a request that changes nothing leaves it.
+          type: string
+          format: date-time
+        containsTitle:
+          description: >
+            Whether the list holds the title named by the titleId of GET
+            /api/v1/me/lists; null in every other response.
+          type: boolean
+          nullable: true
+
+    CustomListItem:
+      type: object
+      required: [title, addedAt]
+      properties:
+        title:
+          $ref: "#/components/schemas/TitleSummary"
+        addedAt:
+          description: When the title was added to the list; a repeated add leaves it.
+          type: string
+          format: date-time
+
+    CustomListItemPage:
+      type: object
+      required: [list, items, page]
+      properties:
+        list:
+          $ref: "#/components/schemas/CustomList"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomListItem"
+        page:
+          $ref: "#/components/schemas/PageMeta"
 
     HistoryItem:
       type: object
