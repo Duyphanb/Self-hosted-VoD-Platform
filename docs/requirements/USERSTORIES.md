@@ -173,7 +173,7 @@ Acceptance criteria:
 
 - User can create, update or remove their own rating for a title.
 - A rating is an integer from 1 to 10 (owner decision, 2026-12-09, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)); other values are rejected.
-- The rating is personal: no average or count of this site's ratings across viewers is returned or shown anywhere; the viewer's own statistics (US-022) count only their own ratings.
+- The rating is personal: no average or count of this site's ratings across viewers is returned or shown anywhere; if the owner confirms rating figures in the viewer's own statistics (US-022), they count only that viewer's ratings.
 - Users cannot submit ratings for another user.
 
 ### US-016 - Admin Encoding Status And Retry
@@ -251,7 +251,7 @@ As a user, I want simple statistics of my library so that I can see what and how
 
 Acceptance criteria:
 
-- Statistics show titles per tracking status, completed episodes, the number of titles I rated, and my top genres (Issue 8.36); my own rating average and 1-10 distribution only if the owner confirms them with the statistics mockup.
+- Statistics show titles per tracking status, completed episodes and my top genres (Issue 8.36); the number of titles I rated, my own rating average and my 1-10 distribution only if the owner confirms them with the statistics mockup.
 - A total duration of completed episodes is labelled as an estimate, never as viewing time.
 - Only my own data and visible titles count.
 

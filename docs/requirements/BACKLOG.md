@@ -1386,7 +1386,7 @@ Implement the watch history read API per API-CONTRACT.yaml (History tag): `GET /
 
 **Library (owner, 2026-12-07, #299):** a viewer can also delete their rating (`DELETE` on the same path, ADR-022); the rated titles are a tab of the library page (Issue 8.24).
 
-**Personal rating (owner, 2026-12-09 and 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)):** the rating is the viewer's own score of a title, an integer from 1 to 10. No average, count or ranking of this site's ratings across viewers is computed or returned anywhere, admin included, so Issues 8.4 and 8.25 are superseded. A viewer's own statistics (Issue 8.36) count only that viewer's ratings and are shown only to that viewer. A rating is never set or changed by the admin or by a metadata provider; an external reference score, when one ships (Issue MU.9), is shown apart and never blended with it. The 1-5 scale and the aggregate fields of ADR-022 D9 are replaced by its planned amendment; until that merges, ADR-022 D9 governs the rest of the contract below.
+**Personal rating (owner, 2026-12-09 and 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)):** the rating is the viewer's own score of a title, an integer from 1 to 10. No average, count or ranking of this site's ratings across viewers is computed or returned anywhere, admin included, so Issues 8.4 and 8.25 are superseded. Whether a viewer's own statistics (Issue 8.36) show any figure from that viewer's ratings waits for the owner's confirmation; if they do, they count only that viewer's ratings and are shown only to that viewer. A rating is never set or changed by the admin or by a metadata provider; an external reference score, when one ships (Issue MU.9), is shown apart and never blended with it. The 1-5 scale and the aggregate fields of ADR-022 D9 are replaced by its planned amendment; until that merges, ADR-022 D9 governs the rest of the contract below.
 
 **Contract ([ADR-022](../architecture/adr/ADR-022.md) D9, with its planned amendment):** `DELETE /api/v1/titles/{titleId}/rating` answers 204 whether or not a rating existed; `GET /api/v1/me/ratings` lists the rated titles. `RatingResponse` and the title APIs carry the viewer's own rating only; the amendment removes `averageRating` and `ratingCount`.
 
@@ -1404,7 +1404,7 @@ Implement rating service with create/update operation per API-CONTRACT.yaml (Rat
 - Integration tests cover ownership enforcement
 - Note: GET endpoint for retrieving user's own rating is NOT in API-CONTRACT; the title detail response's `userRating` provides this
 
-**Dependencies:** Issue 7.2
+**Dependencies:** Issue 7.2; the ADR-022 amendment and its API contract change (1-10, no `averageRating` or `ratingCount`) merged
 
 ---
 
@@ -1577,7 +1577,7 @@ One personal Home row from one seed: a visible title the viewer rated 8 or more 
 **Acceptance Criteria:**
 - Two users isolated; a title rated below 8 is never a seed by its rating, and a low-rated completed title is never the fallback seed (cutoff from the ADR-015 amendment); a row below 3 items is hidden unless it holds a next part; Admin Preview creates no seed; `Cache-Control: no-store`
 
-**Dependencies:** Issue 7.3, Issue 8.3, Issue 8.13
+**Dependencies:** Issue 7.3, Issue 8.3, Issue 8.13, the ADR-015 amendment (#305) for the fallback cutoff and the role rule
 
 ---
 
@@ -1782,7 +1782,7 @@ When an episode really ends (the media `ended` event, not the 90 % completion ma
 - The final progress save at `ended` is kept; the "Bạn vẫn đang xem chứ?" pause writes no extra progress
 - The countdown lasts 3 seconds; keyboard focus inside the end card holds it, and it starts again from 3 seconds when focus leaves the card unless the countdown was cancelled meanwhile; Escape in the player cancels it with "Phím tắt" on or off
 
-**Dependencies:** ADR-018 merged, Issue 8.12
+**Dependencies:** ADR-018 and its amendment (#328) merged, Issue 8.12
 
 ---
 
@@ -1904,11 +1904,11 @@ A viewer follows a title with a bell on the title page. Following is independent
 
 **Description:**
 
-A "Thống kê" tab of the library page: the number of titles in each tracking status; the titles whose available episodes are all watched; the episodes completed in the history, marked-as-watched ones included; the number of titles the viewer rated; the average of the viewer's own ratings and their distribution over 1 to 10, only if the owner confirms them when approving the statistics mockup (proposed in the Sprint 8 plan of 2026-12-12; the owner's "no aggregate" of 2026-12-09 names no exception for a viewer's own figures, so they wait for that confirmation; never across viewers in any case); the top genres by titles with a completed episode; and the total duration of the completed episodes, labelled as an estimate from each episode's current video and never called viewing time. Measuring real viewing time comes later, with recorded viewing sessions and a retention policy (owner, 2026-12-09). Only visible titles and episodes count, and nothing is precomputed or stored. The ADR-022 amendment designs the queries.
+A "Thống kê" tab of the library page: the number of titles in each tracking status; the titles whose available episodes are all watched; the episodes completed in the history, marked-as-watched ones included; the number of titles the viewer rated, the average of the viewer's own ratings and their distribution over 1 to 10, all three only if the owner confirms them when approving the statistics mockup (proposed in the Sprint 8 plan of 2026-12-12; the owner's "no aggregate" of 2026-12-09 names no exception for a viewer's own figures, so they wait for that confirmation; never across viewers in any case); the top genres by titles with a completed episode; and the total duration of the completed episodes, labelled as an estimate from each episode's current video and never called viewing time. Measuring real viewing time comes later, with recorded viewing sessions and a retention policy (owner, 2026-12-09). Only visible titles and episodes count, and nothing is precomputed or stored. The ADR-022 amendment designs the queries.
 
 **Acceptance Criteria:**
 - A restart keeps the completed-episode count from history; marking an episode unwatched lowers it
-- If the owner confirms them, the distribution shows every score from 1 to 10, zero counts included, and the average is empty without ratings
+- If the owner confirms the rating figures, the distribution shows every score from 1 to 10, zero counts included, and the average is empty without ratings; otherwise the page shows no rating figure
 - Visibility before counting; two users isolated; `Cache-Control: no-store`
 
 **Dependencies:** the ADR-022 amendment merged, Issues 8.3, 8.21, 8.23 and 8.24
@@ -1960,7 +1960,7 @@ A franchise page lists its parts in viewing order (the admin's franchise order) 
 - Both orders tested, including a part without a year
 - The next part follows the ADR-015 amendment's rule for roles in Issue 8.14 too; a part's role never reorders or hides episodes
 
-**Dependencies:** the ADR-013 amendment (#304), Issue 8.12
+**Dependencies:** the ADR-013 amendment (#304), the ADR-015 amendment (#305) for the next part's role rule, Issue 8.12
 
 ---
 
@@ -1977,7 +1977,7 @@ The account page becomes "Cài đặt": the profile (the display-name edit of #1
 - An invalid stored preference falls back to its default; the device-local preference record holds no token and no profile data
 - Keyboard rows and axe
 
-**Dependencies:** ADR-018 merged, Issues 8.8 and 8.29, the approved mockups (#304); Issue 8.35 for the followed titles
+**Dependencies:** ADR-018 and its amendment (#328) merged, Issues 8.8 and 8.29, the approved mockups (#304); Issue 8.35 for the followed titles
 
 ---
 
@@ -1989,7 +1989,7 @@ The account page becomes "Cài đặt": the profile (the display-name edit of #1
 - [ ] User can view their watch history ordered by recent
 - [ ] User can rate titles with a personal score from 1 to 10 (owner decision 2026-12-09, #327)
 - [ ] User can update their own rating
-- [ ] No average or count of this site's ratings across viewers is shown anywhere; a viewer's own statistics show only their own ratings
+- [ ] No average or count of this site's ratings across viewers is shown anywhere; a viewer's own statistics show rating figures only if the owner confirmed them (Issue 8.36), and only their own
 - [ ] Frontend watchlist, history, rating UIs work with loading/error/empty states
 - [ ] All library APIs enforce user ownership
 - [ ] Unit and integration tests cover library features
@@ -2005,7 +2005,7 @@ The account page becomes "Cài đặt": the profile (the display-name edit of #1
 - [ ] The Home hero, the pinned collections (one by default) and the "Mới thêm" and "Mới cập nhật tập" tabs on real data, hidden when not eligible
 - [ ] Personal custom lists, Follow with grouped in-app notifications, basic statistics and the Settings page (Issues 8.34-8.36 and 8.40)
 - [ ] Advanced Browse filters, bulk episode creation, and franchise viewing order, release order and part roles (Issues 8.37-8.39)
-- [ ] The owner approved the mockups of each viewer screen before its code
+- [ ] The owner approved the mockups of each screen before its code
 - [ ] Image variants within their budgets and the admin poster and backdrop upload through the media sandbox
 - [ ] Performance and quality evidence of Issue 8.33 recorded in the closeout (#307)
 - [ ] ADR-016 (Sprint 8 part), ADR-018 with its #327 amendment, ADR-019, ADR-020, ADR-021, ADR-022 with its amendment, ADR-023, the ADR-015 amendment and the ADR-013 amendment of Issues 8.11-8.12 and 8.37-8.39 merged
