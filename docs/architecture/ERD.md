@@ -370,7 +370,7 @@ Indexes:
 | `id` | uuid | PK | Rating ID |
 | `user_id` | uuid | FK -> `users.id` on delete cascade, not null | Owner |
 | `title_id` | uuid | FK -> `titles.id` on delete cascade, not null | Rated movie |
-| `rating` | int | not null, check `rating >= 1 AND rating <= 5` | User rating |
+| `rating` | int | not null, check `ratings_rating_check` (`rating >= 1 AND rating <= 5`); from the #300 ratings migration `ck_ratings_rating` (`rating BETWEEN 1 AND 10`) | The viewer's personal rating ([ADR-022 D9](adr/ADR-022.md#d9-personal-ratings)) |
 | `created_at` | timestamptz | not null | Creation timestamp |
 | `updated_at` | timestamptz | not null | Last update timestamp |
 
@@ -495,7 +495,8 @@ Search schema follows [ADR-015](adr/ADR-015.md). Flyway V9 added the SR-1 tables
 ## Library and tracking (ADR-022)
 
 Planned in [ADR-022](adr/ADR-022.md) (#130); the library pull request of #300 adds one Flyway migration (the next free
-version) and regenerates the snapshot. The ratings pull request of #300 changes no schema.
+version) and regenerates the snapshot. The ratings pull request of #300 adds one Flyway migration that moves `ratings`
+to the 1-10 scale (amended 2026-12-13; below).
 
 ```mermaid
 erDiagram
@@ -530,7 +531,13 @@ erDiagram
   checks the copy with `EXCEPT` both ways in the same transaction, drops `watchlist_items`, and replaces the
   `watch_history` index (above). Restoring the pre-upgrade dump is allowed only at the fenced checkpoint, before the new
   backend or worker runs; afterwards the way back is forward. The old table holds no data a client wrote ([ADR-022 D13](adr/ADR-022.md#d13-migration-and-rollback)).
-- `ratings` is unchanged: aggregates are computed per page of title IDs through `ix_ratings_title_id`.
+- `ratings` (amended 2026-12-13): the ratings migration drops `ratings_rating_check`, doubles every stored rating (1-5
+  becomes 2-10), adds `ck_ratings_rating` (`rating BETWEEN 1 AND 10`) and checks the row count and every value with an
+  `EXCEPT` both ways in the same transaction. Once a rating above 5 exists the old check cannot return, so the way
+  back is the previous backend image on the new schema, or forward
+  ([ADR-022 D13](adr/ADR-022.md#d13-migration-and-rollback)). No query aggregates ratings across viewers; the personal
+  statistics read only the caller's rows and store nothing
+  ([ADR-022 D17](adr/ADR-022.md#d17-personal-statistics)).
 
 ## Disk ledger and stream report (ADR-016)
 
