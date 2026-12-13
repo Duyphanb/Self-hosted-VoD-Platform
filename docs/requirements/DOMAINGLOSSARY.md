@@ -20,12 +20,12 @@ Use these terms consistently across code, documentation, API contracts, and UI l
 | Master Playlist | The `.m3u8` playlist returned for playback, stored as `master.m3u8` for one encoding attempt. In the MVP it is a single VOD media playlist (one quality, no multivariant playlist) with relative `segments/` URIs. |
 | MinIO | S3-compatible object storage used for raw video files, HLS artifacts, thumbnails, and optional subtitles. |
 | Movie | The catalog entity users browse, search, watch, rate, and add to a watchlist. |
-| Movie Metadata | Descriptive movie data such as title, description, year, genre, actor, director, rating summary, and video availability. |
+| Movie Metadata | Descriptive movie data such as title, description, year, genre, actor, director, the viewer's own rating, and video availability. |
 | Nginx | Reverse proxy and static delivery layer used for frontend, API proxying, and HLS delivery headers where applicable. |
 | Playback Progress | The user's saved current playback position for a movie, one row per user and movie in PostgreSQL. |
 | PostgreSQL Full-Text Search | MVP search mechanism for matching title, description, genre, actor, and director metadata. |
 | RabbitMQ | Message broker used for encoding job handoff from backend to worker. |
-| Rating | A user-submitted score for a movie. Each user can create or update their own rating. |
+| Rating | A user's own score of a title, an integer from 1 to 10. Each user can create, update or remove their own rating; the site shows no average or count of other users' ratings (owner decision, 2026-12-09). |
 | Raw Video | The originally uploaded video file before transcoding. |
 | Redis | Not deployed (#234); a future approved cache consumer may reintroduce it under ADR-011 D9, never for durable state or playback progress. |
 | Resume Playback | Starting playback near the user's last saved playback position. |
