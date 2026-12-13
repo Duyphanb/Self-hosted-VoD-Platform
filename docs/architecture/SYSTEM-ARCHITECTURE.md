@@ -84,7 +84,7 @@ Backend modules (implemented unless marked planned):
 - `playback`: playback info and access checks
 - `stream`: authenticated HLS playlist/segment proxy
 - `progress`: playback progress save and read, completion rule, continue watching, and the watch-history write; with ADR-022 (planned) also the history list, history deletion, restart, mark watched or unwatched, hiding from Continue Watching and the progress generation
-- `library` (planned; module skeleton only): tracking statuses (the watchlist), the library list and ratings, per [ADR-022](adr/ADR-022.md); it depends on catalog and progress and never the other way round
+- `library` (planned; module skeleton only): tracking statuses (the watchlist), the library list, ratings, personal statistics and private custom lists, per [ADR-022](adr/ADR-022.md); it depends on catalog and progress and never the other way round
 - `search`: PostgreSQL name tiers, full-text search, typo fallback and name-only title suggestions. The search-owned name and document tables stay current with catalog writes. Similar titles and the personal Home row remain planned in [ADR-015](adr/ADR-015.md).
 - `shared`: API error model and `ApiException`, generic API exception handling, the single app-wide `Clock`, reusable validation constraints; no JPA or security; feature modules may depend on it, and it depends on no feature module
 - `common`: Spring Boot assembly module: application entry point, configuration, Flyway migration scripts, health endpoints and full-context integration tests; it depends on each implemented backend module
