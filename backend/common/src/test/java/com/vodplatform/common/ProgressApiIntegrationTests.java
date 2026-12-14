@@ -1024,6 +1024,17 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         assertRatingPages("recent", List.of(fourthId, thirdId, secondId, firstId));
         assertRatingPages("rating_desc", List.of(secondId, fourthId, thirdId, firstId));
         assertRatingPages("rating_asc", List.of(firstId, thirdId, fourthId, secondId));
+
+        // The library uses a separate query and also returns tracked titles without ratings.
+        var libraryOrder = List.of(fourthId, thirdId, firstId, series());
+        for (UUID title : libraryOrder) {
+            setStatus(title, "PLANNING", token).andExpect(status().isOk());
+        }
+        for (int page = 0; page < libraryOrder.size(); page++) {
+            mvc.perform(get("/api/v1/me/library?sort=rating_desc&size=1&page=" + page).header("Authorization", token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items[0].title.id").value(libraryOrder.get(page).toString()));
+        }
     }
 
     private void assertRatingPages(String sort, List<UUID> expected) throws Exception {
