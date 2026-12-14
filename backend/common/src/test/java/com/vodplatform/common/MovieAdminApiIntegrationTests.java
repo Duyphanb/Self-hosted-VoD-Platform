@@ -266,7 +266,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                     {"personId": "%s", "name": "Trúc Anh", "role": "ACTOR"},
                     {"personId": "%s", "name": "Victor Vũ", "role": "ACTOR"}
                   ],
-                  "userRating": null, "inWatchlist": false
+                  "userRating": null, "libraryStatus": null
                 }
                 """.formatted(movieId, episodeId(movieId), movieId, DIRECTOR, newPerson, DIRECTOR);
         JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch(expected, created);
@@ -309,7 +309,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                     "id": "%s", "titleId": "%s", "ordinal": 1, "displayLabel": "1",
                     "name": null, "videoStatus": null, "progress": null, "status": "PUBLISHED"
                   },
-                  "userRating": null, "inWatchlist": false
+                  "userRating": null, "libraryStatus": null
                 }
                 """.formatted(movieId, episodeId(movieId), movieId), created);
     }
@@ -360,7 +360,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                     {"personId": "%s", "name": "Trúc Anh", "role": "DIRECTOR"},
                     {"personId": "%s", "name": "Victor Vũ", "role": "ACTOR"}
                   ],
-                  "userRating": null, "inWatchlist": false
+                  "userRating": null, "libraryStatus": null
                 }
                 """.formatted(movieId, episodeId(movieId), movieId, trucAnh, DIRECTOR);
         JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch(expected, updated);

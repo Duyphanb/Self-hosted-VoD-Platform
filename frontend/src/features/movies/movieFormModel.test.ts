@@ -125,7 +125,7 @@ describe('movie form model', () => {
       id: movieId, title: 'Movie', slug: 'movie', description: 'Description', releaseYear: 2020,
       maturityRating: 'UNKNOWN', genres: ['Drama'], people: [{ personId, name: 'Person', role: 'UNKNOWN' }],
       status: 'ARCHIVED', contentType: 'MOVIE', partLabel: null, videoStatus: null, posterUrl: null, averageRating: null,
-      userRating: null, inWatchlist: false, playbackProgress: null, episode: null
+      userRating: null, libraryStatus: null, playbackProgress: null, episode: null
     };
     const values = movieDetailToForm(movie);
     expect(values.releaseYear).toBe('2020');
@@ -141,7 +141,7 @@ describe('movie form model', () => {
       id: movieId, title: 'Movie', slug: 'movie', description: 'Description', releaseYear: 2020,
       maturityRating: null, genres: ['Drama'], people: [],
       status: 'PUBLISHED', contentType: 'MOVIE', partLabel: 'Season 2', videoStatus: null, posterUrl: null,
-      averageRating: null, userRating: null, inWatchlist: false, playbackProgress: null, episode: null
+      averageRating: null, userRating: null, libraryStatus: null, playbackProgress: null, episode: null
     };
 
     const payload = toMoviePayload({ ...movieDetailToForm(movie), description: 'Edited description' });

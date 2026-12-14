@@ -21,8 +21,7 @@ import java.util.UUID;
  *                      {@code (created_at, id)}; null when the movie has no video asset
  * @param people        credits in display order ({@code sort_order})
  * @param userRating    the caller's rating; null until ratings are implemented
- * @param inWatchlist   whether the movie is on the caller's watchlist; false until the watchlist
- *                      is implemented
+ * @param libraryStatus the caller's tracking status, or null without an entry
  */
 public record MovieDetailResponse(
         UUID id,
@@ -43,7 +42,7 @@ public record MovieDetailResponse(
         MaturityRating maturityRating,
         List<CreditedPerson> people,
         Integer userRating,
-        boolean inWatchlist,
+        String libraryStatus,
         @JsonInclude(JsonInclude.Include.NON_NULL) FranchiseReference franchise
 ) {
 
@@ -53,24 +52,23 @@ public record MovieDetailResponse(
     }
 
     /**
-     * The response for a catalog detail, with the fields owned by modules that do not exist yet
-     * set to null, or false for {@code inWatchlist}.
+     * The administrative response without private tracking state.
      */
     public static MovieDetailResponse of(MovieDetail detail) {
         Objects.requireNonNull(detail, "detail");
-        return of(detail, detail.episode());
+        return of(detail, detail.episode(), null);
     }
 
     /** The viewer response: the film episode carries the caller's progress and no admin-only status. */
-    public static MovieDetailResponse of(MovieDetail detail, EpisodeSummary.Progress progress) {
+    public static MovieDetailResponse of(MovieDetail detail, EpisodeSummary.Progress progress, String libraryStatus) {
         Objects.requireNonNull(detail, "detail");
         var stored = detail.episode();
         var episode = stored == null ? null : new EpisodeSummary(stored.id(), stored.titleId(), stored.ordinal(),
                 stored.displayLabel(), stored.name(), stored.videoStatus(), progress);
-        return of(detail, episode);
+        return of(detail, episode, libraryStatus);
     }
 
-    private static MovieDetailResponse of(MovieDetail detail, EpisodeSummary episode) {
+    private static MovieDetailResponse of(MovieDetail detail, EpisodeSummary episode, String libraryStatus) {
         var availability = detail.availability();
         return new MovieDetailResponse(
                 detail.id(),
@@ -91,7 +89,7 @@ public record MovieDetailResponse(
                 detail.maturityRating(),
                 detail.people(),
                 null,
-                false,
+                libraryStatus,
                 detail.franchise()
         );
     }

@@ -644,6 +644,122 @@ describe('HlsPlayer', () => {
     });
   });
 
+  describe('progress generation recovery (ADR-022 D3)', () => {
+    const superseded = apiError(409, 'PROGRESS_SUPERSEDED');
+
+    it('drops a queued save and records the current position while playback continues', async () => {
+      const slowSave = deferredResponse();
+      const reloadPlaybackInfo = vi.fn(async () => playbackInfo({ progressGeneration: 1 }));
+      const { video } = await renderPlayer({ reloadPlaybackInfo });
+      startPlaying(video, 10);
+      fetchMock.mockImplementationOnce(() => slowSave.promise);
+      fireEvent(video, new Event('seeked'));
+      await settle();
+
+      setPlayback(video, { time: 25 });
+      fireEvent(video, new Event('seeked'));
+      setPlayback(video, { time: 30 });
+      slowSave.resolve(jsonResponse(superseded, 409));
+      await settle();
+
+      expect(reloadPlaybackInfo).toHaveBeenCalledTimes(1);
+      expect(FakeHls.instances).toHaveLength(1);
+      expect(progressSaves()).toEqual([save(10), { ...save(30), progressGeneration: 1 }]);
+    });
+
+    it('waits for playing when playback stayed ended through the refetch, including pagehide', async () => {
+      const reloadPlaybackInfo = vi.fn(async () => playbackInfo({ progressGeneration: 1 }));
+      const { video } = await renderPlayer({ reloadPlaybackInfo });
+      startPlaying(video, 50);
+      fetchMock.mockImplementationOnce(async () => jsonResponse(superseded, 409));
+      setPlayback(video, { time: 100, paused: true, ended: true });
+      fireEvent(video, new Event('ended'));
+      await settle();
+
+      window.dispatchEvent(new Event('pagehide'));
+      seekTo(video, 95);
+      await settle();
+      expect(progressSaves()).toEqual([save(100, true)]);
+
+      startPlaying(video, 10);
+      setPlayback(video, { time: 15, paused: true });
+      fireEvent(video, new Event('pause'));
+      await settle();
+      expect(progressSaves()).toEqual([save(100, true), { ...save(15), progressGeneration: 1 }]);
+    });
+
+    it('adopts the generation after playback briefly resumes while the refetch is pending', async () => {
+      let finishRefetch: (value: PlaybackInfo) => void = () => undefined;
+      const reloadPlaybackInfo = vi.fn(() => new Promise<PlaybackInfo>((resolve) => {
+        finishRefetch = resolve;
+      }));
+      const { video } = await renderPlayer({ reloadPlaybackInfo });
+      startPlaying(video, 10);
+      fetchMock.mockImplementationOnce(async () => jsonResponse(superseded, 409));
+      setPlayback(video, { time: 15, paused: true });
+      fireEvent(video, new Event('pause'));
+      await settle();
+
+      startPlaying(video, 25);
+      setPlayback(video, { time: 35, paused: true });
+      fireEvent(video, new Event('pause'));
+      window.dispatchEvent(new Event('pagehide'));
+      await settle();
+      expect(progressSaves()).toEqual([save(15)]);
+
+      finishRefetch(playbackInfo({ progressGeneration: 2 }));
+      await settle();
+      expect(progressSaves()).toEqual([save(15), { ...save(35), progressGeneration: 2 }]);
+      expect(reloadPlaybackInfo).toHaveBeenCalledTimes(1);
+    });
+
+    it('refetches a refused generation after retrying HLS on the same asset', async () => {
+      const reloadPlaybackInfo = vi.fn<() => Promise<PlaybackInfo>>()
+        .mockRejectedValueOnce(new Error('temporary failure'))
+        .mockResolvedValueOnce(playbackInfo({ progressGeneration: 2 }));
+      const { video } = await renderPlayer({ reloadPlaybackInfo });
+      startPlaying(video, 10);
+      fetchMock.mockImplementationOnce(async () => jsonResponse(superseded, 409));
+      setPlayback(video, { time: 15, paused: true });
+      fireEvent(video, new Event('pause'));
+      await settle();
+
+      emitError(fatalNetworkError(SEGMENT_URL, 500));
+      fireEvent.click(await screen.findByRole('button', { name: strings.common.retry }));
+      await waitFor(() => expect(FakeHls.instances).toHaveLength(2));
+      startPlaying(screen.getByLabelText(TITLE) as HTMLVideoElement, 30);
+      await settle();
+      expect(progressSaves()).toEqual([save(15), { ...save(30), progressGeneration: 2 }]);
+      expect(reloadPlaybackInfo).toHaveBeenCalledTimes(2);
+    });
+
+    it('retries a failed refetch on the next save trigger and adopts a replacement asset', async () => {
+      const replacement = playbackInfo({ videoAssetId: NEW_ASSET_ID, progressGeneration: 3 });
+      const reloadPlaybackInfo = vi.fn<() => Promise<PlaybackInfo>>()
+        .mockRejectedValueOnce(new Error('temporary failure'))
+        .mockResolvedValueOnce(replacement);
+      const { video } = await renderPlayer({ reloadPlaybackInfo });
+      startPlaying(video, 10);
+      fetchMock.mockImplementationOnce(async () => jsonResponse(superseded, 409));
+      setPlayback(video, { time: 15, paused: true });
+      fireEvent(video, new Event('pause'));
+      await settle();
+      expect(progressSaves()).toEqual([save(15)]);
+
+      seekTo(video, 25);
+      await waitFor(() => expect(FakeHls.instances).toHaveLength(2));
+      const newVideo = screen.getByLabelText(TITLE) as HTMLVideoElement;
+      startPlaying(newVideo, 30);
+      setPlayback(newVideo, { time: 40, paused: true });
+      fireEvent(newVideo, new Event('pause'));
+      await settle();
+      expect(progressSaves()).toEqual([save(15), {
+        ...save(40), videoAssetId: NEW_ASSET_ID, progressGeneration: 3
+      }]);
+      expect(reloadPlaybackInfo).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('progress saves at the end of the video (ADR-011 D13)', () => {
     it('leaves the end on a seek within the same whole second', async () => {
       const { video } = await renderPlayer();
@@ -1045,7 +1161,7 @@ function progressUrl(): string {
 }
 
 function save(currentSeconds: number, finished = false) {
-  return { videoAssetId: ASSET_ID, currentSeconds, finished };
+  return { videoAssetId: ASSET_ID, currentSeconds, finished, progressGeneration: 0 };
 }
 
 function playbackInfo(overrides: Partial<PlaybackInfo> = {}): PlaybackInfo {
@@ -1056,6 +1172,7 @@ function playbackInfo(overrides: Partial<PlaybackInfo> = {}): PlaybackInfo {
     videoAssetId,
     hlsManifestUrl: `/hls/video-assets/${videoAssetId}/master.m3u8`,
     resumeSeconds: 0,
+    progressGeneration: 0,
     durationSeconds: 600,
     ...overrides
   };

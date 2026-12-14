@@ -42,6 +42,7 @@ export interface PlayerSource {
   manifestUrl: string;
   /** Where loading starts, in seconds; 0 starts from the beginning. */
   startSeconds: number;
+  progressGeneration: number;
   /** Counts reloads, so the same asset can be loaded again. */
   attempt: number;
 }
@@ -50,6 +51,7 @@ export interface PlayerSource {
 export interface PlayerMemory {
   /** No save happens before playback first started. */
   hasPlayed: boolean;
+  progressGeneration: number;
   /** The last known position, kept when hls.js detaches the video. */
   lastPosition: number;
   /** The position where playback reached the end; saves report `finished` until the viewer leaves it. */
@@ -67,6 +69,7 @@ export interface PlaybackRunOptions {
   saver: ProgressSaver;
   /** Set by the run: what to do when a save of `videoAssetId` answers 409 VIDEO_ASSET_NOT_CURRENT. */
   assetNotCurrentHandler: { current: (videoAssetId: string) => void };
+  progressSupersededHandler: { current: (snapshot: ProgressSave) => void };
   setStatus(status: PlayerStatus): void;
   setBuffering(buffering: boolean): void;
   /** Start a new run at `startSeconds`, with the asset of `playbackInfo` when given. */
@@ -82,6 +85,7 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
   const { video, source, memory, saver } = options;
   // The previous run's cleanup may have recorded its own position; this run starts at its start position.
   memory.lastPosition = source.startSeconds;
+  memory.progressGeneration = source.progressGeneration;
   const authentication = new HlsAuthentication(options.client, options.identity);
   const hls = new Hls(createHlsConfig(authentication, source.startSeconds));
   let disposed = false;
@@ -93,6 +97,9 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
   let reloadRequested = false;
   let networkFailureActive = false;
   let saveTimer: ReturnType<typeof setInterval> | null = null;
+  let awaitingGeneration = saver.isSuperseded(source.videoAssetId, source.progressGeneration);
+  let playedSinceConflict = false;
+  let checkingGeneration = false;
   // Until hls.js has moved the video to its start position, `video.currentTime` is still 0, so the last
   // known position (the resume position at first) stays authoritative for a reload.
   let mediaPositionKnown = false;
@@ -106,11 +113,16 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
 
   const snapshot = (): ProgressSave => ({
     videoAssetId: source.videoAssetId,
+    progressGeneration: memory.progressGeneration,
     currentSeconds: Math.floor(currentPosition()),
     finished: memory.endedAt !== null
   });
 
   const save = () => {
+    if (awaitingGeneration) {
+      void recoverGeneration();
+      return;
+    }
     if (memory.hasPlayed) {
       saver.request(snapshot());
     }
@@ -143,6 +155,10 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
     playing: () => {
       mediaPositionKnown = true;
       memory.hasPlayed = true;
+      if (awaitingGeneration) {
+        playedSinceConflict = true;
+        void recoverGeneration();
+      }
       memory.endedAt = null;
       options.setBuffering(false);
       startSaveTimer();
@@ -178,7 +194,7 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
   };
 
   const onPageHide = () => {
-    if (memory.hasPlayed) {
+    if (memory.hasPlayed && !awaitingGeneration) {
       saver.requestOnUnload(snapshot());
     }
   };
@@ -244,6 +260,32 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
     }
     if (trigger === 'hls') {
       fail('networkError');
+    }
+  };
+
+  const recoverGeneration = async () => {
+    if (checkingGeneration || disposed || hlsDestroyed || reloadRequested) {
+      return;
+    }
+    checkingGeneration = true;
+    const result = await checkCurrentAsset();
+    checkingGeneration = false;
+    if (disposed || hlsDestroyed || reloadRequested) {
+      return;
+    }
+    if (result.kind !== 'sameAsset') {
+      applyAssetCheck(result, 'progress');
+      return;
+    }
+    if (result.playbackInfo.progressGeneration <= memory.progressGeneration) {
+      // An HLS refetch already in flight may have read the generation before the explicit action.
+      return;
+    }
+    memory.progressGeneration = result.playbackInfo.progressGeneration;
+    awaitingGeneration = false;
+    memory.hasPlayed = playedSinceConflict;
+    if (playedSinceConflict) {
+      save();
     }
   };
 
@@ -358,6 +400,15 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
     }
     void checkCurrentAsset().then((result) => applyAssetCheck(result, 'progress'));
   };
+  options.progressSupersededHandler.current = (rejected) => {
+    if (rejected.videoAssetId !== source.videoAssetId || rejected.progressGeneration !== memory.progressGeneration
+      || awaitingGeneration) {
+      return;
+    }
+    awaitingGeneration = true;
+    playedSinceConflict = !video.paused && !video.ended;
+    void recoverGeneration();
+  };
   hls.on(Hls.Events.ERROR, onHlsError);
   hls.attachMedia(video);
   hls.loadSource(source.manifestUrl);
@@ -366,6 +417,7 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
     save();
     disposed = true;
     options.assetNotCurrentHandler.current = () => undefined;
+    options.progressSupersededHandler.current = () => undefined;
     document.removeEventListener('visibilitychange', onVisibilityChange);
     window.removeEventListener('pagehide', onPageHide);
     destroyHls();
@@ -374,7 +426,7 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
 
 type AssetCheckResult =
   | { kind: 'newAsset'; playbackInfo: PlaybackInfo }
-  | { kind: 'sameAsset' }
+  | { kind: 'sameAsset'; playbackInfo: PlaybackInfo }
   | { kind: 'unavailable' }
   | { kind: 'failed' }
   | { kind: 'superseded' };
@@ -386,7 +438,7 @@ async function fetchCurrentAsset(
   try {
     const playbackInfo = await reloadPlaybackInfo();
     if (playbackInfo.videoAssetId === playingAssetId) {
-      return { kind: 'sameAsset' };
+      return { kind: 'sameAsset', playbackInfo };
     }
     return { kind: 'newAsset', playbackInfo };
   } catch (failure) {

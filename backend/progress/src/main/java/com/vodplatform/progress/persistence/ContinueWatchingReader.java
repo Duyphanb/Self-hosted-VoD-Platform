@@ -33,8 +33,10 @@ public class ContinueWatchingReader {
             JOIN episodes episode ON episode.id = CASE WHEN anchor.finished THEN successor.id ELSE anchor.id END
             JOIN current_episode_assets asset ON asset.episode_id = episode.id
             LEFT JOIN playback_progress p ON p.episode_id = episode.id AND p.user_id = :userId
-            WHERE (anchor.finished AND successor.status IN (:statuses) AND NOT coalesce(p.finished, false))
-               OR (NOT anchor.finished AND p.current_seconds > 0 AND p.current_seconds < asset.duration_seconds)
+            LEFT JOIN continue_watching_hidden hidden ON hidden.user_id = :userId AND hidden.title_id = anchor.title_id
+            WHERE (hidden.hidden_at IS NULL OR anchor.last_played_at > hidden.hidden_at)
+              AND ((anchor.finished AND successor.status IN (:statuses) AND NOT coalesce(p.finished, false))
+                OR (NOT anchor.finished AND p.current_seconds > 0 AND p.current_seconds < asset.duration_seconds))
             ORDER BY anchor.last_played_at DESC, anchor.title_id DESC
             LIMIT 50
             """;

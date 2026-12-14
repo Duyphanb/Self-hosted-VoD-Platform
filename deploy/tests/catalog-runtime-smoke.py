@@ -31,7 +31,7 @@ VIEWER_TITLES = "/api/v1/titles"
 ADMIN_TITLES = "/api/v1/admin/titles"
 SUMMARY_KEYS = {"id", "title", "slug", "description", "releaseYear", "posterUrl", "genres", "averageRating",
                 "status", "contentType", "partLabel", "episodeCount", "playableEpisodeCount", "availability"}
-DETAIL_KEYS = SUMMARY_KEYS | {"maturityRating", "people", "userRating", "inWatchlist", "episode"}
+DETAIL_KEYS = SUMMARY_KEYS | {"maturityRating", "people", "userRating", "libraryStatus", "episode"}
 CONTROL = "must not contain control characters"
 SLUG_PATTERN = 'must match "^[a-z0-9]+(-[a-z0-9]+)*$"'
 AMBIGUOUS_NAME = "is required because more than one person has this name"
@@ -105,6 +105,7 @@ def main():
     def create(body, token):
         status, created = call(ADMIN_TITLES, body, token)
         assert status == 201 and set(created) == DETAIL_KEYS, "Create did not return a TitleDetail"
+        assert created["libraryStatus"] is None, "Create exposed a viewer tracking status"
         return created
 
     def is_api_error(response, status, code, field_errors=None):

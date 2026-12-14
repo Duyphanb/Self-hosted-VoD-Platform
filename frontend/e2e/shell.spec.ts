@@ -16,7 +16,7 @@ const title = {
 const episode = {
   id: episodeId, titleId, ordinal: 1, displayLabel: '1', name: null, videoStatus: null, progress: null
 };
-const detail = { ...title, episode, maturityRating: null, people: [], userRating: null, inWatchlist: false };
+const detail = { ...title, episode, maturityRating: null, people: [], userRating: null, libraryStatus: null };
 const listing = { items: [title], page: { page: 0, size: 20, totalElements: 1, totalPages: 1 } };
 const franchiseId = '7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d';
 const franchise = {

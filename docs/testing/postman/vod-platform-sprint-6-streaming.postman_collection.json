@@ -444,6 +444,8 @@
               "  pm.expect(body.durationSeconds).to.be.an('number').above(1);",
               "});",
               "pm.variables.set('assetDuration', body.durationSeconds);",
+              "pm.variables.set('libraryTitleId', body.titleId);",
+              "pm.test('New viewer starts at generation zero', () => pm.expect(body.progressGeneration).to.equal(0));",
               "pm.variables.set('completionSeconds', body.durationSeconds + 1);"
             ]
           }
@@ -522,7 +524,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"videoAssetId\": \"{{readyAssetId}}\",\n  \"currentSeconds\": -1,\n  \"finished\": false\n}",
+          "raw": "{\n  \"videoAssetId\": \"{{readyAssetId}}\",\n  \"currentSeconds\": -1,\n  \"finished\": false,\n  \"progressGeneration\": 0\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -621,7 +623,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"videoAssetId\": \"{{readyAssetId}}\",\n  \"currentSeconds\": 1,\n  \"finished\": false\n}",
+          "raw": "{\n  \"videoAssetId\": \"{{readyAssetId}}\",\n  \"currentSeconds\": 1,\n  \"finished\": false,\n  \"progressGeneration\": 0\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -677,7 +679,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"videoAssetId\": \"{{staleAssetId}}\",\n  \"currentSeconds\": 1,\n  \"finished\": false\n}",
+          "raw": "{\n  \"videoAssetId\": \"{{staleAssetId}}\",\n  \"currentSeconds\": 1,\n  \"finished\": false,\n  \"progressGeneration\": 0\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -741,7 +743,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"videoAssetId\": \"{{readyAssetId}}\",\n  \"currentSeconds\": 1,\n  \"finished\": false,\n  \"durationSeconds\": 999\n}",
+          "raw": "{\n  \"videoAssetId\": \"{{readyAssetId}}\",\n  \"currentSeconds\": 1,\n  \"finished\": false,\n  \"progressGeneration\": 0,\n  \"durationSeconds\": 999\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -946,7 +948,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"videoAssetId\": \"{{readyAssetId}}\",\n  \"currentSeconds\": {{completionSeconds}},\n  \"finished\": false\n}",
+          "raw": "{\n  \"videoAssetId\": \"{{readyAssetId}}\",\n  \"currentSeconds\": {{completionSeconds}},\n  \"finished\": false,\n  \"progressGeneration\": 0\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -1042,6 +1044,473 @@
             "continue-watching"
           ]
         }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P03 - Set tracking status",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
+              "pm.test('New entry is PLANNING', () => pm.expect(pm.response.json().status).to.eql('PLANNING'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/library/{{libraryTitleId}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"status\":\"PLANNING\"}"
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P03 - List tracked titles",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
+              "const body = pm.response.json();",
+              "pm.test('Planning is a view of the library', () => {",
+              "  pm.expect(body.page.totalElements).to.equal(1);",
+              "  pm.expect(body.items[0].title.id).to.equal(pm.variables.get('libraryTitleId'));",
+              "  pm.expect(body.items[0].userRating).to.equal(null);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/library?view=TRACKED&status=PLANNING"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P03 - Keep library private from viewer B",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
+              "pm.test('Viewer B has no items', () => pm.expect(pm.response.json().page.totalElements).to.equal(0));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerBToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/library"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P03 - Mark the episode unwatched",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 204', () => pm.response.to.have.status(204));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/episodes/{{readyEpisodeId}}/watched"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P03 - Reject the delayed finished save",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 409', () => pm.response.to.have.status(409));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
+              "pm.test('The generation fences the stale save', () => pm.expect(pm.response.json().code).to.equal('PROGRESS_SUPERSEDED'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/episodes/{{readyEpisodeId}}/progress",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"videoAssetId\":\"{{readyAssetId}}\",\"currentSeconds\":100,\"finished\":true,\"progressGeneration\":1}"
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P03 - Mark the episode watched again",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
+              "pm.test('Episode is finished', () => pm.expect(pm.response.json().finished).to.equal(true));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/episodes/{{readyEpisodeId}}/watched"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P03 - List the finished episode",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
+              "const body = pm.response.json();",
+              "pm.test('A single episode is complete', () => {",
+              "  pm.expect(body.page.totalElements).to.equal(1);",
+              "  pm.expect(body.items[0].episode.id).to.equal(pm.variables.get('readyEpisodeId'));",
+              "  pm.expect(body.items[0].completedAt).to.be.a('string');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/history?page=0&size=1"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P03 - Restart the title",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 204', () => pm.response.to.have.status(204));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/titles/{{libraryTitleId}}/progress"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P03 - Remove one episode from history",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 204', () => pm.response.to.have.status(204));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/history/episodes/{{readyEpisodeId}}"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P03 - Hide the title from Continue Watching",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 204', () => pm.response.to.have.status(204));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/continue-watching/{{libraryTitleId}}/hidden"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P03 - Remove the title from history",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 204', () => pm.response.to.have.status(204));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/history/titles/{{libraryTitleId}}"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P03 - Require explicit scope before removing all history",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
+              "pm.test('Scope is required', () => pm.expect(pm.response.json().code).to.equal('VALIDATION_ERROR'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/history"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P03 - Remove all history with an explicit scope",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 204', () => pm.response.to.have.status(204));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/history?scope=ALL"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P03 - Remove the tracking entry",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 204', () => pm.response.to.have.status(204));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/library/{{libraryTitleId}}"
       },
       "protocolProfileBehavior": {
         "disableCookies": true

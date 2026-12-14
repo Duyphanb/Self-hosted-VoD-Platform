@@ -1,6 +1,7 @@
 package com.vodplatform.common;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -12,9 +13,16 @@ import com.vodplatform.common.support.MovieVisibilityRule;
 import com.vodplatform.common.support.BearerSessionFixture;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import com.vodplatform.common.support.EpisodeFixtures;
+import com.vodplatform.library.LibraryPages;
+import com.vodplatform.library.LibraryPages.LibrarySort;
+import com.vodplatform.library.LibraryPages.LibraryView;
 import com.vodplatform.progress.dto.ProgressRequest;
+import com.vodplatform.progress.persistence.ProgressActionWrites;
 import com.vodplatform.progress.persistence.WatchHistoryWriter;
+import com.vodplatform.progress.service.ProgressReader;
 import com.vodplatform.progress.service.ProgressService;
+import com.vodplatform.progress.service.WatchHistoryPages;
+import jakarta.persistence.EntityManagerFactory;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -23,6 +31,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -34,6 +43,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.*;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.test.context.bean.override.mockito.*;
 import org.springframework.test.json.JsonCompareMode;
@@ -53,8 +63,14 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
     @Autowired ObjectMapper mapper;
     @Autowired MovieRepository movies;
     @Autowired ProgressService service;
+    @Autowired LibraryPages libraryPages;
+    @Autowired WatchHistoryPages historyPages;
+    @Autowired EntityManagerFactory entityManagerFactory;
+    @MockitoSpyBean JdbcClient jdbcClient;
     @MockitoBean Clock clock;
     @MockitoSpyBean WatchHistoryWriter history;
+    @MockitoSpyBean ProgressActionWrites actions;
+    @MockitoSpyBean ProgressReader progressReader;
     private final AtomicReference<Instant> now=new AtomicReference<>(T0);
     private final ThreadLocal<Instant> threadTime=new ThreadLocal<>();
     private final List<UUID> movieIds=new ArrayList<>(), userIds=new ArrayList<>();
@@ -69,11 +85,11 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         token = token(user, "ROLE_USER");
     }
     @AfterEach void cleanup() {
-        for (UUID id : movieIds) {
-            EpisodeFixtures.removeTitle(jdbc, id);
-        }
         for (UUID id : userIds) {
             DatabaseFixtures.removeUser(jdbc, id);
+        }
+        for (UUID id : movieIds) {
+            EpisodeFixtures.removeTitle(jdbc, id);
         }
     }
 
@@ -214,7 +230,7 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         var otherHistoryBefore = history(other, movie);
         doThrow(new DataIntegrityViolationException("injected history failure")).when(history).record(any(),any(),anyBoolean(),any());
         now.set(T0.plusSeconds(10));
-        assertThatThrownBy(() -> service.save(user,movie,new ProgressRequest(asset,99,null,false)))
+        assertThatThrownBy(() -> service.save(user,movie,new ProgressRequest(asset, 99, null, false, 0L)))
             .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(progress(user, movie)).isEqualTo(progressBefore);
         assertThat(history(user, movie)).isEqualTo(historyBefore);
@@ -226,7 +242,7 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
     void clientDurationIsNullableIgnoredAndValidatedWithoutWrites() throws Exception {
         for (String duration : List.of("", ",\"durationSeconds\":null", ",\"durationSeconds\":999")) {
             mvc.perform(put(path(movie)).header("Authorization",token).contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"videoAssetId\":\"" + asset + "\",\"currentSeconds\":40,\"finished\":false" + duration + "}"))
+                    .content("{\"videoAssetId\":\"" + asset + "\",\"currentSeconds\":40,\"finished\":false,\"progressGeneration\":0" + duration + "}"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.durationSeconds").value(100));
         }
         var progressBefore = progress(user,movie);
@@ -239,6 +255,16 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         assertThat(history(user,movie)).isEqualTo(historyBefore);
         assertThat(progressCount()).isEqualTo(1);
         assertThat(historyCount()).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "-1", "\"0\"", "0.0", "0e0", "9223372036854775808"})
+    void progressGenerationMustBeANonNegativeJsonInteger(String invalid) throws Exception {
+        mvc.perform(put(path(movie)).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(body(asset, 20, false).replace("\"progressGeneration\":0", "\"progressGeneration\":" + invalid)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        assertThat(progressCount()).isZero();
+        assertThat(historyCount()).isZero();
     }
 
     @ParameterizedTest(name = "existing={0}, holderLater={1}")
@@ -269,7 +295,8 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
             });
             assertThat(holderEntered.await(10,TimeUnit.SECONDS)).as("holder reached history inside its open transaction").isTrue();
             Future<MvcResult> waiter = pool.submit(() -> timedSave(waiterTime,40));
-            awaitProgressLockWait(holderPid.get());
+            String waitingQuery = existing ? "%INSERT INTO playback_progress%" : "%INSERT INTO progress_generations%";
+            awaitLockWait(holderPid.get(), waitingQuery);
             releaseHolder.countDown();
 
             var holderBody = mapper.readTree(holder.get(20,TimeUnit.SECONDS).getResponse().getContentAsString());
@@ -302,6 +329,641 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"episode", "title", "all", "restart", "unwatched"})
+    void aDelayedEndedSaveCannotUndoAnExplicitAction(String action) throws Exception {
+        UUID title = movieIds.getFirst();
+        UUID other = user();
+        String otherToken = token(other, "ROLE_USER");
+        save(movie, asset, 50, false, otherToken).andExpect(status().isOk());
+        var otherProgress = progress(other, movie);
+        var otherHistory = history(other, movie);
+        save(movie, asset, 100, true, token).andExpect(status().isOk());
+        now.set(T0.plusSeconds(1));
+
+        var request = switch (action) {
+            case "episode" -> delete("/api/v1/me/history/episodes/{id}", movie);
+            case "title" -> delete("/api/v1/me/history/titles/{id}", title);
+            case "all" -> delete("/api/v1/me/history").param("scope", "ALL");
+            case "restart" -> delete("/api/v1/titles/{id}/progress", title);
+            case "unwatched" -> delete("/api/v1/episodes/{id}/watched", movie);
+            default -> throw new AssertionError(action);
+        };
+        mvc.perform(request.header("Authorization", token)).andExpect(status().isNoContent())
+                .andExpect(header().string("Cache-Control", containsString("no-store")));
+        now.set(T0.plusSeconds(2));
+        save(movie, asset, 100, true, token).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PROGRESS_SUPERSEDED"));
+        assertThat(progressCount()).isZero();
+        switch (action) {
+            case "restart" -> assertThat(history(user, movie).get("completed_at")).isNotNull();
+            case "unwatched" -> assertThat(history(user, movie).get("completed_at")).isNull();
+            default -> assertThat(historyCount()).isZero();
+        }
+
+        mvc.perform(put(path(movie)).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(body(asset, 40, false, 1))).andExpect(status().isOk());
+        assertThat(progress(user, movie)).containsEntry("current_seconds", 40);
+        if ("unwatched".equals(action)) {
+            assertThat(history(user, movie).get("completed_at")).isNull();
+            now.set(T0.plusSeconds(3));
+            saveWithGeneration(movie, asset, 100, true, 1, token).andExpect(status().isOk());
+            assertThat(time(history(user, movie), "completed_at"))
+                    .isEqualTo(T0.plusSeconds(3).truncatedTo(ChronoUnit.MICROS));
+        }
+        assertThat(progress(other, movie)).isEqualTo(otherProgress);
+        assertThat(history(other, movie)).isEqualTo(otherHistory);
+    }
+
+    @Test
+    void historyDeletionWaitsForAnInFlightSaveThenRemovesItsRows() throws Exception {
+        var reached = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var holderPid = new AtomicInteger();
+        doAnswer(call -> {
+            holderPid.set(jdbc.queryForObject("select pg_backend_pid()", Integer.class));
+            reached.countDown();
+            assertThat(release.await(20, TimeUnit.SECONDS)).isTrue();
+            return call.callRealMethod();
+        }).when(history).record(eq(user), eq(movie), anyBoolean(), any());
+
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var inFlight = pool.submit(() -> save(movie, asset, 95, false, token).andExpect(status().isOk()));
+            assertThat(reached.await(10, TimeUnit.SECONDS)).isTrue();
+            var deletion = pool.submit(() -> mvc.perform(delete("/api/v1/me/history/episodes/{id}", movie)
+                    .header("Authorization", token)).andExpect(status().isNoContent()));
+            awaitLockWait(holderPid.get(), "%INSERT INTO progress_generations%");
+            release.countDown();
+            inFlight.get(20, TimeUnit.SECONDS);
+            deletion.get(20, TimeUnit.SECONDS);
+            assertThat(progressCount()).isZero();
+            assertThat(historyCount()).isZero();
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void delayedSaveWaitsForHistoryDeletionAndThenRejectsTheOldGeneration() throws Exception {
+        save(movie, asset, 50, false, token).andExpect(status().isOk());
+        var reached = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var holderPid = new AtomicInteger();
+        doAnswer(call -> {
+            holderPid.set(jdbc.queryForObject("select pg_backend_pid()", Integer.class));
+            reached.countDown();
+            assertThat(release.await(20, TimeUnit.SECONDS)).isTrue();
+            return call.callRealMethod();
+        }).when(actions).deleteEpisode(user, movie);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var deletion = pool.submit(() -> mvc.perform(delete("/api/v1/me/history/episodes/{id}", movie)
+                    .header("Authorization", token)).andExpect(status().isNoContent()));
+            assertThat(reached.await(10, TimeUnit.SECONDS)).isTrue();
+            var delayed = pool.submit(() -> save(movie, asset, 100, true, token).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("PROGRESS_SUPERSEDED")));
+            awaitLockWait(holderPid.get(), "%progress_generations%");
+            release.countDown();
+            deletion.get(20, TimeUnit.SECONDS);
+            delayed.get(20, TimeUnit.SECONDS);
+            assertThat(progressCount()).isZero();
+            assertThat(historyCount()).isZero();
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void deletingEmptyHistoryLeavesGenerationAndAnotherViewerUnchanged() throws Exception {
+        UUID other = user();
+        String otherToken = token(other, "ROLE_USER");
+        save(movie, asset, 50, false, otherToken).andExpect(status().isOk());
+        mvc.perform(delete("/api/v1/me/history").header("Authorization", token))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        mvc.perform(delete("/api/v1/me/history").param("scope", "ALL").header("Authorization", token))
+                .andExpect(status().isNoContent());
+        save(movie, asset, 30, false, token).andExpect(status().isOk());
+        assertThat(progress(other, movie)).containsEntry("current_seconds", 50);
+        assertThat(history(other, movie)).containsEntry("completed_at", null);
+    }
+
+    @Test
+    void planningUsesTheFirstAcceptedSaveAfterEntryEvenWhenHistoryAlreadyExists() throws Exception {
+        UUID title = movieIds.getFirst();
+        save(movie, asset, 40, false, token).andExpect(status().isOk());
+        now.set(T0.plusSeconds(1));
+        setStatus(title, "PLANNING", token).andExpect(jsonPath("$.status").value("PLANNING"));
+        mvc.perform(get("/api/v1/episodes/{id}/playback", movie).header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.progressGeneration").value(1));
+        var detail = get("/api/v1/titles/{id}", title).header("Authorization", token);
+        mvc.perform(detail).andExpect(jsonPath("$.libraryStatus").value("PLANNING"));
+        save(movie, asset, 35, false, token).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PROGRESS_SUPERSEDED"));
+        mvc.perform(detail).andExpect(jsonPath("$.libraryStatus").value("PLANNING"));
+
+        now.set(T0.minusSeconds(1));
+        saveWithGeneration(movie, asset, 20, false, 1, token).andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentSeconds").value(40));
+        mvc.perform(detail).andExpect(jsonPath("$.libraryStatus").value("PLANNING"));
+
+        now.set(T0.plusSeconds(2));
+        mvc.perform(put(path(movie)).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(body(asset, 100, true, 1))).andExpect(status().isOk());
+        mvc.perform(detail).andExpect(jsonPath("$.libraryStatus").value("WATCHING"));
+        mvc.perform(get("/api/v1/me/library").param("status", "PLANNING").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(0));
+    }
+
+    @Test
+    void hidePreservesProgressAndHistoryAndNewPlaybackMakesTheTitleVisibleAgain() throws Exception {
+        UUID title = movieIds.getFirst();
+        UUID other = user();
+        String otherToken = token(other, "ROLE_USER");
+        save(movie, asset, 40, false, token).andExpect(status().isOk());
+        save(movie, asset, 50, false, otherToken).andExpect(status().isOk());
+        var before = progress(user, movie);
+        var historyBefore = history(user, movie);
+        now.set(T0.plusSeconds(1));
+
+        var hide = put("/api/v1/me/continue-watching/{id}/hidden", title).header("Authorization", token);
+        mvc.perform(hide).andExpect(status().isNoContent());
+        mvc.perform(hide).andExpect(status().isNoContent());
+        var continueWatching = "/api/v1/me/continue-watching";
+        mvc.perform(get(continueWatching).header("Authorization", token)).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get(continueWatching).header("Authorization", otherToken))
+                .andExpect(jsonPath("$[0].episode.id").value(movie.toString()));
+        assertThat(progress(user, movie)).isEqualTo(before);
+        assertThat(history(user, movie)).isEqualTo(historyBefore);
+
+        now.set(T0.plusSeconds(2));
+        mvc.perform(put(path(movie)).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(body(asset, 60, false, 1))).andExpect(status().isOk());
+        mvc.perform(get(continueWatching).header("Authorization", token))
+                .andExpect(jsonPath("$[0].episode.id").value(movie.toString()));
+        assertThat(progress(other, movie)).containsEntry("current_seconds", 50);
+
+        now.set(T0.plusSeconds(3));
+        mvc.perform(hide).andExpect(status().isNoContent());
+        mvc.perform(get(continueWatching).header("Authorization", token)).andExpect(jsonPath("$.length()").value(0));
+        assertThat(generation(user)).isEqualTo(2);
+        mvc.perform(hide).andExpect(status().isNoContent());
+        assertThat(generation(user)).isEqualTo(2);
+    }
+
+    @Test
+    void libraryAndHistoryPageTotalsFilterByOwnerBeforePagingAndReturnPrivateRatings() throws Exception {
+        UUID title = movieIds.getFirst();
+        UUID other = user();
+        String otherToken = token(other, "ROLE_USER");
+        jdbc.update("""
+                INSERT INTO ratings (id, user_id, title_id, rating, created_at, updated_at)
+                VALUES (?, ?, ?, 4, ?, ?)
+                """, UUID.randomUUID(), user, title, Timestamp.from(T0), Timestamp.from(T0));
+        setStatus(title, "PAUSED", token).andExpect(status().isOk());
+        setStatus(title, "DROPPED", otherToken).andExpect(status().isOk());
+        save(movie, asset, 100, true, token).andExpect(status().isOk());
+
+        mvc.perform(get("/api/v1/me/library").param("view", "TRACKED").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].status").value("PAUSED"))
+                .andExpect(jsonPath("$.items[0].userRating").value(4))
+                .andExpect(jsonPath("$.items[0].watchedEpisodeCount").value(1));
+        mvc.perform(get("/api/v1/me/library").header("Authorization", otherToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].status").value("DROPPED"))
+                .andExpect(jsonPath("$.items[0].userRating").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.items[0].watchedEpisodeCount").value(0));
+        mvc.perform(get("/api/v1/me/history").param("page", "1").param("size", "1").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(0))
+                .andExpect(jsonPath("$.page.totalElements").value(1));
+        mvc.perform(get("/api/v1/me/history").header("Authorization", otherToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(0));
+
+        mvc.perform(delete("/api/v1/me/library/{id}", title).header("Authorization", token))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/me/library").param("view", "TRACKED").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(0));
+        mvc.perform(get("/api/v1/me/library").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(1));
+        mvc.perform(get("/api/v1/me/library").header("Authorization", otherToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].status").value("DROPPED"));
+    }
+
+    @Test
+    void markWatchedFencesOldSavesAndBringsBackAHiddenSeriesWithoutChangingItsStatus() throws Exception {
+        UUID series = series();
+        UUID first = seriesEpisode(series, 1);
+        UUID next = seriesEpisode(series, 2);
+        UUID firstAsset = asset(first, "READY", 100, 0);
+        asset(next, "READY", 120, 0);
+        UUID other = user();
+        String otherToken = token(other, "ROLE_USER");
+        save(first, firstAsset, 34, false, otherToken).andExpect(status().isOk());
+        var otherProgress = progress(other, first);
+        var otherHistory = history(other, first);
+
+        save(first, firstAsset, 46, false, token).andExpect(status().isOk());
+        now.set(T0.plusSeconds(1));
+        setStatus(series, "PLANNING", token).andExpect(status().isOk());
+        mvc.perform(put("/api/v1/me/continue-watching/{id}/hidden", series).header("Authorization", token))
+                .andExpect(status().isNoContent());
+        assertThat(generation(user)).isEqualTo(2);
+        mvc.perform(get("/api/v1/me/continue-watching").header("Authorization", token))
+                .andExpect(jsonPath("$.length()").value(0));
+
+        now.set(T0.plusSeconds(2));
+        markWatched(first).andExpect(status().isOk()).andExpect(content().json("""
+                {"episodeId":"%s","currentSeconds":100,"durationSeconds":100,"finished":true,
+                 "lastPlayedAt":"2026-11-01T00:00:02.123456Z"}
+                """.formatted(first), JsonCompareMode.STRICT))
+                .andExpect(header().string("Cache-Control", containsString("no-store")));
+        assertThat(generation(user)).isEqualTo(3);
+        var firstCompletion = time(history(user, first), "completed_at");
+        assertThat(firstCompletion).isEqualTo(T0.plusSeconds(2).truncatedTo(ChronoUnit.MICROS));
+        mvc.perform(get("/api/v1/me/history").header("Authorization", token))
+                .andExpect(jsonPath("$.items[0].episode.id").value(first.toString()))
+                .andExpect(jsonPath("$.items[0].completedAt").value(firstCompletion.toString()));
+        mvc.perform(get("/api/v1/me/continue-watching").header("Authorization", token))
+                .andExpect(jsonPath("$[0].kind").value("NEXT_EPISODE"))
+                .andExpect(jsonPath("$[0].episode.id").value(next.toString()));
+        assertLibraryStatus(series, "PLANNING");
+
+        now.set(T0.plusSeconds(3));
+        saveWithGeneration(first, firstAsset, 70, false, 2, token).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PROGRESS_SUPERSEDED"));
+
+        var finishedProgress = progress(user, first);
+        var finishedHistory = history(user, first);
+        jdbc.update("delete from video_assets where id=?", firstAsset);
+        markWatched(first).andExpect(status().isOk()).andExpect(jsonPath("$.finished").value(true));
+        assertThat(generation(user)).isEqualTo(3);
+        assertThat(progress(user, first)).isEqualTo(finishedProgress);
+        assertThat(history(user, first)).isEqualTo(finishedHistory);
+        assertThat(generation(other)).isZero();
+        assertThat(progress(other, first)).isEqualTo(otherProgress);
+        assertThat(history(other, first)).isEqualTo(otherHistory);
+
+        asset(first, "READY", 100, 0);
+        mvc.perform(delete("/api/v1/titles/{id}/progress", series).header("Authorization", token))
+                .andExpect(status().isNoContent());
+        now.set(T0.plusSeconds(4));
+        markWatched(first).andExpect(status().isOk());
+        assertThat(time(history(user, first), "completed_at")).isEqualTo(firstCompletion);
+        assertLibraryStatus(series, "PLANNING");
+    }
+
+    @Test
+    void markWatchedWithoutACurrentAssetRefusesAnUnfinishedEpisodeWithoutWriting() throws Exception {
+        save(movie, asset, 36, false, token).andExpect(status().isOk());
+        var before = progress(user, movie);
+        var historyBefore = history(user, movie);
+        jdbc.update("delete from video_assets where id=?", asset);
+
+        markWatched(movie).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VIDEO_NOT_READY"));
+
+        assertThat(progress(user, movie)).isEqualTo(before);
+        assertThat(history(user, movie)).isEqualTo(historyBefore);
+        assertThat(generation(user)).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 42})
+    void markWatchedWithoutKnownDurationUsesTheStoredPositionOrZero(int position) throws Exception {
+        jdbc.update("update video_assets set duration_seconds=null where id=?", asset);
+        if (position > 0) save(movie, asset, position, false, token).andExpect(status().isOk());
+
+        now.set(T0.plusSeconds(1));
+        markWatched(movie).andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentSeconds").value(position))
+                .andExpect(jsonPath("$.durationSeconds").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.finished").value(true));
+        assertThat(generation(user)).isEqualTo(1);
+        assertThat(history(user, movie).get("completed_at")).isNotNull();
+    }
+
+    @Test
+    void markUnwatchedIsANoOpForAnEpisodeWithAnUnfinishedPositionAndNoCompletion() throws Exception {
+        save(movie, asset, 42, false, token).andExpect(status().isOk());
+        var before = progress(user, movie);
+        var historyBefore = history(user, movie);
+
+        now.set(T0.plusSeconds(1));
+        mvc.perform(delete("/api/v1/episodes/{id}/watched", movie).header("Authorization", token))
+                .andExpect(status().isNoContent());
+
+        assertThat(progress(user, movie)).isEqualTo(before);
+        assertThat(history(user, movie)).isEqualTo(historyBefore);
+        assertThat(generation(user)).isZero();
+    }
+
+    @Test
+    void watchedEpisodeCountExcludesAFinishedEpisodeWithoutACurrentAsset() throws Exception {
+        save(movie, asset, 100, true, token).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/me/library").header("Authorization", token))
+                .andExpect(jsonPath("$.items[0].watchedEpisodeCount").value(1));
+        jdbc.update("delete from video_assets where id=?", asset);
+
+        mvc.perform(get("/api/v1/me/library").header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].watchedEpisodeCount").value(0))
+                .andExpect(jsonPath("$.items[0].title.playableEpisodeCount").value(0));
+        assertThat(progress(user, movie)).containsEntry("finished", true);
+    }
+
+    @Test
+    void historyPagesUseDescendingEpisodeIdToBreakTimestampTies() throws Exception {
+        UUID otherEpisode = movie();
+        UUID otherAsset = asset(otherEpisode, "READY", 100, 0);
+        save(movie, asset, 20, false, token).andExpect(status().isOk());
+        save(otherEpisode, otherAsset, 30, false, token).andExpect(status().isOk());
+        var expected = java.util.stream.Stream.of(movie, otherEpisode).map(UUID::toString)
+                .sorted(Comparator.reverseOrder()).toList();
+
+        for (int page = 0; page < expected.size(); page++) {
+            mvc.perform(get("/api/v1/me/history").param("size", "1").param("page", Integer.toString(page))
+                            .header("Authorization", token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1))
+                    .andExpect(jsonPath("$.items[0].episode.id").value(expected.get(page)))
+                    .andExpect(jsonPath("$.page.totalElements").value(2));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"view", "sort", "status"})
+    void libraryRejectsAnUnsupportedListParameter(String parameter) throws Exception {
+        mvc.perform(get("/api/v1/me/library").param(parameter, "unsupported").header("Authorization", token))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value(parameter));
+    }
+
+    @Test
+    void librarySortsByTitleNameWhenRequested() throws Exception {
+        UUID zulu = movieIds.getFirst();
+        movie();
+        UUID alpha = movieIds.getLast();
+        jdbc.update("update titles set title='Zulu' where id=?", zulu);
+        jdbc.update("update titles set title='alpha' where id=?", alpha);
+
+        setStatus(alpha, "PAUSED", token).andExpect(status().isOk());
+        now.set(T0.plusSeconds(1));
+        setStatus(zulu, "PAUSED", token).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/me/library").header("Authorization", token))
+                .andExpect(jsonPath("$.items[0].title.id").value(zulu.toString()));
+        mvc.perform(get("/api/v1/me/library").param("sort", "title").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].title.id").value(alpha.toString()))
+                .andExpect(jsonPath("$.items[1].title.id").value(zulu.toString()));
+    }
+
+    @Test
+    void concurrentAddsAndALaterRepeatKeepOneEntryAndOneGenerationBump() throws Exception {
+        UUID title = movieIds.getFirst();
+        var results = runTogether(List.of(
+                () -> setStatus(title, "PLANNING", token).andExpect(status().isOk()).andReturn(),
+                () -> setStatus(title, "PLANNING", token).andExpect(status().isOk()).andReturn()));
+        var first = mapper.readTree(results.getFirst().getResponse().getContentAsString());
+        assertThat(mapper.readTree(results.getLast().getResponse().getContentAsString())).isEqualTo(first);
+        now.set(T0.plusSeconds(1));
+        var repeat = setStatus(title, "PLANNING", token).andExpect(status().isOk()).andReturn();
+
+        assertThat(mapper.readTree(repeat.getResponse().getContentAsString())).isEqualTo(first);
+        assertThat(jdbc.queryForObject("select count(*) from library_entries where user_id=? and title_id=?",
+                Integer.class, user, title)).isEqualTo(1);
+        assertThat(generation(user)).isEqualTo(1);
+    }
+
+    @Test
+    void parallelSavesOfDifferentEpisodesAndARestartFinishWithoutDeadlockOrRestoredProgress() throws Exception {
+        UUID series = series();
+        UUID first = seriesEpisode(series, 1);
+        UUID second = seriesEpisode(series, 2);
+        UUID firstAsset = asset(first, "READY", 100, 0);
+        UUID secondAsset = asset(second, "READY", 100, 0);
+        save(first, firstAsset, 30, false, token).andExpect(status().isOk());
+        now.set(T0.plusSeconds(1));
+
+        var results = runTogether(List.of(
+                () -> saveWithGeneration(first, firstAsset, 40, false, 0, token).andReturn(),
+                () -> saveWithGeneration(second, secondAsset, 50, false, 0, token).andReturn(),
+                () -> mvc.perform(delete("/api/v1/titles/{id}/progress", series).header("Authorization", token))
+                        .andExpect(status().isNoContent()).andReturn()));
+
+        for (MvcResult save : results.subList(0, 2)) {
+            int responseStatus = save.getResponse().getStatus();
+            assertThat(responseStatus).isIn(200, 409);
+            if (responseStatus == 409) {
+                assertThat(mapper.readTree(save.getResponse().getContentAsString()).path("code").asString())
+                        .isEqualTo("PROGRESS_SUPERSEDED");
+            }
+        }
+        assertThat(progressCount()).isZero();
+        assertThat(generation(user)).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"episode", "title", "all", "restart"})
+    void repeatedActionLeavesAnotherPlayerInTheSameGeneration(String action) throws Exception {
+        UUID title = movieIds.getFirst();
+        UUID otherEpisode = movie();
+        UUID otherAsset = asset(otherEpisode, "READY", 100, 0);
+        save(movie, asset, 30, false, token).andExpect(status().isOk());
+        setStatus(title, "PLANNING", token).andExpect(status().isOk());
+        var request = switch (action) {
+            case "episode" -> delete("/api/v1/me/history/episodes/{id}", movie);
+            case "title" -> delete("/api/v1/me/history/titles/{id}", title);
+            case "all" -> delete("/api/v1/me/history").param("scope", "ALL");
+            case "restart" -> delete("/api/v1/titles/{id}/progress", title);
+            default -> throw new AssertionError(action);
+        };
+        request.header("Authorization", token);
+        mvc.perform(request).andExpect(status().isNoContent());
+        assertThat(generation(user)).isEqualTo(2);
+        mvc.perform(get("/api/v1/episodes/{id}/playback", otherEpisode).header("Authorization", token))
+                .andExpect(jsonPath("$.progressGeneration").value(2));
+        mvc.perform(request).andExpect(status().isNoContent());
+
+        assertThat(generation(user)).isEqualTo(2);
+        assertLibraryStatus(title, "PLANNING");
+        now.set(T0.plusSeconds(1));
+        saveWithGeneration(otherEpisode, otherAsset, 35, false, 2, token).andExpect(status().isOk());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void firstAcceptedSavePromotesPlanningWithoutHistory(boolean migratedEntry) throws Exception {
+        UUID title = movieIds.getFirst();
+        if (migratedEntry) {
+            // V12's populated upgrade rehearsal proves that this is the copied watchlist state.
+            jdbc.update("""
+                    insert into library_entries (user_id, title_id, status, created_at, updated_at)
+                    values (?, ?, 'PLANNING', ?, ?)
+                    """, user, title, Timestamp.from(T0), Timestamp.from(T0));
+        } else {
+            setStatus(title, "PLANNING", token).andExpect(status().isOk());
+        }
+        assertThat(historyCount()).isZero();
+        var playback = mvc.perform(get("/api/v1/episodes/{id}/playback", movie).header("Authorization", token))
+                .andExpect(status().isOk()).andReturn();
+        long generation = mapper.readTree(playback.getResponse().getContentAsString())
+                .path("progressGeneration").asLong();
+        assertLibraryStatus(title, "PLANNING");
+        assertThat(historyCount()).isZero();
+
+        now.set(T0.plusSeconds(1));
+        saveWithGeneration(movie, asset, 100, true, generation, token).andExpect(status().isOk());
+        assertLibraryStatus(title, "WATCHING");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"WATCHING", "COMPLETED", "PAUSED", "DROPPED", "REWATCHING"})
+    void acceptedSavesNeverChangeOtherLibraryStatuses(String explicitStatus) throws Exception {
+        UUID title = movieIds.getFirst();
+        setStatus(title, explicitStatus, token).andExpect(status().isOk());
+        now.set(T0.plusSeconds(1));
+
+        save(movie, asset, 100, true, token).andExpect(status().isOk());
+
+        assertLibraryStatus(title, explicitStatus);
+    }
+
+    private List<MvcResult> runTogether(List<Callable<MvcResult>> requests) throws Exception {
+        var ready = new CyclicBarrier(requests.size());
+        var pool = Executors.newFixedThreadPool(requests.size());
+        try {
+            var futures = requests.stream().map(request -> pool.submit(() -> {
+                ready.await(10, TimeUnit.SECONDS);
+                return request.call();
+            })).toList();
+            var results = new ArrayList<MvcResult>();
+            for (var future : futures) results.add(future.get(20, TimeUnit.SECONDS));
+            return results;
+        } finally {
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    private ResultActions markWatched(UUID episode) throws Exception {
+        return mvc.perform(put("/api/v1/episodes/{id}/watched", episode).header("Authorization", token));
+    }
+
+    private void assertLibraryStatus(UUID title, String expected) throws Exception {
+        mvc.perform(get("/api/v1/titles/{id}", title).header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.libraryStatus").value(expected));
+    }
+
+    private long generation(UUID viewer) {
+        return jdbc.queryForObject("""
+                select coalesce((select generation from progress_generations where user_id=?), 0)
+                """, Long.class, viewer);
+    }
+
+    private UUID series() {
+        UUID title = UUID.randomUUID();
+        movieIds.add(title);
+        DatabaseFixtures.insertTitle(jdbc, title, "Progress series", "progress-series-" + title, "Series fixture",
+                "PUBLISHED", "TV_SEASON", null, Timestamp.from(T0), Timestamp.from(T0));
+        return title;
+    }
+
+    private UUID seriesEpisode(UUID title, int ordinal) {
+        UUID episode = UUID.randomUUID();
+        EpisodeFixtures.insertEpisode(jdbc, episode, title, ordinal, Integer.toString(ordinal), "PUBLISHED", null);
+        return episode;
+    }
+
+    private ResultActions saveWithGeneration(UUID episode, UUID video, int position, boolean finished,
+            long generation, String auth) throws Exception {
+        return mvc.perform(put(path(episode)).header("Authorization", auth).contentType(MediaType.APPLICATION_JSON)
+                .content(body(video, position, finished, generation)));
+    }
+
+    private ResultActions setStatus(UUID title, String trackingStatus, String auth) throws Exception {
+        return mvc.perform(put("/api/v1/me/library/{id}", title).header("Authorization", auth)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"" + trackingStatus + "\"}"));
+    }
+
+    @Test
+    void playbackInfoReadsResumeAndGenerationFromOneSnapshotDuringRestart() throws Exception {
+        UUID title = movieIds.getFirst();
+        save(movie, asset, 40, false, token).andExpect(status().isOk());
+        var positionRead = new CountDownLatch(1);
+        var restartFinished = new CountDownLatch(1);
+        doAnswer(call -> {
+            Object result = call.callRealMethod();
+            positionRead.countDown();
+            assertThat(restartFinished.await(20, TimeUnit.SECONDS)).isTrue();
+            return result;
+        }).when(progressReader).find(user, movie);
+
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            var oldSnapshot = pool.submit(() -> mvc.perform(get("/api/v1/episodes/{id}/playback", movie)
+                    .header("Authorization", token)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.resumeSeconds").value(40))
+                    .andExpect(jsonPath("$.progressGeneration").value(0)));
+            assertThat(positionRead.await(10, TimeUnit.SECONDS)).isTrue();
+            mvc.perform(delete("/api/v1/titles/{id}/progress", title).header("Authorization", token))
+                    .andExpect(status().isNoContent());
+            restartFinished.countDown();
+            oldSnapshot.get(20, TimeUnit.SECONDS);
+
+            mvc.perform(get("/api/v1/episodes/{id}/playback", movie).header("Authorization", token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.resumeSeconds").value(0))
+                    .andExpect(jsonPath("$.progressGeneration").value(1));
+        } finally {
+            restartFinished.countDown();
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void libraryAndHistoryQueriesDoNotGrowWithPageSize() throws Exception {
+        save(movie, asset, 20, false, token).andExpect(status().isOk());
+        for (int index = 0; index < 3; index++) {
+            UUID episode = movie();
+            UUID ready = asset(episode, "READY", 100, 0);
+            save(episode, ready, 30, false, token).andExpect(status().isOk());
+        }
+        var statistics = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        boolean wasEnabled = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            var librarySmall = pageStatementCount(statistics,
+                    () -> assertThat(libraryPages.list(user, LibraryView.ALL, null, LibrarySort.RECENT, 0, 1)
+                            .items()).hasSize(1));
+            var libraryLarge = pageStatementCount(statistics,
+                    () -> assertThat(libraryPages.list(user, LibraryView.ALL, null, LibrarySort.RECENT, 0, 20)
+                            .items()).hasSize(4));
+            assertThat(libraryLarge).isEqualTo(librarySmall);
+            assertThat(librarySmall.jdbc()).isGreaterThanOrEqualTo(2);
+
+            var historySmall = pageStatementCount(statistics,
+                    () -> assertThat(historyPages.list(user, 0, 1).items()).hasSize(1));
+            var historyLarge = pageStatementCount(statistics,
+                    () -> assertThat(historyPages.list(user, 0, 20).items()).hasSize(4));
+            assertThat(historyLarge).isEqualTo(historySmall);
+            assertThat(historySmall.jdbc()).isGreaterThanOrEqualTo(3);
+        } finally {
+            statistics.setStatisticsEnabled(wasEnabled);
+        }
+    }
+
+    private record StatementCount(long jdbc, long hibernate) {
+    }
+
+    private StatementCount pageStatementCount(Statistics statistics, Runnable read) {
+        clearInvocations(jdbcClient);
+        long before = statistics.getPrepareStatementCount();
+        read.run();
+        long jdbcCount = mockingDetails(jdbcClient).getInvocations().stream()
+                .filter(invocation -> invocation.getMethod().getName().equals("sql")).count();
+        return new StatementCount(jdbcCount, statistics.getPrepareStatementCount() - before);
+    }
+
     private MvcResult timedSave(Instant time, int position) throws Exception {
         threadTime.set(time);
         try {
@@ -312,7 +974,7 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
     }
 
     /** The observer is a third connection; match the exact blocking holder, not an unrelated lock. */
-    private void awaitProgressLockWait(int holderPid) throws Exception {
+    private void awaitLockWait(int holderPid, String sqlPattern) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         do {
             Boolean waiting = jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Boolean>) connection -> {
@@ -320,10 +982,11 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
                         SELECT EXISTS (SELECT 1 FROM pg_stat_activity
                           WHERE datname=current_database() AND pid<>pg_backend_pid()
                             AND wait_event_type='Lock' AND ?=ANY(pg_blocking_pids(pid))
-                            AND query LIKE '%INSERT INTO playback_progress%')
+                            AND query LIKE ?)
                         """)) {
                     statement.setQueryTimeout(2);
-                    statement.setInt(1,holderPid);
+                    statement.setInt(1, holderPid);
+                    statement.setString(2, sqlPattern);
                     try (var result = statement.executeQuery()) {
                         result.next();
                         return result.getBoolean(1);
@@ -333,7 +996,7 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
             if (Boolean.TRUE.equals(waiting)) return;
             Thread.sleep(25);
         } while (System.nanoTime() < deadline);
-        fail("Waiter did not block on holder's PostgreSQL progress lock within 10 seconds");
+        fail("Waiter did not block on the holder's PostgreSQL lock: " + sqlPattern);
     }
 
     private String progressJson(int position, boolean finished, Instant time) {
@@ -345,7 +1008,15 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
     private ResultActions save(UUID id,UUID video,int position,boolean finished,String auth) throws Exception {
         return mvc.perform(put(path(id)).header("Authorization",auth).contentType(MediaType.APPLICATION_JSON).content(body(video,position,finished)));
     }
-    private String body(UUID id,int position,boolean finished) {return "{\"videoAssetId\":\""+id+"\",\"currentSeconds\":"+position+",\"durationSeconds\":999,\"finished\":"+finished+"}";}
+    private String body(UUID assetId, int position, boolean finished) {
+        return body(assetId, position, finished, 0);
+    }
+
+    private String body(UUID assetId, int position, boolean finished, long generation) {
+        return """
+                {"videoAssetId":"%s","currentSeconds":%d,"durationSeconds":999,"finished":%s,"progressGeneration":%d}
+                """.formatted(assetId, position, finished, generation);
+    }
     private String path(Object id) {
         Object episode = id instanceof UUID uuid ? EpisodeFixtures.episode(jdbc, uuid) : id;
         return "/api/v1/episodes/" + episode + "/progress";
