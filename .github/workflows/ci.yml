@@ -255,6 +255,25 @@ jobs:
           python3 -c 'import json, urllib.request; response = urllib.request.urlopen("http://127.0.0.1:18087/actuator/health", timeout=10); assert response.status == 200 and json.load(response)["status"] == "UP", "Backend dependency readiness through Nginx failed"'
           # The running stack uses only the scoped identities, and the edge reaches only the backend.
           python3 deploy/tests/service-identity-smoke.py --project "$COMPOSE_PROJECT_NAME" --running-stack
+          # #57: move only the backend within this fresh CI /29. Keep Nginx's trusted /32 and
+          # run every application smoke through the original edge against the replacement.
+          compose=(docker compose --env-file /dev/null -f deploy/docker-compose.yml)
+          edge_identity() {
+            docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$("${compose[@]}" ps -q nginx)"
+          }
+          backend_ip() {
+            docker inspect -f "{{(index .NetworkSettings.Networks \"${COMPOSE_PROJECT_NAME}_vod_proxy\").IPAddress}}" \
+              "$("${compose[@]}" ps -q backend)"
+          }
+          original_edge="$(edge_identity)"
+          test "$(backend_ip)" = 10.94.250.3
+          export VOD_PROXY_BACKEND_IP=10.94.250.4
+          "${compose[@]}" up -d --wait --wait-timeout 180 --no-deps --force-recreate --no-build backend
+          test "$(backend_ip)" = "$VOD_PROXY_BACKEND_IP"
+          curl -fsS --max-time 10 --retry 6 --retry-delay 2 http://127.0.0.1:18087/actuator/health \
+            | python3 -c 'import json, sys; assert json.load(sys.stdin)["status"] == "UP"'
+          test "$(edge_identity)" = "$original_edge"
+          echo "PASS backend moved from 10.94.250.3 to 10.94.250.4 without restarting the edge"
           python3 deploy/tests/auth-runtime-smoke.py --project "$COMPOSE_PROJECT_NAME" --base-url http://127.0.0.1:18087
           # Only static collection item and assertion names leave the Newman wrapper.
           if python3 deploy/tests/newman-safe.py \

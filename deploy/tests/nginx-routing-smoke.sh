@@ -6,6 +6,7 @@ frontend_image="${1:-vod-frontend-routing-test}"
 test_id="$$"
 network_name="vod-nginx-routing-test-${test_id}"
 frontend_container="vod-frontend-routing-test-${test_id}"
+replacement="${frontend_container}-replacement"
 backend_container="vod-backend-routing-stub-${test_id}"
 edge_container="vod-edge-routing-test-${test_id}"
 script_directory="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
@@ -15,7 +16,7 @@ cleanup() {
     docker rm -f \
         "${edge_container}" \
         "${backend_container}" \
-        "${frontend_container}" >/dev/null 2>&1 || true
+        "${frontend_container}" "${replacement}" >/dev/null 2>&1 || true
     docker network rm "${network_name}" >/dev/null 2>&1 || true
 }
 
@@ -37,6 +38,14 @@ assert_reserved_route() {
     if printf '%s' "${body}" | grep --fixed-strings --quiet '<div id="root"></div>'; then
         fail "Reserved route ${route} unexpectedly returned the React application shell"
     fi
+}
+
+edge_identity() {
+    docker inspect -f '{{.Id}} {{.State.StartedAt}}' "${edge_container}"
+}
+
+container_ip() {
+    docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"
 }
 
 trap cleanup EXIT INT TERM
@@ -83,3 +92,20 @@ for route in \
 done
 
 printf '%s\n' 'Nginx SPA and reserved-route smoke checks passed.'
+
+# Allocate the replacement before releasing the original address, even on
+# Docker versions that immediately reuse a freed IP. Only probe after removal.
+original_edge="$(edge_identity)"
+original_ip="$(container_ip "${frontend_container}")"
+docker run --detach --name "${replacement}" \
+    --network "${network_name}" --network-alias frontend \
+    "${frontend_image}" >/dev/null
+new_ip="$(container_ip "${replacement}")"
+test -n "${original_ip}" && test -n "${new_ip}" && test "${original_ip}" != "${new_ip}" \
+    || fail 'Expected a different frontend IP'
+docker rm -f "${frontend_container}" >/dev/null
+curl --fail --silent --show-error --max-time 10 --retry 6 --retry-delay 2 \
+    --output /dev/null "${edge_url}/login"
+assert_spa_route /login
+test "$(edge_identity)" = "${original_edge}" || fail 'Edge restarted during frontend recreation'
+printf 'PASS frontend moved from %s to %s without restarting the edge\n' "${original_ip}" "${new_ip}"

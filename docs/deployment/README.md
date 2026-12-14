@@ -433,6 +433,17 @@ joins `vod_internal`. The link is IPv4-only and preserves backend egress. Defaul
 `VOD_PROXY_BACKEND_IP=10.94.250.3`. Both addresses are static so backend startup cannot take the
 trusted proxy IP and backend recreation preserves Nginx's upstream address.
 
+The edge uses Docker DNS (127.0.0.11, IPv4) for both service names. The shared upstream zones
+and native `resolve` require Nginx 1.27.3 or later (tested on 1.27.5). A five-second validity
+trades a small ongoing DNS load for address refresh without restarting the edge. A lookup times
+out after two seconds. Neither setting bounds the outage: DNS failures, stale peers, connection
+timeouts and application startup can still produce transient 502/504 responses. Check aggregate
+health and the SPA after recreation. Never replay an interrupted upload automatically.
+
+CI exercises a real backend address change on its disposable proxy link before the application
+smokes. `deploy/tests/nginx-routing-smoke.sh` replaces the frontend on an isolated bridge.
+Both check the edge container identity and start time across recovery.
+
 If Docker reports `Pool overlaps` or `address already in use`, inspect existing host/Docker routes
 and choose an unused IPv4 subnet. Change **all three** variables together in the protected env
 file. Addresses must be distinct usable members, excluding network, gateway (normally `.1`) and
