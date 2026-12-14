@@ -31,6 +31,7 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,11 +52,20 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
     private final HlsUploadService upload;
     private final AttemptPrefixCleanup cleanup;
     private final String rawBucket;
+    private final Runnable haltWorker;
     private volatile boolean stopping;
 
     WorkerPipelineProcessor(WorkerJobStatus status, JobWorkspace workspace, WorkerDiskBudget disk,
             WorkerObjectStorage storage, FfprobeService probe, FfmpegHlsService transcode,
             HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket) {
+        this(status, workspace, disk, storage, probe, transcode, upload, cleanup, rawBucket,
+                () -> Runtime.getRuntime().halt(1));
+    }
+
+    WorkerPipelineProcessor(WorkerJobStatus status, JobWorkspace workspace, WorkerDiskBudget disk,
+            WorkerObjectStorage storage, FfprobeService probe, FfmpegHlsService transcode,
+            HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket, Runnable haltWorker) {
+        this.haltWorker = haltWorker;
         this.status = status;
         this.workspace = workspace;
         this.disk = disk;
@@ -173,6 +183,8 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
                 } catch (IOException ignored) {
                     throw new WorkerFailureException(STORAGE_ERROR, "Worker HLS upload failed");
                 }
+            } catch (FfmpegHlsService.SinkDidNotStop fatal) {
+                throw fatal;
             } catch (RuntimeException failure) {
                 watch.check();
                 throw failure;
@@ -180,6 +192,11 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             watch.check();
             requireRunning();
             return new Ready(new HlsObject(result.bucket(), result.masterObjectKey()), metadata);
+        } catch (FfmpegHlsService.SinkDidNotStop fatal) {
+            // The sink may still own an open file. Leave the workspace for startup recovery.
+            job = null;
+            stopAfterSinkFailure(attempt, fatal);
+            throw fatal;
         } catch (WorkerFailureException failure) {
             requireRunning();
             log.warn("Encoding job {} for video asset {} attempt {} failed as {}", attempt.jobId(),
@@ -199,6 +216,23 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
                             attempt.jobId(), attempt.assetId());
                 }
             }
+        }
+    }
+
+    private void stopAfterSinkFailure(Attempt attempt, FfmpegHlsService.SinkDidNotStop failure) {
+        log.error("HLS sink did not stop for encoding job {} attempt {}. Exiting worker with {}",
+                attempt.jobId(), attempt.number(), failure.code());
+        try {
+            // Keep a bounded chance to persist the terminal code without delaying a failed worker indefinitely.
+            Thread writeStatus = Thread.ofPlatform().daemon().name("encode-fatal-status")
+                    .start(() -> finish(attempt, new Failed(failure.code())));
+            if (!writeStatus.join(Duration.ofSeconds(5))) {
+                log.error("Encoding job {} status could not be confirmed before worker exit", attempt.jobId());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            haltWorker.run();
         }
     }
 

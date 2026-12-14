@@ -9,6 +9,7 @@ import com.vodplatform.worker.probe.process.MediaProcessRunner;
 import com.vodplatform.worker.status.WorkerJobStatus;
 import com.vodplatform.worker.storage.HlsUploadService;
 import com.vodplatform.worker.storage.WorkerObjectStorage;
+import com.vodplatform.worker.transcode.EncodeByteBudget;
 import com.vodplatform.worker.transcode.FfmpegHlsService;
 import com.vodplatform.worker.transcode.TranscodeSettings;
 import java.io.IOException;
@@ -27,15 +28,19 @@ public class WorkerPipelineConfiguration {
     }
 
     @Bean
-    FfmpegHlsService workerTranscode(Environment environment) {
-        return new FfmpegHlsService(TranscodeSettings.from(name -> setting(environment, name)), new MediaProcessRunner());
+    EncodeByteBudget workerEncodeByteBudget(Environment environment) {
+        return new EncodeByteBudget(positive(environment, "WORKER_OUTPUT_BUDGET_KBPS"));
     }
 
     @Bean
-    WorkerDiskBudget workerDiskBudget(Environment environment) {
-        return new WorkerDiskBudget(
-                positive(environment, "WORKER_OUTPUT_BUDGET_KBPS"),
-                positive(environment, "WORKER_DISK_RESERVE_MB"));
+    FfmpegHlsService workerTranscode(Environment environment, JobWorkspace workspace, EncodeByteBudget outputBudget) {
+        return FfmpegHlsService.forWorkspace(TranscodeSettings.from(name -> setting(environment, name)),
+                new MediaProcessRunner(), outputBudget, workspace.root());
+    }
+
+    @Bean
+    WorkerDiskBudget workerDiskBudget(Environment environment, EncodeByteBudget outputBudget) {
+        return new WorkerDiskBudget(outputBudget, positive(environment, "WORKER_DISK_RESERVE_MB"));
     }
 
     @Bean

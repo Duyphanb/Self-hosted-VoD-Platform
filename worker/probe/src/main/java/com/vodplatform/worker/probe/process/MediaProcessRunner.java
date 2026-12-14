@@ -184,9 +184,9 @@ public final class MediaProcessRunner {
         /** Waits for the tool to exit until {@code deadline}, listing its descendants every {@link #TREE_POLL}. */
         boolean waitFor(long deadline, BooleanSupplier cancelled) throws InterruptedException {
             while (true) {
-                if (cancelled.getAsBoolean()) throw new CancellationException("Media process cancelled");
                 long remaining = deadline - System.nanoTime();
                 if (remaining <= 0) return !process.isAlive();
+                if (cancelled.getAsBoolean()) throw new CancellationException("Media process cancelled");
                 if (process.waitFor(Math.min(remaining, TREE_POLL.toNanos()), TimeUnit.NANOSECONDS)) return true;
                 remember();
             }

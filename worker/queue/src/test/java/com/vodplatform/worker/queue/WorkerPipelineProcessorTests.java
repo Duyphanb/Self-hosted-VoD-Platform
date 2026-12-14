@@ -1,8 +1,10 @@
 package com.vodplatform.worker.queue;
 
+import static com.vodplatform.worker.probe.WorkerFailureCode.ENCODE_FAILED;
 import static com.vodplatform.worker.probe.WorkerFailureCode.INTERNAL_ERROR;
 import static com.vodplatform.worker.probe.WorkerFailureCode.STORAGE_ERROR;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
@@ -39,6 +41,7 @@ import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -254,6 +257,42 @@ class WorkerPipelineProcessorTests {
     private static void assertWorkspaceEmpty(JobWorkspace workspace) throws IOException {
         try (var children = Files.list(workspace.root())) {
             assertThat(children.count()).isZero();
+        }
+    }
+
+    @Test
+    void anUnstoppableHlsSinkFailsTheAttemptBeforeHaltingAndKeepsTheWorkspace() throws Exception {
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        var failure = new FfmpegHlsService.SinkDidNotStop(ENCODE_FAILED);
+        var failed = new Failed(ENCODE_FAILED);
+        var halted = new AtomicBoolean();
+        var persisted = new AtomicBoolean();
+        when(status.claim(attempt)).thenReturn(new Claim(ClaimOutcome.ACQUIRED, raw));
+        when(storage.rawSize(raw.objectKey())).thenReturn(3L);
+        when(storage.downloadRaw(eq(raw.objectKey()), any())).thenAnswer(call -> {
+            call.<OutputStream>getArgument(1).write(new byte[3]);
+            return 3L;
+        });
+        when(probe.probe(any(), eq("mp4"))).thenReturn(metadata);
+        when(transcode.transcode(any(), any(), eq("mp4"), eq(metadata), any())).thenThrow(failure);
+        when(status.finish(attempt, failed)).thenAnswer(call -> {
+            persisted.set(true);
+            return new Finish(FinishOutcome.COMPLETED, null);
+        });
+
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
+            var processor = new WorkerPipelineProcessor(status, workspace, disk, storage, probe, transcode,
+                    upload, cleanup, "vod-raw", () -> {
+                        assertThat(persisted).isTrue();
+                        halted.set(true);
+                    });
+            assertThatThrownBy(() -> processor.process(message)).isSameAs(failure);
+        }
+
+        assertThat(halted).isTrue();
+        verifyNoInteractions(cleanup);
+        try (var directories = Files.list(workspace.root())) {
+            assertThat(directories.findFirst().orElseThrow().resolve("source")).exists();
         }
     }
 

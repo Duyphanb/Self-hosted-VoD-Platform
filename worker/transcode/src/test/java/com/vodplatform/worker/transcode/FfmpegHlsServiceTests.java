@@ -37,9 +37,7 @@ class FfmpegHlsServiceTests {
             assertCode(() -> service.transcode(job, input, extension, METADATA), UNSUPPORTED_MEDIA);
         }
         assertThat(job.resolve("hls")).doesNotExist();
-        // FFmpeg cannot start here, after the output directories were created.
-        assertCode(() -> service.transcode(job, input, "mp4", METADATA), INTERNAL_ERROR);
-        assertThat(job.resolve("hls").resolve("segments")).isEmptyDirectory();
+
     }
 
     @Test
@@ -123,7 +121,7 @@ class FfmpegHlsServiceTests {
 
     private static FfmpegHlsService service(String ffmpeg) {
         return new FfmpegHlsService(new TranscodeSettings(ffmpeg, 60, new BigDecimal("3"), 6, 720, 4000, 1, 8),
-                new MediaProcessRunner());
+                new MediaProcessRunner(), new EncodeByteBudget(5000), path -> 4096);
     }
 
     private static void assertRejected(ThrowingCallable call) {

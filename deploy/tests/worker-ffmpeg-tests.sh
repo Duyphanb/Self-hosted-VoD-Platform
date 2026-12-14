@@ -32,7 +32,10 @@ set --
 if [ -n "${WORKER_FFMPEG_TEST_CONTAINER:-}" ]; then
     set -- --name "$WORKER_FFMPEG_TEST_CONTAINER"
 fi
+# The worker uses a disk-backed /tmp. Give the media tests an isolated volume too, so the D14
+# filesystem check and allocation samples run on the underlying filesystem, not the overlay.
 docker run --rm "$@" --user "$user" -e HOME=/tmp -e MAVEN_OPTS=-Duser.home=/tmp \
+    --mount type=volume,destination=/tmp \
     -v "$worker_mount:/workspace" -v "$m2_mount:/m2" -w /workspace "$image" \
     mvn -B -ntp -Dmaven.repo.local=/m2/repository -Pffmpeg-tests test
 

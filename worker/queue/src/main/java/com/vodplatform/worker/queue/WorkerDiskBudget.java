@@ -4,9 +4,8 @@ import static com.vodplatform.worker.probe.WorkerFailureCode.INSUFFICIENT_DISK;
 import static com.vodplatform.worker.probe.WorkerFailureCode.INTERNAL_ERROR;
 
 import com.vodplatform.worker.probe.WorkerFailureException;
+import com.vodplatform.worker.transcode.EncodeByteBudget;
 import java.io.IOException;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -18,19 +17,27 @@ import java.util.concurrent.TimeUnit;
 /** D27 disk calculations and the one-second encode/upload reserve monitor. */
 final class WorkerDiskBudget implements AutoCloseable {
     private static final long MIB = 1024L * 1024;
-    private final long bytesPerSecond;
+    private final EncodeByteBudget outputBudget;
     private final long reserve;
     private final FreeSpace freeSpace;
     private final ScheduledExecutorService sampler = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon().name("worker-disk-watchdog").factory());
 
     WorkerDiskBudget(int outputKbps, int reserveMib) {
-        this(outputKbps, reserveMib, path -> Files.getFileStore(path).getUsableSpace());
+        this(new EncodeByteBudget(outputKbps), reserveMib);
     }
 
     WorkerDiskBudget(int outputKbps, int reserveMib, FreeSpace freeSpace) {
-        if (outputKbps <= 0 || reserveMib <= 0) throw new IllegalArgumentException("Disk budget must be positive");
-        this.bytesPerSecond = outputKbps * 125L;
+        this(new EncodeByteBudget(outputKbps), reserveMib, freeSpace);
+    }
+
+    WorkerDiskBudget(EncodeByteBudget outputBudget, int reserveMib) {
+        this(outputBudget, reserveMib, path -> Files.getFileStore(path).getUsableSpace());
+    }
+
+    private WorkerDiskBudget(EncodeByteBudget outputBudget, int reserveMib, FreeSpace freeSpace) {
+        if (reserveMib <= 0) throw new IllegalArgumentException("Disk budget must be positive");
+        this.outputBudget = outputBudget;
         this.reserve = reserveMib * MIB;
         this.freeSpace = freeSpace;
     }
@@ -40,9 +47,7 @@ final class WorkerDiskBudget implements AutoCloseable {
     }
 
     long requiredAfterProbe(long rawBytes, Duration duration) {
-        BigDecimal seconds = BigDecimal.valueOf(duration.getSeconds()).add(BigDecimal.valueOf(duration.getNano(), 9));
-        long output = seconds.multiply(BigDecimal.valueOf(bytesPerSecond)).setScale(0, RoundingMode.CEILING)
-                .longValueExact() + 16 * MIB;
+        long output = outputBudget.totalBytes(duration);
         return reserve + Math.max(output, 2 * output - rawBytes);
     }
 
