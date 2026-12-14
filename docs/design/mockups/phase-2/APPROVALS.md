@@ -1,0 +1,47 @@
+# Sprint 8 mockups, batch A (R5a-1): owner approvals
+
+The owner approves each screen before Codex starts the UI pull request that builds it (Sprint 8 plan v2, sections 6
+and 8.2). A screen's pull request may start only when its row says "Approved". An approval covers the revision it
+names; a later change needs a new review and a new row date.
+
+On 2026-12-14 the owner approved all seven screens of revision 2 ("Duyệt cuối cả 7 màn mockup Batch A
+Revision 2") and asked for three small fixes without a new review round; they are part of the approved
+revision: the library demo now selects the filter chip passed as `status` or `view` (the statistics tiles
+link with `status`), the watch page states one rule for the quality label, and the end cards fit any frame.
+
+Revision 2 (2026-12-14) applies the owner's delta review of the same day. Screenshots of every screen at
+1024×768, 1280×800, 1440×900 and 1920×1080 are in [png/](png/); the other library tabs are captured at 1440×900.
+Checked with Chrome: no element overflows or is clipped at 320, 390, 1024, 1280, 1440 and 1920 px, and none with all
+text at 200 %.
+
+| Screen | File | Unlocks | Status | Date | Owner decisions recorded |
+|---|---|---|---|---|---|
+| M0 Header and navigation | [m0-header.html](m0-header.html) | shell changes in P05, P05b | Approved (revision 2) | 2026-12-14 | Option B: "Thư viện" in the header, removed from the account menu; no bell; sticky from 1024 px |
+| M4-A Title page controls | [m4-title-controls.html](m4-title-controls.html) | P05 (status and rating controls) | Approved (revision 2) | 2026-12-14 | Option B: three controls "Trạng thái xem", "Điểm của tôi", "Lưu vào danh sách"; no Follow; rating 1.0-10.0 in steps of 0.1 with a slider and direct input |
+| M7 Watch page | [m7-watch.html](m7-watch.html) | P15 (#249 control bar), the series episode list | Approved (revision 2) | 2026-12-14 | Detailed episode list with a thumbnail per episode, no grid; buffered ranges and a time tooltip; quality menu kept with the real level; no replay or restart buttons under the video; hotkeys always on while the player has focus |
+| M8 My library | [m8-library.html](m8-library.html) | P05 (#301) | Approved (revision 2) | 2026-12-14 | Option B: six tabs with "Phim của tôi"; history deletion scopes per episode, per title and per account |
+| M10 Statistics | [m10-stats.html](m10-stats.html) | statistics tab of P05 | Approved (revision 2) | 2026-12-14 | Variant A: rated count, own mean and distribution; estimated duration kept |
+| M11 Settings | [m11-settings.html](m11-settings.html) | P05b (#131) | Approved (revision 2) | 2026-12-14 | Option A: sidebar kept; no Follow list; no hotkey switch; "Khôi phục mặc định" |
+| M13 Admin bulk episodes and part role | [m13-admin-episodes.html](m13-admin-episodes.html) | P-B1 | Approved (revision 2) | 2026-12-14 | Role labels Chính truyện, Ngoại truyện, Spin-off, Tập/phần đặc biệt, Tóm tắt, Phiên bản khác; label presets; collapsed preview with a full view; no button for films |
+
+## Owner decisions recorded with this batch
+
+| Date | Decision | Effect on the screens |
+|---|---|---|
+| 2026-12-14 | Follow and in-app notifications are deferred until after the MVP; this reverses Q1 of 2026-12-12 (owner, in their words: "dong y hoan follow") | No bell in M0, no Follow button in M4, no "Đang theo dõi" section in M11; M12 leaves batch B. The event that records when an episode first becomes playable stays, because Home uses it |
+| 2026-12-14 | Personal rating stored as `NUMERIC(3,1)` with `BigDecimal`; range and precision are checked before the write, so 8.70 is accepted and 8.55 is rejected | M4 rating dialog, M8 rating column and sort, M10 rating figures |
+| 2026-12-14 | The conditional proposals and deferrals of section 5 of the reconciliation report are accepted: "Chưa đặt trạng thái" filter, sort by own rating, inline status and rating editing, history grouped by day, statistics tiles linking to the filtered library, label presets; library search, rating-range filter, history position and list cover art are deferred | M8, M10, M13 |
+| 2026-12-14 | Hotkeys are always on and scoped to the player's focus; the watch page focuses the player once on entry | M7, M11 |
+| 2026-12-14 | Personal Smart Lists stay a high-priority research candidate for Sprint 9/10; the open RWR questions stay with Claude for research at the right time | None in batch A |
+| 2026-12-14 | Pull request grouping of section 8 of the reconciliation report approved: R2c first so P04 is not blocked, R1b by dependency, R4 reduced without ADR-023, R5a-1 once the mockups are complete, R5b as planned | Sequencing only |
+
+Before the screens' code pull requests start, these contract changes must merge (they are drawn as proposals):
+
+- ADR-022: personal rating 1.0-10.0 in steps of 0.1 (D9, D12, D13), the statistics rating figures confirmed with ten
+  ranges (D17), the "Chưa đặt trạng thái" library view and the rating sort (D10).
+- ADR-018: hotkeys always on and scoped to the player's focus, with the player focused on entry and no `hotkeys`
+  preference (D3, D6); a quality menu that shows the single real level (D4); buffered ranges, the time tooltip, the
+  shortcut help in place of the settings menu and the `0` key (D2, D3).
+- BACKLOG 8.35 and `OUT_OF_SCOPE.md`: Follow and in-app notifications deferred after the MVP (owner, 2026-12-14).
+- Planned designs still pending: ADR-019 (subtitle menu), ADR-020 (episode thumbnails served), the ADR-013 amendment
+  R5b (bulk creation and part roles).

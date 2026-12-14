@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M13 Admin: thêm nhiều tập, vai trò phần · Mockup Yuumé</title>
+<link rel="stylesheet" href="mockup.css">
+<style>
+  .admin { display: grid; gap: 24px; padding: 24px; }
+  @media (min-width: 1024px) { .admin { grid-template-columns: 200px minmax(0, 1fr); } }
+  .rail { display: flex; flex-wrap: wrap; gap: 4px; align-self: start; }
+  @media (min-width: 1024px) { .rail { flex-direction: column; } }
+  .crumbs { font-size: 14px; color: var(--text-muted); }
+  .sec { padding: 24px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+  .sec h4 { font-size: 20px; }
+  .form-grid { display: grid; gap: 16px 20px; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); align-items: start; }
+  .form-grid .input, .form-grid .select { width: 100%; }
+  .bad td { background: rgb(185 28 28 / 0.12); }
+  .bad .reason { color: var(--danger); font-weight: 600; }
+  .ok-cell { color: var(--success); }
+  .dlg-host { display: grid; place-items: center; padding: 24px 12px; background: rgb(11 11 16 / 0.9); }
+  .summary { border: 2px solid var(--danger); border-radius: 8px; padding: 12px 16px; display: grid; gap: 6px; }
+  .summary h5 { font-size: 16px; color: var(--danger); margin: 0; }
+  .summary ul { margin: 0; padding-left: 20px; font-size: 14px; }
+  .scroll { overflow-x: auto; }
+  .seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--control-boundary); border-radius: 10px; }
+  .seg label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 10px; border-radius: 6px; font-size: 14px; cursor: pointer; }
+  .seg input { accent-color: var(--accent); }
+  .roles { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text-muted); }
+  .roles b { color: var(--text); font-weight: 600; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
+
+<div class="mk-top"><div class="frame">
+  <a href="index.html">← Mục lục mockup</a>
+  <strong>Lô A · M13 Admin · bản sửa 14/12</strong>
+  <span>Dữ liệu giả</span>
+</div></div>
+
+<main class="frame mk-page">
+  <div class="mk-intro">
+    <h1>M13 · Admin: "Thêm nhiều tập" và vai trò phần phim</h1>
+    <p class="muted">PR P-B1 (BACKLOG 8.38, 8.39). Owner 14/12: tên sáu vai trò đã chốt, preset nhãn, xem trước thu gọn và mở đầy đủ, ẩn hẳn nút với phim lẻ.
+      Thao tác, giới hạn 200 tập và danh sách vai trò còn chờ bản sửa ADR-013 (R5b): <span class="mk-flag prop">ĐỀ XUẤT · chờ R5b</span>.</p>
+  </div>
+
+  <section class="mk-state" aria-labelledby="s1">
+    <h2 id="s1">1 · Sửa phim: Franchise và Thông tin phát hành</h2>
+    <div class="mk-canvas">
+      <div class="admin">
+        <nav class="rail" aria-label="Quản trị"><a class="nav-link" href="#" aria-current="page">Nội dung</a></nav>
+        <div class="stack" style="gap:20px">
+          <p class="crumbs"><a href="#">Nội dung</a> › Hành Trình Mùa Thu › Sửa</p>
+          <section class="panel sec" aria-labelledby="h-fr">
+            <h4 id="h-fr">Franchise</h4>
+            <div class="form-grid">
+              <div class="field"><label for="fr">Franchise</label>
+                <select class="select" id="fr"><option>Không thuộc franchise</option><option selected>Hành Trình (3 phần)</option></select></div>
+              <div class="field"><label for="ord">Thứ tự xem</label>
+                <input class="input num" id="ord" value="2" inputmode="numeric" aria-describedby="ord-h"><span class="help" id="ord-h">Sắp lại ở trang franchise.</span></div>
+              <div class="field"><label for="role">Vai trò phần phim</label>
+                <select class="select" id="role" aria-describedby="role-h">
+                  <option selected>Chính truyện</option><option>Ngoại truyện</option><option>Spin-off</option><option>Tập/phần đặc biệt</option><option>Tóm tắt</option><option>Phiên bản khác</option>
+                </select>
+                <span class="help" id="role-h">Mặc định "Chính truyện".</span></div>
+            </div>
+            <ul class="roles">
+              <li><b>Chính truyện</b>: thuộc tuyến truyện chính.</li>
+              <li><b>Ngoại truyện</b>: câu chuyện bổ sung cho tác phẩm chính.</li>
+              <li><b>Spin-off</b>: phát triển riêng từ nhân vật hoặc thế giới gốc.</li>
+              <li><b>Tập/phần đặc biệt</b>: nội dung đặc biệt, bổ sung hoặc phát hành riêng.</li>
+              <li><b>Tóm tắt</b>: tổng hợp nội dung đã phát hành.</li>
+              <li><b>Phiên bản khác</b>: kể lại, chuyển thể khác hoặc tuyến truyện thay thế.</li>
+            </ul>
+          </section>
+          <section class="panel sec" aria-labelledby="h-rel">
+            <h4 id="h-rel">Thông tin phát hành</h4>
+            <div class="form-grid">
+              <div class="field"><label for="plan">Số tập dự kiến (không bắt buộc)</label>
+                <input class="input num" id="plan" value="24" inputmode="numeric" aria-describedby="plan-h">
+                <span class="help" id="plan-h">Chỉ để hiện "dự kiến 24 tập". Không tạo tập.</span></div>
+            </div>
+            <div class="notice notice-warn" role="note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+              <p>Phim đã có 26 tập, nhiều hơn số dự kiến 24. Kiểm tra lại nếu cần; việc thêm tập không bị chặn.</p></div>
+          </section>
+          <section class="panel sec" aria-labelledby="h-fr2">
+            <h4 id="h-fr2">Khi không thuộc franchise</h4>
+            <div class="form-grid">
+              <div class="field"><label for="fr2">Franchise</label><select class="select" id="fr2"><option selected>Không thuộc franchise</option></select></div>
+            </div>
+            <p class="meta muted">Thứ tự xem và Vai trò phần phim ẩn đi và không được lưu; Số tập dự kiến vẫn ở nhóm Thông tin phát hành.</p>
+          </section>
+        </div>
+      </div>
+    </div>
+    <div class="mk-note"><strong>Ghi chú</strong>
+      <ul>
+        <li>Enum đề xuất cho R5b: <code>MAIN</code>, <code>SIDE_STORY</code>, <code>SPIN_OFF</code>, <code>SPECIAL</code>, <code>RECAP</code>, <code>ALTERNATIVE</code>; null đọc là "Chính truyện". Loại nội dung (phim lẻ, mùa, OVA…) và vai trò là hai trường độc lập.</li>
+        <li>Vai trò không đổi thứ tự hay ẩn tập. Thứ tự xem = thứ tự admin; thứ tự phát hành = năm rồi thứ tự admin. Không suy ra tiền truyện/hậu truyện theo cốt truyện từ thứ tự xem. Việc gợi ý phần kế có bỏ qua phần không phải chính truyện hay không do bản sửa ADR-015 (#305) quyết.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="mk-state" aria-labelledby="s2">
+    <h2 id="s2">2 · "Thêm nhiều tập": theo khoảng số, xem trước thu gọn</h2>
+    <div class="mk-canvas">
+      <div class="admin">
+        <nav class="rail" aria-label="Quản trị (2)"><a class="nav-link" href="#" aria-current="page">Nội dung</a></nav>
+        <div class="stack" style="gap:20px">
+          <p class="crumbs"><a href="#">Nội dung</a> › Hành Trình Mùa Thu › Tập</p>
+          <div class="spread"><h3 style="font-size:28px">Tập của "Hành Trình Mùa Thu"</h3>
+            <div class="row"><span class="meta muted">8 tập · nhãn cuối: 8</span><button class="btn btn-primary" type="button" aria-expanded="true" aria-controls="bulk"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Thêm nhiều tập</button></div></div>
+          <section class="panel sec" id="bulk" aria-labelledby="h-bulk">
+            <h4 id="h-bulk">Thêm nhiều tập</h4>
+            <p class="meta muted">Tập mới nối sau tập cuối (kể cả tập đã lưu trữ), ở trạng thái Bản nháp. Tối đa 200 tập mỗi lần. Không tải video ở đây.</p>
+            <fieldset class="seg"><legend class="sr-only">Cách nhập</legend>
+              <label><input type="radio" name="mode" checked> Theo khoảng số</label>
+              <label><input type="radio" name="mode"> Dán danh sách tên</label>
+            </fieldset>
+            <div class="form-grid">
+              <div class="field"><label for="from">Từ số</label><input class="input num" id="from" value="9" inputmode="numeric" aria-describedby="from-h"><span class="help" id="from-h">Gợi ý từ nhãn số lớn nhất (8).</span></div>
+              <div class="field"><label for="to">Đến số</label><input class="input num" id="to" value="24" inputmode="numeric"></div>
+              <div class="field"><label for="preset">Mẫu nhãn</label>
+                <select class="select" id="preset"><option selected>Số: {n}</option><option>Đặc biệt: SP{n}</option><option>OVA: OVA{n}</option><option>Tùy chỉnh…</option></select></div>
+              <div class="field"><label for="pat">Nhãn sẽ là</label><input class="input" id="pat" value="{n}" aria-describedby="pat-h"><span class="help" id="pat-h">{n} là số tập. Sửa được khi chọn "Tùy chỉnh".</span></div>
+            </div>
+            <div class="field"><label for="names">Tên tập (không bắt buộc, mỗi dòng một tập theo thứ tự)</label>
+              <textarea class="textarea" id="names" aria-describedby="names-h">Gió đầu đông
+Bức thư cũ
+
+Phố đèn lồng</textarea>
+              <span class="help" id="names-h">Dòng 1 → tập 9, dòng 2 → tập 10, dòng trống → tập 11 không tên, dòng 4 → tập 12; các tập sau không tên.</span></div>
+            <div class="scroll">
+              <table class="data num">
+                <caption>Xem trước: 16 tập sẽ được tạo · tất cả hợp lệ</caption>
+                <thead><tr><th scope="col">Thứ tự</th><th scope="col">Nhãn</th><th scope="col">Tên</th><th scope="col">Trạng thái</th><th scope="col">Kiểm tra</th></tr></thead>
+                <tbody>
+                  <tr><td>9</td><td>9</td><td>Gió đầu đông</td><td>Bản nháp</td><td class="ok-cell">Hợp lệ</td></tr>
+                  <tr><td>10</td><td>10</td><td>Bức thư cũ</td><td>Bản nháp</td><td class="ok-cell">Hợp lệ</td></tr>
+                  <tr><td>11</td><td>11</td><td class="muted">(không tên)</td><td>Bản nháp</td><td class="ok-cell">Hợp lệ</td></tr>
+                  <tr><td>12</td><td>12</td><td>Phố đèn lồng</td><td>Bản nháp</td><td class="ok-cell">Hợp lệ</td></tr>
+                  <tr><td>13</td><td>13</td><td class="muted">(không tên)</td><td>Bản nháp</td><td class="ok-cell">Hợp lệ</td></tr>
+                  <tr><td>14</td><td>14</td><td class="muted">(không tên)</td><td>Bản nháp</td><td class="ok-cell">Hợp lệ</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div><button class="btn btn-secondary btn-sm" type="button" aria-expanded="false">Xem đầy đủ 16 tập (còn 10 tập ẩn)</button></div>
+            <div class="row"><button class="btn btn-primary" type="button" aria-haspopup="dialog">Tạo 16 tập…</button><button class="btn btn-secondary" type="button">Hủy</button></div>
+          </section>
+        </div>
+      </div>
+    </div>
+    <div class="mk-note"><strong>Ghi chú</strong>
+      <ul>
+        <li>Thứ tự (ordinal) là vị trí phát, luôn nối sau ordinal lớn nhất kể cả tập lưu trữ; nhãn là chữ người xem thấy (ví dụ ordinal 4 nhãn "3", ordinal 6 nhãn "SP1"). "Từ số" chỉ được gợi ý khi các nhãn hiện có là số nguyên rõ ràng; có "12.5" hay "SP" thì để trống cho admin nhập.</li>
+        <li>Preset chỉ sinh nhãn, không đổi loại nội dung hay vai trò. Khoảng là số nguyên; nhãn "12.5" tạo riêng bằng form một tập hiện có.</li>
+        <li>Bảng xem trước tính trên trình duyệt và kiểm <em>mọi</em> dòng, kể cả dòng đang thu gọn; server vẫn kiểm lại tất cả trong một transaction dưới khóa phim (all-or-nothing).</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="mk-state" aria-labelledby="s3">
+    <h2 id="s3">3 · "Dán danh sách tên"</h2>
+    <div class="mk-canvas pad stack">
+      <fieldset class="seg"><legend class="sr-only">Cách nhập (dán tên)</legend>
+        <label><input type="radio" name="mode2"> Theo khoảng số</label>
+        <label><input type="radio" name="mode2" checked> Dán danh sách tên</label>
+      </fieldset>
+      <div class="form-grid">
+        <div class="field"><label for="from3">Bắt đầu từ số</label><input class="input num" id="from3" value="9" inputmode="numeric"></div>
+        <div class="field"><label for="pre3">Mẫu nhãn</label><select class="select" id="pre3"><option selected>Số: {n}</option><option>Đặc biệt: SP{n}</option><option>OVA: OVA{n}</option><option>Tùy chỉnh…</option></select></div>
+      </div>
+      <div class="field" style="max-width:560px"><label for="names3">Danh sách tên (mỗi dòng một tập)</label>
+        <textarea class="textarea" id="names3" aria-describedby="names3-h">Gió đầu đông
+Bức thư cũ
+Phố đèn lồng
+Người lái đò
+Mưa trên mái ngói</textarea>
+        <span class="help" id="names3-h">5 dòng → 5 tập, nhãn 9–13. Dòng trống giữa chừng là một tập không tên; dòng trống ở cuối bị bỏ qua.</span></div>
+    </div>
+  </section>
+
+  <section class="mk-state" aria-labelledby="s4">
+    <h2 id="s4">4 · Có lỗi, kể cả ở dòng đang thu gọn</h2>
+    <div class="mk-canvas pad stack">
+      <div class="summary" role="alert" tabindex="-1">
+        <h5>Chưa tạo được: còn 3 lỗi</h5>
+        <ul>
+          <li><a href="#r7">Dòng thứ tự 9, nhãn "7"</a>: trùng với tập đã có (kể cả tập lưu trữ). Đổi "Từ số" thành 9 để nối sau nhãn cuối.</li>
+          <li><a href="#r8">Dòng thứ tự 10, nhãn "8"</a>: trùng với tập đã có.</li>
+          <li><a href="#names4">Ô Tên tập</a>: có 20 dòng nhưng chỉ 18 tập. Bớt dòng hoặc mở rộng khoảng.</li>
+        </ul>
+      </div>
+      <div class="scroll">
+        <table class="data num">
+          <caption>Xem trước: 18 tập, từ 7 đến 24 · 2 dòng lỗi</caption>
+          <thead><tr><th scope="col">Thứ tự</th><th scope="col">Nhãn</th><th scope="col">Tên</th><th scope="col">Kiểm tra</th></tr></thead>
+          <tbody>
+            <tr class="bad" id="r7"><td>9</td><td>7</td><td class="muted">(không tên)</td><td class="reason">Trùng với tập đã có</td></tr>
+            <tr class="bad" id="r8"><td>10</td><td>8</td><td class="muted">(không tên)</td><td class="reason">Trùng với tập đã có</td></tr>
+            <tr><td>11</td><td>9</td><td class="muted">(không tên)</td><td class="ok-cell">Hợp lệ</td></tr>
+            <tr><td>12</td><td>10</td><td class="muted">(không tên)</td><td class="ok-cell">Hợp lệ</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div><button class="btn btn-secondary btn-sm" type="button" aria-expanded="false">Xem đầy đủ 18 tập (còn 14 tập ẩn)</button></div>
+      <div class="field" style="max-width:560px"><label for="names4">Tên tập</label>
+        <textarea class="textarea" id="names4" aria-invalid="true" aria-describedby="names4-e">…</textarea>
+        <span class="field-error" id="names4-e"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>Có 20 dòng nhưng chỉ 18 tập.</span></div>
+      <div class="row"><button class="btn btn-primary" type="button" disabled>Tạo 18 tập…</button><span class="meta muted">Sửa các lỗi để tiếp tục.</span></div>
+    </div>
+    <div class="mk-note"><strong>Ghi chú</strong><p>Tóm tắt lỗi nhận focus, đếm mọi lỗi trong toàn bộ dãy (không chỉ 6 dòng đang hiện) và mỗi lỗi có link tới dòng hoặc ô (bấm link thì mở đầy đủ bảng). Lỗi khác: khoảng ngược, vượt 200 tập ("khoảng này có 240 tập"), mẫu thiếu {n}, nhãn quá dài.</p></div>
+  </section>
+
+  <section class="mk-state" aria-labelledby="s5">
+    <h2 id="s5">5 · Xác nhận · đang tạo · đã tạo · server từ chối · dữ liệu đã đổi</h2>
+    <div class="mk-grid">
+      <div class="dlg-host"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dh" aria-describedby="dp">
+        <h3 id="dh">Tạo 16 tập bản nháp?</h3>
+        <p id="dp" class="muted">"Hành Trình Mùa Thu": nhãn 9–24, nối sau tập cuối, trạng thái Bản nháp. Không tạo video. Người xem chưa thấy cho tới khi bạn tải video và xuất bản từng tập.</p>
+        <div class="actions"><button class="btn btn-secondary" type="button">Hủy</button><button class="btn btn-primary" type="button">Tạo 16 tập</button></div></div></div>
+      <div class="dlg-host"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dh2">
+        <h3 id="dh2">Tạo 16 tập bản nháp?</h3>
+        <p class="muted" role="status">Đang tạo…</p>
+        <div class="actions"><button class="btn btn-secondary" type="button" disabled>Hủy</button><button class="btn btn-primary" type="button" disabled>Đang tạo…</button></div></div></div>
+      <div class="mk-canvas pad stack">
+        <div class="notice notice-ok" role="status"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><p>Đã tạo 16 tập (9–24) ở trạng thái Bản nháp.</p></div>
+        <p class="meta muted">Danh sách tập tải lại; focus về tiêu đề danh sách tập.</p>
+      </div>
+      <div class="mk-canvas pad stack">
+        <div class="notice notice-err" role="alert"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+          <div class="stack" style="gap:8px"><p>Không tạo tập nào trong lần gửi này: nhãn "9" đã có. Có thể lần gửi trước đã thành công. Tải lại danh sách tập để kiểm tra trước khi thử lại.</p>
+            <div><button class="btn btn-secondary btn-sm" type="button">Tải lại danh sách tập</button></div></div></div>
+      </div>
+      <div class="mk-canvas pad stack">
+        <div class="notice notice-warn" role="alert"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+          <div class="stack" style="gap:8px"><p>Phim vừa được đổi loại hoặc danh sách tập vừa thay đổi. Chưa tạo tập nào. Tải lại rồi xem trước lần nữa.</p>
+            <div><button class="btn btn-secondary btn-sm" type="button">Tải lại và xem trước</button></div></div></div>
+      </div>
+    </div>
+    <div class="mk-note"><strong>Ghi chú</strong><p>Chống bấm hai lần khi đang tạo. Phim lẻ: <strong>không có</strong> nút "Thêm nhiều tập" (không vẽ nút khóa, không khuyên đổi loại); server vẫn từ chối nếu bị gọi trực tiếp.</p></div>
+  </section>
+
+  <section class="mk-state" aria-labelledby="s6">
+    <h2 id="s6">Đặc tả kèm màn</h2>
+    <div class="mk-specs">
+      <div class="mk-note"><strong>Thứ tự focus</strong><ol><li>"Thêm nhiều tập" mở form, focus vào "Cách nhập"</li><li>Từ số, Đến số, Mẫu nhãn, Tên tập</li><li>Bảng xem trước, "Xem đầy đủ"</li><li>Tạo…, Hủy</li></ol><p>Lỗi: focus vào tóm tắt. Hộp xác nhận: focus vào "Hủy"; đóng: về nút "Tạo…".</p></div>
+      <div class="mk-note"><strong>Vùng aria-live</strong><p>Tiêu đề bảng xem trước (số tập, số lỗi) cập nhật trong một <code>role="status"</code> sau khi ngừng gõ 500 ms. Lỗi server: <code>role="alert"</code>.</p></div>
+      <div class="mk-note"><strong>Phím</strong><p>Enter trong ô số không gửi form; Esc đóng hộp xác nhận trừ khi đang tạo.</p></div>
+      <div class="mk-note"><strong>Ảnh và bố cục</strong><p>Không ảnh. Bảng xem trước mặc định 6 dòng, mở đầy đủ cuộn trong vùng riêng; nút luôn với tới được.</p></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>
