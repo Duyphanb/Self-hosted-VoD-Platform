@@ -4,7 +4,7 @@ Status: Frozen for MVP implementation
 
 ## Scope
 
-This ERD is the MVP schema baseline. It supports auth, RBAC, movie metadata, upload, encoding, playback, search, watchlist, history, progress, and rating. [ADR-022](adr/ADR-022.md) (planned) replaces the watchlist with library tracking statuses; see [library and tracking](#library-and-tracking-adr-022).
+This ERD is the MVP schema baseline. It supports auth, RBAC, movie metadata, upload, encoding, playback, search, library tracking, history, progress, and rating. Flyway V12 replaced the watchlist with [library tracking statuses](#library-and-tracking-adr-022) under [ADR-022](adr/ADR-022.md).
 
 Out of scope for this ERD:
 
@@ -80,8 +80,11 @@ erDiagram
 
     users ||--o{ playback_progress : tracks
     episodes ||--o{ playback_progress : tracked_for
-    users ||--o{ watchlist_items : saves
-    titles ||--o{ watchlist_items : saved_as
+    users ||--o{ library_entries : tracks
+    titles ||--o{ library_entries : tracked_as
+    users ||--o{ continue_watching_hidden : hides
+    titles ||--o{ continue_watching_hidden : hidden_as
+    users ||--o| progress_generations : fences
     users ||--o{ watch_history : watches
     episodes ||--o{ watch_history : watched_as
     users ||--o{ ratings : rates
@@ -331,22 +334,6 @@ Indexes:
 
 The progress API writes this table directly in one transaction with `watch_history`; there is no buffer ([ADR-011 D9-D12](adr/ADR-011.md#playback-progress-d9-d14)). One row per user and episode survives a video replacement. No migration is added by this decision.
 
-### `watchlist_items`
-
-Replaced by `library_entries` in the #300 library migration, which copies every row as a `PLANNING` entry and drops this table ([ADR-022 D13](adr/ADR-022.md#d13-migration-and-rollback)). No API has ever written it.
-
-| Column | Type | Constraints | Notes |
-|---|---|---|---|
-| `id` | uuid | PK | Watchlist item ID |
-| `user_id` | uuid | FK -> `users.id` on delete cascade, not null | Owner |
-| `title_id` | uuid | FK -> `titles.id` on delete cascade, not null | Saved movie |
-| `created_at` | timestamptz | not null | Creation timestamp |
-
-Constraints and indexes:
-
-- unique `ux_watchlist_items_user_title` on (`user_id`, `title_id`)
-- `ix_watchlist_items_user_created` on (`user_id`, `created_at`)
-
 ### `watch_history`
 
 | Column | Type | Constraints | Notes |
@@ -356,11 +343,11 @@ Constraints and indexes:
 | `episode_id` | uuid | FK -> `episodes.id` on delete restrict, not null | Watched episode |
 | `started_at` | timestamptz | not null | First accepted progress update |
 | `last_watched_at` | timestamptz | not null | Latest accepted progress update |
-| `completed_at` | timestamptz | null | First time a stored progress update was finished; never cleared until ADR-022 (#300), after which only mark-as-unwatched clears it and the next finished update sets it again ([ADR-022 D7](adr/ADR-022.md#d7-mark-an-episode-watched-or-unwatched)) |
+| `completed_at` | timestamptz | null | First time a stored progress update was finished. Mark-as-unwatched clears it and the next finished update sets it again ([ADR-022 D7](adr/ADR-022.md#d7-mark-an-episode-watched-or-unwatched)) |
 
 Indexes:
 
-- `ix_watch_history_user_last_watched` on (`user_id`, `last_watched_at`); the #300 library migration replaces it with `ix_watch_history_user_recent` on (`user_id`, `last_watched_at` DESC, `episode_id` DESC), the history list order (ADR-022 D10)
+- `ix_watch_history_user_recent` on (`user_id`, `last_watched_at` DESC, `episode_id` DESC), the history list order (ADR-022 D10)
 - unique `ux_watch_history_user_episode` on (`user_id`, `episode_id`)
 
 ### `ratings`
@@ -370,7 +357,7 @@ Indexes:
 | `id` | uuid | PK | Rating ID |
 | `user_id` | uuid | FK -> `users.id` on delete cascade, not null | Owner |
 | `title_id` | uuid | FK -> `titles.id` on delete cascade, not null | Rated movie |
-| `rating` | int | not null, check `ratings_rating_check` (`rating >= 1 AND rating <= 5`); from the #300 ratings migration `ck_ratings_rating` (`rating BETWEEN 1 AND 10`) | The viewer's personal rating ([ADR-022 D9](adr/ADR-022.md#d9-personal-ratings)) |
+| `rating` | int; from the #300 ratings migration numeric(3,1) | not null, check `ratings_rating_check` (`rating >= 1 AND rating <= 5`); from the #300 ratings migration `ck_ratings_rating` (`rating BETWEEN 1.0 AND 10.0`) | The viewer's personal rating, from 1.0 to 10.0 in steps of 0.1 ([ADR-022 D9](adr/ADR-022.md#d9-personal-ratings)); the backend checks a value before the write, because the column rounds a longer one (8.55 to 8.6) without an error |
 | `created_at` | timestamptz | not null | Creation timestamp |
 | `updated_at` | timestamptz | not null | Last update timestamp |
 
@@ -388,13 +375,13 @@ Search follows [ADR-015](adr/ADR-015.md). Flyway V9 (SR-1) dropped `titles.searc
 - Movie delete in API means archive: set `titles.status = 'ARCHIVED'`.
 - Hard delete is not part of MVP user/admin flow.
 - User-owned records are scoped by authenticated user ID.
-- Deleting a `users` row cascades to auth sessions, refresh tokens, playback progress, watchlist items, watch history,
-  and ratings; after ADR-022 also to library entries, Continue Watching hide rows, progress generations, and custom
-  lists with their items.
+- Deleting a `users` row cascades to auth sessions, refresh tokens, playback progress, watch history, ratings,
+  library entries, Continue Watching hide rows, and progress generations. The future custom lists slice adds
+  cascading deletion for lists and their items.
 - A viewer deletes their own history and progress for one episode, one title or everything, and restarts a title by
-  deleting only its progress ([ADR-022 D6](adr/ADR-022.md#d6-history-deletion-and-restart), planned).
+  deleting only its progress ([ADR-022 D6](adr/ADR-022.md#d6-history-deletion-and-restart)).
 - Media object cleanup is not automatic on movie archive.
-- Archiving a movie, or any non-`PUBLISHED` status, keeps the related watchlist items (library entries after ADR-022), watch history, playback progress, ratings and custom list memberships. They are hidden from user-facing lists and per-movie endpoints by the movie visibility rule in [SECURITY.md](SECURITY.md#title-and-episode-visibility), and reappear when the movie is restored.
+- Archiving a movie, or any non-`PUBLISHED` status, keeps the related library entries, watch history, playback progress, and ratings. The same retention applies to custom list memberships when that slice ships. They are hidden from user-facing lists and per-movie endpoints by the movie visibility rule in [SECURITY.md](SECURITY.md#title-and-episode-visibility), and reappear when the movie is restored.
 
 ### Media storage lifecycle
 
@@ -418,7 +405,7 @@ erDiagram
     video_assets ||--o{ encoding_jobs : processed_by
     episodes ||--o{ playback_progress : tracked_for
     episodes ||--o{ watch_history : watched_as
-    titles ||--o{ watchlist_items : saved_as
+    titles ||--o{ library_entries : tracked_as
     titles ||--o{ ratings : rated_as
 ```
 
@@ -495,10 +482,9 @@ Search schema follows [ADR-015](adr/ADR-015.md). Flyway V9 added the SR-1 tables
 
 ## Library and tracking (ADR-022)
 
-Planned in [ADR-022](adr/ADR-022.md) (#130); the library pull request of #300 adds one Flyway migration (the next free
-version) and regenerates the snapshot. The ratings pull request of #300 adds one Flyway migration that moves `ratings`
-to the 1-10 scale (amended 2026-12-13; below). The custom lists pull request P-CL1 of #331 adds one Flyway migration
-with the two custom list tables (the custom lists amendment of 2026-12-13; below).
+Delivered for P03 in Flyway V12 (PR #334, [ADR-022](adr/ADR-022.md)). The library pull request also regenerates
+the schema snapshot. The ratings and custom lists migrations belong to their respective later slices, described
+below.
 
 ```mermaid
 erDiagram
@@ -507,9 +493,9 @@ erDiagram
     users ||--o{ continue_watching_hidden : hides
     titles ||--o{ continue_watching_hidden : hidden_as
     users ||--o| progress_generations : fences
-    users ||--o{ custom_lists : keeps
-    custom_lists ||--o{ custom_list_items : holds
-    titles ||--o{ custom_list_items : listed_in
+    users ||--o{ custom_lists : "keeps (P-CL1 planned)"
+    custom_lists ||--o{ custom_list_items : "holds (P-CL1 planned)"
+    titles ||--o{ custom_list_items : "listed_in (P-CL1 planned)"
 ```
 
 - New `library_entries` (library):
@@ -518,7 +504,7 @@ erDiagram
   |---|---|---|---|
   | `user_id` | uuid | PK, FK -> `users.id` on delete cascade | Viewer |
   | `title_id` | uuid | PK, FK -> `titles.id` on delete restrict | Title |
-  | `status` | varchar(20) | not null, check | `PLANNING`, `WATCHING`, `COMPLETED`, `PAUSED`, `DROPPED`, `REWATCHING` |
+  | `status` | varchar(16) | not null, check | `PLANNING`, `WATCHING`, `COMPLETED`, `PAUSED`, `DROPPED`, `REWATCHING` |
   | `created_at` | timestamptz | not null | When the title entered the library |
   | `updated_at` | timestamptz | not null | Last status change; a repeated identical status does not change it |
 
@@ -529,19 +515,21 @@ erDiagram
   same two foreign keys, and `hidden_at` timestamptz not null. Continue Watching leaves a title out while its anchor's
   `last_played_at` is not later than `hidden_at` ([ADR-022 D5](adr/ADR-022.md#d5-hide-from-continue-watching)).
 - New `progress_generations` (progress): `user_id` uuid PK, FK -> `users.id` on delete cascade; `generation` bigint not
-  null, check `generation >= 0`; `updated_at` timestamptz not null. Every explicit library action advances it, and a
-  progress save holds it shared and must carry the current value
+  null with `CHECK (generation >= 0)`, and `updated_at` timestamptz not null. A fencing action advances the
+  generation when it changes data. A progress save holds a shared lock and must carry the current value
   ([ADR-022 D3](adr/ADR-022.md#d3-the-progress-generation-telling-a-delayed-save-from-new-playback)).
 - The migration copies each `watchlist_items` row as (`user_id`, `title_id`, `PLANNING`, `created_at`, `created_at`),
   checks the copy with `EXCEPT` both ways in the same transaction, drops `watchlist_items`, and replaces the
   `watch_history` index (above). Restoring the pre-upgrade dump is allowed only at the fenced checkpoint, before the new
-  backend or worker runs; afterwards the way back is forward. The old table holds no data a client wrote ([ADR-022 D13](adr/ADR-022.md#d13-migration-and-rollback)).
+  backend or worker runs. Afterwards the recovery options are the previous images on the migrated schema or a
+  forward fix. The old table held no client-written data ([ADR-022 D13](adr/ADR-022.md#d13-migration-and-rollback)).
 - `ratings` (amended 2026-12-13): the ratings migration drops `ratings_rating_check`, doubles every stored rating (1-5
-  becomes 2-10), adds `ck_ratings_rating` (`rating BETWEEN 1 AND 10`) and checks the row count and every value with an
-  `EXCEPT` both ways in the same transaction. Once a rating above 5 exists the old check cannot return, so the way
-  back is the previous backend image on the new schema, or forward
-  ([ADR-022 D13](adr/ADR-022.md#d13-migration-and-rollback)). No query aggregates ratings across viewers; the personal
-  statistics read only the caller's rows and store nothing
+  becomes 2.0-10.0) by changing the column to `numeric(3,1)` with `USING rating * 2` (amended 2026-12-14), adds
+  `ck_ratings_rating` (`rating BETWEEN 1.0 AND 10.0`) and checks the row count and every row's ID, keys, value and
+  timestamps with an `EXCEPT` both ways in the same transaction. Once a rating other than an even integer exists the
+  integer column cannot return, and the #300 library image cannot read the `numeric` column, so the way back is
+  forward, or the images from before the library ([ADR-022 D13](adr/ADR-022.md#d13-migration-and-rollback)). No query
+  aggregates ratings across viewers; the personal statistics read only the caller's rows and store nothing
   ([ADR-022 D17](adr/ADR-022.md#d17-personal-statistics)).
 - New `custom_lists` (library; [ADR-022 D16](adr/ADR-022.md#d16-personal-custom-lists)):
 

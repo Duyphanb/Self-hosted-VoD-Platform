@@ -8,6 +8,7 @@ export interface ProgressSaverOptions {
   saveOnUnload(snapshot: ProgressSave): void;
   /** A save of `videoAssetId` answered 409 VIDEO_ASSET_NOT_CURRENT: fetch the playback info again. */
   onAssetNotCurrent(videoAssetId: string): void;
+  onProgressSuperseded(snapshot: ProgressSave): void;
 }
 
 /**
@@ -31,6 +32,7 @@ export class ProgressSaver {
   private pending: ProgressSave | null = null;
   private stopped = false;
   private readonly stoppedAssets = new Set<string>();
+  private readonly supersededGenerations = new Map<string, number>();
   private idleWaiters: Array<() => void> = [];
 
   constructor(private readonly options: ProgressSaverOptions) {}
@@ -59,6 +61,10 @@ export class ProgressSaver {
     this.options.saveOnUnload(snapshot);
   }
 
+  isSuperseded(videoAssetId: string, generation: number): boolean {
+    return generation <= (this.supersededGenerations.get(videoAssetId) ?? -1);
+  }
+
   /** Stop every save for good, for example when the signed-in identity changed. */
   stop(): void {
     this.stopped = true;
@@ -76,7 +82,8 @@ export class ProgressSaver {
   }
 
   private accepts(snapshot: ProgressSave): boolean {
-    return !this.stopped && !this.stoppedAssets.has(snapshot.videoAssetId);
+    return !this.stopped && !this.stoppedAssets.has(snapshot.videoAssetId)
+      && !this.isSuperseded(snapshot.videoAssetId, snapshot.progressGeneration);
   }
 
   private async send(snapshot: ProgressSave): Promise<void> {
@@ -118,6 +125,15 @@ export class ProgressSaver {
     if (!(failure instanceof ApiRequestError)) {
       return;
     }
+    if (failure.status === 409 && failure.apiError?.code === 'PROGRESS_SUPERSEDED') {
+      this.supersededGenerations.set(snapshot.videoAssetId, snapshot.progressGeneration);
+      this.lastSaved = null;
+      if (this.pending && !this.accepts(this.pending)) {
+        this.pending = null;
+      }
+      this.options.onProgressSuperseded(snapshot);
+      return;
+    }
     if (failure.status === 404 || failure.status === 409) {
       this.stoppedAssets.add(snapshot.videoAssetId);
     }
@@ -130,6 +146,7 @@ export class ProgressSaver {
 function sameSave(left: ProgressSave, right: ProgressSave | null): boolean {
   return right !== null
     && left.videoAssetId === right.videoAssetId
+    && left.progressGeneration === right.progressGeneration
     && left.currentSeconds === right.currentSeconds
     && left.finished === right.finished;
 }

@@ -10,6 +10,12 @@ CREATE TABLE public.auth_sessions (
     revoked_at timestamp with time zone
 );
 
+CREATE TABLE public.continue_watching_hidden (
+    user_id uuid NOT NULL,
+    title_id uuid NOT NULL,
+    hidden_at timestamp with time zone NOT NULL
+);
+
 CREATE TABLE public.video_assets (
     id uuid NOT NULL,
     episode_id uuid NOT NULL,
@@ -83,6 +89,15 @@ CREATE TABLE public.genres (
     slug character varying(120) NOT NULL
 );
 
+CREATE TABLE public.library_entries (
+    user_id uuid NOT NULL,
+    title_id uuid NOT NULL,
+    status character varying(16) NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    CONSTRAINT library_entries_status_check CHECK (((status)::text = ANY ((ARRAY['PLANNING'::character varying, 'WATCHING'::character varying, 'COMPLETED'::character varying, 'PAUSED'::character varying, 'DROPPED'::character varying, 'REWATCHING'::character varying])::text[])))
+);
+
 CREATE TABLE public.people (
     id uuid NOT NULL,
     name character varying(255) NOT NULL,
@@ -100,6 +115,13 @@ CREATE TABLE public.playback_progress (
     updated_at timestamp with time zone NOT NULL,
     CONSTRAINT playback_progress_current_seconds_check CHECK ((current_seconds >= 0)),
     CONSTRAINT playback_progress_duration_seconds_check CHECK ((duration_seconds >= 0))
+);
+
+CREATE TABLE public.progress_generations (
+    user_id uuid NOT NULL,
+    generation bigint NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    CONSTRAINT progress_generations_generation_check CHECK ((generation >= 0))
 );
 
 CREATE TABLE public.ratings (
@@ -228,17 +250,13 @@ CREATE TABLE public.watch_history (
     completed_at timestamp with time zone
 );
 
-CREATE TABLE public.watchlist_items (
-    id uuid NOT NULL,
-    user_id uuid NOT NULL,
-    title_id uuid NOT NULL,
-    created_at timestamp with time zone NOT NULL
-);
-
 ALTER TABLE ONLY public.roles ALTER COLUMN id SET DEFAULT nextval('public.roles_id_seq'::regclass);
 
 ALTER TABLE ONLY public.auth_sessions
     ADD CONSTRAINT auth_sessions_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.continue_watching_hidden
+    ADD CONSTRAINT continue_watching_hidden_pkey PRIMARY KEY (user_id, title_id);
 
 ALTER TABLE ONLY public.encoding_jobs
     ADD CONSTRAINT encoding_jobs_pkey PRIMARY KEY (id);
@@ -252,11 +270,17 @@ ALTER TABLE ONLY public.franchises
 ALTER TABLE ONLY public.genres
     ADD CONSTRAINT genres_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.library_entries
+    ADD CONSTRAINT library_entries_pkey PRIMARY KEY (user_id, title_id);
+
 ALTER TABLE ONLY public.people
     ADD CONSTRAINT people_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.playback_progress
     ADD CONSTRAINT playback_progress_pkey PRIMARY KEY (user_id, episode_id);
+
+ALTER TABLE ONLY public.progress_generations
+    ADD CONSTRAINT progress_generations_pkey PRIMARY KEY (user_id);
 
 ALTER TABLE ONLY public.ratings
     ADD CONSTRAINT ratings_pkey PRIMARY KEY (id);
@@ -339,17 +363,11 @@ ALTER TABLE ONLY public.video_assets
 ALTER TABLE ONLY public.watch_history
     ADD CONSTRAINT ux_watch_history_user_episode UNIQUE (user_id, episode_id);
 
-ALTER TABLE ONLY public.watchlist_items
-    ADD CONSTRAINT ux_watchlist_items_user_title UNIQUE (user_id, title_id);
-
 ALTER TABLE ONLY public.video_assets
     ADD CONSTRAINT video_assets_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.watch_history
     ADD CONSTRAINT watch_history_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.watchlist_items
-    ADD CONSTRAINT watchlist_items_pkey PRIMARY KEY (id);
 
 CREATE INDEX ix_auth_sessions_ended ON public.auth_sessions USING btree (LEAST(expires_at, revoked_at), id);
 
@@ -399,9 +417,7 @@ CREATE INDEX ix_video_assets_episode_ready ON public.video_assets USING btree (e
 
 CREATE INDEX ix_video_assets_status ON public.video_assets USING btree (status);
 
-CREATE INDEX ix_watch_history_user_last_watched ON public.watch_history USING btree (user_id, last_watched_at);
-
-CREATE INDEX ix_watchlist_items_user_created ON public.watchlist_items USING btree (user_id, created_at);
+CREATE INDEX ix_watch_history_user_recent ON public.watch_history USING btree (user_id, last_watched_at DESC, episode_id DESC);
 
 CREATE UNIQUE INDEX ux_users_email_identity ON public.users USING btree (lower((email)::text));
 
@@ -412,17 +428,32 @@ CREATE UNIQUE INDEX ux_video_assets_hls_master ON public.video_assets USING btre
 ALTER TABLE ONLY public.auth_sessions
     ADD CONSTRAINT auth_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY public.continue_watching_hidden
+    ADD CONSTRAINT continue_watching_hidden_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY public.continue_watching_hidden
+    ADD CONSTRAINT continue_watching_hidden_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY public.encoding_jobs
     ADD CONSTRAINT encoding_jobs_video_asset_id_fkey FOREIGN KEY (video_asset_id) REFERENCES public.video_assets(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.episodes
     ADD CONSTRAINT episodes_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE RESTRICT;
 
+ALTER TABLE ONLY public.library_entries
+    ADD CONSTRAINT library_entries_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY public.library_entries
+    ADD CONSTRAINT library_entries_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY public.playback_progress
     ADD CONSTRAINT playback_progress_episode_id_fkey FOREIGN KEY (episode_id) REFERENCES public.episodes(id) ON DELETE RESTRICT;
 
 ALTER TABLE ONLY public.playback_progress
     ADD CONSTRAINT playback_progress_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.progress_generations
+    ADD CONSTRAINT progress_generations_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.ratings
     ADD CONSTRAINT ratings_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE CASCADE;
@@ -480,9 +511,3 @@ ALTER TABLE ONLY public.watch_history
 
 ALTER TABLE ONLY public.watch_history
     ADD CONSTRAINT watch_history_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY public.watchlist_items
-    ADD CONSTRAINT watchlist_items_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY public.watchlist_items
-    ADD CONSTRAINT watchlist_items_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;

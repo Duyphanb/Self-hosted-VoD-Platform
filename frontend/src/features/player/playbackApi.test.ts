@@ -13,6 +13,7 @@ describe('decodePlaybackInfo', () => {
       videoAssetId: ASSET_ID,
       hlsManifestUrl: `/hls/video-assets/${ASSET_ID}/master.m3u8`,
       resumeSeconds: 754,
+      progressGeneration: 0,
       durationSeconds: 3600
     });
   });
@@ -35,6 +36,10 @@ describe('decodePlaybackInfo', () => {
   it.each([
     ['a negative resume position', { resumeSeconds: -1 }],
     ['a fractional resume position', { resumeSeconds: 1.5 }],
+    ['a missing progress generation', { progressGeneration: undefined }],
+    ['a negative progress generation', { progressGeneration: -1 }],
+    ['a fractional progress generation', { progressGeneration: 0.5 }],
+    ['a string progress generation', { progressGeneration: '0' }],
     ['a movie ID that is not a UUID', { episodeId: 'movie-1' }]
   ])('rejects %s', (_name, override) => {
     expect(decodePlaybackInfo({ ...playback(), ...override })).toBeNull();
@@ -49,6 +54,7 @@ function playback() {
     status: 'READY',
     hlsManifestUrl: `/hls/video-assets/${ASSET_ID}/master.m3u8`,
     resumeSeconds: 754,
+    progressGeneration: 0,
     durationSeconds: 3600
   };
 }

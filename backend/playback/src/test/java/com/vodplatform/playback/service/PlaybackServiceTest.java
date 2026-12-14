@@ -14,6 +14,7 @@ import com.vodplatform.catalog.persistence.Movie;
 import com.vodplatform.encoding.exception.VideoNotReadyException;
 import com.vodplatform.encoding.persistence.VideoAsset;
 import com.vodplatform.encoding.persistence.VideoAssetRepository;
+import com.vodplatform.progress.service.ProgressGenerations;
 import com.vodplatform.progress.service.ProgressReader;
 import com.vodplatform.progress.service.StoredProgress;
 import java.time.Instant;
@@ -32,6 +33,7 @@ class PlaybackServiceTest {
     @Mock private EpisodeService movies;
     @Mock private VideoAssetRepository assets;
     @Mock private ProgressReader progress;
+    @Mock private ProgressGenerations generations;
     @Mock private VideoAsset asset;
     @Mock private Episode episode;
     @Mock private Movie title;
@@ -41,7 +43,7 @@ class PlaybackServiceTest {
 
     @BeforeEach
     void setUp() {
-        playback = new PlaybackService(movies, assets, progress);
+        playback = new PlaybackService(movies, assets, progress, generations);
     }
 
     @Test

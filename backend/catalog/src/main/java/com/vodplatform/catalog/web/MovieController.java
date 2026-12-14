@@ -1,7 +1,6 @@
 package com.vodplatform.catalog.web;
 
 import com.vodplatform.catalog.dto.MovieDetailResponse;
-import com.vodplatform.catalog.dto.EpisodeSummary;
 import com.vodplatform.catalog.dto.MoviePageResponse;
 import com.vodplatform.catalog.dto.UpsertMovieRequest;
 import com.vodplatform.catalog.exception.EpisodeNotFoundException;
@@ -9,6 +8,7 @@ import com.vodplatform.catalog.exception.MovieNotFoundException;
 import com.vodplatform.catalog.persistence.MovieSort;
 import com.vodplatform.catalog.service.CatalogPaging;
 import com.vodplatform.catalog.service.EpisodeProgressLookup;
+import com.vodplatform.catalog.service.TitleLibraryState;
 import com.vodplatform.catalog.service.MovieService;
 import com.vodplatform.catalog.service.MovieVisibility;
 import jakarta.validation.constraints.Max;
@@ -54,9 +54,12 @@ public class MovieController {
     private final MovieService movieService;
     private final EpisodeProgressLookup progress;
 
-    public MovieController(MovieService movieService, EpisodeProgressLookup progress) {
+    private final TitleLibraryState library;
+
+    public MovieController(MovieService movieService, EpisodeProgressLookup progress, TitleLibraryState library) {
         this.movieService = movieService;
         this.progress = progress;
+        this.library = library;
     }
 
     @GetMapping("/api/v1/titles")
@@ -80,12 +83,10 @@ public class MovieController {
     public MovieDetailResponse get(@PathVariable UUID titleId, Authentication authentication) {
         var title = movieService.getMovie(titleId, MovieVisibility.PUBLISHED_ONLY);
         var episode = title.episode();
-        if (episode == null) {
-            return MovieDetailResponse.of(title, (EpisodeSummary.Progress) null);
-        }
+        UUID viewer = UUID.fromString(authentication.getName());
         try {
-            UUID viewer = UUID.fromString(authentication.getName());
-            return MovieDetailResponse.of(title, progress.find(viewer, episode.id()));
+            var saved = episode == null ? null : progress.find(viewer, episode.id());
+            return MovieDetailResponse.of(title, saved, library.status(viewer, titleId));
         } catch (EpisodeNotFoundException hiddenMeanwhile) {
             // The title was hidden after it was read: answer as the title endpoint does.
             throw new MovieNotFoundException();
