@@ -1471,7 +1471,7 @@ Create the watch history page showing the user's recently watched episodes with 
 Add rating component on movie detail page. User can submit, update or remove their own rating, a decimal from 1.0 to 10.0 in steps of 0.1.
 
 **Acceptance Criteria:**
-- Rating component sets a score from 1,0 to 10,0 in steps of 0,1 with a slider and a direct input that accepts a comma or a point (owner, 2026-12-14), shows it with one decimal place and a decimal comma ("8,7"), refuses a value with more than one decimal place, and shows "Chưa chấm" when the viewer has no rating
+- Rating component sets a score from 1,0 to 10,0 in steps of 0,1 with a slider and a direct input that accepts a comma or a point (owner, 2026-12-14), shows it with one decimal place and a decimal comma ("8,7"), refuses a value with more than one decimal place once trailing zeros are removed ("8,70" is 8,7 and accepted; "8,55" is refused), and shows "Chưa chấm" when the viewer has no rating
 - Component pre-fills user's existing rating if available
 - User can submit, update or remove the rating
 - No average or count of this site's ratings across viewers is displayed anywhere
