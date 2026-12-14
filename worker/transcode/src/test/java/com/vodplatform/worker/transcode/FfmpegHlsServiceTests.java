@@ -37,9 +37,18 @@ class FfmpegHlsServiceTests {
             assertCode(() -> service.transcode(job, input, extension, METADATA), UNSUPPORTED_MEDIA);
         }
         assertThat(job.resolve("hls")).doesNotExist();
-        // FFmpeg cannot start here, after the output directories were created.
-        assertCode(() -> service.transcode(job, input, "mp4", METADATA), INTERNAL_ERROR);
-        assertThat(job.resolve("hls").resolve("segments")).isEmptyDirectory();
+    }
+
+    @Test
+    void missingFfmpegFailsStartupForBothAbsolutePathsAndCommandNames() {
+        for (String executable : new String[] {directory.resolve("missing").toString(), "absent-ffmpeg-190"}) {
+            var settings = new TranscodeSettings(executable, 60, BigDecimal.ONE, 6, 720, 4000, 1, 8);
+            assertThatThrownBy(() -> FfmpegHlsService.forWorkspace(settings, new MediaProcessRunner(),
+                    new EncodeByteBudget(5000), directory))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("FFMPEG_PATH");
+        }
+        assertThatThrownBy(() -> FfmpegHlsService.requireExecutable(directory.toString(), null))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
@@ -123,7 +132,7 @@ class FfmpegHlsServiceTests {
 
     private static FfmpegHlsService service(String ffmpeg) {
         return new FfmpegHlsService(new TranscodeSettings(ffmpeg, 60, new BigDecimal("3"), 6, 720, 4000, 1, 8),
-                new MediaProcessRunner());
+                new MediaProcessRunner(), new EncodeByteBudget(5000), path -> 4096);
     }
 
     private static void assertRejected(ThrowingCallable call) {
