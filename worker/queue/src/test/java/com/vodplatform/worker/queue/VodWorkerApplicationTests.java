@@ -3,6 +3,7 @@ package com.vodplatform.worker.queue;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.vodplatform.worker.queue.messaging.EncodingJobProcessor;
+import com.vodplatform.worker.transcode.FfmpegHlsService;
 import java.io.IOException;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -45,6 +46,10 @@ class VodWorkerApplicationTests {
     // This context probes unavailable dependencies. The integration fixture exercises the real startup runner.
     @MockitoBean
     private WorkerStartupRunner startupRunner;
+
+    // Health checks run on a plain JDK. The D25 container tests exercise native startup and encoding.
+    @MockitoBean
+    private FfmpegHlsService transcode;
 
     @DynamicPropertySource
     static void workerTempDirectory(DynamicPropertyRegistry properties) throws IOException {
