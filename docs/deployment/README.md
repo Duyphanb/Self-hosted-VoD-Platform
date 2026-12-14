@@ -22,6 +22,14 @@ Use this folder for Phase 5 deployment and operations artifacts.
 
 Do not put business requirements or implementation code here. Deployment docs should describe how to operate the implemented system.
 
+## Worker HLS filesystem
+
+The worker verifies the byte ceiling's filesystem assumptions before it starts the encoding listener.
+The volume containing `WORKER_TEMP_DIR` must use ext4 with 4 KiB blocks and have no `stripe` mount option.
+The container must be able to read the mount's device and ext4 preallocation values in `/proc/self/mountinfo`
+and `/sys`, and the host's online CPU list. The worker flushes and removes a one-byte probe on that volume.
+Startup fails if it cannot verify these conditions. See [ADR-016 D2](../architecture/adr/ADR-016.md#d2-the-accounting-rule).
+
 ## Browser session upgrades
 
 For Issue 6.10, set `JWT_ACCESS_TOKEN_TTL_MINUTES=5` in existing environment files before starting the new backend.

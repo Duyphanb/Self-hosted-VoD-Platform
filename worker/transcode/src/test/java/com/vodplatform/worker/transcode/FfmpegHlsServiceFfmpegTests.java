@@ -14,6 +14,7 @@ import static org.assertj.core.api.Assertions.within;
 import com.vodplatform.worker.probe.FfprobeService;
 import com.vodplatform.worker.probe.MediaMetadata;
 import com.vodplatform.worker.probe.ProbeSettings;
+import com.vodplatform.worker.probe.TrustedDemuxer;
 import com.vodplatform.worker.probe.WorkerFailureCode;
 import com.vodplatform.worker.probe.WorkerFailureException;
 import com.vodplatform.worker.probe.process.MediaProcessRunner;
@@ -214,7 +215,7 @@ class FfmpegHlsServiceFfmpegTests {
     }
 
     @Test
-    void aFaststartFileTruncatedToThirtyPercentFailsTheEncodeAndTheValidation() throws IOException {
+    void aFaststartFileTruncatedToThirtyPercentFailsTheEncodeAndTheValidation() throws Exception {
         Path job = job();
         Path input = raw(job, TRUNCATED_FASTSTART_MP4);
         // The moov box is intact, so the probe accepts the full 13 s.
@@ -223,8 +224,13 @@ class FfmpegHlsServiceFfmpegTests {
 
         assertCode(() -> service(policy()).transcode(job, input, "mp4", metadata), ENCODE_FAILED);
 
-        // FFmpeg leaves a playlist that still ends with #EXT-X-ENDLIST; the D27 length check rejects it on its own.
-        Path hls = job.resolve(FfmpegHlsService.HLS_DIRECTORY);
+        // A nonzero exit closes the sink immediately. Use file output to retain the short playlist and
+        // prove that the D27 length check also rejects it even though it contains #EXT-X-ENDLIST.
+        Path hls = Files.createDirectories(job.resolve("direct").resolve("segments")).getParent();
+        var direct = new MediaProcessRunner().run(
+                FfmpegCommand.arguments(policy(), TrustedDemuxer.MOV, input, hls, metadata), Duration.ofSeconds(30),
+                (bytes, length) -> {}, (bytes, length) -> {});
+        assertThat(direct.timedOut()).isFalse();
         HlsPlaylist playlist = HlsPlaylist.parse(Files.readString(hls.resolve("master.m3u8"), StandardCharsets.UTF_8));
         assertThat(playlist.endList()).isTrue();
         assertThat(playlist.totalSeconds()).isLessThan(seconds(metadata.duration()) - 1);
@@ -260,6 +266,7 @@ class FfmpegHlsServiceFfmpegTests {
 
         Duration elapsed = Duration.ofNanos(System.nanoTime() - started);
         assertThat(elapsed).isLessThan(Duration.ofSeconds(15));
+        assertThat(job.resolve(FfmpegHlsService.HLS_DIRECTORY).resolve("master.m3u8")).doesNotExist();
         // No FFmpeg of this job is left running.
         assertThat(ProcessHandle.allProcesses().filter(process -> process.info().commandLine()
                 .map(line -> line.contains(job.toString())).orElse(false)).toList()).isEmpty();
@@ -349,7 +356,8 @@ class FfmpegHlsServiceFfmpegTests {
     }
 
     private static FfmpegHlsService service(TranscodeSettings settings) {
-        return new FfmpegHlsService(settings, new MediaProcessRunner());
+        return new FfmpegHlsService(settings, new MediaProcessRunner(), new EncodeByteBudget(5000),
+                EncodeFileSystem::allocatedBytes);
     }
 
     private static String extension(MediaFixture fixture) {
