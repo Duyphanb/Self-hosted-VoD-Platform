@@ -180,12 +180,18 @@ class CustomListsIntegrationTests implements PostgresTestDatabase {
         call(get(ROOT + "?titleId=" + title)).andExpect(jsonPath("$[0].containsTitle").value(false))
                 .andExpect(jsonPath("$[1].containsTitle").value(true));
         call(put(items(second) + "/" + title)).andExpect(status().isNoContent());
-        call(put(items(list) + "/" + title("PUBLISHED"))).andExpect(status().isNoContent());
+        UUID later = title("PUBLISHED");
+        call(put(items(list) + "/" + later)).andExpect(status().isNoContent());
+        jdbc.update("update custom_list_items set added_at=? where list_id=? and title_id=?",
+                Timestamp.from(added.toInstant().plusSeconds(1)), list, later);
         jdbc.update("update titles set status='ARCHIVED' where id=?", title);
         call(get(items(list) + "?page=1&size=1")).andExpect(jsonPath("$.items").isEmpty())
                 .andExpect(jsonPath("$.page.totalElements").value(1)).andExpect(jsonPath("$.list.itemCount").value(1));
         jdbc.update("update titles set status='PUBLISHED' where id=?", title);
-        call(get(items(list))).andExpect(jsonPath("$.items.length()").value(2));
+        call(get(items(list)))
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].title.id").value(later.toString()))
+                .andExpect(jsonPath("$.items[1].title.id").value(title.toString()));
         call(delete(path)).andExpect(status().isNoContent());
         Timestamp removed = updated(list);
         call(delete(path)).andExpect(status().isNoContent());
@@ -198,6 +204,30 @@ class CustomListsIntegrationTests implements PostgresTestDatabase {
                 Long.class, second)).isZero();
         assertThat(jdbc.queryForObject("select count(*) from custom_lists where user_id=?",
                 Long.class, viewer)).isZero();
+    }
+
+    @Test
+    void newestItemPrecedesHigherIdsAndTiesSpanPagesInDescendingIdOrder() throws Exception {
+        UUID list = create("Ordered");
+        // PostgreSQL compares UUID bytes unsigned, unlike UUID.compareTo.
+        var ids = List.of(title, title("PUBLISHED"), title("PUBLISHED")).stream()
+                .sorted(Comparator.comparing(UUID::toString)).toList();
+        UUID newest = ids.getFirst();
+        UUID lower = ids.get(1);
+        UUID higher = ids.getLast();
+        jdbc.update("""
+                insert into custom_list_items (list_id, title_id, added_at)
+                values (?, ?, ?), (?, ?, ?), (?, ?, ?)
+                """, list, lower, Timestamp.from(T0), list, higher, Timestamp.from(T0),
+                list, newest, Timestamp.from(T0.plusSeconds(1)));
+
+        call(get(items(list) + "?page=0&size=2")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].title.id").value(newest.toString()))
+                .andExpect(jsonPath("$.items[1].title.id").value(higher.toString()));
+        call(get(items(list) + "?page=1&size=2")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].title.id").value(lower.toString()));
     }
 
     @Test
