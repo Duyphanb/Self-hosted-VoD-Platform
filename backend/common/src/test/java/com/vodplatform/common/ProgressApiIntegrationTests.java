@@ -1007,6 +1007,54 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
     }
 
     @Test
+    void ratingsBreakTiesByTitleIdAcrossPages() throws Exception {
+        // PostgreSQL orders UUIDs by unsigned bytes. Java UUID.compareTo uses signed longs.
+        var ids = List.of(movieIds.getFirst(), series(), series(), series()).stream()
+                .sorted(Comparator.comparing(UUID::toString)).toList();
+        UUID firstId = ids.get(0);
+        UUID secondId = ids.get(1);
+        UUID thirdId = ids.get(2);
+        UUID fourthId = ids.get(3);
+        // All four ratings share the same clock instant. Insert the tied scores out of ID order.
+        rate(thirdId, "8.7").andExpect(status().isOk());
+        rate(firstId, "8.7").andExpect(status().isOk());
+        rate(fourthId, "8.7").andExpect(status().isOk());
+        rate(secondId, "9.1").andExpect(status().isOk());
+
+        assertRatingPages("recent", List.of(fourthId, thirdId, secondId, firstId));
+        assertRatingPages("rating_desc", List.of(secondId, fourthId, thirdId, firstId));
+        assertRatingPages("rating_asc", List.of(firstId, thirdId, fourthId, secondId));
+    }
+
+    private void assertRatingPages(String sort, List<UUID> expected) throws Exception {
+        for (int page = 0; page < expected.size(); page++) {
+            mvc.perform(get("/api/v1/me/ratings").param("sort", sort).param("size", "1")
+                            .param("page", Integer.toString(page)).header("Authorization", token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items.length()").value(1))
+                    .andExpect(jsonPath("$.items[0].title.id").value(expected.get(page).toString()));
+        }
+    }
+
+    @Test
+    void ratingDistributionSeparatesAdjacentBoundaryValues() throws Exception {
+        rate(series(), "1.9").andExpect(status().isOk());
+        rate(series(), "9.9").andExpect(status().isOk());
+        stats(token).andExpect(jsonPath("$.ratings.distribution[0].count").value(1))
+                .andExpect(jsonPath("$.ratings.distribution[1].count").value(0))
+                .andExpect(jsonPath("$.ratings.distribution[8].count").value(1))
+                .andExpect(jsonPath("$.ratings.distribution[9].count").value(0));
+
+        rate(series(), "2.0").andExpect(status().isOk());
+        rate(series(), "10.0").andExpect(status().isOk());
+        var result = stats(token).andExpect(jsonPath("$.ratings.ratedTitleCount").value(4));
+        for (int i = 0; i < 10; i++) {
+            int expected = i < 2 || i >= 8 ? 1 : 0;
+            result.andExpect(jsonPath("$.ratings.distribution[" + i + "].count").value(expected));
+        }
+    }
+
+    @Test
     void ratingsOnlyMeanRoundsOnceAndIncludesAllZeroBuckets() throws Exception {
         for (int i = 0; i < 19; i++) rate(series(), "8.2").andExpect(status().isOk());
         rate(series(), "9.1").andExpect(status().isOk());
@@ -1041,6 +1089,14 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         jdbc.update("update episodes set status='PUBLISHED' where id=?", two);
         stats(token).andExpect(jsonPath("$.allAvailableWatchedTitleCount").value(1))
                 .andExpect(jsonPath("$.completedEpisodeCount").value(2));
+        mvc.perform(delete("/api/v1/episodes/{id}/watched", two).header("Authorization", token))
+                .andExpect(status().isNoContent());
+        stats(token).andExpect(jsonPath("$.allAvailableWatchedTitleCount").value(0))
+                .andExpect(jsonPath("$.completedEpisodeCount").value(1));
+        markWatched(two).andExpect(status().is2xxSuccessful());
+        stats(token).andExpect(jsonPath("$.allAvailableWatchedTitleCount").value(1))
+                .andExpect(jsonPath("$.completedEpisodeCount").value(2));
+
         mvc.perform(delete("/api/v1/titles/{id}/progress", title).header("Authorization", token))
                 .andExpect(status().is2xxSuccessful());
         stats(token).andExpect(jsonPath("$.allAvailableWatchedTitleCount").value(0))
