@@ -12,7 +12,6 @@ const movie: MovieSummary = {
   releaseYear: 2019,
   posterUrl: null,
   genres: ['Science Fiction', 'Documentary', 'Drama'],
-  averageRating: null,
   status: 'PUBLISHED', contentType: 'MOVIE', partLabel: null,
   videoStatus: null
 };

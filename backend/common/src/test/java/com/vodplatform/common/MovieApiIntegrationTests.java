@@ -236,7 +236,7 @@ class MovieApiIntegrationTests implements PostgresTestDatabase {
                 .andExpect(content().json(page(0, 20, 1, 1, """
                         {
                           "id": "%s", "title": "Draft Movie", "slug": "draft-movie", "description": "Draft",
-                          "releaseYear": null, "posterUrl": null, "genres": ["Hành Động"], "averageRating": null,
+                          "releaseYear": null, "posterUrl": null, "genres": ["Hành Động"],
                           "status": "DRAFT", "contentType": "MOVIE", "partLabel": null,
                           "episodeCount": 1, "playableEpisodeCount": 0, "availability": "UNAVAILABLE"
                         }
@@ -320,7 +320,6 @@ class MovieApiIntegrationTests implements PostgresTestDatabase {
                           "releaseYear": 2024,
                           "posterUrl": null,
                           "genres": ["Hài", "Hành Động"],
-                          "averageRating": null,
                           "status": "PUBLISHED",
                           "contentType": "MOVIE",
                           "partLabel": null,
@@ -487,7 +486,7 @@ class MovieApiIntegrationTests implements PostgresTestDatabase {
         return """
                 {
                   "id": "%s", "title": "%s", "slug": "%s", "description": "%s", "releaseYear": %s,
-                  "posterUrl": null, "genres": %s, "averageRating": null, "status": "PUBLISHED",
+                  "posterUrl": null, "genres": %s, "status": "PUBLISHED",
                   "contentType": "MOVIE", "partLabel": null, "episodeCount": 1,
                   "playableEpisodeCount": 0, "availability": "UNAVAILABLE"
                 }

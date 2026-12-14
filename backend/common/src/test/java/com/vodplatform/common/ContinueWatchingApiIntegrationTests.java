@@ -267,7 +267,7 @@ class ContinueWatchingApiIntegrationTests implements PostgresTestDatabase {
         return """
                 {"kind":"RESUME","title":{"id":"%s","title":"Continue fixture","slug":"continue-%s",
                   "description":"Continue fixture","releaseYear":2026,"posterUrl":null,
-                  "genres":%s,"averageRating":null,"status":"PUBLISHED","contentType":"MOVIE",
+                  "genres":%s,"status":"PUBLISHED","contentType":"MOVIE",
                   "partLabel":null,"episodeCount":1,"playableEpisodeCount":1,"availability":"PLAYABLE"},
                  "episode":{"id":"%s","titleId":"%s","ordinal":1,"displayLabel":"1","name":null,
                   "videoStatus":"READY","progress":%s},"progress":%s}

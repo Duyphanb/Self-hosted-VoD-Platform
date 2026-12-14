@@ -23,7 +23,6 @@ const movie: MovieSummary = {
   releaseYear: 2019,
   posterUrl: null,
   genres: ['Drama', 'Thriller'],
-  averageRating: null,
   status: 'PUBLISHED', contentType: 'MOVIE', partLabel: null,
   videoStatus: null
 };
@@ -96,7 +95,7 @@ describe('listMovies', () => {
   });
 
   it('accepts every nullable field as null', async () => {
-    const nullable = { ...movie, releaseYear: null, posterUrl: null, averageRating: null, videoStatus: null };
+    const nullable = { ...movie, releaseYear: null, posterUrl: null, videoStatus: null };
     fetchMock.mockResolvedValue(jsonResponse({ items: [nullable], page: pageMeta }));
 
     const result = await listMovies(apiClient(), { page: 0, size: 20, genre: null, year: null, sort: 'latest' });
@@ -159,6 +158,13 @@ describe('getMovie', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it.each([1, 8.7, 10])('accepts personal score %s with the previous summary', async (userRating) => {
+    fetchMock.mockResolvedValue(jsonResponse({ ...detail, averageRating: null, userRating }));
+    const result = await getMovie(apiClient(), movie.id);
+    expect(result.userRating).toBe(userRating);
+    expect(result).not.toHaveProperty('averageRating');
   });
 
   it('sends an authenticated GET for the movie and decodes every field', async () => {
@@ -278,8 +284,8 @@ function rejectedDetails(): Array<[string, unknown]> {
     ['a summary field of the wrong type', { ...wire, title: 1 }],
     ['an upper-case id', { ...wire, id: movie.id.toUpperCase() }],
     ['a rating below 1', { ...wire, userRating: 0 }],
-    ['a rating above 5', { ...wire, userRating: 6 }],
-    ['a fractional rating', { ...wire, userRating: 4.5 }],
+    ['a rating above 10', { ...wire, userRating: 10.1 }],
+    ['a rating between tenths', { ...wire, userRating: 8.55 }],
     ['a credit that is not an object', { ...wire, people: ['Trần Anh Hùng'] }],
     ['a credit with a non-canonical personId', { ...wire, people: [{ ...detail.people[0], personId: '../admin' }] }],
     ['a missing film episode', { ...wire, episode: undefined }],
@@ -321,7 +327,6 @@ const WRONG_SUMMARY_VALUES: Record<string, unknown> = {
   releaseYear: '2019',
   posterUrl: 1,
   genres: 'Drama',
-  averageRating: '4.5',
   status: 1,
   contentType: 123,
   partLabel: 42,

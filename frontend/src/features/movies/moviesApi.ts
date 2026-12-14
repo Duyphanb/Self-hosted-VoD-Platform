@@ -36,7 +36,6 @@ export interface MovieSummary {
   /** Always null until a poster delivery path exists; render `PosterArt` instead. */
   posterUrl: string | null;
   genres: string[];
-  averageRating: number | null;
   status: MovieStatus | UnknownEnumValue;
   contentType: typeof CONTENT_TYPES[number] | UnknownEnumValue;
   /** The admin's optional label for a part, such as "Season 2"; null when none. */
@@ -77,7 +76,7 @@ export interface MovieDetail extends MovieSummary {
   maturityRating: MaturityRating | UnknownEnumValue | null;
   /** Credits in the display order the API returns. */
   people: MovieCredit[];
-  /** The caller's own rating, 1-5; null until ratings exist or when the caller has not rated. */
+  /** The caller's own rating, 1.0 to 10.0 in steps of 0.1, or null. */
   userRating: number | null;
   libraryStatus: typeof LIBRARY_STATUSES[number] | UnknownEnumValue | null;
   /** Null when the API omits it: the caller has no saved progress for the movie. */
@@ -189,7 +188,6 @@ export function decodeMovieSummary(value: unknown): MovieSummary | null {
     || !(value.posterUrl === null || typeof value.posterUrl === 'string')
     || !Array.isArray(value.genres)
     || !value.genres.every((genre) => typeof genre === 'string')
-    || !(value.averageRating === null || typeof value.averageRating === 'number')
     || typeof value.status !== 'string'
     || typeof value.contentType !== 'string'
     || !(value.partLabel === null || typeof value.partLabel === 'string')
@@ -206,7 +204,6 @@ export function decodeMovieSummary(value: unknown): MovieSummary | null {
     releaseYear: value.releaseYear as number | null,
     posterUrl: value.posterUrl,
     genres: [...value.genres] as string[],
-    averageRating: value.averageRating,
     status: knownOrUnknown(MOVIE_STATUSES, value.status),
     contentType: knownOrUnknown(CONTENT_TYPES, value.contentType),
     partLabel: value.partLabel as string | null,
@@ -325,7 +322,7 @@ export function decodePlaybackProgress(value: unknown): PlaybackProgress | undef
 }
 
 function isRating(value: unknown): value is number {
-  return Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 5;
+  return typeof value === 'number' && value >= 1 && value <= 10 && Math.round(value * 10) / 10 === value;
 }
 
 function knownOrUnknown<T extends string>(known: readonly T[], value: string): T | UnknownEnumValue {

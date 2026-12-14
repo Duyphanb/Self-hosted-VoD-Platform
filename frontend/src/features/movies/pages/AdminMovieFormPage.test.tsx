@@ -804,7 +804,7 @@ function movieDetail(overrides: Partial<MovieDetail> = {}): MovieDetail {
     id: movieId, title: 'Existing movie', slug: 'existing-movie', description: 'An existing description.', releaseYear: 2020,
     maturityRating: 'T16', genres: ['Drama', 'Mystery'], people: [
       { personId: actorId, name: 'Existing actor', role: 'ACTOR' }, { personId: directorId, name: 'Existing director', role: 'DIRECTOR' }
-    ], averageRating: null, posterUrl: null, status: 'PUBLISHED', contentType: 'MOVIE', partLabel: null, videoStatus: null, userRating: null, libraryStatus: null, playbackProgress: null, episode: null, ...overrides
+    ], posterUrl: null, status: 'PUBLISHED', contentType: 'MOVIE', partLabel: null, videoStatus: null, userRating: null, libraryStatus: null, playbackProgress: null, episode: null, ...overrides
   };
 }
 function adminPage(movie: MovieDetail, page = 0): Response {

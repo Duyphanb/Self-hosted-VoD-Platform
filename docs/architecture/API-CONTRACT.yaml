@@ -54,11 +54,7 @@ info:
     leave the same state when a PUT or DELETE is repeated. Its amendment of
     2026-12-13 (#329) makes ratings personal, with no
     count or average of a title's ratings in any response, and adds
-    GET /api/v1/me/stats; it rewrites only operations and schemas no code
-    serves. The served TitleSummary.averageRating and the optional
-    TitleSummary.ratingCount, which no producer sends, are removed, and
-    TitleDetail.userRating takes the personal scale, by the #300 ratings pull request
-    together with their producers and decoders. ADR-022 D12 lists every change;
+    GET /api/v1/me/stats. TitleDetail and LibraryItem carry the viewer's personal score.
     info.version stays 1.0.0-frozen. The ADR-022 custom lists amendment of
     2026-12-13 (#331, D16) adds the caller's private lists under
     /api/v1/me/lists, which no code serves yet: another viewer's list answers
@@ -1672,8 +1668,7 @@ paths:
         trạng thái") lists the visible titles with a history row on a visible
         episode and no entry, so without status TRACKED and UNTRACKED split ALL
         (status still wins over view); #301 adds it to the view values. sort=rating_desc ("Điểm của tôi") orders by the caller's
-        rating descending with unrated titles last, then title ID descending; the
-        #300 ratings pull request adds it to the sort values. A title the caller
+        rating descending with unrated titles last, then title ID descending. A title the caller
         only rated is in no view; GET /api/v1/me/ratings lists it.
       parameters:
         - name: view
@@ -1693,7 +1688,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [recent, title]
+            enum: [recent, title, rating_desc]
             default: recent
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
@@ -1717,7 +1712,7 @@ paths:
                       - title:
                           {id: 3f2a1b4c-5d6e-4f70-8a91-b2c3d4e5f601, title: "Ngày mưa", slug: ngay-mua,
                            description: "Một bộ phim về những ngày mưa.", releaseYear: 2024, posterUrl: null,
-                           genres: [Drama], averageRating: null, status: PUBLISHED,
+                           genres: [Drama], status: PUBLISHED,
                            contentType: MOVIE, partLabel: null, episodeCount: 1, playableEpisodeCount: 1,
                            availability: PLAYABLE}
                         status: PLANNING
@@ -1829,7 +1824,7 @@ paths:
                       - title:
                           {id: 9a8b7c6d-1e2f-4a3b-8c4d-5e6f7a8b9c01, title: "Mùa hè xanh", slug: mua-he-xanh,
                            description: "Một mùa hè ở vùng biển.", releaseYear: 2023, posterUrl: null,
-                           genres: [Drama], averageRating: null, status: PUBLISHED,
+                           genres: [Drama], status: PUBLISHED,
                            contentType: MOVIE, partLabel: null, episodeCount: 1, playableEpisodeCount: 1,
                            availability: PLAYABLE}
                         episode:
@@ -1843,7 +1838,7 @@ paths:
                       - title:
                           {id: 3f2a1b4c-5d6e-4f70-8a91-b2c3d4e5f601, title: "Ngày mưa", slug: ngay-mua,
                            description: "Một bộ phim về những ngày mưa.", releaseYear: 2024, posterUrl: null,
-                           genres: [Drama], averageRating: null, status: PUBLISHED,
+                           genres: [Drama], status: PUBLISHED,
                            contentType: MOVIE, partLabel: null, episodeCount: 1, playableEpisodeCount: 1,
                            availability: PLAYABLE}
                         episode:
@@ -1976,7 +1971,7 @@ paths:
                       - title:
                           {id: 3f2a1b4c-5d6e-4f70-8a91-b2c3d4e5f601, title: "Ngày mưa", slug: ngay-mua,
                            description: "Một bộ phim về những ngày mưa.", releaseYear: 2024, posterUrl: null,
-                           genres: [Drama], averageRating: null, status: PUBLISHED,
+                           genres: [Drama], status: PUBLISHED,
                            contentType: MOVIE, partLabel: null, episodeCount: 1, playableEpisodeCount: 1,
                            availability: PLAYABLE}
                         rating: 8.7
@@ -2883,12 +2878,10 @@ components:
         page: { $ref: "#/components/schemas/PageMeta" }
     TitleSummary:
       type: object
-      required: [id, title, slug, description, releaseYear, posterUrl, genres, averageRating, status,
+      required: [id, title, slug, description, releaseYear, posterUrl, genres, status,
                  contentType, partLabel, episodeCount, playableEpisodeCount, availability]
       description: >
-        Planned (ADR-022 D9, D12, amended 2026-12-13): ratings are personal, so the
-        #300 ratings pull request removes averageRating and ratingCount together
-        with every producer and decoder; until then averageRating is always null.
+        Ratings are private to the viewer.
       properties:
         id:
           type: string
@@ -2911,24 +2904,6 @@ components:
           type: array
           items:
             type: string
-        averageRating:
-          type: number
-          format: float
-          nullable: true
-          minimum: 1
-          maximum: 5
-          description: >
-            Always null; no code computes it. Planned (ADR-022 D9, D12, amended
-            2026-12-13): removed by the #300 ratings pull request, because no
-            response carries an average of a title's ratings.
-        ratingCount:
-          type: integer
-          minimum: 0
-          description: >
-            Never sent; no producer emits it. Planned (ADR-022 D9, D12, amended
-            2026-12-13): removed by the #300 ratings pull request instead of
-            becoming required, because no response carries a count of a title's
-            ratings.
         status:
           $ref: "#/components/schemas/MovieStatus"
         contentType:
@@ -2971,15 +2946,12 @@ components:
               items:
                 $ref: "#/components/schemas/MovieCredit"
             userRating:
-              description: >
-                The caller's own rating of the title, or null. Planned (ADR-022 D9,
-                D12, amended 2026-12-13 and 2026-12-14): the #300 ratings pull request
-                makes it a number from 1.0 to 10.0 with multipleOf 0.1 together with
-                its producer and decoder.
-              type: integer
+              description: The caller's personal rating, or null without a rating.
+              type: number
               nullable: true
               minimum: 1
-              maximum: 5
+              maximum: 10
+              multipleOf: 0.1
             libraryStatus:
               type: string
               nullable: true
@@ -3567,16 +3539,12 @@ components:
           type: integer
           minimum: 0
         userRating:
-          description: >
-            The caller's personal rating of the title, or null (ADR-022 D9). Planned
-            (ADR-022 D12, amended 2026-12-14): the #300 ratings pull request makes it
-            a number from 1.0 to 10.0 with multipleOf 0.1 together with the ratings
-            migration and its BigDecimal producer; until then the library pull
-            request serves an integer.
-          type: integer
+          description: The caller's personal rating, or null without a rating.
+          type: number
           nullable: true
           minimum: 1
           maximum: 10
+          multipleOf: 0.1
 
     LibraryPage:
       type: object

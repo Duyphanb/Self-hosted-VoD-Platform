@@ -253,7 +253,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         String expected = """
                 {
                   "id": "%s", "title": "Mắt Biếc", "slug": "mat-biec", "description": "Line one\\n\\tLine two",
-                  "releaseYear": 2019, "posterUrl": null, "genres": ["Hành Động", "Tình Cảm"], "averageRating": null,
+                  "releaseYear": 2019, "posterUrl": null, "genres": ["Hành Động", "Tình Cảm"],
                   "status": "PUBLISHED", "maturityRating": "T13",
                   "contentType": "MOVIE", "partLabel": null, "episodeCount": 1,
                   "playableEpisodeCount": 0, "availability": "UNAVAILABLE",
@@ -301,7 +301,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch("""
                 {
                   "id": "%s", "title": "Mắt Biếc", "slug": "mat-biec", "description": "A story of first love.",
-                  "releaseYear": null, "posterUrl": null, "genres": ["Tình Cảm"], "averageRating": null,
+                  "releaseYear": null, "posterUrl": null, "genres": ["Tình Cảm"],
                   "status": "DRAFT", "maturityRating": null, "people": [],
                   "contentType": "MOVIE", "partLabel": null, "episodeCount": 1,
                   "playableEpisodeCount": 0, "availability": "UNAVAILABLE",
@@ -349,7 +349,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                 {
                   "id": "%s", "title": "Mắt Biếc (Bản Đặc Biệt)", "slug": "mat-biec-ban-dac-biet",
                   "description": "Updated.", "releaseYear": null, "posterUrl": null, "genres": ["Hành Động"],
-                  "averageRating": null, "status": "DRAFT", "maturityRating": null,
+                  "status": "DRAFT", "maturityRating": null,
                   "contentType": "MOVIE", "partLabel": null, "episodeCount": 1,
                   "playableEpisodeCount": 0, "availability": "UNAVAILABLE",
                   "episode": {

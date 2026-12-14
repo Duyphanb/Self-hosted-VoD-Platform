@@ -684,7 +684,7 @@ function logoutRequests() {
 }
 function detail(overrides: Partial<MovieDetail> = {}): MovieDetail {
   return { id: movieId, title: 'Upload movie', slug: 'upload-movie', description: 'Movie description', releaseYear: 2026,
-    maturityRating: null, genres: [], people: [], averageRating: null, posterUrl: null, status: 'PUBLISHED', contentType: 'MOVIE', partLabel: null, videoStatus: null,
+    maturityRating: null, genres: [], people: [], posterUrl: null, status: 'PUBLISHED', contentType: 'MOVIE', partLabel: null, videoStatus: null,
     userRating: null, libraryStatus: null, playbackProgress: null, episode: null, ...overrides };
 }
 function video() {
