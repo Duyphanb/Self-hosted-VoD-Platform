@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import com.vodplatform.shared.web.RequestIdContext;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -35,6 +36,7 @@ public class AuthConfiguration {
         executor.setMaxPoolSize(8);
         executor.setQueueCapacity(1_000);
         executor.setThreadNamePrefix("auth-state-");
+        executor.setTaskDecorator(RequestIdContext.decorator());
         return executor;
     }
 

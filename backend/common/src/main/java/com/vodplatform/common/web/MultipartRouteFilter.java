@@ -28,10 +28,11 @@ import java.util.List;
  * multipart parser. This filter never reads parameters, parts or the body. The allowed operation
  * still passes through the production security chain before Spring's lazy multipart resolution.
  *
- * <p>The upload operation is correlated: its request id is resolved here, before security, so
- * every response of that operation (401/403 included) carries the same {@code requestId}.
+ * <p>Mark the matched operation for upload-specific container error messages.
  */
 public final class MultipartRouteFilter extends OncePerRequestFilter {
+
+    static final String UPLOAD_REQUEST = MultipartRouteFilter.class.getName() + ".upload";
 
     private static final RequestMatcher UPLOAD =
             PathPatternRequestMatcher.pathPattern(
@@ -55,6 +56,7 @@ public final class MultipartRouteFilter extends OncePerRequestFilter {
             HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         if (isUpload(request)) {
+            request.setAttribute(UPLOAD_REQUEST, Boolean.TRUE);
             RequestIds.resolve(request);
             chain.doFilter(request, response);
             return;

@@ -23,14 +23,17 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Error-page body for correlated requests (the upload operation, see {@link MultipartRouteFilter}).
+ * Error-page body for upload requests marked by {@link MultipartRouteFilter}.
  * When the container itself answers such a request, for example {@code sendError(400)} after a
  * malformed chunked body is read, no handler can write the operation's {@code ApiError}; this keeps
  * the contract's {@code ApiError} with the operation's {@code requestId} for 400, 413 and 500.
- * Every other error page keeps Spring Boot's default attributes.
+ * Other error pages retain their Boot fields and include the request id.
  */
 @Component
 public class CorrelatedErrorAttributes extends DefaultErrorAttributes {
+
+    private static final org.slf4j.Logger log =
+            org.slf4j.LoggerFactory.getLogger(CorrelatedErrorAttributes.class);
 
     private static final TypeReference<LinkedHashMap<String, Object>> MAP = new TypeReference<>() {};
 
@@ -54,6 +57,10 @@ public class CorrelatedErrorAttributes extends DefaultErrorAttributes {
         HttpStatus status = code instanceof Integer value ? HttpStatus.resolve(value) : null;
         if (requestId.isEmpty() || status == null) {
             return super.getErrorAttributes(webRequest, options);
+        }
+        if (!Boolean.TRUE.equals(webRequest.getAttribute(
+                MultipartRouteFilter.UPLOAD_REQUEST, RequestAttributes.SCOPE_REQUEST))) {
+            return correlatedDefaults(webRequest, options, requestId.get(), status);
         }
         // By value: 413's enum constant is CONTENT_TOO_LARGE in Spring 7 (PAYLOAD_TOO_LARGE is an alias).
         ApiError error =
@@ -81,6 +88,19 @@ public class CorrelatedErrorAttributes extends DefaultErrorAttributes {
                                     requestId.get());
                     default -> null;
                 };
-        return error == null ? super.getErrorAttributes(webRequest, options) : mapper.convertValue(error, MAP);
+        return error == null ? correlatedDefaults(webRequest, options, requestId.get(), status)
+                : mapper.convertValue(error, MAP);
+    }
+
+    private Map<String, Object> correlatedDefaults(
+            WebRequest request, ErrorAttributeOptions options, String id, HttpStatus status) {
+        var body = super.getErrorAttributes(request, options);
+        body.put("requestId", id);
+        if (status.is5xxServerError()) {
+            log.warn("Container error status={}", status.value());
+        } else {
+            log.info("Container error status={}", status.value());
+        }
+        return body;
     }
 }

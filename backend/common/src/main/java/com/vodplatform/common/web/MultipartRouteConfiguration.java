@@ -20,7 +20,7 @@ public class MultipartRouteConfiguration {
             ApiErrorFactory errors, ObjectMapper mapper) {
         var registration = new FilterRegistrationBean<>(new MultipartRouteFilter(errors, mapper));
         registration.setName("multipartRouteFilter");
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 2);
         return registration;
     }
 }

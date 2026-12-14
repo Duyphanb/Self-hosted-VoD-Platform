@@ -145,6 +145,7 @@ class NginxUploadEdgeTests(unittest.TestCase):
         self.assertEqual(select(list(descend(self.tree)), "proxy_intercept_errors"),
                          select(self.api.children, "proxy_intercept_errors"))
         self.assertEqual(select(self.server.children, "add_header"), [
+            Directive("add_header", ("X-Request-ID", "$request_id", "always")),
             Directive("add_header", ("X-Content-Type-Options", "nosniff", "always")),
             Directive("add_header", ("X-Frame-Options", "DENY", "always")),
             Directive("add_header", ("Referrer-Policy", "no-referrer", "always")),
