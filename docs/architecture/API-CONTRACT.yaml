@@ -1545,7 +1545,8 @@ paths:
             VALIDATION_ERROR for a titleId that is not a UUID or a rating that is
             missing, null, outside 1.0-10.0 or has more than one decimal place once
             trailing zeros are removed; MALFORMED_REQUEST for missing or malformed
-            JSON, or a rating sent as a string, a boolean, an array or an object.
+            JSON, a rating sent as a string, a boolean, an array or an object, or a
+            number with an exponent too large to read (1e2147483648).
           content:
             application/json:
               schema:
@@ -1671,8 +1672,8 @@ paths:
         invalid view, status, sort, page or size returns 400 VALIDATION_ERROR.
         Planned (ADR-022 D10, D12, amended 2026-12-14): view=UNTRACKED ("Chưa đặt
         trạng thái") lists the visible titles with a history row on a visible
-        episode and no entry, so TRACKED and UNTRACKED split ALL; #301 adds it to
-        the view values. sort=rating_desc ("Điểm của tôi") orders by the caller's
+        episode and no entry, so without status TRACKED and UNTRACKED split ALL
+        (status still wins over view); #301 adds it to the view values. sort=rating_desc ("Điểm của tôi") orders by the caller's
         rating descending with unrated titles last, then title ID descending; the
         #300 ratings pull request adds it to the sort values. A title the caller
         only rated is in no view; GET /api/v1/me/ratings lists it.
