@@ -51,12 +51,15 @@ public record MovieDetailResponse(
         people = List.copyOf(people);
     }
 
-    /**
-     * The administrative response without private tracking state.
-     */
+    /** New or hidden titles have no visible tracking state. */
     public static MovieDetailResponse of(MovieDetail detail) {
+        return forAdmin(detail, new State(null, null));
+    }
+
+    /** Keep the administrative episode status and leave playback progress null. */
+    public static MovieDetailResponse forAdmin(MovieDetail detail, State state) {
         Objects.requireNonNull(detail, "detail");
-        return of(detail, detail.episode(), new State(null, null));
+        return of(detail, detail.episode(), state);
     }
 
     /** The viewer response: the film episode carries the caller's progress and no admin-only status. */
