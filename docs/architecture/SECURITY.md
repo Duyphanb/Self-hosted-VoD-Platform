@@ -73,7 +73,7 @@ Roles:
 Backend enforcement:
 
 - Public endpoints: register, login, refresh.
-- Authenticated user endpoints: profile, titles, episodes, franchises, playback, HLS, progress, library (the watchlist; ADR-022), history, rating, search.
+- Authenticated user endpoints: profile, titles, episodes, franchises, playback, HLS, progress, library (the watchlist; ADR-022), history, rating, personal statistics and custom lists (ADR-022), search.
 - Admin endpoints: title, episode and franchise management, genre and people management, upload, video asset listing, encoding retry.
 
 Admin endpoints are enforced by one URL authorization rule, `/api/v1/admin/**` (since ADR-013 S2 the catalog writes live under `/api/v1/admin/titles`; viewer routes such as `/api/v1/titles/{titleId}` and `/api/v1/episodes/{episodeId}/progress` are not admin endpoints), before request validation runs, with method-level `@PreAuthorize` as a second layer. A `ROLE_USER` request to an admin endpoint returns 403 even when its body is invalid or the target does not exist. A multipart body sent to any operation other than `POST /api/v1/admin/episodes/{episodeId}/video`, including other methods on that path, is rejected with 400 `MALFORMED_REQUEST` before authentication; the upload operation authorizes from headers before its multipart body is parsed. The old upload path is not kept.
@@ -91,8 +91,25 @@ User-owned data must always be scoped by authenticated user ID:
 - watch history
 - playback progress, its generation and Continue Watching hide rows (ADR-022)
 - ratings
+- custom lists and their titles (ADR-022 D16)
 
 Users must not read or modify another user's records.
+
+Ratings are personal ([ADR-022 D9](adr/ADR-022.md#d9-personal-ratings), amended 2026-12-13): no endpoint,
+`/api/v1/admin/**` included, returns the number or the average of a title's ratings, and no query combines the
+ratings of several viewers. `GET /api/v1/me/stats` ([ADR-022 D17](adr/ADR-022.md#d17-personal-statistics)) reads
+only the caller's own library entries, history, progress and ratings on visible titles and episodes, takes no user
+parameter, stores nothing and answers with `Cache-Control: no-cache, no-store, max-age=0, must-revalidate`, like
+every library response (ADR-022 D11).
+
+Custom lists are private ([ADR-022 D16](adr/ADR-022.md#d16-personal-custom-lists)). A list ID that names no list of the
+caller answers 404 `LIST_NOT_FOUND` for every role, `ROLE_ADMIN` included, with the same body whether the list belongs
+to another viewer or does not exist, and every statement that loads a list filters by the caller's user ID. No
+`/api/v1/admin/**` operation reads lists, nothing shares or publishes them, and no other module reads them. List names
+are personal data that no log line, PostgreSQL's server log included, error message or metric carries: create inserts
+with `ON CONFLICT DO NOTHING` on the unique name index, so a duplicate raises no error whose detail would log the name,
+and only a defect that bypasses the per-viewer lock can make a rename log one (ADR-022 D16). Every list response carries
+the same `no-store` header.
 
 ## Title and Episode Visibility
 
@@ -100,9 +117,9 @@ Title and episode visibility is the catalog access rule referenced by playback, 
 [ADR-009](adr/ADR-009.md) and [ADR-013 D3](adr/ADR-013.md#d3-visibility-at-three-levels).
 
 - An episode is visible when it and its title are `PUBLISHED`; a title is visible when it is `PUBLISHED`. The episode of a `MOVIE` title is always `PUBLISHED` and follows its title.
-- Except for the admin routes below, every endpoint that takes a title or episode ID, read or write (title detail, episode list and detail, playback, HLS, progress, rating, library, history deletion, mark watched, restart, hide; ADR-022), returns the same 404 for a hidden item as for a missing one (`TITLE_NOT_FOUND`, `EPISODE_NOT_FOUND`). The response must not reveal that the item exists.
-- User-facing lists (titles, episodes, search, suggestions, library, history, rated titles, Continue Watching) contain only visible items, for every role, and counts exclude hidden items before paging.
-- The admin exceptions are exactly `/api/v1/admin/**` and, from S5, `/hls/admin/**`. `GET /api/v1/titles/{titleId}` is published-only for every role; the admin form reads `GET /api/v1/admin/titles/{titleId}`. For admins, playback, HLS, progress, rating and library operations on hidden content still return 404.
+- Except for the admin routes below, every endpoint that takes a title or episode ID, read or write (title detail, episode list and detail, playback, HLS, progress, rating, library, history deletion, mark watched, restart, hide, custom list items and the list lookup by title; ADR-022), returns the same 404 for a hidden item as for a missing one (`TITLE_NOT_FOUND`, `EPISODE_NOT_FOUND`). The response must not reveal that the item exists.
+- User-facing lists (titles, episodes, search, suggestions, library, history, rated titles, custom list titles, Continue Watching) contain only visible items, for every role, and counts exclude hidden items before paging.
+- The admin exceptions are exactly `/api/v1/admin/**` and, from S5, `/hls/admin/**`. `GET /api/v1/titles/{titleId}` is published-only for every role; the admin form reads `GET /api/v1/admin/titles/{titleId}`. For admins, playback, HLS, progress, rating, library and custom list operations on hidden content still return 404.
 - The catalog module owns one visibility check that other modules reuse; modules must not re-implement the status rule.
 - A franchise status gates its page, strip, references in viewer title responses and tier 7 matches. Hidden franchise detail returns FRANCHISE_NOT_FOUND for every role. Title and episode visibility is independent of the franchise status.
 
@@ -198,7 +215,8 @@ Owner-approved 2026-10-29 in #100/#103/#116 ([ADR-010](adr/ADR-010.md)):
 - Planned ([ADR-016](adr/ADR-016.md) D5, #190): after authorization and before any multipart parsing, every upload
   route reserves twice its admitted body length (`Content-Length`, or the route maximum without one) in the shared
   disk ledger. A refusal answers 503 `UPLOAD_CAPACITY_UNAVAILABLE` without reading the body and creates no spool file,
-  raw object or asset/job pair; the reservation is released when the request completes, whatever its outcome.
+  raw object or asset/job pair; the reservation is released when the request completes, whatever its outcome, once
+  the storage-tail wait of D4 has passed.
 
 Deferred safeguards:
 
@@ -211,11 +229,11 @@ Deferred safeguards:
 Sprint 5 must enforce the following before passing uploaded bytes to FFprobe/FFmpeg (#103, [ADR-010](adr/ADR-010.md#untrusted-media-handling-d6-d10)):
 
 - Choose `-f mov` for trusted mp4/mov keys or `-f matroska` for mkv/webm keys; never auto-detect a playlist as an input format. Use `-protocol_whitelist file` and an absolute `file:` input path under the owned job directory for both tools. The trusted key extension maps through the fixed ADR-010 table; any other extension fails before a tool runs. Both tools also pass `-max_streams` with `WORKER_MAX_STREAMS` and the D26 `-codec_whitelist`.
-- Build `ProcessBuilder` argument lists from typed, validated settings, without a shell or user-controlled codec/argument fragments. Close process stdin for both tools; use FFmpeg `-nostdin`. Do not pass FFmpeg-only `-nostdin` to FFprobe: its [option table](https://github.com/FFmpeg/FFmpeg/blob/n7.1.1/fftools/ffprobe.c) does not define it, unlike the [FFmpeg option table](https://github.com/FFmpeg/FFmpeg/blob/n7.1.1/fftools/ffmpeg_opt.c). Verify the [ADR-010 D25](adr/ADR-010.md#sprint-5-worker-media-decisions-d25-d28) binary in command integration tests. Treat any non-zero exit as failure, and never depend on specific exit values: they differ between FFmpeg 4.4 and 7.1.
+- Build `ProcessBuilder` argument lists from typed, validated settings, without a shell or user-controlled codec/argument fragments. Close process stdin for both tools; use FFmpeg `-nostdin`. The encode writes no file (`prlimit --fsize=0`): its HLS output goes with HTTP PUT only to the worker's sink on 127.0.0.1 (output `-protocol_whitelist http,tcp`), which accepts only a PUT of the playlist or a segment name under a random per-attempt prefix, writes the files itself within the byte ceiling and closes when the encode ends ([ADR-016 D2](adr/ADR-016.md#d2-the-accounting-rule)). Do not pass FFmpeg-only `-nostdin` to FFprobe: its [option table](https://github.com/FFmpeg/FFmpeg/blob/n7.1.1/fftools/ffprobe.c) does not define it, unlike the [FFmpeg option table](https://github.com/FFmpeg/FFmpeg/blob/n7.1.1/fftools/ffmpeg_opt.c). Verify the [ADR-010 D25](adr/ADR-010.md#sprint-5-worker-media-decisions-d25-d28) binary in command integration tests. Treat any non-zero exit as failure, and never depend on specific exit values: they differ between FFmpeg 4.4 and 7.1.
 - Clear inherited environment except the required `PATH`, `LANG`, `HOME`; drain stdout (`-progress`) and stderr concurrently with bounded readers, so a full pipe can never stall FFmpeg into `ENCODE_TIMEOUT`, and bound FFprobe JSON output. Do not expose raw diagnostics, local paths, media metadata secrets or credentials through errors/logs.
 - Enforce env-driven FFprobe timeout, duration/width/height/stream-count caps and FFmpeg timeout `max(WORKER_FFMPEG_TIMEOUT_MIN_SECONDS, WORKER_FFMPEG_TIMEOUT_FACTOR * durationSeconds)`. Kill the process tree on deadline. The product caps are owner policy (ADR-010 D26: 3 hours, long side 1920, short side 1080, 8 streams, either orientation); deadline values are **to be measured using #124**, not copied from research examples. Settings are listed in [INFRASTRUCTURE.md](INFRASTRUCTURE.md#upload-and-encoding-settings). A codec check on the FFprobe JSON does not protect decoders opened during probing; the D26 `-codec_whitelist` does, but it does not restrict demuxers or parsers. Select the first video stream that is not an attached picture; use its duration, or the format duration when it has none, as the one media duration for caps, deadline, disk budget and output validation; require that duration and the rotation-corrected dimensions to be finite and positive; and accept only 0/90/180/270-degree rotation after rounding and normalizing modulo 360 (FFprobe reports −90 for a 270-degree Display Matrix).
 - Bound storage/JDBC operations too. Check free space twice as ADR-010 D27 specifies (before download: raw size plus reserve; after probe: reserve plus max(B, 2B − R)), and stop with `INSUFFICIENT_DISK` when a watchdog sees free space fall below the reserve; use a job-scoped directory. Remove the downloaded raw copy after FFmpeg exits, before HLS upload. Clean owned `job-*` directories before starting the listener and on every job exit; do not follow symlinks or permit directory escape.
-- Exit 0 is not success. Before READY, validate the HLS output: `#EXT-X-PLAYLIST-TYPE:VOD` and `#EXT-X-ENDLIST`; at least one segment; every URI matches `^segments/[A-Za-z0-9._-]+\.ts$` and names an existing non-empty file; no unreferenced file; and the EXTINF sum is within 1 second of the ADR-010 D26 media duration. Otherwise fail with `ENCODE_FAILED`. FFmpeg runs with `-xerror`.
+- Exit 0 is not success. Before READY, validate the HLS output: `#EXT-X-PLAYLIST-TYPE:VOD` and `#EXT-X-ENDLIST`; at least one segment; every URI matches `^segments/[A-Za-z0-9._-]+\.ts$` and names an existing non-empty file; no unreferenced file; and the EXTINF sum is within 1 second of the ADR-010 D26 media duration. Then decode every segment directly, never through the playlist, which can exit 0 on a corrupt segment ([ADR-016 D10](adr/ADR-016.md#d10-the-post-encode-stage)). Otherwise fail with `ENCODE_FAILED`; a decode that passes its deadline fails with `ENCODE_TIMEOUT`. FFmpeg runs with `-xerror`.
 - Use exactly one worker replica with concurrency/prefetch 1, no overlapping recreation, and a 30s stop grace. Startup conditionally fails orphaned PROCESSING pairs as `WORKER_INTERRUPTED` before consumption. Conditional DB claim/finish bounds a crashing input; DB outages hold delivery with capped in-process backoff, never a poison-message requeue loop.
 - Container hardening (Issue 5.8):
   - The worker image runs as the fixed non-root uid/gid 10001 (`vodworker`, no login shell or home).
@@ -239,8 +257,10 @@ Planned ([ADR-016](adr/ADR-016.md), Sprint 8):
   a compromised sandbox cannot redirect its writes. Requests name an operation from a closed enum; argument lists
   are fixed in code. Outputs are untrusted until the worker checks signature, dimensions and size; a crafted
   bitstream aimed at a browser decoder remains a residual risk.
-- The post-encode stage (D10) decodes only the worker's own validated H.264 output (`mpegts` demuxer, `h264`
-  whitelist), so it needs no sandbox; its failure never fails READY.
+- Before READY, the worker decodes every HLS segment directly (D10), never through the playlist, with `-xerror` and
+  `-err_detect explode`; a segment that does not decode cleanly fails the attempt as `ENCODE_FAILED`. The
+  post-encode stage then decodes only that validated H.264 output (`mpegts` demuxer, `h264` whitelist), so it needs
+  no sandbox; its own failures never fail READY and are logged with a reason, without raw FFmpeg diagnostics.
 
 The negative fixtures of #123 (delivered in #201; see [Worker media tests](../testing/README.md#worker-media-tests-123)) cover:
 - a key/content family mismatch (EBML bytes under a `.mp4` key);

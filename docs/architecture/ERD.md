@@ -370,7 +370,7 @@ Indexes:
 | `id` | uuid | PK | Rating ID |
 | `user_id` | uuid | FK -> `users.id` on delete cascade, not null | Owner |
 | `title_id` | uuid | FK -> `titles.id` on delete cascade, not null | Rated movie |
-| `rating` | int | not null, check `rating >= 1 AND rating <= 5` | User rating |
+| `rating` | int | not null, check `ratings_rating_check` (`rating >= 1 AND rating <= 5`); from the #300 ratings migration `ck_ratings_rating` (`rating BETWEEN 1 AND 10`) | The viewer's personal rating ([ADR-022 D9](adr/ADR-022.md#d9-personal-ratings)) |
 | `created_at` | timestamptz | not null | Creation timestamp |
 | `updated_at` | timestamptz | not null | Last update timestamp |
 
@@ -389,11 +389,12 @@ Search follows [ADR-015](adr/ADR-015.md). Flyway V9 (SR-1) dropped `titles.searc
 - Hard delete is not part of MVP user/admin flow.
 - User-owned records are scoped by authenticated user ID.
 - Deleting a `users` row cascades to auth sessions, refresh tokens, playback progress, watchlist items, watch history,
-  and ratings; after ADR-022 also to library entries, Continue Watching hide rows and progress generations.
+  and ratings; after ADR-022 also to library entries, Continue Watching hide rows, progress generations, and custom
+  lists with their items.
 - A viewer deletes their own history and progress for one episode, one title or everything, and restarts a title by
   deleting only its progress ([ADR-022 D6](adr/ADR-022.md#d6-history-deletion-and-restart), planned).
 - Media object cleanup is not automatic on movie archive.
-- Archiving a movie, or any non-`PUBLISHED` status, keeps the related watchlist items (library entries after ADR-022), watch history, playback progress, and ratings. They are hidden from user-facing lists and per-movie endpoints by the movie visibility rule in [SECURITY.md](SECURITY.md#title-and-episode-visibility), and reappear when the movie is restored.
+- Archiving a movie, or any non-`PUBLISHED` status, keeps the related watchlist items (library entries after ADR-022), watch history, playback progress, ratings and custom list memberships. They are hidden from user-facing lists and per-movie endpoints by the movie visibility rule in [SECURITY.md](SECURITY.md#title-and-episode-visibility), and reappear when the movie is restored.
 
 ### Media storage lifecycle
 
@@ -495,7 +496,9 @@ Search schema follows [ADR-015](adr/ADR-015.md). Flyway V9 added the SR-1 tables
 ## Library and tracking (ADR-022)
 
 Planned in [ADR-022](adr/ADR-022.md) (#130); the library pull request of #300 adds one Flyway migration (the next free
-version) and regenerates the snapshot. The ratings pull request of #300 changes no schema.
+version) and regenerates the snapshot. The ratings pull request of #300 adds one Flyway migration that moves `ratings`
+to the 1-10 scale (amended 2026-12-13; below). The custom lists pull request P-CL1 of #331 adds one Flyway migration
+with the two custom list tables (the custom lists amendment of 2026-12-13; below).
 
 ```mermaid
 erDiagram
@@ -504,6 +507,9 @@ erDiagram
     users ||--o{ continue_watching_hidden : hides
     titles ||--o{ continue_watching_hidden : hidden_as
     users ||--o| progress_generations : fences
+    users ||--o{ custom_lists : keeps
+    custom_lists ||--o{ custom_list_items : holds
+    titles ||--o{ custom_list_items : listed_in
 ```
 
 - New `library_entries` (library):
@@ -530,7 +536,33 @@ erDiagram
   checks the copy with `EXCEPT` both ways in the same transaction, drops `watchlist_items`, and replaces the
   `watch_history` index (above). Restoring the pre-upgrade dump is allowed only at the fenced checkpoint, before the new
   backend or worker runs; afterwards the way back is forward. The old table holds no data a client wrote ([ADR-022 D13](adr/ADR-022.md#d13-migration-and-rollback)).
-- `ratings` is unchanged: aggregates are computed per page of title IDs through `ix_ratings_title_id`.
+- `ratings` (amended 2026-12-13): the ratings migration drops `ratings_rating_check`, doubles every stored rating (1-5
+  becomes 2-10), adds `ck_ratings_rating` (`rating BETWEEN 1 AND 10`) and checks the row count and every value with an
+  `EXCEPT` both ways in the same transaction. Once a rating above 5 exists the old check cannot return, so the way
+  back is the previous backend image on the new schema, or forward
+  ([ADR-022 D13](adr/ADR-022.md#d13-migration-and-rollback)). No query aggregates ratings across viewers; the personal
+  statistics read only the caller's rows and store nothing
+  ([ADR-022 D17](adr/ADR-022.md#d17-personal-statistics)).
+- New `custom_lists` (library; [ADR-022 D16](adr/ADR-022.md#d16-personal-custom-lists)):
+
+  | Column | Type | Constraints | Notes |
+  |---|---|---|---|
+  | `id` | uuid | PK | List |
+  | `user_id` | uuid | not null, FK -> `users.id` on delete cascade | Owner; no other viewer or admin reads the list |
+  | `name` | varchar(100) | not null, check `ck_custom_lists_name` (`name <> ''`) | Trimmed, whitespace runs collapsed |
+  | `created_at` | timestamptz | not null | |
+  | `updated_at` | timestamptz | not null | Last change of the name or the titles; a request that changes nothing leaves it |
+
+  Unique `ux_custom_lists_user_name` on (`user_id`, `lower(name)`): names are unique per viewer ignoring case under the
+  cluster's locale (ICU `vi`, ADR-009), and create inserts with `ON CONFLICT DO NOTHING` on it, so a duplicate create
+  answers 409 `LIST_NAME_TAKEN` without an error that would log the name. It also serves the per-viewer read, the count
+  and the account cascade; an ICU version change requires `REINDEX`. At most 50 lists per viewer: create and rename
+  first take a per-viewer advisory lock.
+- New `custom_list_items` (library): `list_id` uuid, FK -> `custom_lists.id` on delete cascade; `title_id` uuid,
+  FK -> `titles.id` on delete restrict; `added_at` timestamptz not null; PK (`list_id`, `title_id`), so a title sits
+  once in a list and may sit in several lists. At most 1,000 rows per list, hidden titles included, kept by the list
+  row lock `FOR NO KEY UPDATE` on every item write. A hidden title keeps its row and leaves the list until it is
+  restored. No other index: a list's page sorts at most 1,000 rows, and titles are never hard-deleted.
 
 ## Disk ledger and stream report (ADR-016)
 

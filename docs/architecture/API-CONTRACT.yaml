@@ -48,13 +48,23 @@ info:
     entries under /api/v1/me/library and adds history deletion, restart, mark
     watched and unwatched, hiding from Continue Watching, rating DELETE and the
     rated-titles list; none of these operations has code yet. Operations that are
-    already served gain only optional fields here (TitleSummary.ratingCount,
-    TitleDetail.libraryStatus, PlaybackInfo.progressGeneration and
-    ProgressRequest.progressGeneration), which the #300 pull requests make
-    required, and PUT progress adds 409 PROGRESS_SUPERSEDED. Library operations
-    apply ownership and visibility before paging and counting, end every list
-    order with a unique key, and leave the same state when a PUT or DELETE is
-    repeated. ADR-022 D12 lists every change; info.version stays 1.0.0-frozen.
+    already served gain only optional fields here (TitleDetail.libraryStatus,
+    PlaybackInfo.progressGeneration and ProgressRequest.progressGeneration),
+    which the #300 library pull request makes required, and PUT progress adds
+    409 PROGRESS_SUPERSEDED. Library operations apply ownership and visibility
+    before paging and counting, end every list order with a unique key, and
+    leave the same state when a PUT or DELETE is repeated. Its amendment of
+    2026-12-13 (#329) makes ratings personal, integers from 1 to 10 with no
+    count or average of a title's ratings in any response, and adds
+    GET /api/v1/me/stats; it rewrites only operations and schemas no code
+    serves. The served TitleSummary.averageRating and the optional
+    TitleSummary.ratingCount, which no producer sends, are removed, and
+    TitleDetail.userRating takes 1 to 10, by the #300 ratings pull request
+    together with their producers and decoders. ADR-022 D12 lists every change;
+    info.version stays 1.0.0-frozen. The ADR-022 custom lists amendment of
+    2026-12-13 (#331, D16) adds the caller's private lists under
+    /api/v1/me/lists, which no code serves yet: another viewer's list answers
+    404 LIST_NOT_FOUND for every role, admins included.
 servers:
   - url: http://localhost
     description: Local Nginx edge
@@ -1496,11 +1506,16 @@ paths:
       tags: [Rating]
       summary: Create or update current user's rating
       description: >
-        One rating per caller and title, an integer from 1 to 5 (ADR-022 D9). The
-        same value again changes nothing; another value replaces it. The response
-        carries the title's aggregate after the change. A missing or hidden title
-        returns 404 TITLE_NOT_FOUND for every role; a titleId that is not a UUID or
-        a rating outside 1-5 returns 400 VALIDATION_ERROR.
+        The caller's personal rating of the title, an integer from 1 to 10, one
+        per caller and title (ADR-022 D9). The same value again changes nothing,
+        ratedAt included; another value replaces it and sets ratedAt to now. The
+        response carries only the caller's own rating: no response of any
+        endpoint carries a count or an average of a title's ratings. A missing or
+        hidden title returns 404 TITLE_NOT_FOUND for every role. A titleId that
+        is not a UUID, or a rating that is missing, null, 0 or 11, returns 400
+        VALIDATION_ERROR; a rating written with a fraction or an exponent (7.5,
+        8.0) or as a string ("8") returns 400 MALFORMED_REQUEST. Ratings change
+        no status, progress or progress generation.
       requestBody:
         required: true
         content:
@@ -1515,7 +1530,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/RatingResponse"
         "400":
-          $ref: "#/components/responses/ValidationError"
+          description: >
+            VALIDATION_ERROR for a titleId that is not a UUID or a rating that is
+            missing, null or outside 1-10; MALFORMED_REQUEST for missing or
+            malformed JSON, or a rating written with a fraction, an exponent or as a
+            string.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1526,9 +1549,8 @@ paths:
       tags: [Rating]
       summary: Delete current user's rating
       description: >
-        Removes the caller's rating of the title (ADR-022 D9); the aggregate in every
-        TitleSummary follows on the next read. Idempotent: 204 whether or not a
-        rating existed. A missing or hidden title returns 404 TITLE_NOT_FOUND for
+        Removes the caller's rating of the title (ADR-022 D9). Idempotent: 204
+        whether or not a rating existed. A missing or hidden title returns 404 TITLE_NOT_FOUND for
         every role; a titleId that is not a UUID returns 400 VALIDATION_ERROR.
       responses:
         "204":
@@ -1672,13 +1694,13 @@ paths:
                     items: []
                     page: {page: 0, size: 20, totalElements: 0, totalPages: 0}
                 unratedTitle:
-                  summary: A title nobody has rated (averageRating null, ratingCount 0)
+                  summary: A title the caller has not rated (userRating null)
                   value:
                     items:
                       - title:
                           {id: 3f2a1b4c-5d6e-4f70-8a91-b2c3d4e5f601, title: "Ngày mưa", slug: ngay-mua,
                            description: "Một bộ phim về những ngày mưa.", releaseYear: 2024, posterUrl: null,
-                           genres: [Drama], averageRating: null, ratingCount: 0, status: PUBLISHED,
+                           genres: [Drama], averageRating: null, status: PUBLISHED,
                            contentType: MOVIE, partLabel: null, episodeCount: 1, playableEpisodeCount: 1,
                            availability: PLAYABLE}
                         status: PLANNING
@@ -1704,7 +1726,7 @@ paths:
       summary: Set the caller's tracking status of a title
       description: >
         Creates the caller's library entry or changes its status (ADR-022 D1);
-        "Thêm vào danh sách" sends PLANNING. Entering PLANNING advances the caller's
+        "Dự định xem" sends PLANNING. Entering PLANNING advances the caller's
         progress generation, so a save taken before it cannot move the title to
         WATCHING (ADR-022 D4). The same status again changes nothing,
         statusUpdatedAt included, and concurrent first requests keep one entry. Any
@@ -1790,7 +1812,7 @@ paths:
                       - title:
                           {id: 9a8b7c6d-1e2f-4a3b-8c4d-5e6f7a8b9c01, title: "Mùa hè xanh", slug: mua-he-xanh,
                            description: "Một mùa hè ở vùng biển.", releaseYear: 2023, posterUrl: null,
-                           genres: [Drama], averageRating: 4.5, ratingCount: 2, status: PUBLISHED,
+                           genres: [Drama], averageRating: null, status: PUBLISHED,
                            contentType: MOVIE, partLabel: null, episodeCount: 1, playableEpisodeCount: 1,
                            availability: PLAYABLE}
                         episode:
@@ -1804,7 +1826,7 @@ paths:
                       - title:
                           {id: 3f2a1b4c-5d6e-4f70-8a91-b2c3d4e5f601, title: "Ngày mưa", slug: ngay-mua,
                            description: "Một bộ phim về những ngày mưa.", releaseYear: 2024, posterUrl: null,
-                           genres: [Drama], averageRating: null, ratingCount: 0, status: PUBLISHED,
+                           genres: [Drama], averageRating: null, status: PUBLISHED,
                            contentType: MOVIE, partLabel: null, episodeCount: 1, playableEpisodeCount: 1,
                            availability: PLAYABLE}
                         episode:
@@ -1904,8 +1926,9 @@ paths:
       tags: [Rating]
       summary: List the titles the caller rated
       description: >
-        "Đã đánh giá" (ADR-022 D9, D10): the caller's ratings of visible titles,
-        ordered by ratedAt descending, then title ID descending. Ownership and
+        "Đã đánh giá" (ADR-022 D9, D10): the caller's personal ratings (1 to 10) of
+        visible titles, ordered by ratedAt descending, then title ID descending.
+        Ownership and
         visibility apply before paging and counting. A page past the last returns no
         items and the real totals; an invalid page or size returns 400
         VALIDATION_ERROR.
@@ -1923,6 +1946,284 @@ paths:
           $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/me/stats:
+    get:
+      tags: [Library]
+      summary: Get the caller's personal statistics
+      description: >
+        "Thống kê" (ADR-022 D17): figures over the caller's own library entries,
+        history, progress and ratings, computed on each request with a fixed
+        number of grouped statements in one read-only snapshot; nothing is
+        stored. Only visible titles and
+        episodes count, filtered before counting, and no figure combines the data
+        of several viewers. The response carries Cache-Control: no-cache,
+        no-store, max-age=0, must-revalidate (ADR-022 D11).
+      responses:
+        "200":
+          description: The caller's statistics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonalStats"
+              examples:
+                newViewer:
+                  summary: A viewer with no entry, history or rating
+                  value:
+                    statusCounts: {PLANNING: 0, WATCHING: 0, COMPLETED: 0, PAUSED: 0, DROPPED: 0, REWATCHING: 0}
+                    allAvailableWatchedTitleCount: 0
+                    completedEpisodeCount: 0
+                    topGenres: []
+                    completedEpisodeDuration: {estimatedSeconds: 0, unknownEpisodeCount: 0}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/me/lists:
+    get:
+      tags: [Library]
+      summary: List the caller's custom lists
+      description: >
+        "Danh sách riêng" (ADR-022 D16): the caller's private lists, at most 50,
+        ordered by lower-cased name ascending, then ID ascending. itemCount counts
+        only visible titles. With titleId, each list tells whether it holds that
+        title (containsTitle), for the "Thêm vào danh sách" control; without it,
+        containsTitle is null; an empty titleId counts as absent, as for every
+        optional UUID parameter. A missing or hidden titleId returns 404
+        TITLE_NOT_FOUND for every role; a titleId that is not a UUID returns 400
+        VALIDATION_ERROR. No other viewer and no admin reads these lists.
+        Every backend response carries Cache-Control: no-cache, no-store,
+        max-age=0, must-revalidate (ADR-022 D11); the edge's own 413, 502, 503
+        and 504 errors carry no list data.
+      parameters:
+        - name: titleId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The caller's lists
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 50
+                items:
+                  $ref: "#/components/schemas/CustomList"
+              examples:
+                withTitle:
+                  summary: Two lists, read with titleId; the first holds the title
+                  value:
+                    - {id: c1000000-0000-4000-8000-000000000001, name: "Cuối tuần", itemCount: 3,
+                       createdAt: "2026-12-10T08:00:00Z", updatedAt: "2026-12-12T09:30:00Z", containsTitle: true}
+                    - {id: c2000000-0000-4000-8000-000000000002, name: "Phim hay", itemCount: 0,
+                       createdAt: "2026-12-11T08:00:00Z", updatedAt: "2026-12-11T08:00:00Z", containsTitle: false}
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    post:
+      tags: [Library]
+      summary: Create a custom list
+      description: >
+        Creates a private list of the caller (ADR-022 D16). The name is trimmed and each run of
+        whitespace becomes one space; a blank name, a control character or an unpaired
+        surrogate returns 400 VALIDATION_ERROR. Names are unique per viewer ignoring
+        case. A viewer with 50 lists gets 409 LIST_LIMIT_REACHED, and otherwise a name
+        the viewer already has gets 409 LIST_NAME_TAKEN. Not idempotent: a create
+        retried after a lost response gets 409 LIST_NAME_TAKEN (or LIST_LIMIT_REACHED
+        when the caller holds 50 lists by then) and makes no second list. Every backend
+        response carries Cache-Control: no-cache, no-store, max-age=0, must-revalidate
+        (ADR-022 D11); the edge's own 413, 502, 503 and 504 errors carry no list data.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomListRequest"
+      responses:
+        "201":
+          description: The new list, with itemCount 0
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/me/lists/{listId}:
+    parameters:
+      - $ref: "#/components/parameters/ListId"
+    put:
+      tags: [Library]
+      summary: Rename a custom list
+      description: >
+        Sets the name of the caller's list (ADR-022 D16), with the rules of create.
+        A name equal to the stored one after trimming changes nothing, updatedAt
+        included; a change of case only is a rename. A name another of the caller's lists has returns 409
+        LIST_NAME_TAKEN. Another viewer's list or an unknown ID returns 404
+        LIST_NOT_FOUND for every role.
+        Every backend response carries Cache-Control: no-cache, no-store,
+        max-age=0, must-revalidate (ADR-022 D11); the edge's own 413, 502, 503
+        and 504 errors carry no list data.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomListRequest"
+      responses:
+        "200":
+          description: The renamed list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    delete:
+      tags: [Library]
+      summary: Delete a custom list
+      description: >
+        Deletes the caller's list and its memberships (ADR-022 D16); tracking
+        statuses, ratings, history, progress and the other lists are unchanged.
+        Another viewer's list or an unknown ID returns 404 LIST_NOT_FOUND for every
+        role, and so does a repeated request.
+        Every backend response carries Cache-Control: no-cache, no-store,
+        max-age=0, must-revalidate (ADR-022 D11); the edge's own 413, 502, 503
+        and 504 errors carry no list data.
+      responses:
+        "204":
+          description: The list is deleted
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/me/lists/{listId}/items:
+    parameters:
+      - $ref: "#/components/parameters/ListId"
+    get:
+      tags: [Library]
+      summary: List the titles of a custom list
+      description: >
+        The caller's list with a page of its visible titles (ADR-022 D16), ordered by
+        addedAt descending, then title ID descending. A hidden title keeps its
+        membership but is left out before paging and counting, and returns when it is
+        restored; list.itemCount equals page.totalElements. A page past the last
+        returns no items and the real totals. Another viewer's list or an unknown ID
+        returns 404 LIST_NOT_FOUND for every role; an invalid page or size returns
+        400 VALIDATION_ERROR.
+        Every backend response carries Cache-Control: no-cache, no-store,
+        max-age=0, must-revalidate (ADR-022 D11); the edge's own 413, 502, 503
+        and 504 errors carry no list data.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: The list and a page of its titles
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomListItemPage"
+              examples:
+                emptyList:
+                  summary: A list with no visible title (a page past the last keeps the real totals)
+                  value:
+                    list: {id: c2000000-0000-4000-8000-000000000002, name: "Phim hay", itemCount: 0,
+                           createdAt: "2026-12-11T08:00:00Z", updatedAt: "2026-12-11T08:00:00Z",
+                           containsTitle: null}
+                    items: []
+                    page: {page: 0, size: 20, totalElements: 0, totalPages: 0}
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/me/lists/{listId}/items/{titleId}:
+    parameters:
+      - $ref: "#/components/parameters/ListId"
+      - $ref: "#/components/parameters/TitleId"
+    put:
+      tags: [Library]
+      summary: Add a title to a custom list
+      description: >
+        Adds the title to the caller's list (ADR-022 D16). Idempotent: a title the
+        list already holds changes nothing, addedAt included, even in a full list.
+        A list holds at most 1,000 titles, hidden ones included: 409
+        LIST_LIMIT_REACHED. Tracking statuses, ratings and progress are unchanged.
+        Another viewer's list or an unknown ID returns 404 LIST_NOT_FOUND for every
+        role; then a missing or hidden title returns 404 TITLE_NOT_FOUND for every
+        role. A listId or titleId that is not a UUID returns 400 VALIDATION_ERROR.
+        Every backend response carries Cache-Control: no-cache, no-store,
+        max-age=0, must-revalidate (ADR-022 D11); the edge's own 413, 502, 503
+        and 504 errors carry no list data.
+      responses:
+        "204":
+          description: The list holds the title
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    delete:
+      tags: [Library]
+      summary: Remove a title from a custom list
+      description: >
+        Removes the title from the caller's list (ADR-022 D16). Idempotent: 204
+        whether or not the list held it. Another viewer's list or an unknown ID
+        returns 404 LIST_NOT_FOUND for every role; then a missing or hidden title
+        returns 404 TITLE_NOT_FOUND for every role. A listId or titleId that is not
+        a UUID returns 400 VALIDATION_ERROR.
+        Every backend response carries Cache-Control: no-cache, no-store,
+        max-age=0, must-revalidate (ADR-022 D11); the edge's own 413, 502, 503
+        and 504 errors carry no list data.
+      responses:
+        "204":
+          description: The list does not hold the title
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
 
@@ -2113,6 +2414,17 @@ components:
       schema:
         type: string
         format: uuid
+    ListId:
+      name: listId
+      in: path
+      required: true
+      description: >
+        A custom list of the caller (ADR-022 D16). Another viewer's list and an
+        unknown ID both return 404 LIST_NOT_FOUND, for every role; a value that is
+        not a UUID returns 400 VALIDATION_ERROR.
+      schema:
+        type: string
+        format: uuid
     GenreId:
       name: genreId
       in: path
@@ -2273,6 +2585,7 @@ components:
             UPLOAD_CAPACITY_UNAVAILABLE (planned, ADR-016),
             INTERNAL_ERROR, VIDEO_NOT_READY, VIDEO_ASSET_NOT_FOUND,
             VIDEO_ASSET_NOT_CURRENT, PROGRESS_SUPERSEDED (planned, ADR-022),
+            LIST_NOT_FOUND, LIST_NAME_TAKEN and LIST_LIMIT_REACHED (planned, ADR-022 D16),
             HLS_STORAGE_UNAVAILABLE, VIDEO_ASSET_NOT_RETRYABLE, ORIGIN_NOT_ALLOWED, AUTH_STATE_UNAVAILABLE,
             UPSTREAM_UNAVAILABLE and UPSTREAM_TIMEOUT. The list is not exhaustive.
         message:
@@ -2496,6 +2809,10 @@ components:
       type: object
       required: [id, title, slug, description, releaseYear, posterUrl, genres, averageRating, status,
                  contentType, partLabel, episodeCount, playableEpisodeCount, availability]
+      description: >
+        Planned (ADR-022 D9, D12, amended 2026-12-13): ratings are personal, so the
+        #300 ratings pull request removes averageRating and ratingCount together
+        with every producer and decoder; until then averageRating is always null.
       properties:
         id:
           type: string
@@ -2525,16 +2842,17 @@ components:
           minimum: 1
           maximum: 5
           description: >
-            Mean of the title's ratings rounded half up to one decimal place; null
-            when ratingCount is 0 (ADR-022 D9).
+            Always null; no code computes it. Planned (ADR-022 D9, D12, amended
+            2026-12-13): removed by the #300 ratings pull request, because no
+            response carries an average of a title's ratings.
         ratingCount:
           type: integer
           minimum: 0
           description: >
-            Number of ratings of the title, never null; 0 means no rating
-            (ADR-022 D9). Optional until the ratings pull request of #300 makes it
-            required in the change that makes every producer emit it; until then it
-            is omitted, never sent as a placeholder zero.
+            Never sent; no producer emits it. Planned (ADR-022 D9, D12, amended
+            2026-12-13): removed by the #300 ratings pull request instead of
+            becoming required, because no response carries a count of a title's
+            ratings.
         status:
           $ref: "#/components/schemas/MovieStatus"
         contentType:
@@ -2577,6 +2895,10 @@ components:
               items:
                 $ref: "#/components/schemas/MovieCredit"
             userRating:
+              description: >
+                The caller's own rating of the title, or null. Planned (ADR-022 D9,
+                D12, amended 2026-12-13): the #300 ratings pull request widens it to
+                1-10 together with its producer and decoder.
               type: integer
               nullable: true
               minimum: 1
@@ -2973,13 +3295,18 @@ components:
       required: [rating]
       properties:
         rating:
+          description: >
+            The caller's personal rating, a JSON integer from 1 to 10 (ADR-022 D9):
+            null or a value outside 1-10 is 400 VALIDATION_ERROR, and a fraction, an
+            exponent (7.5, 8.0) or a string ("8") is 400 MALFORMED_REQUEST.
           type: integer
           minimum: 1
-          maximum: 5
+          maximum: 10
 
     RatingResponse:
+      description: The caller's stored rating; no count or average of the title's ratings (ADR-022 D9).
       type: object
-      required: [titleId, rating, averageRating, ratingCount]
+      required: [titleId, rating, ratedAt]
       properties:
         titleId:
           type: string
@@ -2987,18 +3314,11 @@ components:
         rating:
           type: integer
           minimum: 1
-          maximum: 5
-        averageRating:
-          type: number
-          format: float
-          nullable: true
-          minimum: 1
-          maximum: 5
-          description: The title's aggregate after the change (ADR-022 D9).
-        ratingCount:
-          type: integer
-          minimum: 1
-          description: The title's number of ratings after the change; the caller's own rating counts.
+          maximum: 10
+        ratedAt:
+          description: When the caller last created or changed the rating; a repeated value leaves it.
+          type: string
+          format: date-time
 
     SearchRequest:
       type: object
@@ -3171,10 +3491,11 @@ components:
           type: integer
           minimum: 0
         userRating:
+          description: The caller's personal rating of the title, from 1 to 10, or null (ADR-022 D9).
           type: integer
           nullable: true
           minimum: 1
-          maximum: 5
+          maximum: 10
 
     LibraryPage:
       type: object
@@ -3196,7 +3517,7 @@ components:
         rating:
           type: integer
           minimum: 1
-          maximum: 5
+          maximum: 10
         ratedAt:
           description: When the caller last created or changed the rating.
           type: string
@@ -3210,6 +3531,212 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RatedTitle"
+        page:
+          $ref: "#/components/schemas/PageMeta"
+
+    PersonalStats:
+      description: >
+        The caller's statistics (ADR-022 D17), over visible titles and episodes
+        only. ratings is optional: every rating figure waits for the owner's
+        confirmation at the statistics mockup, no producer sends it until then,
+        and the pull request that serves it makes it required or, if the owner
+        declines, removes it.
+      type: object
+      required: [statusCounts, allAvailableWatchedTitleCount, completedEpisodeCount, topGenres,
+                 completedEpisodeDuration]
+      properties:
+        statusCounts:
+          description: The number of the caller's library entries in each status; every status is present.
+          type: object
+          required: [PLANNING, WATCHING, COMPLETED, PAUSED, DROPPED, REWATCHING]
+          properties:
+            PLANNING:
+              type: integer
+              minimum: 0
+            WATCHING:
+              type: integer
+              minimum: 0
+            COMPLETED:
+              type: integer
+              minimum: 0
+            PAUSED:
+              type: integer
+              minimum: 0
+            DROPPED:
+              type: integer
+              minimum: 0
+            REWATCHING:
+              type: integer
+              minimum: 0
+          additionalProperties: false
+        allAvailableWatchedTitleCount:
+          description: >
+            Visible titles with at least one playable episode whose playable
+            episodes all have a finished progress row of the caller ("Đã xem hết tập
+            hiện có"). It follows the current rows: a restart, a history deletion or
+            a mark-as-unwatched that removes the finished progress row of a playable
+            episode of a counted title lowers it, and so do a replay save that leaves
+            that row unfinished, a new playable episode and a title that becomes
+            hidden.
+          type: integer
+          minimum: 0
+        completedEpisodeCount:
+          description: >
+            The caller's history rows with completedAt set on visible episodes,
+            mark-as-watched included. It follows the current rows: a restart and a
+            replay save keep it; a mark-as-unwatched that clears such a completedAt
+            and a history deletion that removes one lower it, and so does a title or
+            episode that becomes hidden.
+          type: integer
+          minimum: 0
+        topGenres:
+          description: >
+            At most 5 genres, by the number of titles with an episode counted in
+            completedEpisodeCount (descending; a title counts once for each of its
+            genres), then by name and ID ascending. Genres with no such title are
+            left out.
+          type: array
+          maxItems: 5
+          items:
+            $ref: "#/components/schemas/GenreTitleCount"
+        completedEpisodeDuration:
+          $ref: "#/components/schemas/EstimatedDuration"
+        ratings:
+          $ref: "#/components/schemas/PersonalRatingStats"
+
+    GenreTitleCount:
+      type: object
+      required: [id, name, titleCount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        titleCount:
+          type: integer
+          minimum: 1
+
+    EstimatedDuration:
+      description: >
+        "Tổng thời lượng (ước tính theo bản video hiện tại) các tập đã xem xong"
+        (ADR-022 D17): an estimate from each completed episode's current asset,
+        which changes when the asset is replaced; never viewing time.
+      type: object
+      required: [estimatedSeconds, unknownEpisodeCount]
+      properties:
+        estimatedSeconds:
+          description: >
+            The sum of the current asset's duration of each episode counted in
+            completedEpisodeCount that has one.
+          type: integer
+          format: int64
+          minimum: 0
+        unknownEpisodeCount:
+          description: Episodes counted in completedEpisodeCount without a current asset or without a known duration.
+          type: integer
+          minimum: 0
+
+    PersonalRatingStats:
+      description: >
+        Pending the owner's confirmation at the statistics mockup (ADR-022 D17).
+        Only the caller's own ratings of visible titles.
+      type: object
+      required: [ratedTitleCount, meanRating, distribution]
+      properties:
+        ratedTitleCount:
+          type: integer
+          minimum: 0
+        meanRating:
+          description: The mean of the caller's ratings rounded half up to one decimal place; null without ratings.
+          type: number
+          nullable: true
+          minimum: 1
+          maximum: 10
+        distribution:
+          description: Ten entries, ratings 1 to 10 in order, zero counts included.
+          type: array
+          minItems: 10
+          maxItems: 10
+          items:
+            type: object
+            required: [rating, count]
+            properties:
+              rating:
+                type: integer
+                minimum: 1
+                maximum: 10
+              count:
+                type: integer
+                minimum: 0
+
+    CustomListRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          description: >
+            The list name (ADR-022 D16): at most 100 code points as sent, then
+            trimmed with each run of whitespace collapsed to one space; it must not be
+            blank or contain a control character or an unpaired surrogate (400
+            VALIDATION_ERROR). Unique per viewer ignoring case (409 LIST_NAME_TAKEN).
+          type: string
+          minLength: 1
+          maxLength: 100
+
+    CustomList:
+      description: A private list of the caller (ADR-022 D16).
+      type: object
+      required: [id, name, itemCount, createdAt, updatedAt, containsTitle]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          description: The stored name, trimmed with whitespace runs collapsed.
+          type: string
+          minLength: 1
+          maxLength: 100
+        itemCount:
+          description: The visible titles of the list; a hidden title is not counted until it is restored.
+          type: integer
+          minimum: 0
+          maximum: 1000
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          description: When the name or the titles of the list last changed; a request that changes nothing leaves it.
+          type: string
+          format: date-time
+        containsTitle:
+          description: >
+            Whether the list holds the title named by the titleId of GET
+            /api/v1/me/lists; null in every other response.
+          type: boolean
+          nullable: true
+
+    CustomListItem:
+      type: object
+      required: [title, addedAt]
+      properties:
+        title:
+          $ref: "#/components/schemas/TitleSummary"
+        addedAt:
+          description: When the title was added to the list; a repeated add leaves it.
+          type: string
+          format: date-time
+
+    CustomListItemPage:
+      type: object
+      required: [list, items, page]
+      properties:
+        list:
+          $ref: "#/components/schemas/CustomList"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomListItem"
         page:
           $ref: "#/components/schemas/PageMeta"
 

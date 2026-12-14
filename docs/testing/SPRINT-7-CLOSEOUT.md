@@ -4,6 +4,8 @@ Audit date: 2026-12-12. Implementation baseline: `09662df` on `main`, after [PR 
 
 Seven of the eight Sprint 7 DoD items have evidence within the limits stated at the end. The eighth is met for unit, PostgreSQL integration and browser tests, apart from two admin reads that no backend test calls. It is not met for Postman: no Newman collection calls the search, suggestion, alias, franchise or admin episode endpoints. Each item maps to the backlog issues below. This is verification evidence, not a replacement for the frozen contracts ([ADR-013](../architecture/adr/ADR-013.md) D1-D14, [ADR-015](../architecture/adr/ADR-015.md) D1-D19 and the documents they amend).
 
+[Issue #325 coverage evidence](#post-closeout-coverage) addresses the gaps recorded at this baseline.
+
 Sprint 7 moved the catalogue from movies to titles and episodes with optional franchises. Its content-model migrations V7, V8 and V11 were each rehearsed with the fenced upgrade sequence on a disposable stack. It built search on titles: a Java normalizer, aliases, search tables, ranked search with a `pg_trgm` typo fallback (V9, V10), title suggestions and a search page. A 500-title seed recorded list, search and suggestion timings. UI overhaul phase 1 rebuilt the shell and admin pages on a design system, and a Vite proxy serves the SPA in development. Sprint 7 does not establish:
 - a fenced upgrade on a deployed environment, because none exists yet;
 - a first request after a backend start within the 1-second target (#321);
@@ -75,7 +77,7 @@ The eight checklist entries in [BACKLOG.md](../requirements/BACKLOG.md#sprint-7-
 | Search page and suggestions work with loading, empty and error states | Met | 7.6 (FE), with the UI-BRIEF section 13 evidence in the #317 description. |
 | Seeded 500-title timings recorded | Met, with a miss recorded | 7.7. Warm timings are far inside the 1-second target. The slowest of 10 cold starts misses it for list and search; #321 (Pre-production gate) tracks the first-request path. |
 | UI overhaul phase 1 (#200) and the dev proxy (#121) delivered | Met | #268, #278, #296, #308 and #315 for #200; #273 for #121. The manual screen-reader pass became optional on 2026-12-09 (#315). |
-| Unit, PostgreSQL integration and browser tests cover the above; Postman includes the new endpoints | Partly met | Tests: met for the items above (B-mvn, FLYWAY, FE, CHROME), apart from two admin reads that have no backend test (see the Global DoD). Postman covers the renamed title routes (Sprint 3), the episode upload route (Sprint 4) and episode playback, progress and Continue Watching (Sprint 6). No collection calls `POST /api/v1/search` or `POST /api/v1/search/suggestions`. The alias, franchise and admin episode routes, `GET /api/v1/titles/{titleId}/episodes` and `GET /api/v1/episodes/{episodeId}` are missing too. STACK reaches search through Nginx only in the log-privacy smoke. No issue tracks the gap at the closeout. |
+| Unit, PostgreSQL integration and browser tests cover the above; Postman includes the new endpoints | Partly met | Tests: met for the items above (B-mvn, FLYWAY, FE, CHROME), apart from two admin reads that have no backend test (see the Global DoD). Postman covers the renamed title routes (Sprint 3), the episode upload route (Sprint 4) and episode playback, progress and Continue Watching (Sprint 6). No collection calls `POST /api/v1/search` or `POST /api/v1/search/suggestions`. The alias, franchise and admin episode routes, `GET /api/v1/titles/{titleId}/episodes` and `GET /api/v1/episodes/{episodeId}` are missing too. STACK reaches search through Nginx only in the log-privacy smoke. See the [post-closeout coverage](#post-closeout-coverage). |
 
 ### Global Definition of Done
 
@@ -83,7 +85,7 @@ The eight checklist entries in [BACKLOG.md](../requirements/BACKLOG.md#sprint-7-
 |---|---|
 | AGENTS.md rules (constructor injection, DTOs, no exposed entities) | Met. Injection is by constructor only. As in Sprint 6, three auth classes mark their public constructor with `@Autowired` because they also have a test constructor. No controller method returns a JPA entity, including the new franchise, admin episode, alias, viewer episode and search controllers. |
 | Unit tests cover service logic | Met. B-mvn and FE as above. |
-| Integration tests cover API endpoints | Met, with two gaps. Full-context tests on PostgreSQL cover the new endpoints (B-mvn), except two admin reads: `GET /api/v1/admin/franchises` (the list) and `GET /api/v1/admin/episodes/{episodeId}`. No backend test calls them, and only the mocked frontend fixtures (FE) exercise them. STACK covers the renamed catalog and episode routes through Nginx with Newman, and search through Nginx in the log-privacy smoke. The Postman gap is listed above. |
+| Integration tests cover API endpoints | Met, with two gaps. Full-context tests on PostgreSQL cover the new endpoints (B-mvn), except two admin reads: `GET /api/v1/admin/franchises` (the list) and `GET /api/v1/admin/episodes/{episodeId}`. No backend test calls them, and only the mocked frontend fixtures (FE) exercise them. STACK covers the renamed catalog and episode routes through Nginx with Newman, and search through Nginx in the log-privacy smoke. The Postman gap is listed above. See the [post-closeout coverage](#post-closeout-coverage). |
 | SLF4J logging, no `System.out` | Met. There is no `System.out`, `System.err` or `printStackTrace` in the backend main sources. Search text is never logged by the backend or by either Nginx server (ADR-015 D15, STACK). |
 | Secrets externalised; none committed | Met. No new secret was added. The seed and timing tool asks for the local account password at a prompt (`getpass`) rather than taking it as an argument (#319). #234 removed the Redis password, and CI generates per-run secrets. |
 | `API-CONTRACT.yaml` updated or confirmed; responses validated in tests | Met. Each slice applied its contract rows in the same pull request: ADR-013 D11 in #274 and #287, and ADR-015 D17 in #277, #279 and #317. #295 documents the text validation rules. The MockMvc suites validate the responses of contract operations against the file, except requests explicitly marked off-contract. |
@@ -129,6 +131,18 @@ Checked on GitHub at the closeout. Each pull request has at least one independen
 
 #239 closed without a pull request: its [closing comment](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/239#issuecomment-7257326328) links the audit report and the triage.
 
+## Post-closeout coverage
+
+[Issue #325](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/325) adds the
+[Sprint 7 collection](postman/README.md#sprint-7-catalog-and-search-collection) to the
+[Skeleton full-stack step](../../.github/workflows/ci.yml). It exercises the missing Sprint 7 routes through
+Nginx and uses the admin API for catalog fixtures.
+
+[`CatalogAdministrationIntegrationTests`](../../backend/common/src/test/java/com/vodplatform/common/CatalogAdministrationIntegrationTests.java)
+checks that the admin franchise list includes hidden franchises and that admin episode detail returns the
+expected draft episode. Both tests verify the viewer receives 403 on the same operation, using the full
+Spring context and PostgreSQL. The issue links the CI and failing-assertion evidence.
+
 ## Verification
 
 - **CI on `main` at `09662df`:**
@@ -156,7 +170,7 @@ Checked on GitHub at the closeout. Each pull request has at least one independen
 | Classification | Tracking | Limit |
 |---|---|---|
 | Pre-production gate | [#321](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/321) | The first catalog request after a backend start missed the 1-second target in the slowest of 10 cold starts, for list (1,100.94 ms) and search (1,513.84 ms). The measured list, count and strict search SQL ran in a few milliseconds. Those plans excluded the batch summary read, request handling and serialization, and the restart probes did not attribute the delay to a stage, so the cause is still open. The measurement used an uncapped development backend on x86, while production limits the backend to 1 CPU and 768 MiB on Ampere A1. |
-| Test coverage | None at the closeout | No Newman collection calls `POST /api/v1/search` or `POST /api/v1/search/suggestions`. The alias, franchise and admin episode routes, `GET /api/v1/titles/{titleId}/episodes` and `GET /api/v1/episodes/{episodeId}` are missing too (DoD item 8). PostgreSQL integration tests cover these routes except two admin reads, `GET /api/v1/admin/franchises` and `GET /api/v1/admin/episodes/{episodeId}`, which only mocked frontend fixtures exercise. STACK reaches search through Nginx only in the log-privacy smoke. |
+| Test coverage | [#325](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/325) after the closeout | No Newman collection calls `POST /api/v1/search` or `POST /api/v1/search/suggestions`. The alias, franchise and admin episode routes, `GET /api/v1/titles/{titleId}/episodes` and `GET /api/v1/episodes/{episodeId}` are missing too (DoD item 8). PostgreSQL integration tests cover these routes except two admin reads, `GET /api/v1/admin/franchises` and `GET /api/v1/admin/episodes/{episodeId}`, which only mocked frontend fixtures exercise. STACK reaches search through Nginx only in the log-privacy smoke. See the [post-closeout coverage](#post-closeout-coverage). |
 | Sprint 10 - Polish | [#314](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/314) | The frontend `max-len` rule exempts every line that contains a string or template literal (`ignoreStrings`, `ignoreTemplateLiterals`). At `695bc9f` it left 248 lines over 120 characters in 51 files. |
 | Sprint 8 | [#304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304), [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305) | ADR-013 S4: until the viewer franchise, part and episode pages ship, a title that is not a `MOVIE` cannot be published (409 `TITLE_PUBLISH_NOT_AVAILABLE`). ADR-015 RC-1 (similar titles) and RC-2 (the personal Home row) are not built. |
 | Sprint 9 | Issue 9.6; [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245), [#246](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/246), [#288](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/288) | ADR-013 S5 (activation and Admin Preview). Until then the current asset is the newest READY asset per episode. The ADR-014 additions to search (origin filtering, AniList aliases). Concurrent admin catalog writes are last-writer-wins, accepted by the owner during #262. |
