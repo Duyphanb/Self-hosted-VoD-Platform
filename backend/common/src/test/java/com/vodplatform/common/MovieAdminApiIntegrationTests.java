@@ -1,5 +1,6 @@
 package com.vodplatform.common;
 
+import static com.vodplatform.common.support.CorrelatedError.correlatedError;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.hamcrest.Matchers.contains;
@@ -815,9 +816,10 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
 
     private static ResultMatcher apiError(int status, String code, String message, String fieldErrors) {
         String errors = fieldErrors == null ? "" : ", \"fieldErrors\": [" + fieldErrors + "]";
-        return content().json("""
+        return correlatedError("""
                 {
                   "timestamp": "any instant",
+                  "requestId": "{{requestId}}",
                   "status": %d,
                   "code": "%s",
                   "message": "%s"%s

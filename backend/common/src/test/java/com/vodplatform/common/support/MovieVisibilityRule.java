@@ -1,11 +1,12 @@
 package com.vodplatform.common.support;
 
+import static com.vodplatform.common.support.CorrelatedError.correlatedError;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 
 import com.vodplatform.catalog.persistence.Movie;
 import com.vodplatform.catalog.persistence.MovieRepository;
 import com.vodplatform.catalog.persistence.MovieStatus;
+import com.vodplatform.shared.web.RequestIds;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -56,7 +57,8 @@ public final class MovieVisibilityRule {
             new Customization("timestamp", (actual, expected) -> isInstant(actual))
     ));
     private static final String TITLE_NOT_FOUND = """
-            {"timestamp": "any instant", "status": 404, "code": "TITLE_NOT_FOUND", "message": "Title not found"}
+            {"timestamp": "any instant", "requestId": "{{requestId}}", "status": 404,
+              "code": "TITLE_NOT_FOUND", "message": "Title not found"}
             """;
 
     private MovieVisibilityRule() {
@@ -104,7 +106,7 @@ public final class MovieVisibilityRule {
 
     /**
      * Asserts that the endpoint answers the missing movie with 404 {@code TITLE_NOT_FOUND}, and
-     * each hidden movie with the same status, headers and body (the error timestamp aside).
+     * each hidden movie with the same status, headers and body (except timestamp and request ID).
      */
     public static void assertHiddenLikeMissing(Fixtures fixtures, MovieRequest request) throws Exception {
         assertHiddenLikeMissing(fixtures, request, TITLE_NOT_FOUND);
@@ -125,7 +127,9 @@ public final class MovieVisibilityRule {
             assertThat(headers(result.getResponse()))
                     .as("headers for the %s, compared with the missing movie", description)
                     .isEqualTo(headers(missing.getResponse()));
-            content().json(missing.getResponse().getContentAsString(), STRICT_WITH_ANY_TIMESTAMP).match(result);
+            String expected = missing.getResponse().getContentAsString()
+                    .replace(missing.getResponse().getHeader(RequestIds.HEADER), "{{requestId}}");
+            correlatedError(expected, STRICT_WITH_ANY_TIMESTAMP).match(result);
         }
     }
 
@@ -151,13 +155,16 @@ public final class MovieVisibilityRule {
         assertThat(MediaType.parseMediaType(response.getContentType()).isCompatibleWith(MediaType.APPLICATION_JSON))
                 .as("content type for the %s", description)
                 .isTrue();
-        content().json(body, STRICT_WITH_ANY_TIMESTAMP).match(result);
+        correlatedError(body, STRICT_WITH_ANY_TIMESTAMP).match(result);
     }
 
     /** Header names and values; the names of a mock response are case-preserving and ordered. */
     private static List<String> headers(MockHttpServletResponse response) {
         List<String> headers = new ArrayList<>();
         for (String name : response.getHeaderNames()) {
+            if (RequestIds.HEADER.equalsIgnoreCase(name)) {
+                continue; // Each value is checked against its own body by correlatedError.
+            }
             headers.add(name + ": " + response.getHeaders(name));
         }
         Collections.sort(headers);
