@@ -62,7 +62,8 @@ class CustomListsIntegrationTests implements PostgresTestDatabase {
     @BeforeEach
     void seed() {
         for (UUID user : List.of(viewer, other)) {
-            DatabaseFixtures.insertUser(jdbc, user, user + "@example.test", "unused", "List fixture", Timestamp.from(T0));
+            DatabaseFixtures.insertUser(jdbc, user, user + "@example.test", "unused", "List fixture",
+                    Timestamp.from(T0));
         }
         token = bearer(viewer, "ROLE_USER");
         title = title("PUBLISHED");
@@ -84,7 +85,8 @@ class CustomListsIntegrationTests implements PostgresTestDatabase {
     void cleanup() {
         DatabaseFixtures.removeUser(jdbc, viewer);
         DatabaseFixtures.removeUser(jdbc, other);
-        jdbc.update("delete from episodes where title_id in (select id from titles where slug like ?)", slugPrefix + "%");
+        jdbc.update("delete from episodes where title_id in (select id from titles where slug like ?)",
+                slugPrefix + "%");
         jdbc.update("delete from titles where slug like ?", slugPrefix + "%");
     }
 
@@ -147,8 +149,10 @@ class CustomListsIntegrationTests implements PostgresTestDatabase {
         call(named(post(ROOT), "Owner"), stranger).andExpect(status().isCreated());
         for (UUID id : List.of(list, UUID.randomUUID())) {
             for (var request : List.of(get(items(id)), named(put(ROOT + "/" + id), "Rename"),
-                    delete(ROOT + "/" + id), put(items(id) + "/" + title), delete(items(id) + "/" + UUID.randomUUID()))) {
-                call(request, stranger).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("LIST_NOT_FOUND"))
+                    delete(ROOT + "/" + id), put(items(id) + "/" + title),
+                            delete(items(id) + "/" + UUID.randomUUID()))) {
+                call(request, stranger).andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.code").value("LIST_NOT_FOUND"))
                         .andExpect(jsonPath("$.message").value("List not found"));
             }
         }
@@ -190,8 +194,10 @@ class CustomListsIntegrationTests implements PostgresTestDatabase {
         call(delete(ROOT + "/" + list)).andExpect(status().isNotFound());
         call(get(items(second))).andExpect(jsonPath("$.items[0].title.id").value(title.toString()));
         DatabaseFixtures.removeUser(jdbc, viewer);
-        assertThat(jdbc.queryForObject("select count(*) from custom_list_items where list_id=?", Long.class, second)).isZero();
-        assertThat(jdbc.queryForObject("select count(*) from custom_lists where user_id=?", Long.class, viewer)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from custom_list_items where list_id=?",
+                Long.class, second)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from custom_lists where user_id=?",
+                Long.class, viewer)).isZero();
     }
 
     @Test
@@ -209,7 +215,8 @@ class CustomListsIntegrationTests implements PostgresTestDatabase {
                 call(put(items(id) + "/" + title("PUBLISHED"))).andExpect(status().isNoContent());
             }
             assertThat(statements(() -> assertThat(lists.all(viewer, title)).hasSize(4))).isEqualTo(one);
-            assertThat(statements(() -> assertThat(lists.items(viewer, id, 0, 10).items()).hasSize(4))).isEqualTo(small);
+            assertThat(statements(() -> assertThat(lists.items(viewer, id, 0, 10).items()).hasSize(4)))
+                    .isEqualTo(small);
             assertThat(small.jdbc()).isGreaterThanOrEqualTo(2);
         } finally {
             statistics.setStatisticsEnabled(enabled);
@@ -245,7 +252,8 @@ class CustomListsIntegrationTests implements PostgresTestDatabase {
 
     private List<Map<String, Object>> viewerState() {
         return List.of("library_entries", "ratings", "watch_history", "playback_progress", "progress_generations")
-                .stream().map(table -> jdbc.queryForMap("select * from " + table + " where user_id=?", viewer)).toList();
+                .stream()
+                        .map(table -> jdbc.queryForMap("select * from " + table + " where user_id=?", viewer)).toList();
     }
 
     private record Gate(CountDownLatch entered, CountDownLatch release, AtomicInteger pid) {}
@@ -299,7 +307,8 @@ class CustomListsIntegrationTests implements PostgresTestDatabase {
                 from generate_series(1,49) n
                 """, viewer);
         race("INSERT INTO custom_lists", named(post(ROOT), "A"), named(post(ROOT), "B"), 201, "LIST_LIMIT_REACHED");
-        call(named(post(ROOT), "A")).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LIST_LIMIT_REACHED"));
+        call(named(post(ROOT), "A")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("LIST_LIMIT_REACHED"));
         call(get(ROOT)).andExpect(jsonPath("$.length()").value(50));
     }
 
@@ -320,7 +329,8 @@ class CustomListsIntegrationTests implements PostgresTestDatabase {
     void listDeletionWaitsForItemWriteAndCascades() throws Exception {
         UUID list = create("Films");
         race("INSERT INTO custom_list_items", put(items(list) + "/" + title), delete(ROOT + "/" + list), 204, null);
-        assertThat(jdbc.queryForObject("select count(*) from custom_list_items where list_id=?", Long.class, list)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from custom_list_items where list_id=?",
+                Long.class, list)).isZero();
     }
 
     @Test
