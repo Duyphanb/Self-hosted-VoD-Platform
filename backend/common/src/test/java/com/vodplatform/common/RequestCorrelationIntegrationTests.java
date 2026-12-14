@@ -60,6 +60,11 @@ class RequestCorrelationIntegrationTests implements PostgresTestDatabase {
             throw new IllegalStateException(SENTINEL);
         }
 
+        @GetMapping("/api/v1/me/correlation/io")
+        void ioFailure() throws IOException {
+            throw new IOException(SENTINEL, new IllegalStateException(SENTINEL));
+        }
+
         @GetMapping(value = "/api/v1/health", headers = "X-Test-Container-Error=true")
         void sendError(HttpServletResponse response) throws IOException {
             response.sendError(400);
@@ -95,6 +100,7 @@ class RequestCorrelationIntegrationTests implements PostgresTestDatabase {
         rejected(request("/api/v1/titles?page=" + SENTINEL, "validation.id").header("Authorization", auth),
                 400, output);
         rejected(request("/api/v1/health", "container.id").header("X-Test-Container-Error", "true"), 400, output);
+        rejected(request("/api/v1/me/correlation/io", "io.id").header("Authorization", auth), 500, output);
         rejected(request("/api/v1/me/correlation/failure", "failure.id").header("Authorization", auth), 500, output);
         assertThat(output.getAll().contains(SENTINEL) || output.getAll().contains(auth)).isFalse();
     }

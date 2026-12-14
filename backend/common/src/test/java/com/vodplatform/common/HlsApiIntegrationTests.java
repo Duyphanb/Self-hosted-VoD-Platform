@@ -267,6 +267,9 @@ class HlsApiIntegrationTests implements PostgresTestDatabase {
         assertNoStore(result);
         assertThat(result.getResponse().getContentType()).isEqualTo("application/json");
         assertThat(result.getResponse().getHeader("Content-Length")).isNotEqualTo("987654");
+        assertThat(result.getResponse().getHeaders("X-Request-ID")).containsExactly("hls-test220");
+        assertThat(mapper.readTree(result.getResponse().getContentAsString()).path("requestId").asString())
+                .isEqualTo("hls-test220");
         assertThat(mapper.readTree(result.getResponse().getContentAsString()).path("code").asString())
                 .isEqualTo("HLS_STORAGE_UNAVAILABLE");
         assertThat(closed).hasValue(1);

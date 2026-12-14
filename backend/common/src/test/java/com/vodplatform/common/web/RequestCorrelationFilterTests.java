@@ -31,10 +31,15 @@ class RequestCorrelationFilterTests {
         }
         var next = new MockHttpServletRequest();
         next.addHeader(RequestIds.HEADER, "not a valid id");
+        response.reset();
         assertThatThrownBy(() -> filter.doFilter(next, response, (req, res) -> {
             assertThat(MDC.get("requestId")).matches("[a-f0-9-]{36}").isEqualTo(response.getHeader(RequestIds.HEADER));
-            throw new java.io.IOException("test");
-        })).isInstanceOf(java.io.IOException.class);
+            response.flushBuffer();
+            throw new java.io.IOException("private message", new IllegalStateException("private cause"));
+        })).isInstanceOf(java.io.IOException.class)
+                .hasMessage("Request processing interrupted requestId=" + response.getHeader(RequestIds.HEADER))
+                .hasNoCause();
+        assertThat(response.getStatus()).isEqualTo(200);
         assertThat(MDC.get("requestId")).isNull();
     }
 
