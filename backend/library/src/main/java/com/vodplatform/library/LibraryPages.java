@@ -60,6 +60,14 @@ public class LibraryPages {
         this.titles = titles;
     }
 
+    public enum LibraryView {
+        ALL, TRACKED
+    }
+
+    public enum LibrarySort {
+        RECENT, TITLE
+    }
+
     public record LibraryPage(List<LibraryItem> items, PageMeta page) {
     }
 
@@ -73,14 +81,16 @@ public class LibraryPages {
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public LibraryPage list(UUID user, boolean allTitles, LibraryStatus status, boolean sortByTitle, int page,
-                            int size) {
-        String order = sortByTitle ? "lower(title) ASC, id ASC" : "activity_at DESC, id DESC";
-        long total = query(ELIGIBLE_TITLES + "SELECT count(*) FROM eligible", user, allTitles, status)
+    public LibraryPage list(UUID user, LibraryView view, LibraryStatus status, LibrarySort sort, int page, int size) {
+        String order = switch (sort) {
+            case TITLE -> "lower(title) ASC, id ASC";
+            case RECENT -> "activity_at DESC, id DESC";
+        };
+        long total = query(ELIGIBLE_TITLES + "SELECT count(*) FROM eligible", user, view, status)
                 .query(Long.class).single();
         String sql = ELIGIBLE_TITLES + ", title_page AS (SELECT * FROM eligible ORDER BY " + order
                 + " LIMIT :size OFFSET :offset) " + COUNTS_AND_RATING + " " + order;
-        var rows = query(sql, user, allTitles, status).param("size", size).param("offset", page * size)
+        var rows = query(sql, user, view, status).param("size", size).param("offset", page * size)
                 .query(LibraryPages::row).list();
         var summaries = titles.summaries(rows.stream().map(TitleRow::titleId).toList(), VISIBILITY).stream()
                 .collect(Collectors.toMap(title -> title.id(), MovieSummaryResponse::of));
@@ -90,8 +100,8 @@ public class LibraryPages {
         return new LibraryPage(items, new PageMeta(page, size, total, Math.toIntExact(Math.ceilDiv(total, size))));
     }
 
-    private JdbcClient.StatementSpec query(String sql, UUID user, boolean allTitles, LibraryStatus status) {
-        return jdbc.sql(sql).param("user", user).param("allTitles", allTitles)
+    private JdbcClient.StatementSpec query(String sql, UUID user, LibraryView view, LibraryStatus status) {
+        return jdbc.sql(sql).param("user", user).param("allTitles", view == LibraryView.ALL)
                 .param("status", status == null ? null : status.name())
                 .param("statuses", VISIBILITY.statuses().stream().map(Enum::name).toList());
     }

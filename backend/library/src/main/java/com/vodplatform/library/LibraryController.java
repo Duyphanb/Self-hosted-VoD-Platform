@@ -3,6 +3,8 @@ package com.vodplatform.library;
 
 import com.vodplatform.auth.security.AuthenticatedUserPrincipal;
 import com.vodplatform.catalog.service.CatalogPaging;
+import com.vodplatform.library.LibraryPages.LibrarySort;
+import com.vodplatform.library.LibraryPages.LibraryView;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.util.UUID;
@@ -41,10 +43,18 @@ public class LibraryController {
             @RequestParam(defaultValue = "0") @Min(0) @Max(CatalogPaging.MAX_PAGE) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(CatalogPaging.MAX_PAGE_SIZE) int size,
             @AuthenticationPrincipal AuthenticatedUserPrincipal user) {
-        if (view != null && !"ALL".equals(view) && !"TRACKED".equals(view)) throw LibraryStatus.invalid("view");
-        if (sort != null && !"recent".equals(sort) && !"title".equals(sort)) throw LibraryStatus.invalid("sort");
-        return pages.list(user.userId(), !"TRACKED".equals(view), status == null ? null : LibraryStatus.parse(status),
-                "title".equals(sort), page, size);
+        LibraryView libraryView = switch (view == null ? "ALL" : view) {
+            case "ALL" -> LibraryView.ALL;
+            case "TRACKED" -> LibraryView.TRACKED;
+            default -> throw LibraryStatus.invalid("view");
+        };
+        LibrarySort librarySort = switch (sort == null ? "recent" : sort) {
+            case "recent" -> LibrarySort.RECENT;
+            case "title" -> LibrarySort.TITLE;
+            default -> throw LibraryStatus.invalid("sort");
+        };
+        return pages.list(user.userId(), libraryView, status == null ? null : LibraryStatus.parse(status),
+                librarySort, page, size);
     }
 
     @PutMapping("/{titleId}")

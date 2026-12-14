@@ -39,17 +39,21 @@ public class ProgressActionWrites {
     }
 
     public boolean restartTitle(UUID userId, UUID titleId) {
-        return jdbc.sql("DELETE FROM playback_progress WHERE user_id = :user AND " + TITLE_EPISODES)
-                .param("user", userId).param("id", titleId).update() > 0;
+        return deleteTitleProgress(userId, titleId) > 0;
     }
 
     public boolean deleteTitle(UUID userId, UUID titleId) {
-        boolean progress = restartTitle(userId, titleId);
+        int progress = deleteTitleProgress(userId, titleId);
         int history = jdbc.sql("DELETE FROM watch_history WHERE user_id = :user AND " + TITLE_EPISODES)
                 .param("user", userId).param("id", titleId).update();
         int hidden = jdbc.sql("DELETE FROM continue_watching_hidden WHERE user_id = :user AND title_id = :id")
                 .param("user", userId).param("id", titleId).update();
-        return progress || history + hidden > 0;
+        return progress + history + hidden > 0;
+    }
+
+    private int deleteTitleProgress(UUID userId, UUID titleId) {
+        return jdbc.sql("DELETE FROM playback_progress WHERE user_id = :user AND " + TITLE_EPISODES)
+                .param("user", userId).param("id", titleId).update();
     }
 
     public boolean deleteAll(UUID userId) {
