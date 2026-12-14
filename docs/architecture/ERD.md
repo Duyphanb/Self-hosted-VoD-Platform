@@ -370,7 +370,7 @@ Indexes:
 | `id` | uuid | PK | Rating ID |
 | `user_id` | uuid | FK -> `users.id` on delete cascade, not null | Owner |
 | `title_id` | uuid | FK -> `titles.id` on delete cascade, not null | Rated movie |
-| `rating` | int | not null, check `ratings_rating_check` (`rating >= 1 AND rating <= 5`); from the #300 ratings migration `ck_ratings_rating` (`rating BETWEEN 1 AND 10`) | The viewer's personal rating ([ADR-022 D9](adr/ADR-022.md#d9-personal-ratings)) |
+| `rating` | int; from the #300 ratings migration numeric(3,1) | not null, check `ratings_rating_check` (`rating >= 1 AND rating <= 5`); from the #300 ratings migration `ck_ratings_rating` (`rating BETWEEN 1.0 AND 10.0`) | The viewer's personal rating, from 1.0 to 10.0 in steps of 0.1 ([ADR-022 D9](adr/ADR-022.md#d9-personal-ratings)); the backend checks a value before the write, because the column rounds a longer one (8.55 to 8.6) without an error |
 | `created_at` | timestamptz | not null | Creation timestamp |
 | `updated_at` | timestamptz | not null | Last update timestamp |
 
@@ -537,11 +537,12 @@ erDiagram
   `watch_history` index (above). Restoring the pre-upgrade dump is allowed only at the fenced checkpoint, before the new
   backend or worker runs; afterwards the way back is forward. The old table holds no data a client wrote ([ADR-022 D13](adr/ADR-022.md#d13-migration-and-rollback)).
 - `ratings` (amended 2026-12-13): the ratings migration drops `ratings_rating_check`, doubles every stored rating (1-5
-  becomes 2-10), adds `ck_ratings_rating` (`rating BETWEEN 1 AND 10`) and checks the row count and every value with an
-  `EXCEPT` both ways in the same transaction. Once a rating above 5 exists the old check cannot return, so the way
-  back is the previous backend image on the new schema, or forward
-  ([ADR-022 D13](adr/ADR-022.md#d13-migration-and-rollback)). No query aggregates ratings across viewers; the personal
-  statistics read only the caller's rows and store nothing
+  becomes 2.0-10.0) by changing the column to `numeric(3,1)` with `USING rating * 2` (amended 2026-12-14), adds
+  `ck_ratings_rating` (`rating BETWEEN 1.0 AND 10.0`) and checks the row count and every row's ID, keys, value and
+  timestamps with an `EXCEPT` both ways in the same transaction. Once a rating other than an even integer exists the
+  integer column cannot return, and the #300 library image cannot read the `numeric` column, so the way back is
+  forward, or the images from before the library ([ADR-022 D13](adr/ADR-022.md#d13-migration-and-rollback)). No query
+  aggregates ratings across viewers; the personal statistics read only the caller's rows and store nothing
   ([ADR-022 D17](adr/ADR-022.md#d17-personal-statistics)).
 - New `custom_lists` (library; [ADR-022 D16](adr/ADR-022.md#d16-personal-custom-lists)):
 
