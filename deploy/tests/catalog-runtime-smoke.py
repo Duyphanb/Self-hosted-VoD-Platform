@@ -78,6 +78,9 @@ def main():
         with response:
             content = response.read()
             parsed = json.loads(content) if content and response.headers.get_content_type() == "application/json" else None
+            if response.status >= 400 and isinstance(parsed, dict):
+                ids = response.headers.get_all("X-Request-ID", [])
+                assert len(ids) == 1 and ids[0] and parsed.get("requestId") == ids[0]
             return response.status, capture_auth_cookie(response, parsed, path), content
 
     def call(path, body=None, token=None, method=None, raw=None, cookie=None):
@@ -92,8 +95,8 @@ def main():
         with ThreadPoolExecutor(max_workers=len(callables)) as pool:
             return list(pool.map(run, callables))
 
-    def without_timestamp(error):
-        return {key: value for key, value in error.items() if key != "timestamp"}
+    def stable_fields(error):
+        return {key: value for key, value in error.items() if key not in {"timestamp", "requestId"}}
 
     def movie(slug, status="PUBLISHED", **fields):
         body = {"title": "Smoke " + slug, "slug": slug, "description": "Catalog runtime smoke fixture.",
@@ -215,7 +218,8 @@ def main():
 
     def hidden_like_missing(movie_id, token):
         status, error = call(f"{VIEWER_TITLES}/{movie_id}", token=token)
-        return status == 404 and without_timestamp(error) == without_timestamp(not_found)
+        return (status == 404 and error["requestId"] != not_found["requestId"]
+                and stable_fields(error) == stable_fields(not_found))
 
     def list_ids(path, token):
         status, page = call(path, token=token)
