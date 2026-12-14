@@ -34,7 +34,7 @@ class MovieResponseSchemaTests {
     private static final List<String> SUMMARY_KEYS = List.of(
             "id", "title", "slug", "description", "releaseYear", "posterUrl", "genres", "averageRating", "status",
             "contentType", "partLabel", "episodeCount", "playableEpisodeCount", "availability");
-    private static final List<String> DETAIL_ONLY_KEYS = List.of("maturityRating", "people", "userRating", "inWatchlist");
+    private static final List<String> DETAIL_ONLY_KEYS = List.of("maturityRating", "people", "userRating", "libraryStatus");
 
     private static final String SUMMARY = """
             {"id": "%s", "title": "Spirited Away", "slug": "spirited-away", "description": "A girl.",
@@ -44,7 +44,7 @@ class MovieResponseSchemaTests {
             """.formatted(MOVIE_ID);
     private static final String DETAIL_ONLY = """
             {"maturityRating": "P", "people": [{"personId": "%s", "name": "Hayao Miyazaki", "role": "DIRECTOR"}],
-             "userRating": 4, "inWatchlist": true}
+             "userRating": 4, "libraryStatus": "PLANNING"}
             """.formatted(PERSON_ID);
 
     private final ApiContract contract = ApiContract.get();
@@ -86,7 +86,7 @@ class MovieResponseSchemaTests {
             movie.putNull("maturityRating");
             movie.putArray("people");
             movie.putNull("userRating");
-            movie.put("inWatchlist", false);
+            movie.putNull("libraryStatus");
         }))).isEmpty();
     }
 
@@ -99,7 +99,7 @@ class MovieResponseSchemaTests {
             assertThat(listViolations(item -> item.putNull(key))).as(key)
                     .isNotEmpty().allSatisfy(violation -> assertThat(violation).startsWith(ITEM + "." + key));
         }
-        for (String key : List.of("people", "inWatchlist")) {
+        for (String key : List.of("people")) {
             assertThat(detailViolations(movie -> movie.putNull(key))).as(key)
                     .isNotEmpty().allSatisfy(violation -> assertThat(violation).startsWith("$." + key));
         }

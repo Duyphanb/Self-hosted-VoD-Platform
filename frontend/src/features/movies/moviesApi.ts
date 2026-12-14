@@ -70,6 +70,8 @@ export interface EpisodeSummary {
   progress: PlaybackProgress | null;
 }
 
+const LIBRARY_STATUSES = ['PLANNING', 'WATCHING', 'COMPLETED', 'PAUSED', 'DROPPED', 'REWATCHING'] as const;
+
 export interface MovieDetail extends MovieSummary {
   episode: EpisodeSummary | null;
   maturityRating: MaturityRating | UnknownEnumValue | null;
@@ -77,7 +79,7 @@ export interface MovieDetail extends MovieSummary {
   people: MovieCredit[];
   /** The caller's own rating, 1-5; null until ratings exist or when the caller has not rated. */
   userRating: number | null;
-  inWatchlist: boolean;
+  libraryStatus: typeof LIBRARY_STATUSES[number] | UnknownEnumValue | null;
   /** Null when the API omits it: the caller has no saved progress for the movie. */
   playbackProgress: PlaybackProgress | null;
 }
@@ -232,7 +234,7 @@ export function decodeMovieDetail(value: unknown): MovieDetail | null {
     || !(value.maturityRating === null || typeof value.maturityRating === 'string')
     || !Array.isArray(value.people)
     || !(value.userRating === null || isRating(value.userRating))
-    || typeof value.inWatchlist !== 'boolean') {
+    || !(value.libraryStatus === null || typeof value.libraryStatus === 'string')) {
     return null;
   }
   const people = value.people.map(decodeMovieCredit);
@@ -248,7 +250,7 @@ export function decodeMovieDetail(value: unknown): MovieDetail | null {
     maturityRating: value.maturityRating === null ? null : knownOrUnknown(MATURITY_RATINGS, value.maturityRating),
     people: people as MovieCredit[],
     userRating: value.userRating,
-    inWatchlist: value.inWatchlist,
+    libraryStatus: value.libraryStatus === null ? null : knownOrUnknown(LIBRARY_STATUSES, value.libraryStatus),
     playbackProgress: episode?.progress ?? null
   };
 }

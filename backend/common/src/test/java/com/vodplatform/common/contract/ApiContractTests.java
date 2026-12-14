@@ -47,7 +47,7 @@ class ApiContractTests {
              "episode": {"id": "4457772d-cf31-4c4b-866d-3a9f05f84914", "titleId": "%s", "ordinal": 1,
                          "displayLabel": "1", "name": null, "videoStatus": "READY", "progress": null},
              "people": [{"personId": "%s", "name": "Hayao Miyazaki", "role": "DIRECTOR"}],
-             "userRating": null, "inWatchlist": false}
+             "userRating": null, "libraryStatus": null}
             """.formatted(MOVIE_ID, MOVIE_ID, USER_ID);
     private static final String API_ERROR = """
             {"timestamp": "2026-10-26T10:15:30.123456Z", "status": 400, "code": "VALIDATION_ERROR",
@@ -109,7 +109,7 @@ class ApiContractTests {
                 .singleElement().asString().startsWith("$.episode.videoStatus");
         assertThat(violations("GET", moviePath, 200, MOVIE_DETAIL.replace("\"role\": \"DIRECTOR\"", "\"role\": \"WRITER\"")))
                 .singleElement().asString().startsWith("$.people[0].role");
-        assertThat(violations("GET", moviePath, 200, MOVIE_DETAIL.replace("\"inWatchlist\": false", "\"inWatchlist\": false, \"budget\": 1")))
+        assertThat(violations("GET", moviePath, 200, MOVIE_DETAIL.replace("\"libraryStatus\": null", "\"libraryStatus\": null, \"budget\": 1")))
                 .containsExactly("$.budget: property is not declared by the response schema");
         assertThat(violations("GET", moviePath, 200, MOVIE_DETAIL.replace("\"title\": \"Spirited Away\", ", "")))
                 .singleElement().asString().contains("title");

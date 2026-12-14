@@ -6,7 +6,7 @@ import { AuthenticationSupersededError, type AuthenticationSnapshot } from '../.
 import { useApiClient, useAuth } from '../auth/AuthContext';
 import { refreshContinueWatching } from '../progress/continueWatchingQueries';
 import { registerClosingPlayerSaves } from './closingPlayerSaves';
-import { saveProgress, saveProgressOnUnload, type PlaybackInfo } from './playbackApi';
+import { saveProgress, saveProgressOnUnload, type PlaybackInfo, type ProgressSave } from './playbackApi';
 import { startPlaybackRun, type PlayerMemory, type PlayerSource, type PlayerStatus } from './playbackRun';
 import { ProgressSaver } from './progressSaver';
 
@@ -63,19 +63,22 @@ export function HlsPlayer({ episodeId, title, playbackInfo, reloadPlaybackInfo }
     videoAssetId: playbackInfo.videoAssetId,
     manifestUrl: playbackInfo.hlsManifestUrl,
     startSeconds: playbackInfo.resumeSeconds,
+    progressGeneration: playbackInfo.progressGeneration,
     attempt: 0
   }));
   const videoRef = useRef<HTMLVideoElement>(null);
   const memory = useRef<PlayerMemory>({
     hasPlayed: false,
     lastPosition: playbackInfo.resumeSeconds,
+    progressGeneration: playbackInfo.progressGeneration,
     endedAt: null
   });
   const reloadPlaybackInfoRef = useRef(reloadPlaybackInfo);
   // One saver for the player's whole life keeps every save in order across reloads and asset changes.
   // The running load sets what a 409 VIDEO_ASSET_NOT_CURRENT does.
-  const [{ saver, assetNotCurrentHandler }] = useState(() => {
+  const [{ saver, assetNotCurrentHandler, progressSupersededHandler }] = useState(() => {
     const handler: { current: (videoAssetId: string) => void } = { current: () => undefined };
+    const superseded: { current: (snapshot: ProgressSave) => void } = { current: () => undefined };
     const progressSaver = new ProgressSaver({
       save: (snapshot) => {
         if (!playerIdentity) {
@@ -91,9 +94,10 @@ export function HlsPlayer({ episodeId, title, playbackInfo, reloadPlaybackInfo }
           saveProgressOnUnload(client, episodeId, snapshot, playerIdentity);
         }
       },
-      onAssetNotCurrent: (videoAssetId) => handler.current(videoAssetId)
+      onAssetNotCurrent: (videoAssetId) => handler.current(videoAssetId),
+      onProgressSuperseded: (snapshot) => superseded.current(snapshot)
     });
-    return { saver: progressSaver, assetNotCurrentHandler: handler };
+    return { saver: progressSaver, assetNotCurrentHandler: handler, progressSupersededHandler: superseded };
   });
 
   useEffect(() => {
@@ -117,6 +121,7 @@ export function HlsPlayer({ episodeId, title, playbackInfo, reloadPlaybackInfo }
       videoAssetId: nextPlaybackInfo?.videoAssetId ?? previous.videoAssetId,
       manifestUrl: nextPlaybackInfo?.hlsManifestUrl ?? previous.manifestUrl,
       startSeconds,
+      progressGeneration: nextPlaybackInfo?.progressGeneration ?? memory.current.progressGeneration,
       attempt: previous.attempt + 1
     }));
   }, []);
@@ -134,12 +139,14 @@ export function HlsPlayer({ episodeId, title, playbackInfo, reloadPlaybackInfo }
       memory: memory.current,
       saver,
       assetNotCurrentHandler,
+      progressSupersededHandler,
       setStatus,
       setBuffering,
       reload,
       reloadPlaybackInfo: () => reloadPlaybackInfoRef.current()
     });
-  }, [assetNotCurrentHandler, client, identityLost, playerIdentity, reload, saver, source, supported]);
+  }, [assetNotCurrentHandler, client, identityLost, playerIdentity, progressSupersededHandler,
+    reload, saver, source, supported]);
 
   // Declared after the playback run, so on unmount it runs after the run queued its last save. A new visit
   // of this movie waits for these saves before it reads the resume position.

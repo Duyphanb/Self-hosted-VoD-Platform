@@ -58,7 +58,14 @@ public class ViewerEpisodes {
                 MovieSummaryResponse.of(title), episode.getSynopsis());
     }
 
-    private record View(UUID episodeId, String videoStatus, EpisodeSummary.Progress progress) {
+    Map<UUID, EpisodeSummary> summaries(List<UUID> episodeIds, UUID userId) {
+        return projections(episodeIds, userId).values().stream()
+                .collect(Collectors.toMap(View::episodeId, view -> new EpisodeSummary(view.episodeId(), view.titleId(),
+                        view.ordinal(), view.displayLabel(), view.name(), view.videoStatus(), view.progress())));
+    }
+
+    private record View(UUID episodeId, UUID titleId, int ordinal, String displayLabel, String name,
+                        String videoStatus, EpisodeSummary.Progress progress) {
     }
 
     private Map<UUID, View> projections(List<UUID> episodeIds, UUID userId) {
@@ -66,7 +73,8 @@ public class ViewerEpisodes {
             return Map.of();
         }
         return jdbc.sql("""
-                SELECT episode.id,
+                SELECT episode.id, episode.title_id, episode.ordinal, episode.name,
+                       coalesce(episode.display_label, CAST(episode.ordinal AS varchar(50))) AS display_label,
                 """ + VideoAssetRepository.EPISODE_VIDEO_STATUS + """
                 AS video_status, current_asset.duration_seconds AS current_duration,
                    progress.current_seconds, progress.duration_seconds, progress.finished, progress.last_played_at
@@ -99,6 +107,7 @@ public class ViewerEpisodes {
                 .map(normalized -> new EpisodeSummary.Progress(id, normalized.currentSeconds(),
                         normalized.durationSeconds(), normalized.finished(), normalized.lastPlayedAt()))
                 .orElse(null);
-        return new View(id, row.getString("video_status"), progress);
+        return new View(id, row.getObject("title_id", UUID.class), row.getInt("ordinal"),
+                row.getString("display_label"), row.getString("name"), row.getString("video_status"), progress);
     }
 }

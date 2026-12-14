@@ -46,25 +46,28 @@ info:
     1.0.0-frozen.
     ADR-022 (library and tracking, #130) replaces the watchlist with library
     entries under /api/v1/me/library and adds history deletion, restart, mark
-    watched and unwatched, hiding from Continue Watching, rating DELETE and the
-    rated-titles list; none of these operations has code yet. Operations that are
-    already served gain only optional fields here (TitleDetail.libraryStatus,
-    PlaybackInfo.progressGeneration and ProgressRequest.progressGeneration),
-    which the #300 library pull request makes required, and PUT progress adds
-    409 PROGRESS_SUPERSEDED. Library operations apply ownership and visibility
+    watched and unwatched, and hiding from Continue Watching. TitleDetail.libraryStatus,
+    PlaybackInfo.progressGeneration and ProgressRequest.progressGeneration are
+    required. PUT progress can return 409 PROGRESS_SUPERSEDED. The ratings pull
+    request delivers rating DELETE and the rated-titles list. Library operations apply ownership and visibility
     before paging and counting, end every list order with a unique key, and
     leave the same state when a PUT or DELETE is repeated. Its amendment of
-    2026-12-13 (#329) makes ratings personal, integers from 1 to 10 with no
+    2026-12-13 (#329) makes ratings personal, with no
     count or average of a title's ratings in any response, and adds
     GET /api/v1/me/stats; it rewrites only operations and schemas no code
     serves. The served TitleSummary.averageRating and the optional
     TitleSummary.ratingCount, which no producer sends, are removed, and
-    TitleDetail.userRating takes 1 to 10, by the #300 ratings pull request
+    TitleDetail.userRating takes the personal scale, by the #300 ratings pull request
     together with their producers and decoders. ADR-022 D12 lists every change;
     info.version stays 1.0.0-frozen. The ADR-022 custom lists amendment of
     2026-12-13 (#331, D16) adds the caller's private lists under
     /api/v1/me/lists, which no code serves yet: another viewer's list answers
-    404 LIST_NOT_FOUND for every role, admins included.
+    404 LIST_NOT_FOUND for every role, admins included. The ADR-022 amendment
+    of 2026-12-14 (#336) makes a rating a decimal from 1.0 to 10.0 in steps of
+    0.1, a JSON number in the viewer's units (8.7, never 87) checked before any
+    write, confirms the caller's own rating figures in GET /api/v1/me/stats
+    with ten fixed ranges, and plans the library's "Chưa đặt trạng thái" view
+    and sorts by the caller's own rating.
 servers:
   - url: http://localhost
     description: Local Nginx edge
@@ -1210,7 +1213,7 @@ paths:
         400 VALIDATION_ERROR.
         Planned (ADR-013): from S5 the current asset is the one an admin activated, and the
         response adds timelineId and activationGeneration.
-        Planned (ADR-022 D3): the response carries the caller's progressGeneration,
+        ADR-022 D3: the response carries the caller's progressGeneration,
         which every progress save of this playback sends back.
       responses:
         "200":
@@ -1370,12 +1373,12 @@ paths:
         Planned (ADR-013): from S5 the request also carries activationGeneration;
         a value that is not the episode's current generation answers 409
         VIDEO_ASSET_NOT_CURRENT, and a position saved on another cut reads as 0.
-        Planned (ADR-022 D3, D4): the save takes the caller's progress generation
+        ADR-022 D3 and D4: the save takes the caller's progress generation
         row shared before the checks, and after the asset checks answers 409
         PROGRESS_SUPERSEDED, writing nothing, when progressGeneration is not the
         caller's current generation: an explicit library action (mark watched or
-        unwatched, history deletion, restart, hide) ran after this playback read
-        it. progressGeneration becomes required with the #300 library pull request.
+        unwatched, history deletion, restart, hide, or entering PLANNING) advanced
+        the generation after this playback read it.
         An accepted save of any episode moves the caller's PLANNING entry of the
         title to WATCHING in the same transaction; nothing else changes a status.
       requestBody:
@@ -1403,7 +1406,7 @@ paths:
             another episode of the title is playable.
             VIDEO_ASSET_NOT_CURRENT - videoAssetId is not the episode's current
             asset; fetch the playback info again.
-            PROGRESS_SUPERSEDED (planned, ADR-022 D3) - progressGeneration is not the
+            PROGRESS_SUPERSEDED (ADR-022 D3) - progressGeneration is not the
             caller's current generation; drop the pending save, fetch the playback info
             again and adopt its progressGeneration.
           content:
@@ -1506,16 +1509,22 @@ paths:
       tags: [Rating]
       summary: Create or update current user's rating
       description: >
-        The caller's personal rating of the title, an integer from 1 to 10, one
-        per caller and title (ADR-022 D9). The same value again changes nothing,
-        ratedAt included; another value replaces it and sets ratedAt to now. The
-        response carries only the caller's own rating: no response of any
-        endpoint carries a count or an average of a title's ratings. A missing or
-        hidden title returns 404 TITLE_NOT_FOUND for every role. A titleId that
-        is not a UUID, or a rating that is missing, null, 0 or 11, returns 400
-        VALIDATION_ERROR; a rating written with a fraction or an exponent (7.5,
-        8.0) or as a string ("8") returns 400 MALFORMED_REQUEST. Ratings change
-        no status, progress or progress generation.
+        The caller's personal rating of the title, a decimal from 1.0 to 10.0 in
+        steps of 0.1, one per caller and title (ADR-022 D9, amended 2026-12-14).
+        The rating is a JSON number in the viewer's units (8.7, never 87), read
+        exactly and checked before any write: 8, 8.0, 8.70 and 1e1 are accepted
+        and stored as 8.0, 8.0, 8.7 and 10.0. The same value again changes
+        nothing, ratedAt included (8.70 after 8.7 is the same value); another
+        value replaces it and sets ratedAt to now. The response carries only the
+        caller's own rating: no response of any endpoint carries a count or an
+        average of a title's ratings. A missing or hidden title returns 404
+        TITLE_NOT_FOUND for every role. A titleId that is not a UUID, or a rating
+        that is missing, null, below 1, above 10 or has more than one decimal
+        place once trailing zeros are removed (8.55, 8.01), returns 400
+        VALIDATION_ERROR and writes nothing: the server never rounds a rating. A
+        rating sent as a string ("8.7"), a boolean, an array or an object returns
+        400 MALFORMED_REQUEST. Ratings change no status, progress or progress
+        generation.
       requestBody:
         required: true
         content:
@@ -1532,9 +1541,10 @@ paths:
         "400":
           description: >
             VALIDATION_ERROR for a titleId that is not a UUID or a rating that is
-            missing, null or outside 1-10; MALFORMED_REQUEST for missing or
-            malformed JSON, or a rating written with a fraction, an exponent or as a
-            string.
+            missing, null, outside 1.0-10.0 or has more than one decimal place once
+            trailing zeros are removed; MALFORMED_REQUEST for missing or malformed
+            JSON, a rating sent as a string, a boolean, an array or an object, or a
+            number with an exponent too large to read (1e2147483648).
           content:
             application/json:
               schema:
@@ -1658,6 +1668,13 @@ paths:
         descending; sort=title by lower-cased title ascending, then title ID
         ascending. A page past the last returns no items and the real totals. An
         invalid view, status, sort, page or size returns 400 VALIDATION_ERROR.
+        Planned (ADR-022 D10, D12, amended 2026-12-14): view=UNTRACKED ("Chưa đặt
+        trạng thái") lists the visible titles with a history row on a visible
+        episode and no entry, so without status TRACKED and UNTRACKED split ALL
+        (status still wins over view); #301 adds it to the view values. sort=rating_desc ("Điểm của tôi") orders by the caller's
+        rating descending with unrated titles last, then title ID descending; the
+        #300 ratings pull request adds it to the sort values. A title the caller
+        only rated is in no view; GET /api/v1/me/ratings lists it.
       parameters:
         - name: view
           in: query
@@ -1926,13 +1943,22 @@ paths:
       tags: [Rating]
       summary: List the titles the caller rated
       description: >
-        "Đã đánh giá" (ADR-022 D9, D10): the caller's personal ratings (1 to 10) of
-        visible titles, ordered by ratedAt descending, then title ID descending.
-        Ownership and
-        visibility apply before paging and counting. A page past the last returns no
-        items and the real totals; an invalid page or size returns 400
-        VALIDATION_ERROR.
+        "Đã đánh giá" (ADR-022 D9, D10): the caller's personal ratings (1.0 to
+        10.0) of visible titles. sort=recent (the default) orders by ratedAt
+        descending, then title ID descending; sort=rating_desc by rating
+        descending, then title ID descending; sort=rating_asc by rating
+        ascending, then title ID ascending (amended 2026-12-14). Ownership and
+        visibility apply before ordering, paging and counting. A page past the
+        last returns no items and the real totals; an invalid sort, page or size
+        returns 400 VALIDATION_ERROR.
       parameters:
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [recent, rating_desc, rating_asc]
+            default: recent
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
       responses:
@@ -1942,6 +1968,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RatedTitlePage"
+              examples:
+                oneRating:
+                  summary: One title rated 8.7 (a JSON number in the viewer's units)
+                  value:
+                    items:
+                      - title:
+                          {id: 3f2a1b4c-5d6e-4f70-8a91-b2c3d4e5f601, title: "Ngày mưa", slug: ngay-mua,
+                           description: "Một bộ phim về những ngày mưa.", releaseYear: 2024, posterUrl: null,
+                           genres: [Drama], averageRating: null, status: PUBLISHED,
+                           contentType: MOVIE, partLabel: null, episodeCount: 1, playableEpisodeCount: 1,
+                           availability: PLAYABLE}
+                        rating: 8.7
+                        ratedAt: "2026-12-14T08:00:00Z"
+                    page: {page: 0, size: 20, totalElements: 1, totalPages: 1}
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -1977,6 +2017,42 @@ paths:
                     completedEpisodeCount: 0
                     topGenres: []
                     completedEpisodeDuration: {estimatedSeconds: 0, unknownEpisodeCount: 0}
+                    ratings:
+                      ratedTitleCount: 0
+                      meanRating: null
+                      distribution:
+                        - {min: 1.0, max: 1.9, count: 0}
+                        - {min: 2.0, max: 2.9, count: 0}
+                        - {min: 3.0, max: 3.9, count: 0}
+                        - {min: 4.0, max: 4.9, count: 0}
+                        - {min: 5.0, max: 5.9, count: 0}
+                        - {min: 6.0, max: 6.9, count: 0}
+                        - {min: 7.0, max: 7.9, count: 0}
+                        - {min: 8.0, max: 8.9, count: 0}
+                        - {min: 9.0, max: 9.9, count: 0}
+                        - {min: 10.0, max: 10.0, count: 0}
+                ratingsOnly:
+                  summary: A viewer who only rated two titles, 8.0 and 9.0 (not an empty page)
+                  value:
+                    statusCounts: {PLANNING: 0, WATCHING: 0, COMPLETED: 0, PAUSED: 0, DROPPED: 0, REWATCHING: 0}
+                    allAvailableWatchedTitleCount: 0
+                    completedEpisodeCount: 0
+                    topGenres: []
+                    completedEpisodeDuration: {estimatedSeconds: 0, unknownEpisodeCount: 0}
+                    ratings:
+                      ratedTitleCount: 2
+                      meanRating: 8.5
+                      distribution:
+                        - {min: 1.0, max: 1.9, count: 0}
+                        - {min: 2.0, max: 2.9, count: 0}
+                        - {min: 3.0, max: 3.9, count: 0}
+                        - {min: 4.0, max: 4.9, count: 0}
+                        - {min: 5.0, max: 5.9, count: 0}
+                        - {min: 6.0, max: 6.9, count: 0}
+                        - {min: 7.0, max: 7.9, count: 0}
+                        - {min: 8.0, max: 8.9, count: 1}
+                        - {min: 9.0, max: 9.9, count: 1}
+                        - {min: 10.0, max: 10.0, count: 0}
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":
@@ -2584,7 +2660,7 @@ components:
             UPLOAD_STORAGE_UNAVAILABLE, UPLOAD_DATABASE_ERROR, UPLOAD_OUTCOME_UNKNOWN,
             UPLOAD_CAPACITY_UNAVAILABLE (planned, ADR-016),
             INTERNAL_ERROR, VIDEO_NOT_READY, VIDEO_ASSET_NOT_FOUND,
-            VIDEO_ASSET_NOT_CURRENT, PROGRESS_SUPERSEDED (planned, ADR-022),
+            VIDEO_ASSET_NOT_CURRENT, PROGRESS_SUPERSEDED (ADR-022),
             LIST_NOT_FOUND, LIST_NAME_TAKEN and LIST_LIMIT_REACHED (planned, ADR-022 D16),
             HLS_STORAGE_UNAVAILABLE, VIDEO_ASSET_NOT_RETRYABLE, ORIGIN_NOT_ALLOWED, AUTH_STATE_UNAVAILABLE,
             UPSTREAM_UNAVAILABLE and UPSTREAM_TIMEOUT. The list is not exhaustive.
@@ -2885,7 +2961,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/TitleSummary"
         - type: object
-          required: [maturityRating, people, userRating, inWatchlist]
+          required: [maturityRating, people, userRating, libraryStatus]
           properties:
             maturityRating:
               $ref: "#/components/schemas/MaturityRating"
@@ -2897,25 +2973,20 @@ components:
             userRating:
               description: >
                 The caller's own rating of the title, or null. Planned (ADR-022 D9,
-                D12, amended 2026-12-13): the #300 ratings pull request widens it to
-                1-10 together with its producer and decoder.
+                D12, amended 2026-12-13 and 2026-12-14): the #300 ratings pull request
+                makes it a number from 1.0 to 10.0 with multipleOf 0.1 together with
+                its producer and decoder.
               type: integer
               nullable: true
               minimum: 1
               maximum: 5
-            inWatchlist:
-              type: boolean
-              description: >
-                Planned (ADR-022 D1): replaced by libraryStatus in the #300 library
-                pull request, which removes this field together with its decoder.
             libraryStatus:
               type: string
               nullable: true
               enum: [PLANNING, WATCHING, COMPLETED, PAUSED, DROPPED, REWATCHING, null]
               description: >
                 The caller's tracking status (a LibraryStatus), or null without a
-                library entry (ADR-022 D1). Optional until the #300 library pull
-                request makes it required.
+                library entry (ADR-022 D1).
             episode:
               description: The single playable unit for a MOVIE title.
               $ref: "#/components/schemas/EpisodeSummary"
@@ -3195,7 +3266,7 @@ components:
 
     PlaybackInfo:
       type: object
-      required: [episodeId, titleId, videoAssetId, status, hlsManifestUrl]
+      required: [episodeId, titleId, videoAssetId, status, hlsManifestUrl, progressGeneration]
       properties:
         episodeId:
           type: string
@@ -3231,12 +3302,11 @@ components:
           description: >
             The caller's progress generation, 0 before the first library action, read
             in the same snapshot as resumeSeconds (ADR-022 D3). Every progress save of this
-            playback sends it back. Optional until the #300 library pull request
-            makes it required.
+            playback sends it back.
 
     ProgressRequest:
       type: object
-      required: [videoAssetId, currentSeconds, finished]
+      required: [videoAssetId, currentSeconds, finished, progressGeneration]
       properties:
         videoAssetId:
           type: string
@@ -3264,8 +3334,7 @@ components:
           description: >
             PlaybackInfo.progressGeneration of the playback being saved, or the value
             the player adopted after a 409 PROGRESS_SUPERSEDED (ADR-022 D3).
-            Required from the #300 library pull request; a save without it then
-            returns 400 VALIDATION_ERROR.
+            A save without it returns 400 VALIDATION_ERROR.
 
     ProgressResponse:
       type: object
@@ -3296,12 +3365,17 @@ components:
       properties:
         rating:
           description: >
-            The caller's personal rating, a JSON integer from 1 to 10 (ADR-022 D9):
-            null or a value outside 1-10 is 400 VALIDATION_ERROR, and a fraction, an
-            exponent (7.5, 8.0) or a string ("8") is 400 MALFORMED_REQUEST.
-          type: integer
+            The caller's personal rating, a JSON number from 1.0 to 10.0 in steps of
+            0.1 in the viewer's units (ADR-022 D9, amended 2026-12-14). The server
+            reads it exactly and checks, before any write, the range first and then
+            at most one decimal place once trailing zeros are removed: 8, 8.0, 8.70
+            and 1e1 are accepted, while null, 0.9, 10.1 and 8.55 are 400
+            VALIDATION_ERROR (never rounded). A string ("8.7"), a boolean, an array
+            or an object is 400 MALFORMED_REQUEST.
+          type: number
           minimum: 1
           maximum: 10
+          multipleOf: 0.1
 
     RatingResponse:
       description: The caller's stored rating; no count or average of the title's ratings (ADR-022 D9).
@@ -3312,9 +3386,11 @@ components:
           type: string
           format: uuid
         rating:
-          type: integer
+          description: The stored rating, always written with one decimal place (8.0, 8.7, 10.0).
+          type: number
           minimum: 1
           maximum: 10
+          multipleOf: 0.1
         ratedAt:
           description: When the caller last created or changed the rating; a repeated value leaves it.
           type: string
@@ -3491,7 +3567,12 @@ components:
           type: integer
           minimum: 0
         userRating:
-          description: The caller's personal rating of the title, from 1 to 10, or null (ADR-022 D9).
+          description: >
+            The caller's personal rating of the title, or null (ADR-022 D9). Planned
+            (ADR-022 D12, amended 2026-12-14): the #300 ratings pull request makes it
+            a number from 1.0 to 10.0 with multipleOf 0.1 together with the ratings
+            migration and its BigDecimal producer; until then the library pull
+            request serves an integer.
           type: integer
           nullable: true
           minimum: 1
@@ -3515,9 +3596,11 @@ components:
         title:
           $ref: "#/components/schemas/TitleSummary"
         rating:
-          type: integer
+          description: The caller's rating, 1.0 to 10.0 with one decimal place (ADR-022 D9, amended 2026-12-14).
+          type: number
           minimum: 1
           maximum: 10
+          multipleOf: 0.1
         ratedAt:
           description: When the caller last created or changed the rating.
           type: string
@@ -3537,13 +3620,12 @@ components:
     PersonalStats:
       description: >
         The caller's statistics (ADR-022 D17), over visible titles and episodes
-        only. ratings is optional: every rating figure waits for the owner's
-        confirmation at the statistics mockup, no producer sends it until then,
-        and the pull request that serves it makes it required or, if the owner
-        declines, removes it.
+        only. The owner confirmed the caller's own rating figures on 2026-12-14,
+        so ratings is required. The SPA shows its empty state only when every
+        figure, ratings.ratedTitleCount included, is zero.
       type: object
       required: [statusCounts, allAvailableWatchedTitleCount, completedEpisodeCount, topGenres,
-                 completedEpisodeDuration]
+                 completedEpisodeDuration, ratings]
       properties:
         statusCounts:
           description: The number of the caller's library entries in each status; every status is present.
@@ -3639,8 +3721,9 @@ components:
 
     PersonalRatingStats:
       description: >
-        Pending the owner's confirmation at the statistics mockup (ADR-022 D17).
-        Only the caller's own ratings of visible titles.
+        The caller's own rating figures (ADR-022 D17, confirmed by the owner on
+        2026-12-14), over the caller's ratings of visible titles only. No figure
+        combines the ratings of several viewers.
       type: object
       required: [ratedTitleCount, meanRating, distribution]
       properties:
@@ -3648,27 +3731,47 @@ components:
           type: integer
           minimum: 0
         meanRating:
-          description: The mean of the caller's ratings rounded half up to one decimal place; null without ratings.
+          description: >
+            The mean of the caller's ratings, rounded once and half up to one
+            decimal place from the exact mean; null without ratings.
           type: number
           nullable: true
           minimum: 1
           maximum: 10
+          multipleOf: 0.1
         distribution:
-          description: Ten entries, ratings 1 to 10 in order, zero counts included.
+          description: >
+            Ten fixed ranges in order, zero counts included: {min 1.0, max 1.9},
+            {min 2.0, max 2.9} and so on to {min 9.0, max 9.9}, then {min 10.0,
+            max 10.0}. A rating counts in the range of its whole part, so the counts
+            add up to ratedTitleCount.
           type: array
           minItems: 10
           maxItems: 10
           items:
-            type: object
-            required: [rating, count]
-            properties:
-              rating:
-                type: integer
-                minimum: 1
-                maximum: 10
-              count:
-                type: integer
-                minimum: 0
+            $ref: "#/components/schemas/RatingRange"
+
+    RatingRange:
+      description: One range of the caller's rating distribution (ADR-022 D17), bounds included.
+      type: object
+      required: [min, max, count]
+      properties:
+        min:
+          description: The lowest rating of the range, a whole number from 1.0 to 10.0.
+          type: number
+          minimum: 1
+          maximum: 10
+          multipleOf: 1
+        max:
+          description: The highest rating of the range, min + 0.9, or 10.0 for the last range.
+          type: number
+          minimum: 1.9
+          maximum: 10
+          multipleOf: 0.1
+        count:
+          description: The number of the caller's ratings of visible titles in the range.
+          type: integer
+          minimum: 0
 
     CustomListRequest:
       type: object

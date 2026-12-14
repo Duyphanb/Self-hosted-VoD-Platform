@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rehearse populated V7 through V11 upgrades as the restricted Flyway owner."""
+"""Rehearse populated V7 through V12 upgrades as the restricted Flyway owner."""
 from pathlib import Path
 import subprocess
 import time
@@ -101,6 +101,7 @@ def main():
         verify_search_upgrade(sql, migrate)
         verify_typo_extension_guard(sql, migrate)
         verify_franchise_upgrade(container, sql, migrate)
+        verify_library_upgrade(sql, migrate)
     finally:
         docker("rm", "-f", "-v", container)
         assert docker("inspect", container, check=False).returncode != 0
@@ -234,6 +235,59 @@ def verify_franchise_upgrade(container, sql, migrate):
         FROM (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) privilege(name);
         """) == "t"
     print("V11 row parity, default membership, deferrable constraints and grants passed before starting writers",
+          flush=True)
+
+
+def verify_library_upgrade(sql, migrate):
+    sql("""
+        UPDATE titles SET status = 'ARCHIVED' WHERE slug = 'draft';
+        INSERT INTO watchlist_items (id, user_id, title_id, created_at)
+        SELECT gen_random_uuid(), users.id, titles.id, TIMESTAMPTZ '2026-12-01T12:00:00Z'
+        FROM users CROSS JOIN titles WHERE users.email IN ('first@example.test', 'second@example.test');
+        CREATE TABLE before_v8.v11_watchlist AS TABLE public.watchlist_items;
+        SET ROLE fixture_owner;
+        CREATE TABLE ix_watch_history_user_recent (forced_collision integer);
+        """)
+    failure = migrate(12, check=False)
+    assert failure.returncode and "ix_watch_history_user_recent" in failure.stdout + failure.stderr
+    assert sql("""
+        SELECT to_regclass('public.library_entries') IS NULL
+           AND to_regclass('public.continue_watching_hidden') IS NULL
+           AND to_regclass('public.progress_generations') IS NULL
+           AND to_regclass('public.ix_watch_history_user_last_watched') IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM flyway_schema_history WHERE version = '12')
+           AND NOT EXISTS (
+               (TABLE watchlist_items EXCEPT TABLE before_v8.v11_watchlist)
+               UNION ALL
+               (TABLE before_v8.v11_watchlist EXCEPT TABLE watchlist_items)
+           );
+        """) == "t", "A failed V12 must leave the V11 rows, table and index"
+
+    sql("SET ROLE fixture_owner; DROP TABLE ix_watch_history_user_recent;")
+    migrate(12)
+    assert sql("""
+        WITH expected AS (
+            SELECT user_id, title_id, 'PLANNING'::varchar AS status, created_at, created_at AS updated_at
+            FROM before_v8.v11_watchlist
+        )
+        SELECT to_regclass('public.watchlist_items') IS NULL
+           AND to_regclass('public.ix_watch_history_user_recent') IS NOT NULL
+           AND (SELECT count(*) FROM library_entries) = 4
+           AND NOT EXISTS (
+               (TABLE expected EXCEPT TABLE library_entries)
+               UNION ALL
+               (TABLE library_entries EXCEPT TABLE expected)
+           )
+           AND EXISTS (SELECT 1 FROM flyway_schema_history WHERE version = '12' AND success);
+        """) == "t", "The library must preserve all four entries and both timestamps"
+    assert sql("""
+        SELECT count(*) = 12
+        FROM (VALUES ('library_entries'), ('continue_watching_hidden'), ('progress_generations')) relation(name)
+        CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) privilege(name)
+        WHERE has_table_privilege('fixture_backend', relation.name, privilege.name)
+          AND NOT has_table_privilege('fixture_worker', relation.name, privilege.name);
+        """) == "t"
+    print("V12 late failure rolled back; the populated upgrade preserved both users, visibility and tied timestamps",
           flush=True)
 
 

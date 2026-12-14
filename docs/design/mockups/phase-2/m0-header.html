@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M0 Header và điều hướng · Mockup Yuumé</title>
+<link rel="stylesheet" href="mockup.css">
+<style>
+  .acct { position: relative; }
+  .acct-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; }
+  .demo-menu-host { padding-bottom: 180px; }
+  .skip { display: inline-flex; padding: 8px 14px; background: var(--accent); color: var(--on-accent); border-radius: 8px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-lib" viewBox="0 0 24 24"><path d="M4 4h4v16H4zM10 4h4v16h-4zM16 5l3.5-1 2.5 15-3.5 1z"/></symbol>
+</svg>
+
+<div class="mk-top"><div class="frame">
+  <a href="index.html">← Mục lục mockup</a>
+  <strong>Lô A · M0 Header và điều hướng · bản sửa 14/12</strong>
+  <span>Dữ liệu giả, không phải người dùng thật</span>
+</div></div>
+
+<main class="frame mk-page">
+  <div class="mk-intro">
+    <h1>M0 · Header và điều hướng</h1>
+    <p class="muted">Phương án B của owner (14/12): Wordmark → 5 mục khám phá → Tìm kiếm → Thư viện → Tài khoản. Không có chuông
+      (Follow và thông báo hoãn sau MVP). Menu tài khoản: Cài đặt, Quản trị (chỉ quản trị viên), Đăng xuất.</p>
+  </div>
+
+  <section class="mk-state" aria-labelledby="s1">
+    <h2 id="s1">1 · Đã đăng nhập <span class="mk-sub">(đang ở Trang chủ)</span></h2>
+    <div class="mk-canvas">
+      <div class="app-header"><div class="frame">
+        <a class="wordmark" href="#">Yuum<span class="e">é</span></a>
+        <nav class="main-nav" aria-label="Điều hướng chính">
+          <a class="nav-link" href="#" aria-current="page">Trang chủ</a>
+          <a class="nav-link" href="#">Phim lẻ</a>
+          <a class="nav-link" href="#">Phim bộ</a>
+          <a class="nav-link" href="#">Anime</a>
+          <a class="nav-link" href="#">Bộ sưu tập</a>
+        </nav>
+        <div class="header-end">
+          <form class="search" role="search" onsubmit="return false">
+            <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+            <label class="sr-only" for="q1">Tìm kiếm</label>
+            <input id="q1" type="search" placeholder="Tìm kiếm phim...">
+          </form>
+          <a class="nav-link" href="#"><svg class="icon" aria-hidden="true"><use href="#i-lib"/></svg>&nbsp;Thư viện</a>
+          <button class="btn btn-secondary" type="button" aria-haspopup="menu" aria-expanded="false">
+            <svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><span class="acct-name">Minh An</span><svg class="icon caret" aria-hidden="true"><use href="#i-down"/></svg>
+          </button>
+        </div>
+      </div></div>
+    </div>
+    <div class="mk-note"><strong>Ghi chú</strong>
+      <ul>
+        <li>Mục hiện tại: viền 2 px <code>accent</code> + <code>aria-current="page"</code>, không gạch chân. "Thư viện" sáng cho mọi trang con của Thư viện của tôi.</li>
+        <li>"Thư viện" và menu tài khoản chỉ hiện khi đã đăng nhập; mỗi mục chỉ hiện khi route của nó đã có (UI-BRIEF 8.1). "Trending" không vẽ (MU.8).</li>
+        <li>Ô tìm kiếm co giãn (200–360 px) và giữ gợi ý của Sprint 7. Từ khóa chỉ nằm trong phần <code>#…</code> của URL để lưu và mở lại được, không bao giờ trong đường dẫn hay query gửi lên server (ADR-015 D15).</li>
+        <li>Header dính đầu trang từ 1024 px trở lên; dưới 1024 px không dính. <code>scroll-padding-top</code> theo chiều cao header để focus và anchor (ví dụ mục lục Cài đặt) không bị che.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="mk-state" aria-labelledby="s2">
+    <h2 id="s2">2 · Đang ở Thư viện · menu tài khoản mở <span class="mk-sub">(quản trị viên; tên dài được rút gọn)</span></h2>
+    <div class="mk-canvas demo-menu-host">
+      <div class="app-header"><div class="frame">
+        <a class="wordmark" href="#">Yuum<span class="e">é</span></a>
+        <nav class="main-nav" aria-label="Điều hướng chính (trạng thái 2)">
+          <a class="nav-link" href="#">Trang chủ</a>
+          <a class="nav-link" href="#">Phim lẻ</a>
+          <a class="nav-link" href="#">Phim bộ</a>
+          <a class="nav-link" href="#">Anime</a>
+          <a class="nav-link" href="#">Bộ sưu tập</a>
+        </nav>
+        <div class="header-end">
+          <form class="search" role="search" onsubmit="return false">
+            <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+            <label class="sr-only" for="q2">Tìm kiếm</label>
+            <input id="q2" type="search" placeholder="Tìm kiếm phim...">
+          </form>
+          <a class="nav-link" href="#" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-lib"/></svg>&nbsp;Thư viện</a>
+          <div class="acct">
+            <button class="btn btn-secondary" type="button" aria-haspopup="menu" aria-expanded="true" aria-controls="m2">
+              <svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><span class="acct-name">Nguyễn Hoàng Minh An Phương</span><svg class="icon caret" aria-hidden="true"><use href="#i-down"/></svg>
+            </button>
+            <ul class="menu acct-menu" id="m2" role="menu" aria-label="Nguyễn Hoàng Minh An Phương">
+              <li role="menuitem" class="is-active">Cài đặt</li>
+              <li role="menuitem">Quản trị</li>
+              <li role="separator" class="sep"></li>
+              <li role="menuitem">Đăng xuất</li>
+            </ul>
+          </div>
+        </div>
+      </div></div>
+    </div>
+    <div class="mk-note"><strong>Ghi chú</strong>
+      <ul>
+        <li>Tên dài bị cắt bằng dấu "…" chỉ về hình; chữ đầy đủ vẫn trong nút nên tên truy cập không đổi.</li>
+        <li>Mẫu menu-button (UI-BRIEF 10.2): Enter, Space hoặc ↓ mở và focus mục đầu; ↑ mở ở mục cuối; ↑/↓ đi vòng; Home/End; Esc đóng, focus về nút; Tab đóng rồi đi tiếp.</li>
+        <li>"Quản trị" chỉ là trình bày; server vẫn kiểm <code>ROLE_ADMIN</code>. Đăng xuất giữ guard form/upload và chỉ chạy một lần (UI-BRIEF 8.4).</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="mk-state" aria-labelledby="s3">
+    <h2 id="s3">3 · Đang đăng xuất</h2>
+    <div class="mk-canvas pad">
+      <button class="btn btn-secondary" type="button" aria-haspopup="menu" aria-expanded="false" aria-disabled="true">Đang đăng xuất…</button>
+      <p class="meta muted" style="margin-top:8px">Nút vẫn hiện, không mở lại được menu, không gửi lần hai.</p>
+    </div>
+  </section>
+
+  <section class="mk-state" aria-labelledby="s4">
+    <h2 id="s4">4 · Cửa sổ hẹp <span class="mk-sub">(dưới 1024 px: các nhóm xuống dòng, không giấu link, không dính đầu trang)</span></h2>
+    <div class="mk-grid">
+      <div class="mk-canvas mk-narrow">
+        <div class="app-header"><div class="frame">
+          <a class="wordmark" href="#">Yuum<span class="e">é</span></a>
+          <nav class="main-nav" aria-label="Điều hướng chính (hẹp)">
+            <a class="nav-link" href="#" aria-current="page">Trang chủ</a>
+            <a class="nav-link" href="#">Phim lẻ</a>
+            <a class="nav-link" href="#">Phim bộ</a>
+            <a class="nav-link" href="#">Anime</a>
+            <a class="nav-link" href="#">Bộ sưu tập</a>
+          </nav>
+          <div class="header-end">
+            <form class="search" role="search" onsubmit="return false">
+              <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+              <label class="sr-only" for="q4">Tìm kiếm</label>
+              <input id="q4" type="search" placeholder="Tìm kiếm phim...">
+            </form>
+            <a class="nav-link" href="#"><svg class="icon" aria-hidden="true"><use href="#i-lib"/></svg>&nbsp;Thư viện</a>
+            <button class="btn btn-secondary" type="button" aria-haspopup="menu" aria-expanded="false"><span class="acct-name">Minh An</span><svg class="icon caret" aria-hidden="true"><use href="#i-down"/></svg></button>
+          </div>
+        </div></div>
+      </div>
+      <div class="mk-canvas mk-xnarrow">
+        <div class="app-header"><div class="frame">
+          <a class="wordmark" href="#">Yuum<span class="e">é</span></a>
+          <nav class="main-nav" aria-label="Điều hướng chính (320 px)">
+            <a class="nav-link" href="#" aria-current="page">Trang chủ</a>
+            <a class="nav-link" href="#">Phim lẻ</a>
+            <a class="nav-link" href="#">Phim bộ</a>
+            <a class="nav-link" href="#">Anime</a>
+            <a class="nav-link" href="#">Bộ sưu tập</a>
+          </nav>
+          <div class="header-end">
+            <form class="search" role="search" onsubmit="return false">
+              <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+              <label class="sr-only" for="q5">Tìm kiếm</label>
+              <input id="q5" type="search" placeholder="Tìm kiếm phim...">
+            </form>
+            <a class="nav-link" href="#"><svg class="icon" aria-hidden="true"><use href="#i-lib"/></svg>&nbsp;Thư viện</a>
+            <button class="btn btn-secondary" type="button" aria-haspopup="menu" aria-expanded="false"><span class="acct-name">Minh An</span><svg class="icon caret" aria-hidden="true"><use href="#i-down"/></svg></button>
+          </div>
+        </div></div>
+      </div>
+    </div>
+    <div class="mk-note"><strong>Ghi chú</strong>
+      <p>Thứ tự nguồn và thứ tự hiển thị giống bản rộng (UI-BRIEF 7). Khi hẹp, ô tìm kiếm chiếm phần rộng còn lại của hàng cuối. Kiểm ở 320 CSS px (không cuộn ngang) và chữ phóng 200 % ở 1280 px. Chiều cao header thật đo ở PR code, không hứa trước.</p>
+    </div>
+  </section>
+
+  <section class="mk-state" aria-labelledby="s5">
+    <h2 id="s5">5 · Khách (chưa đăng nhập) · link bỏ qua</h2>
+    <div class="mk-canvas">
+      <div class="app-header"><div class="frame">
+        <a class="skip" href="#">Bỏ qua đến nội dung</a>
+        <a class="wordmark" href="#">Yuum<span class="e">é</span></a>
+        <nav class="main-nav" aria-label="Điều hướng khách">
+          <a class="nav-link" href="#">Đăng nhập</a>
+          <a class="nav-link" href="#">Đăng ký</a>
+        </nav>
+      </div></div>
+    </div>
+    <div class="mk-note"><strong>Ghi chú</strong>
+      <p>Link "Bỏ qua đến nội dung" chỉ hiện khi có focus, là điểm Tab đầu tiên (trước banner phiên). Khách không thấy catalog, tìm kiếm hay Thư viện.</p>
+    </div>
+  </section>
+
+  <section class="mk-state" aria-labelledby="s6">
+    <h2 id="s6">Đặc tả kèm màn</h2>
+    <div class="mk-specs">
+      <div class="mk-note"><strong>Thứ tự focus</strong>
+        <ol><li>Bỏ qua đến nội dung</li><li>Banner phiên (nếu có)</li><li>Wordmark</li><li>5 mục điều hướng</li><li>Ô tìm kiếm</li><li>Thư viện</li><li>Menu tài khoản</li></ol>
+      </div>
+      <div class="mk-note"><strong>Vùng aria-live</strong>
+        <p>Header không có vùng live riêng. "Đang đăng xuất…" là tên nút; lỗi đăng xuất dùng banner <code>role="alert"</code> có sẵn.</p>
+      </div>
+      <div class="mk-note"><strong>Phím</strong>
+        <p>Tab đi qua từng mục; menu tài khoản theo mẫu menu-button. Header không có phím tắt.</p>
+      </div>
+      <div class="mk-note"><strong>Ảnh và bố cục</strong>
+        <p>Không ảnh; wordmark là chữ. Mục điều hướng không nhấp nháy khi khởi tạo phiên (<code>aria-busy</code>). Độ ổn định bố cục đo ở PR code.</p>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

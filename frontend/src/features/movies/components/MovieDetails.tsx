@@ -62,14 +62,11 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
         <Credits credits={directors} heading={strings.catalog.directors} id="movie-directors-heading" />
         <Credits credits={cast} heading={strings.catalog.cast} id="movie-cast-heading" />
         {otherCredits.length ? <Credits credits={otherCredits} heading={strings.catalog.otherCredits} id="movie-other-credits-heading" /> : null}
-        {movie.userRating !== null || movie.inWatchlist ? (
+        {movie.userRating !== null ? (
           <dl className="grid gap-3 text-sm">
-            {movie.userRating !== null ? <MetadataField label={strings.catalog.yourRating}>
+            <MetadataField label={strings.catalog.yourRating}>
               {strings.catalog.rating(movie.userRating)}
-            </MetadataField> : null}
-            {movie.inWatchlist ? <MetadataField label={strings.catalog.watchlist}>
-              {strings.catalog.inWatchlist}
-            </MetadataField> : null}
+            </MetadataField>
           </dl>
         ) : null}
         {movie.playbackProgress ? <PlaybackProgress movie={movie} /> : null}
