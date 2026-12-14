@@ -9,6 +9,12 @@ Revision 2") and asked for three small fixes without a new review round; they ar
 revision: the library demo now selects the filter chip passed as `status` or `view` (the statistics tiles
 link with `status`), the watch page states one rule for the quality label, and the end cards fit any frame.
 
+After that approval, review rounds 1 and 2 of PR #338 added to M7 what the frozen contracts already require,
+without changing an approved decision: the standalone film layout and its ended state (section 5b, from UI-BRIEF 7
+and ADR-018 D10), the full control bar with media controls disabled in every player state (ADR-018 D2), the volume
+slider at narrow widths, and a precise quality-label rule. The owner confirms these on the pull request before the
+code of M7 starts. The other review fixes are wording or demo behaviour only.
+
 Revision 2 (2026-12-14) applies the owner's delta review of the same day. Screenshots of every screen at
 1024×768, 1280×800, 1440×900 and 1920×1080 are in [png/](png/); the other library tabs are captured at 1440×900.
 Checked with Chrome: no element overflows or is clipped at 320, 390, 1024, 1280, 1440 and 1920 px, and none with all
@@ -18,7 +24,7 @@ text at 200 %.
 |---|---|---|---|---|---|
 | M0 Header and navigation | [m0-header.html](m0-header.html) | shell changes in P05, P05b | Approved (revision 2) | 2026-12-14 | Option B: "Thư viện" in the header, removed from the account menu; no bell; sticky from 1024 px |
 | M4-A Title page controls | [m4-title-controls.html](m4-title-controls.html) | P05 (status and rating controls) | Approved (revision 2) | 2026-12-14 | Option B: three controls "Trạng thái xem", "Điểm của tôi", "Lưu vào danh sách"; no Follow; rating 1.0-10.0 in steps of 0.1 with a slider and direct input |
-| M7 Watch page | [m7-watch.html](m7-watch.html) | P15 (#249 control bar), the series episode list | Approved (revision 2) | 2026-12-14 | Detailed episode list with a thumbnail per episode, no grid; buffered ranges and a time tooltip; quality menu kept with the real level; no replay or restart buttons under the video; hotkeys always on while the player has focus |
+| M7 Watch page | [m7-watch.html](m7-watch.html) | P15 (#249 control bar), the series episode list | Approved (revision 2); review additions awaiting owner check | 2026-12-14 | Detailed episode list with a thumbnail per episode, no grid; buffered ranges and a time tooltip; quality menu kept with the real level; no replay or restart buttons under the video; hotkeys always on while the player has focus |
 | M8 My library | [m8-library.html](m8-library.html) | P05 (#301) | Approved (revision 2) | 2026-12-14 | Option B: six tabs with "Phim của tôi"; history deletion scopes per episode, per title and per account |
 | M10 Statistics | [m10-stats.html](m10-stats.html) | statistics tab of P05 | Approved (revision 2) | 2026-12-14 | Variant A: rated count, own mean and distribution; estimated duration kept |
 | M11 Settings | [m11-settings.html](m11-settings.html) | P05b (#131) | Approved (revision 2) | 2026-12-14 | Option A: sidebar kept; no Follow list; no hotkey switch; "Khôi phục mặc định" |
