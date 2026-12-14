@@ -1314,7 +1314,7 @@ Verified against `main` at `09662df` on 2026-12-12; see the [Sprint 7 closeout e
 
 ## Sprint 8 - Library, Player Core and Viewer UI
 
-**Goal:** Implement the library on titles and episodes ("Thư viện của tôi": tracking statuses with the watchlist as one of them, history with deletion and mark-as-watched, a personal rating from 1 to 10, hiding from Continue Watching, personal custom lists and basic statistics), Follow with in-app notifications of new episodes, and one Settings page; the own player control bar with speed, picture-in-picture, theater mode and Auto Next, and subtitles with a text style; the viewer pages with advanced Browse filters, and the series pages with franchise viewing and release order; the discovery rows, the "Mới thêm" and "Mới cập nhật tập" tabs, editorial collections and the Home hero; bulk episode creation for the admin; protected images with variants and the admin image upload; and the media, image, player, library, collection and notification designs with the disk admission and media sandbox their consumers need.
+**Goal:** Implement the library on titles and episodes ("Thư viện của tôi": tracking statuses with the watchlist as one of them, history with deletion and mark-as-watched, a personal rating from 1.0 to 10.0, hiding from Continue Watching, personal custom lists and basic statistics), Follow with in-app notifications of new episodes, and one Settings page; the own player control bar with speed, picture-in-picture, theater mode and Auto Next, and subtitles with a text style; the viewer pages with advanced Browse filters, and the series pages with franchise viewing and release order; the discovery rows, the "Mới thêm" and "Mới cập nhật tập" tabs, editorial collections and the Home hero; bulk episode creation for the admin; protected images with variants and the admin image upload; and the media, image, player, library, collection and notification designs with the disk admission and media sandbox their consumers need.
 
 **Related Stories:** US-005, US-006, US-007, US-010, US-011, US-012, US-013, US-014, US-015, US-019, US-020, US-021, US-022, US-023, US-024
 **Related NFRs:** NFR-004, NFR-005, NFR-007, NFR-016
@@ -1335,7 +1335,7 @@ The criteria of Issues 8.8-8.40 summarize the approved plan; exact acceptance wo
 
 **Library (owner, 2026-12-07, #299):** the watchlist becomes "Danh sách của tôi", the view of every title with a tracking status (Issue 8.21); adding a title sets "Dự định xem". There is no second list. ADR-022 (#130) sets the paths and paging that replace the path and array criteria below; the visibility, ownership and duplicate rules stay.
 
-**Contract ([ADR-022](../architecture/adr/ADR-022.md) D1, D10, D12):** `GET /api/v1/me/library` (server pages; `view=ALL` or `TRACKED`, a `status` filter, `sort=recent` or `title`) and `PUT`/`DELETE /api/v1/me/library/{titleId}` with a `{status}` body replace the three `/api/v1/me/watchlist` operations, the Watchlist tag and the array named below; `TitleDetail.libraryStatus` replaces `inWatchlist`.
+**Contract ([ADR-022](../architecture/adr/ADR-022.md) D1, D10, D12):** `GET /api/v1/me/library` (server pages; `view=ALL` or `TRACKED`, a `status` filter, `sort=recent` or `title`; from the amendment of 2026-12-14 also `view=UNTRACKED` and `sort=rating_desc`) and `PUT`/`DELETE /api/v1/me/library/{titleId}` with a `{status}` body replace the three `/api/v1/me/watchlist` operations, the Watchlist tag and the array named below; `TitleDetail.libraryStatus` replaces `inWatchlist`.
 
 **Description:**  
 Implement watchlist service with add, remove, list operations per API-CONTRACT.yaml (Watchlist tag): `PUT /api/v1/me/watchlist/{movieId}` (add), `DELETE /api/v1/me/watchlist/{movieId}` (remove), `GET /api/v1/me/watchlist` (list). Require authentication. Enforce ownership.
@@ -1386,9 +1386,9 @@ Implement the watch history read API per API-CONTRACT.yaml (History tag): `GET /
 
 **Library (owner, 2026-12-07, #299):** a viewer can also delete their rating (`DELETE` on the same path, ADR-022); the rated titles are a tab of the library page (Issue 8.24).
 
-**Personal rating (owner, 2026-12-09 and 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)):** the rating is the viewer's own score of a title, an integer from 1 to 10. No average, count or ranking of this site's ratings across viewers is computed or returned anywhere, admin included, so Issues 8.4 and 8.25 are superseded. Whether a viewer's own statistics (Issue 8.36) show any figure from that viewer's ratings waits for the owner's confirmation; if they do, they count only that viewer's ratings and are shown only to that viewer. A rating is never set or changed by the admin or by a metadata provider; an external reference score, when one ships (Issue MU.9), is shown apart and never blended with it. The 1-5 scale and the aggregate fields of ADR-022 D9 are replaced by its planned amendment; until that merges, ADR-022 D9 governs the rest of the contract below.
+**Personal rating (owner, 2026-12-09, 2026-12-12 and 2026-12-14, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327), [#336](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/336)):** the rating is the viewer's own score of a title, a decimal from 1.0 to 10.0 in steps of 0.1 (owner, 2026-12-14; an integer from 1 to 10 from 2026-12-09 until then). No average, count or ranking of this site's ratings across viewers is computed or returned anywhere, admin included, so Issues 8.4 and 8.25 are superseded. A viewer's own statistics (Issue 8.36) show figures from that viewer's ratings, which the owner confirmed on 2026-12-14; they count only that viewer's ratings and are shown only to that viewer. A rating is never set or changed by the admin or by a metadata provider; an external reference score, when one ships (Issue MU.9), is shown apart and never blended with it. ADR-022 D9, as amended on 2026-12-13 (#330) and 2026-12-14, replaces the 1-5 scale and the aggregate fields and governs the contract below.
 
-**Contract ([ADR-022](../architecture/adr/ADR-022.md) D9, with its planned amendment):** `DELETE /api/v1/titles/{titleId}/rating` answers 204 whether or not a rating existed; `GET /api/v1/me/ratings` lists the rated titles. `RatingResponse` and the title APIs carry the viewer's own rating only; the amendment removes `averageRating` and `ratingCount`.
+**Contract ([ADR-022](../architecture/adr/ADR-022.md) D9, as amended):** `DELETE /api/v1/titles/{titleId}/rating` answers 204 whether or not a rating existed; `GET /api/v1/me/ratings` lists the rated titles. `RatingResponse` and the title APIs carry the viewer's own rating only; the amendment removes `averageRating` and `ratingCount`.
 
 **Description:**  
 Implement rating service with create/update operation per API-CONTRACT.yaml (Rating tag): `PUT /api/v1/titles/{titleId}/rating` (the path the contract carries after Issue 7.2, ADR-013) creates or updates user's rating. Require authentication. Enforce ownership.
@@ -1396,7 +1396,7 @@ Implement rating service with create/update operation per API-CONTRACT.yaml (Rat
 **Acceptance Criteria:**
 - Endpoint is PUT /api/v1/titles/{titleId}/rating (singular "rating", not "ratings") per API-CONTRACT as amended by Issue 7.2 (ADR-013)
 - User can create or update their own rating for a movie
-- Rating value is an integer from 1 to 10 (owner, 2026-12-09); 0, 11, a decimal, a string or null are rejected
+- Rating value is a decimal from 1.0 to 10.0 in steps of 0.1, a JSON number in the viewer's units (owner, 2026-12-14): 8, 8.0 and 8.70 are accepted; a value below 1.0 or above 10.0, a value with more than one decimal place once trailing zeros are removed (8.55), null or a missing value are 400 `VALIDATION_ERROR` before any write, never rounded; a string, boolean, array or object is 400 `MALFORMED_REQUEST`
 - Uses the catalog visibility check (ADR-009); integration tests assert 404 for DRAFT, ARCHIVED and missing movies for ROLE_USER and ROLE_ADMIN
 - Users cannot rate on behalf of another user
 - No response carries an average or count of this site's ratings across viewers, for any role
@@ -1404,7 +1404,7 @@ Implement rating service with create/update operation per API-CONTRACT.yaml (Rat
 - Integration tests cover ownership enforcement
 - Note: GET endpoint for retrieving user's own rating is NOT in API-CONTRACT; the title detail response's `userRating` provides this
 
-**Dependencies:** Issue 7.2; the ADR-022 amendment and its API contract change (1-10, no `averageRating` or `ratingCount`) merged
+**Dependencies:** Issue 7.2; the ADR-022 amendments and their API contract changes (1.0-10.0 in steps of 0.1, no `averageRating` or `ratingCount`) merged
 
 ---
 
@@ -1463,15 +1463,15 @@ Create the watch history page showing the user's recently watched episodes with 
 
 **Level (ADR-013):** titles, as Issue 8.3.
 
-**Contract ([ADR-022](../architecture/adr/ADR-022.md) D9, with its planned amendment):** the viewer can also remove their rating (`DELETE /api/v1/titles/{titleId}/rating`).
+**Contract ([ADR-022](../architecture/adr/ADR-022.md) D9, as amended):** the viewer can also remove their rating (`DELETE /api/v1/titles/{titleId}/rating`).
 
-**Personal rating (owner, 2026-12-09, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)):** the component shows the viewer's own score from 1 to 10 and no average or count of other viewers' ratings. Its place on the title page comes from the mockups the owner approves (#304).
+**Personal rating (owner, 2026-12-09 and 2026-12-14, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)):** the component shows the viewer's own score from 1.0 to 10.0 in steps of 0.1 and no average or count of other viewers' ratings. Its place on the title page comes from the mockups the owner approves (#304).
 
 **Description:**  
-Add rating component on movie detail page. User can submit, update or remove their own rating, an integer from 1 to 10.
+Add rating component on movie detail page. User can submit, update or remove their own rating, a decimal from 1.0 to 10.0 in steps of 0.1.
 
 **Acceptance Criteria:**
-- Rating component offers the scores 1 to 10, and "Chưa chấm" when the viewer has no rating
+- Rating component sets a score from 1,0 to 10,0 in steps of 0,1 with a slider and a direct input that accepts a comma or a point (owner, 2026-12-14), shows it with one decimal place and a decimal comma ("8,7"), refuses a value with more than one decimal place once trailing zeros are removed ("8,70" is 8,7 and accepted; "8,55" is refused), and shows "Chưa chấm" when the viewer has no rating
 - Component pre-fills user's existing rating if available
 - User can submit, update or remove the rating
 - No average or count of this site's ratings across viewers is displayed anywhere
@@ -1572,10 +1572,10 @@ Franchise page with the part strip, title page with the episode grid and part sw
 ### Issue 8.14: "Vì bạn đã xem X" Home Row
 
 **Description:**  
-One personal Home row from one seed: a visible title the viewer rated 8 or more (on the 1-10 scale of Issue 8.3; the threshold of 8 is from the owner's forwarded review of 2026-12-12, #327), else the visible title with the latest completed episode, unless the viewer rated it low. The ADR-015 amendment sets that low-rating cutoff on the 1-10 scale (the 1-5 rule left out titles rated 1-3); the owner's decision fixes only the 8-or-more seed. When the seed belongs to a visible franchise and the viewer has finished the seed title's last visible episode, the row starts with the next visible, playable part in franchise order that the viewer has not started (whether parts that are not main parts are skipped, Issue 8.39, is set by the ADR-015 amendment); the seed's similar titles follow, by the same rule as Issue 8.13. Titles the viewer has started or rated never appear in the row. With no eligible seed there is no personal row; the other eligible Home rows (Continue Watching, pinned collections, the "Mới thêm" and "Mới cập nhật tập" tabs of Issue 8.26 and the hero of Issue 8.27) stay.
+One personal Home row from one seed: a visible title the viewer rated 8.0 or more (on the 1.0-10.0 scale of Issue 8.3; the threshold of 8 is from the owner's forwarded review of 2026-12-12, #327), else the visible title with the latest completed episode, unless the viewer rated it low. The ADR-015 amendment sets that low-rating cutoff on the 1.0-10.0 scale (the 1-5 rule left out titles rated 1-3); the owner's decision fixes only the 8.0-or-more seed. When the seed belongs to a visible franchise and the viewer has finished the seed title's last visible episode, the row starts with the next visible, playable part in franchise order that the viewer has not started (whether parts that are not main parts are skipped, Issue 8.39, is set by the ADR-015 amendment); the seed's similar titles follow, by the same rule as Issue 8.13. Titles the viewer has started or rated never appear in the row. With no eligible seed there is no personal row; the other eligible Home rows (Continue Watching, pinned collections, the "Mới thêm" and "Mới cập nhật tập" tabs of Issue 8.26 and the hero of Issue 8.27) stay.
 
 **Acceptance Criteria:**
-- Two users isolated; a title rated below 8 is never a seed by its rating, and a low-rated completed title is never the fallback seed (cutoff from the ADR-015 amendment); a row below 3 items is hidden unless it holds a next part; Admin Preview creates no seed; `Cache-Control: no-store`
+- Two users isolated; a title rated below 8.0 (7.9 included) is never a seed by its rating, and a low-rated completed title is never the fallback seed (cutoff from the ADR-015 amendment); a row below 3 items is hidden unless it holds a next part; Admin Preview creates no seed; `Cache-Control: no-store`
 
 **Dependencies:** Issue 7.3, Issue 8.3, Issue 8.13, the ADR-015 amendment (#305) for the fallback cutoff and the role rule
 
@@ -1713,7 +1713,7 @@ A viewer deletes history for one episode, one title or everything, after a confi
 **GitHub:** [#301](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/301), with the profile edit UI of [#131](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/131) (owner decision 2026-12-07, #299)
 
 **Description:**  
-"Thư viện của tôi" gathers what Issues 8.5-8.7 and 8.21-8.23 offer: tabs "Tất cả", "Tiếp tục xem", "Danh sách của tôi", "Lịch sử" and "Đã đánh giá", a filter by tracking status, sorting, and deletion with a confirmation. Issues 8.34 and 8.36 add the "Danh sách riêng" and "Thống kê" tabs (owner, 2026-12-09, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)), so the tabs are a declared list that later issues extend. Tracking and rating controls sit on the title page; Continue Watching stays a Home row. The page is linked from the account menu and the navigation as the UI brief phase 2 sets.
+"Thư viện của tôi" gathers what Issues 8.5-8.7 and 8.21-8.23 offer: tabs "Tất cả", "Tiếp tục xem", "Danh sách của tôi", "Lịch sử" and "Đã đánh giá", a filter by tracking status, a "Chưa đặt trạng thái" filter for titles with history and no status, sorting, by the viewer's own rating included (owner, 2026-12-14; ADR-022 D10), and deletion with a confirmation. Issues 8.34 and 8.36 add the "Danh sách riêng" and "Thống kê" tabs (owner, 2026-12-09, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)), so the tabs are a declared list that later issues extend. Tracking and rating controls sit on the title page; Continue Watching stays a Home row. The page is linked from the account menu and the navigation as the UI brief phase 2 sets.
 
 **Acceptance Criteria:**
 - A rating or status changed on the title page shows in the library at once, for the current identity only
@@ -1904,11 +1904,11 @@ A viewer follows a title with a bell on the title page. Following is independent
 
 **Description:**
 
-A "Thống kê" tab of the library page: the number of titles in each tracking status; the titles whose available episodes are all watched; the episodes completed in the history, marked-as-watched ones included; the number of titles the viewer rated, the average of the viewer's own ratings and their distribution over 1 to 10, all three only if the owner confirms them when approving the statistics mockup (proposed in the Sprint 8 plan of 2026-12-12; the owner's "no aggregate" of 2026-12-09 names no exception for a viewer's own figures, so they wait for that confirmation; never across viewers in any case); the top genres by titles with a completed episode; and the total duration of the completed episodes, labelled as an estimate from each episode's current video and never called viewing time. Measuring real viewing time comes later, with recorded viewing sessions and a retention policy (owner, 2026-12-09). Only visible titles and episodes count, and nothing is precomputed or stored. The ADR-022 amendment designs the queries.
+A "Thống kê" tab of the library page: the number of titles in each tracking status; the titles whose available episodes are all watched; the episodes completed in the history, marked-as-watched ones included; the number of titles the viewer rated, the average of the viewer's own ratings and their distribution in ten ranges (1,0-1,9 to 9,0-9,9, and 10,0), which the owner confirmed with variant A of the statistics mockup on 2026-12-14 (proposed in the Sprint 8 plan of 2026-12-12; the owner's "no aggregate" of 2026-12-09 named no exception for a viewer's own figures, so they waited for that confirmation; never across viewers in any case); the top genres by titles with a completed episode; and the total duration of the completed episodes, labelled as an estimate from each episode's current video and never called viewing time. Measuring real viewing time comes later, with recorded viewing sessions and a retention policy (owner, 2026-12-09). Only visible titles and episodes count, and nothing is precomputed or stored. The ADR-022 amendment designs the queries.
 
 **Acceptance Criteria:**
 - A restart keeps the completed-episode count from history; marking an episode unwatched lowers it
-- If the owner confirms the rating figures, the distribution shows every score from 1 to 10, zero counts included, and the average is empty without ratings; otherwise the page shows no rating figure
+- The rating distribution shows all ten ranges with the bounds the API serves, zero counts included, and its counts add up to the number of rated titles; the average is rounded half up to one decimal place and is empty without ratings; a viewer who has only rated titles sees these figures, not the empty state
 - Visibility before counting; two users isolated; `Cache-Control: no-store`
 
 **Dependencies:** the ADR-022 amendment merged, Issues 8.3, 8.21, 8.23 and 8.24
@@ -1921,7 +1921,7 @@ A "Thống kê" tab of the library page: the number of titles in each tracking s
 
 **Description:**
 
-Browse keeps its basic filters (type, genre, year and sorting, as Issue 8.11) and adds advanced filters, collapsed by default: viewing progress ("Tất cả", "Chưa bắt đầu", "Đang xem dở", "Đã xem hết tập hiện có", counted on the current viewing run), library status (several statuses, or "Chưa có trong thư viện"), the viewer's own rating (a range from 1 to 10, or "Chưa chấm"), genres matched all (AND, the default, from the owner's forwarded review of 2026-12-12) or any (OR), and a range of release years. Progress and library status are separate filters, and a status set by hand never changes the progress result (owner, 2026-12-09). Each condition shows as a chip with "Xóa bộ lọc"; results show as a grid or a list with their total. Published titles with nothing playable yet stay in Browse, labelled "Sắp có". There is no release-status filter and no community-score filter. This issue covers Browse only; the search page keeps its filters (ADR-015 D9) unless a later decision extends them, and its keyword never goes in the URL (ADR-015 D15). The ADR-013 amendment of #304 defines the filters in the contract, with genres by a stable ID, and the progress rule before any code.
+Browse keeps its basic filters (type, genre, year and sorting, as Issue 8.11) and adds advanced filters, collapsed by default: viewing progress ("Tất cả", "Chưa bắt đầu", "Đang xem dở", "Đã xem hết tập hiện có", counted on the current viewing run), library status (several statuses, or "Chưa có trong thư viện"), the viewer's own rating (a range from 1.0 to 10.0 in steps of 0.1, or "Chưa chấm"), genres matched all (AND, the default, from the owner's forwarded review of 2026-12-12) or any (OR), and a range of release years. Progress and library status are separate filters, and a status set by hand never changes the progress result (owner, 2026-12-09). Each condition shows as a chip with "Xóa bộ lọc"; results show as a grid or a list with their total. Published titles with nothing playable yet stay in Browse, labelled "Sắp có". There is no release-status filter and no community-score filter. This issue covers Browse only; the search page keeps its filters (ADR-015 D9) unless a later decision extends them, and its keyword never goes in the URL (ADR-015 D15). The ADR-013 amendment of #304 defines the filters in the contract, with genres by a stable ID, and the progress rule before any code.
 
 **Acceptance Criteria:**
 - Filters apply before paging and counting; the progress cases (no episode, some, all, a new episode after all were watched, restart, mark watched or unwatched, history deletion, an archived episode) are tested on PostgreSQL
@@ -1987,9 +1987,9 @@ The account page becomes "Cài đặt": the profile (the display-name edit of #1
 - [ ] User can view their watchlist with pagination (server or client side, as #130 decides)
 - [ ] Watch history records when user starts watching
 - [ ] User can view their watch history ordered by recent
-- [ ] User can rate titles with a personal score from 1 to 10 (owner decision 2026-12-09, #327)
+- [ ] User can rate titles with a personal score from 1.0 to 10.0 in steps of 0.1 (owner decisions 2026-12-09 and 2026-12-14, #327)
 - [ ] User can update their own rating
-- [ ] No average or count of this site's ratings across viewers is shown anywhere; a viewer's own statistics show rating figures only if the owner confirmed them (Issue 8.36), and only their own
+- [ ] No average or count of this site's ratings across viewers is shown anywhere; a viewer's own statistics show only their own rating figures (Issue 8.36, confirmed by the owner on 2026-12-14)
 - [ ] Frontend watchlist, history, rating UIs work with loading/error/empty states
 - [ ] All library APIs enforce user ownership
 - [ ] Unit and integration tests cover library features
@@ -2818,6 +2818,7 @@ After Sprint 10 and the Metadata and Upload milestone, and as the Pre-production
 | 2026-12-09 | 1.11 | Owner decision of 2026-12-09 (#200): the manual screen-reader rows of Issues 8.8 and 8.33 and the Sprint 8 Definition of Done are optional and no longer a gate; the automated accessibility checks and the manual keyboard rows stay (UI-BRIEF section 13, NFR-017) |
 | 2026-12-12 | 1.12 | Sprint 7 closeout: `**GitHub:**` lines under Issues 7.1-7.7 name their pull requests, and the Sprint 7 DoD is ticked except its last item, whose Postman part is not met, with a verified note |
 | 2026-12-13 | 1.13 | Owner decisions of 2026-12-09 and 2026-12-12, with the owner's forwarded review of 2026-12-12 (#327): Sprint 8 goal, scope decisions, design authority (ADR-016 with its #320 amendment, ADR-018 and ADR-022 merged; the ADR-022 amendment and ADR-023 added) and GitHub issue lines; the personal 1-10 rating in Issues 8.3, 8.7 and 8.14; Issues 8.4 and 8.25 superseded; Issue 8.26 rewritten as the "Mới thêm" and "Mới cập nhật tập" tabs; the 3-second countdown in Issue 8.28; pinned collections in Issue 8.15; Issues 8.34-8.40 added (custom lists, Follow and in-app notifications, statistics, advanced Browse filters, bulk episode creation, franchise orders and part roles, the Settings page); the Sprint 8 Definition of Done; Issues MU.9 and MU.10 (the external reference score and Top Rated by it) with the Metadata and Upload goal and Definition of Done |
+| 2026-12-14 | 1.14 | Owner decisions of 2026-12-14 (ADR-022 decimal ratings amendment, [#336](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/336)): the personal rating becomes a decimal from 1.0 to 10.0 in steps of 0.1 in the Sprint 8 goal, Issues 8.3, 8.7, 8.14 and 8.37 and the Sprint 8 Definition of Done; the viewer's own rating figures of Issue 8.36 are confirmed, in ten ranges; Issues 8.1 and 8.24 gain the "Chưa đặt trạng thái" view and the sort by the viewer's own rating |
 
 ---
 
