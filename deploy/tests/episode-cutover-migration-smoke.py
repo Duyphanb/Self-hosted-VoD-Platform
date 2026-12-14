@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rehearse populated V7 through V12 upgrades as the restricted Flyway owner."""
+"""Rehearse populated V7 through V14 upgrades as the restricted Flyway owner."""
 from pathlib import Path
 import subprocess
 import time
@@ -102,6 +102,7 @@ def main():
         verify_typo_extension_guard(sql, migrate)
         verify_franchise_upgrade(container, sql, migrate)
         verify_library_upgrade(sql, migrate)
+        verify_custom_lists(sql, migrate)
     finally:
         docker("rm", "-f", "-v", container)
         assert docker("inspect", container, check=False).returncode != 0
@@ -289,6 +290,34 @@ def verify_library_upgrade(sql, migrate):
         """) == "t"
     print("V12 late failure rolled back; the populated upgrade preserved both users, visibility and tied timestamps",
           flush=True)
+
+
+def verify_custom_lists(sql, migrate):
+    sql("SET ROLE fixture_owner; CREATE TABLE ux_custom_lists_user_name (collision integer);")
+    failure = migrate(14, check=False)
+    assert failure.returncode and "ux_custom_lists_user_name" in failure.stdout + failure.stderr
+    assert sql("""
+        SELECT to_regclass('public.custom_lists') IS NULL AND to_regclass('public.custom_list_items') IS NULL;
+    """) == "t"
+    sql("SET ROLE fixture_owner; DROP TABLE ux_custom_lists_user_name;")
+    migrate(14)
+    assert sql("""
+        SET ROLE fixture_owner;
+        INSERT INTO custom_lists SELECT gen_random_uuid(),id,'Films',now(),now() FROM users
+        WHERE email IN ('first@example.test','second@example.test');
+        DO $$
+        BEGIN
+            INSERT INTO custom_lists SELECT gen_random_uuid(),user_id,'FILMS',now(),now() FROM custom_lists;
+            RAISE EXCEPTION 'Duplicate list accepted';
+        EXCEPTION WHEN unique_violation THEN NULL;
+        END $$;
+        SELECT count(*)=2 AND has_table_privilege('fixture_backend','custom_lists','INSERT')
+            AND has_table_privilege('fixture_backend','custom_list_items','DELETE')
+            AND NOT has_table_privilege('fixture_worker','custom_lists','SELECT')
+            AND NOT has_table_privilege('fixture_worker','custom_list_items','SELECT')
+        FROM custom_lists;
+    """) == "t"
+    print("V14 rolled back on collision and enforced case-insensitive per-viewer uniqueness", flush=True)
 
 
 def compare_rows(sql, name):
