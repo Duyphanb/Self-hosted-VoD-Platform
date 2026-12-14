@@ -493,6 +493,9 @@ erDiagram
     users ||--o{ continue_watching_hidden : hides
     titles ||--o{ continue_watching_hidden : hidden_as
     users ||--o| progress_generations : fences
+    users ||--o{ custom_lists : "keeps (P-CL1 planned)"
+    custom_lists ||--o{ custom_list_items : "holds (P-CL1 planned)"
+    titles ||--o{ custom_list_items : "listed_in (P-CL1 planned)"
 ```
 
 - New `library_entries` (library):
