@@ -158,3 +158,7 @@ A follow-up can train and validate AppCDS for each target image, or warm the ser
 AppCDS needs a repeatable training environment and a policy for an unavailable archive. Service warm-up needs a
 representative production read and a decision on how failed warm-up affects readiness. The pilot measurements give
 a starting point for that decision. The 1,000 ms target remains the acceptance threshold for the follow-up.
+
+Owner decision (2026-12-14, #321): the first request after a backend start now has its own bound of 1.5 seconds
+at p95 in [`NFR.md`](../requirements/NFR.md#mvp-performance-targets). The capped p95 above passes it. AppCDS and
+the warm-up return only if the A1 re-measurement with #124 misses that bound.

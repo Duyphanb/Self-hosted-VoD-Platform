@@ -70,7 +70,7 @@ The matrix follows the owner's scope decisions in [#258](https://github.com/Duyp
 | NFR-007 | F-001, F-002, F-004, F-020 | Auth and authorization tests |
 | NFR-008 | All runtime features | Secret scan/manual review; `.env.example` review |
 | NFR-009 | F-008, F-012 | MinIO storage integration evidence |
-| NFR-010 | F-016 | Issue 7.5 relevance fixture (#279) and [500-title HTTP measurements](../testing/SPRINT-7-SEED-TIMINGS.md) (#129). The record compares list and search to their existing 1 s demo targets and includes suggestion timings as evidence. |
+| NFR-010 | F-016 | Issue 7.5 relevance fixture (#279) and [500-title HTTP measurements](../testing/SPRINT-7-SEED-TIMINGS.md) (#129). The record compares list and search to their existing 1 s demo targets and includes suggestion timings as evidence. The first request after a backend start has its own 1.5-second p95 bound (owner decision 2026-12-14, #321). The [cold-start record](../testing/CATALOG-COLD-START.md) (#333) measured it against the earlier 1-second target; against the new bound its capped p95 of 1,144.04 ms (list) and 1,200.79 ms (search) passes. The A1 result is pending with #124. |
 | NFR-011 | F-010, F-021, F-022 | Health endpoint and lifecycle log review |
 | NFR-012 | All features | Documentation review before milestone completion |
 | NFR-013 | All MVP features | This traceability matrix plus test artifacts |

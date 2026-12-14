@@ -33,8 +33,9 @@ These are demo-grade targets, not production SLA commitments.
 | Area | Target |
 |---|---|
 | Login API | Responds within 1 second under local demo conditions. |
-| Movie list API | Responds within 1 second for up to 500 seeded movies. |
-| Search API | Responds within 1 second for up to 500 seeded movies using PostgreSQL FTS. |
+| Movie list API | Responds within 1 second for up to 500 seeded movies, except the first request after a backend start (below). |
+| Search API | Responds within 1 second for up to 500 seeded movies using PostgreSQL FTS, except the first request after a backend start (below). |
+| First list or search request after a backend start | The first catalogue list or search request through Nginx after aggregate health reports UP, on the 500-title fixture, responds within 1.5 seconds at p95 under the backend limits in `deploy/docker-compose.prod.yml`, with PostgreSQL and the OS caches warm, measured over at least 30 restarts per endpoint. This bound replaces the 1-second targets above for that one request only (owner decision 2026-12-14, [#321](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/321)). It is re-measured on the A1 VM with [#124](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/124); a miss there reopens the class-data-sharing option piloted in #321. |
 | Playback progress save | Client sends updates every 5 to 10 seconds (10 seconds in ADR-011 D13); backend accepts without visible playback interruption. |
 | Encoding | Completion time depends on source size and VPS resources; correctness is prioritized over speed. |
 | Recovery | Unpublished QUEUED is recovered by backend relay without an age timeout; worker deadlines/startup fail interrupted PROCESSING as safe FAILED. Before Sprint 9 re-upload; afterwards admin retries only newest FAILED. |
