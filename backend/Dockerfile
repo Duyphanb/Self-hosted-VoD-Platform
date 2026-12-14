@@ -28,13 +28,17 @@ RUN --mount=type=cache,id=vod-backend-maven,target=/maven-cache,sharing=locked \
     && cp -a /maven-cache/repository /root/.m2/repository
 
 COPY . .
-RUN mvn -B -ntp -pl common -am package -DskipTests
+# Extract the runtime libraries during the image build to avoid nested JAR loading on first use.
+RUN mvn -B -ntp -pl common -am package -DskipTests \
+    && cp common/target/common-0.1.0-SNAPSHOT.jar /tmp/backend.jar \
+    && java -Djarmode=tools -jar /tmp/backend.jar extract --destination /workspace/backend-runtime \
+    && rm /tmp/backend.jar
 
 FROM eclipse-temurin:21-jre-jammy
 
 WORKDIR /opt/app
 
-COPY --from=build /workspace/common/target/common-0.1.0-SNAPSHOT.jar /opt/app/backend.jar
+COPY --from=build /workspace/backend-runtime/ /opt/app/
 
 ENV SERVER_PORT=8080
 
