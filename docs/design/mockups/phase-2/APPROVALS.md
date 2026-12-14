@@ -42,6 +42,8 @@ Before the screens' code pull requests start, these contract changes must merge 
 - ADR-018: hotkeys always on and scoped to the player's focus, with the player focused on entry and no `hotkeys`
   preference (D3, D6); a quality menu that shows the single real level (D4); buffered ranges, the time tooltip, the
   shortcut help in place of the settings menu and the `0` key (D2, D3).
+- UI-BRIEF: section 8.1 for the header (library link in the header, account menu with settings, admin and sign-out
+  only, no bell) and section 8.4 for the watch page, which focuses the player once on entry (M0, M7, M8).
 - BACKLOG 8.35 and `OUT_OF_SCOPE.md`: Follow and in-app notifications deferred after the MVP (owner, 2026-12-14).
 - Planned designs still pending: ADR-019 (subtitle menu), ADR-020 (episode thumbnails served), the ADR-013 amendment
   R5b (bulk creation and part roles).

@@ -8,18 +8,20 @@
 <style>
   .watch { display: grid; gap: 24px; padding: 24px; grid-template-columns: minmax(0, 1fr); }
   @media (min-width: 1280px) {
-    .watch:not(.stacked):not(.theater) { grid-template-columns: minmax(0, 1fr) 320px; }
+    .watch:not(.stacked):not(.theater):not(.film) { grid-template-columns: minmax(0, 1fr) 320px; }
     /* The list takes the row height of the player and adds none of its own: same height as the video, no fixed px. */
-    .watch:not(.stacked):not(.theater) > .ep-panel { grid-column: 2; grid-row: 1; contain: size; }
+    .watch:not(.stacked):not(.theater):not(.film) > .ep-panel { grid-column: 2; grid-row: 1; contain: size; }
   }
   .pwrap { position: relative; container-type: inline-size; }
   .pwrap > .bar { border-radius: 0 0 16px 16px; }
+  .pwrap > .player .center { bottom: 64px; }
   @container (max-width: 600px) {
+    .pwrap > .player .center { bottom: 0; }
     .pwrap > .player { border-radius: 12px 12px 0 0; }
     .pwrap > .bar { position: static; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; }
     .pwrap .vol { display: none; }
   }
-  .watch.stacked, .watch.theater { grid-template-columns: 1fr; }
+  .watch.stacked, .watch.theater, .watch.film { grid-template-columns: 1fr; }
   .player { position: relative; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: #14141b;
     border: 1px solid var(--line); }
   .theater .player { width: 100%; aspect-ratio: auto; height: min(56.25vw, calc(100vh - 160px)); }
@@ -118,6 +120,7 @@
   <symbol id="i-theater" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="2"/></symbol>
   <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="i-replay" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></symbol>
 </svg>
 
@@ -279,7 +282,7 @@
     <div class="mk-note"><strong>Ghi chú</strong>
       <ul>
         <li>Menu và bảng là con của khung trình phát chứ không nằm trong vùng video bị cắt, nên không bao giờ bị cắt mép. Khung rộng: mở phía trên thanh, cao tối đa bằng vùng video, cuộn nếu dài. Khung hẹp: mở ngay dưới thanh, rộng hết khung, không giới hạn chiều cao. Toàn màn hình: luôn mở phía trên thanh, trong màn hình.</li>
-        <li>Chất lượng: hiện đúng mức đang phát, đọc <code>videoWidth</code> và <code>videoHeight</code> sau khi có metadata (không cần sửa API). Nhãn = lớn hơn trong hai số (cạnh ngắn; cạnh dài × 9/16), làm tròn về mức chuẩn gần nhất (2160p, 1440p, 1080p, 720p, 480p, 360p): 1920×800 → "1080p", 1440×1080 → "1080p", video dọc 1080×1920 → "1080p". Trước đó nút ghi "Chất lượng: đang xác định" và bị khóa. Không có Auto, 720p hay 480p giả; chuyển mức chỉ có khi có nhiều bản mã hóa (#124).</li>
+        <li>Chất lượng: hiện đúng mức đang phát, đọc <code>videoWidth</code> và <code>videoHeight</code> sau khi có metadata (không cần sửa API). Lấy p = số lớn hơn giữa cạnh ngắn và cạnh dài × 9/16 (tức chiều cao của khung 16:9 chứa video). Nếu p lệch không quá 2 % so với một mức chuẩn (2160, 1440, 1080, 720, 480, 360) thì ghi mức đó, nếu không thì ghi đúng p: 1920×800 → "1080p" (cùng 1920 điểm ngang như 1080p, cách các trình phát phổ biến gọi phim màn ảnh rộng), 1440×1080 → "1080p", video dọc 1080×1920 → "1080p", 1916×1036 → "1080p", 320×180 → "180p". Không bao giờ làm tròn lên mức cao hơn. Trước đó nút ghi "Chất lượng: đang xác định" và bị khóa. Không có Auto, 720p hay 480p giả; chuyển mức chỉ có khi có nhiều bản mã hóa (#124).</li>
         <li>Bảng phím tắt thay menu "Cài đặt trình phát" (trước chỉ chứa công tắc "Phím tắt", nay đã bỏ). Esc hoặc Tab ra ngoài đóng bảng, focus về nút.</li>
       </ul>
     </div>
@@ -341,16 +344,53 @@
 
   <section class="mk-state" aria-labelledby="s5">
     <h2 id="s5">5 · Trạng thái của trình phát <span class="mk-sub">(đang tải, đang xử lý, lỗi, không còn khả dụng; thanh điều khiển vẫn có)</span></h2>
-    <div class="mk-grid">
-      <div class="mk-canvas mini"><div class="player"><div class="center"><div class="box"><span class="spinner" aria-hidden="true"></span><p role="status">Đang tải…</p></div></div>
-        <div class="bar"><div class="bar-row"><div><button class="pb" type="button" aria-label="Phát" aria-disabled="true"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button><span class="time">--:-- / --:--</span></div>
-          <div><button class="pb" type="button" aria-label="Chất lượng: đang xác định" aria-disabled="true">—</button><button class="pb" type="button" aria-label="Toàn màn hình"><svg class="icon" aria-hidden="true"><use href="#i-full"/></svg></button></div></div></div></div></div>
-      <div class="mk-canvas mini"><div class="player"><div class="center"><div class="box"><p><strong>Tập này đang được xử lý</strong></p><p class="meta muted">Hãy quay lại sau ít phút.</p><button class="btn btn-secondary" type="button">Kiểm tra lại</button></div></div></div></div>
-      <div class="mk-canvas mini"><div class="player"><div class="center"><div class="box" role="alert"><p style="color:var(--danger)"><strong>Không tải được video</strong></p><p class="meta muted">Kiểm tra kết nối rồi thử lại.</p><button class="btn btn-secondary" type="button">Thử lại</button></div></div></div></div>
-      <div class="mk-canvas mini"><div class="player"><div class="center"><div class="box" role="alert"><p><strong>Video này không còn khả dụng</strong></p><a href="#">Về trang phim</a></div></div></div></div>
+    <div class="mk-grid" style="grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr))">
+      <div class="mk-canvas"><div class="pwrap"><div class="player"><div class="center"><div class="box"><span class="spinner" aria-hidden="true"></span><p role="status">Đang tải…</p></div></div></div><div class="bar"><div class="bar-row"><div><button class="pb" type="button" aria-label="Phát" aria-disabled="true"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button><span class="time">--:-- / --:--</span></div><div><button class="pb" type="button" aria-label="Chất lượng: đang xác định" aria-disabled="true">—</button><button class="pb" type="button" aria-label="Chế độ rạp" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-theater"/></svg></button><button class="pb" type="button" aria-label="Toàn màn hình"><svg class="icon" aria-hidden="true"><use href="#i-full"/></svg></button></div></div></div></div></div>
+      <div class="mk-canvas"><div class="pwrap"><div class="player"><div class="center"><div class="box"><p><strong>Tập này đang được xử lý</strong></p><p class="meta muted">Hãy quay lại sau ít phút.</p><button class="btn btn-secondary" type="button">Kiểm tra lại</button></div></div></div><div class="bar"><div class="bar-row"><div><button class="pb" type="button" aria-label="Phát" aria-disabled="true"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button><span class="time">--:-- / --:--</span></div><div><button class="pb" type="button" aria-label="Chế độ rạp" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-theater"/></svg></button><button class="pb" type="button" aria-label="Toàn màn hình"><svg class="icon" aria-hidden="true"><use href="#i-full"/></svg></button></div></div></div></div></div>
+      <div class="mk-canvas"><div class="pwrap"><div class="player"><div class="center"><div class="box" role="alert"><p style="color:var(--danger)"><strong>Không tải được video</strong></p><p class="meta muted">Kiểm tra kết nối rồi thử lại.</p><button class="btn btn-secondary" type="button">Thử lại</button></div></div></div><div class="bar"><div class="bar-row"><div><button class="pb" type="button" aria-label="Phát" aria-disabled="true"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button><span class="time">--:-- / --:--</span></div><div><button class="pb" type="button" aria-label="Chế độ rạp" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-theater"/></svg></button><button class="pb" type="button" aria-label="Toàn màn hình"><svg class="icon" aria-hidden="true"><use href="#i-full"/></svg></button></div></div></div></div></div>
+      <div class="mk-canvas"><div class="pwrap"><div class="player"><div class="center"><div class="box" role="alert"><p><strong>Video này không còn khả dụng</strong></p><a href="#">Về trang phim</a></div></div></div><div class="bar"><div class="bar-row"><div><button class="pb" type="button" aria-label="Phát" aria-disabled="true"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button><span class="time">--:-- / --:--</span></div><div><button class="pb" type="button" aria-label="Chế độ rạp" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-theater"/></svg></button><button class="pb" type="button" aria-label="Toàn màn hình"><svg class="icon" aria-hidden="true"><use href="#i-full"/></svg></button></div></div></div></div></div>
     </div>
     <div class="mk-note"><strong>Ghi chú</strong>
       <p>Trong các trạng thái này nút media bị khóa (<code>aria-disabled</code>, vẫn focus được); toàn màn hình và chế độ rạp vẫn dùng được (D2). Không bao giờ hiện mã lỗi mã hóa cho người xem (ADR-011 D18).</p>
+    </div>
+  </section>
+
+  <section class="mk-state" aria-labelledby="s5f">
+    <h2 id="s5f">5b · Phim lẻ <span class="mk-sub">(không danh sách tập, không Auto Next; hết phim thì giữ khung hình cuối, không end card)</span></h2>
+    <div class="mk-grid" style="grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr)); align-items:start">
+      <div class="mk-canvas">
+        <div class="watch film">
+          <div class="pwrap" role="group" aria-label="Thành Phố Không Ngủ" tabindex="-1">
+            <div class="player"><span class="video-label">Đang phát · phim lẻ</span></div>
+            <div class="bar">
+              <div class="seek" role="slider" tabindex="0" aria-label="Thanh tua" aria-valuemin="0" aria-valuemax="6480" aria-valuenow="3730" aria-valuetext="1 giờ 2 phút 10 giây trên 1 giờ 48 phút"><span class="buf" style="left:0;width:66%"></span><span class="fill" style="width:58%"></span><span class="thumb" style="left:58%"></span></div>
+              <div class="bar-row">
+                <div><button class="pb" type="button" aria-label="Tạm dừng"><svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg></button><button class="pb" type="button" aria-label="Tua lùi 10 giây"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button><button class="pb" type="button" aria-label="Tua tới 10 giây"><svg class="icon" aria-hidden="true"><use href="#i-fwd"/></svg></button><button class="pb" type="button" aria-label="Tắt tiếng"><svg class="icon" aria-hidden="true"><use href="#i-vol"/></svg></button><span class="time">1:02:10 / 1:48:00</span></div>
+                <div><button class="pb" type="button" aria-label="Tốc độ phát: 1x">1x</button><button class="pb" type="button" aria-label="Chất lượng: 1080p">1080p</button><button class="pb" type="button" aria-label="Phím tắt"><svg class="icon" aria-hidden="true"><use href="#i-kbd"/></svg></button><button class="pb" type="button" aria-label="Hình trong hình"><svg class="icon" aria-hidden="true"><use href="#i-pip"/></svg></button><button class="pb" type="button" aria-label="Chế độ rạp" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-theater"/></svg></button><button class="pb" type="button" aria-label="Toàn màn hình"><svg class="icon" aria-hidden="true"><use href="#i-full"/></svg></button></div>
+              </div>
+            </div>
+          </div>
+          <div class="under"><div class="stack" style="gap:4px"><h3><a href="#">Thành Phố Không Ngủ</a></h3><p class="muted">Phim lẻ · 2023</p></div></div>
+        </div>
+      </div>
+      <div class="mk-canvas">
+        <div class="watch film">
+          <div class="pwrap" role="group" aria-label="Thành Phố Không Ngủ, đã hết phim" tabindex="-1">
+            <div class="player"><span class="video-label">Hết phim · khung hình cuối giữ nguyên</span></div>
+            <div class="bar">
+              <div class="seek" role="slider" tabindex="0" aria-label="Thanh tua" aria-valuemin="0" aria-valuemax="6480" aria-valuenow="6480" aria-valuetext="1 giờ 48 phút trên 1 giờ 48 phút"><span class="fill" style="width:100%"></span><span class="thumb" style="left:100%"></span></div>
+              <div class="bar-row">
+                <div><button class="pb" type="button" aria-label="Xem lại"><svg class="icon" aria-hidden="true"><use href="#i-replay"/></svg></button><span class="time">1:48:00 / 1:48:00</span></div>
+                <div><button class="pb" type="button" aria-label="Chế độ rạp" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-theater"/></svg></button><button class="pb" type="button" aria-label="Toàn màn hình"><svg class="icon" aria-hidden="true"><use href="#i-full"/></svg></button></div>
+              </div>
+            </div>
+          </div>
+          <div class="under"><div class="stack" style="gap:4px"><h3><a href="#">Thành Phố Không Ngủ</a></h3><p class="muted">Phim lẻ · 2023</p></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="mk-note"><strong>Ghi chú</strong>
+      <p>Phim lẻ (<code>MOVIE</code>) theo UI-BRIEF 7 và ADR-018 D10: không có danh sách tập, không có nút "Tự động phát tập tiếp theo", dưới video không có "Tập tiếp theo". Khi hết phim không có end card: khung hình cuối giữ nguyên, nút Phát thành "Xem lại" (về 0 rồi phát). Khung rộng: video rộng hết vùng nội dung; khung dưới 600 px: thanh xuống dưới video như phim bộ. Thanh ở ảnh thứ hai rút gọn để thấy trạng thái hết phim.</p>
     </div>
   </section>
 
