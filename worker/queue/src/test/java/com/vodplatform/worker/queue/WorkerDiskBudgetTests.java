@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.vodplatform.worker.probe.WorkerFailureException;
+import com.vodplatform.worker.transcode.EncodeByteBudget;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
@@ -32,6 +33,30 @@ class WorkerDiskBudgetTests {
             assertThatThrownBy(() -> disk.afterProbe(JOB, 1, duration))
                     .isInstanceOfSatisfying(WorkerFailureException.class,
                             failure -> assertThat(failure.code()).isEqualTo(INSUFFICIENT_DISK));
+        }
+    }
+
+    @Test
+    void encodeSizeLimitIncludesSourceAndOverheadAndFreeSpaceWins() {
+        var budget = new EncodeByteBudget(5000);
+        Duration duration = Duration.ofSeconds(20);
+        long limit = 123 + budget.totalBytes(duration) + 17 * MIB;
+        var used = new AtomicLong(limit);
+        var free = new AtomicLong(MIB);
+        try (var disk = new WorkerDiskBudget(budget, 1, 17 * MIB, ignored -> free.get(), ignored -> used.get())) {
+            try (var watch = disk.watchEncode(JOB, 123, duration)) {
+                watch.check();
+            }
+            used.incrementAndGet();
+            try (var watch = disk.watchEncode(JOB, 123, duration)) {
+                assertThatThrownBy(watch::check).isInstanceOfSatisfying(WorkerFailureException.class,
+                        failure -> assertThat(failure.code().name()).isEqualTo("MEDIA_LIMIT_EXCEEDED"));
+            }
+            free.decrementAndGet();
+            try (var watch = disk.watchEncode(JOB, 123, duration)) {
+                assertThatThrownBy(watch::check).isInstanceOfSatisfying(WorkerFailureException.class,
+                        failure -> assertThat(failure.code()).isEqualTo(INSUFFICIENT_DISK));
+            }
         }
     }
 

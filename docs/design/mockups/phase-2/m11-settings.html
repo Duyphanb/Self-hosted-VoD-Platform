@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M11 Cài đặt · Mockup Yuumé</title>
+<link rel="stylesheet" href="mockup.css">
+<style>
+  .settings { display: grid; gap: 32px; padding: 24px; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 1024px) { .settings { grid-template-columns: 200px minmax(0, 760px); } }
+  .settings h3.page { font-size: 36px; grid-column: 1 / -1; }
+  .settings.force-narrow { grid-template-columns: minmax(0, 1fr); }
+  .settings.force-narrow .side { flex-direction: row; position: static; }
+  .side { display: flex; flex-wrap: wrap; gap: 4px; align-self: start; }
+  @media (min-width: 1024px) { .side { flex-direction: column; position: sticky; top: 88px; } }
+  .sec { padding: 24px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+  .sec h4 { font-size: 22px; }
+  .device { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--text-muted); }
+  .sw-label { display: grid; gap: 4px; }
+  .sw-label .name { font-weight: 600; }
+  .sw-ctl { display: flex; align-items: center; gap: 8px; }
+  .ro { display: flex; align-items: center; gap: 8px; }
+  .ro .input { flex: 1; min-width: 0; }
+  .keys { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .keys td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  kbd { display: inline-block; min-width: 24px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--control-boundary);
+    background: var(--bg); font: 600 13px/1.4 system-ui, sans-serif; text-align: center; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+  <symbol id="i-browser" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+</svg>
+
+<div class="mk-top"><div class="frame">
+  <a href="index.html">← Mục lục mockup</a>
+  <strong>Lô A · M11 Cài đặt · bản sửa 14/12</strong>
+  <span>Dữ liệu giả</span>
+</div></div>
+
+<main class="frame mk-page">
+  <div class="mk-intro">
+    <h1>M11 · Cài đặt</h1>
+    <p class="muted">Phương án A của owner (14/12): giữ mục lục bên trái, hai phần Hồ sơ và Trình phát. Bỏ "Đang theo dõi" (Follow hoãn sau MVP)
+      và bỏ công tắc "Phím tắt" (phím tắt luôn bật khi trình phát có focus). Thêm "Khôi phục mặc định". Không avatar, đổi mật khẩu hay giao diện.</p>
+  </div>
+
+  <section class="mk-state" aria-labelledby="s1">
+    <h2 id="s1">1 · Bình thường</h2>
+    <div class="mk-canvas">
+      <div class="settings">
+        <h3 class="page">Cài đặt</h3>
+        <nav class="side" aria-label="Các phần cài đặt">
+          <a class="nav-link" href="#ho-so" aria-current="true">Hồ sơ</a>
+          <a class="nav-link" href="#trinh-phat">Trình phát</a>
+        </nav>
+        <div class="stack" style="gap:24px">
+          <section class="panel sec" id="ho-so" aria-labelledby="h-prof">
+            <h4 id="h-prof">Hồ sơ</h4>
+            <div class="field"><label for="dn">Tên hiển thị</label>
+              <input class="input" id="dn" value="Minh An" aria-describedby="dn-h" autocomplete="nickname">
+              <span class="help" id="dn-h">2–100 ký tự.</span></div>
+            <div class="field"><span class="label" id="em-l">Email</span>
+              <div class="ro"><input class="input" value="minhan@example.test" readonly aria-labelledby="em-l" aria-describedby="em-h">
+                <svg class="icon" aria-hidden="true" style="color:var(--text-muted)"><use href="#i-lock"/></svg></div>
+              <span class="help" id="em-h">Dùng để đăng nhập; không đổi ở đây.</span></div>
+            <div><button class="btn btn-primary" type="button" disabled aria-describedby="sv-h">Lưu thay đổi</button>
+              <span class="help meta muted" id="sv-h" style="margin-left:8px">Chưa có thay đổi.</span></div>
+          </section>
+
+          <section class="panel sec" id="trinh-phat" aria-labelledby="h-play">
+            <div class="spread"><h4 id="h-play">Trình phát</h4>
+              <span class="device"><svg class="icon" aria-hidden="true"><use href="#i-browser"/></svg>Lưu trên trình duyệt này</span></div>
+            <p class="meta muted">Áp dụng ngay, không cần bấm lưu. Mỗi tài khoản có cài đặt riêng trên trình duyệt này; không đồng bộ sang trình duyệt hay máy khác.</p>
+            <div>
+              <div class="switch-row">
+                <div class="sw-label"><span class="name" id="an-l">Tự động phát tập tiếp theo</span>
+                  <span class="help meta muted" id="an-h">Khi một tập kết thúc, tập kế phát sau 3 giây đếm ngược; luôn có thể hủy. Tắt thì không bao giờ tự chuyển tập.</span></div>
+                <div class="sw-ctl"><span class="switch-state" aria-hidden="true">Bật</span>
+                  <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="an-l" aria-describedby="an-h"></button></div>
+              </div>
+              <div class="switch-row">
+                <div class="sw-label"><label class="name" for="sp">Tốc độ phát mặc định</label>
+                  <span class="help meta muted" id="sp-h">Áp dụng từ lần mở trình phát tiếp theo. Đổi tốc độ trong trình phát cũng lưu vào đây.</span></div>
+                <select class="select num" id="sp" aria-describedby="sp-h">
+                  <option>0,5x</option><option>0,75x</option><option selected>1x</option><option>1,25x</option><option>1,5x</option><option>1,75x</option><option>2x</option>
+                </select>
+              </div>
+            </div>
+            <div><button class="btn btn-secondary" type="button" disabled aria-describedby="rs-h">Khôi phục mặc định</button>
+              <span class="help meta muted" id="rs-h" style="margin-left:8px">Đang dùng mặc định.</span></div>
+            <div class="stack" style="gap:8px">
+              <p class="name" style="font-weight:600">Phím tắt</p>
+              <p class="meta muted">Luôn bật khi trình phát đang được chọn. Mở trang xem là trình phát đã được chọn, nên có thể nhấn F ngay.</p>
+              <table class="keys">
+                <caption class="sr-only">Phím tắt trên trang xem</caption>
+                <tbody>
+                  <tr><td><kbd>Space</kbd> <kbd>K</kbd></td><td>Phát / tạm dừng</td></tr>
+                  <tr><td><kbd>J</kbd> <kbd>L</kbd> <kbd>←</kbd> <kbd>→</kbd></td><td>Tua lùi / tới 10 giây</td></tr>
+                  <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Âm lượng ±5 %</td></tr>
+                  <tr><td><kbd>M</kbd></td><td>Tắt / bật tiếng</td></tr>
+                  <tr><td><kbd>F</kbd></td><td>Toàn màn hình</td></tr>
+                  <tr><td><kbd>T</kbd></td><td>Chế độ rạp</td></tr>
+                  <tr><td><kbd>0</kbd></td><td>Về đầu tập</td></tr>
+                  <tr><td><kbd>Esc</kbd></td><td>Đóng menu, hủy đếm ngược</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="meta muted">Âm lượng, tắt tiếng và chế độ rạp chỉnh trong trình phát.</p>
+          </section>
+        </div>
+      </div>
+    </div>
+    <div class="mk-note"><strong>Ghi chú</strong>
+      <ul>
+        <li>Công tắc là nút <code>role="switch"</code> có chữ "Bật"/"Tắt" bên cạnh. Đổi một dòng ghi đúng trường đó vào <code>vod.player.preferences.v1</code> (ADR-018 D6); trình phát đang mở ở tab khác nhận <code>autoNext</code> qua sự kiện <code>storage</code> (tắt giữa lúc đếm thì hủy đếm).</li>
+        <li>"Khôi phục mặc định" chỉ đặt lại hai dòng đang hiện (Tự động phát = Bật, Tốc độ = 1x); không đụng âm lượng, tắt tiếng, chế độ rạp, lịch sử hay tài khoản. Khóa khi đã là mặc định.</li>
+        <li>Phụ đề (ngôn ngữ, kiểu chữ) thêm vào phần Trình phát khi ADR-019 có (P18); ngôn ngữ âm thanh ở S9. Không vẽ chỗ trống.</li>
+        <li>Mục lục dính khi cuộn từ 1024 px, cách mép trên bằng chiều cao header dính, nên tiêu đề phần không bị header che khi bấm mục lục.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="mk-state" aria-labelledby="s2">
+    <h2 id="s2">2 · Hồ sơ: đã sửa · lỗi trường · đang lưu · đã lưu · lỗi server</h2>
+    <div class="mk-grid">
+      <div class="mk-canvas pad stack">
+        <div class="field"><label for="dn1">Tên hiển thị</label><input class="input" id="dn1" value="Minh An Nguyễn"></div>
+        <div><button class="btn btn-primary" type="button">Lưu thay đổi</button></div>
+      </div>
+      <div class="mk-canvas pad stack">
+        <div class="field"><label for="dn2">Tên hiển thị</label>
+          <input class="input" id="dn2" value="M" aria-invalid="true" aria-describedby="dn2-e dn2-h">
+          <span class="field-error" id="dn2-e"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>Tên hiển thị cần từ 2 đến 100 ký tự.</span>
+          <span class="help" id="dn2-h">2–100 ký tự.</span></div>
+        <div><button class="btn btn-primary" type="button" disabled>Lưu thay đổi</button></div>
+      </div>
+      <div class="mk-canvas pad stack">
+        <div class="field"><label for="dn3">Tên hiển thị</label><input class="input" id="dn3" value="Minh An Nguyễn" readonly></div>
+        <div><button class="btn btn-primary" type="button" disabled>Đang lưu…</button></div>
+      </div>
+      <div class="mk-canvas pad stack">
+        <div class="field"><label for="dn4">Tên hiển thị</label><input class="input" id="dn4" value="Minh An Nguyễn"></div>
+        <div class="notice notice-ok" role="status"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><p>Đã lưu tên hiển thị.</p></div>
+      </div>
+      <div class="mk-canvas pad stack">
+        <div class="field"><label for="dn5">Tên hiển thị</label><input class="input" id="dn5" value="Minh An Nguyễn"></div>
+        <div class="notice notice-err" role="alert"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+          <p>Không lưu được tên. Tên bạn vừa nhập vẫn còn trong ô; thử lại sau ít phút.</p></div>
+        <div><button class="btn btn-primary" type="button">Lưu thay đổi</button></div>
+      </div>
+    </div>
+    <div class="mk-note"><strong>Ghi chú</strong><p>"Lưu thay đổi" khóa khi chưa sửa, khi đang lưu và khi ô có lỗi; lỗi gắn bằng <code>aria-invalid</code> và <code>aria-describedby</code>, focus vào ô lỗi. Lỗi server giữ bản nháp. Không toast hẹn giờ.</p></div>
+  </section>
+
+  <section class="mk-state" aria-labelledby="s3">
+    <h2 id="s3">3 · Trình phát: đã đổi · trình duyệt chặn lưu trữ</h2>
+    <div class="mk-grid">
+      <div class="mk-canvas pad stack">
+        <div class="switch-row" style="padding-top:0">
+          <div class="sw-label"><span class="name" id="an2-l">Tự động phát tập tiếp theo</span></div>
+          <div class="sw-ctl"><span class="switch-state" aria-hidden="true">Tắt</span><button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="an2-l"></button></div>
+        </div>
+        <div><button class="btn btn-secondary" type="button">Khôi phục mặc định</button></div>
+      </div>
+      <div class="mk-canvas pad">
+        <div class="notice notice-warn" role="note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+          <p>Trình duyệt đang chặn lưu dữ liệu trang. Cài đặt trình phát chỉ giữ trong tab này và mất khi đóng tab.</p></div>
+        <p class="meta muted" style="margin-top:8px">Không phải lỗi (D6): công tắc vẫn dùng được, chỉ không nhớ lâu.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="mk-state" aria-labelledby="s4">
+    <h2 id="s4">4 · Hẹp <span class="mk-sub">(mục lục thành một hàng link phía trên, không dính)</span></h2>
+    <div class="mk-canvas mk-xnarrow">
+      <div class="settings force-narrow">
+        <h3 class="page" style="font-size:28px">Cài đặt</h3>
+        <nav class="side" aria-label="Các phần cài đặt (hẹp)">
+          <a class="nav-link" href="#" aria-current="true">Hồ sơ</a>
+          <a class="nav-link" href="#">Trình phát</a>
+        </nav>
+        <section class="panel sec" aria-labelledby="h-prof-n" style="padding:16px">
+          <h4 id="h-prof-n" style="font-size:20px">Hồ sơ</h4>
+          <div class="field"><label for="dn6">Tên hiển thị</label><input class="input" id="dn6" value="Minh An"></div>
+          <div class="field"><span class="label" id="em6">Email</span><div class="ro"><input class="input" value="minhan@example.test" readonly aria-labelledby="em6"><svg class="icon" aria-hidden="true" style="color:var(--text-muted)"><use href="#i-lock"/></svg></div></div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <section class="mk-state" aria-labelledby="s5">
+    <h2 id="s5">Đặc tả kèm màn</h2>
+    <div class="mk-specs">
+      <div class="mk-note"><strong>Thứ tự focus</strong><ol><li>Tiêu đề "Cài đặt"</li><li>Mục lục bên trái</li><li>Tên hiển thị, Lưu thay đổi</li><li>Tự động phát, Tốc độ, Khôi phục mặc định</li></ol></div>
+      <div class="mk-note"><strong>Vùng aria-live</strong><p><code>role="status"</code>: "Đã lưu tên hiển thị", "Đã khôi phục mặc định". Lỗi lưu: <code>role="alert"</code>. Công tắc tự báo trạng thái.</p></div>
+      <div class="mk-note"><strong>Phím</strong><p>Space/Enter bật tắt công tắc; mũi tên đổi tốc độ trong <code>select</code> gốc. Trang Cài đặt không có phím tắt riêng.</p></div>
+      <div class="mk-note"><strong>Ảnh và bố cục</strong><p>Không ảnh. Phần Trình phát đọc từ trình duyệt nên hiện ngay, không skeleton.</p></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

@@ -42,12 +42,28 @@ final class FfmpegCommand {
      */
     static List<String> arguments(TranscodeSettings settings, TrustedDemuxer demuxer, Path input, Path hlsDirectory,
                                   MediaMetadata metadata) {
-        if (!input.isAbsolute()) throw new IllegalArgumentException("FFmpeg input must be an absolute path");
         if (!hlsDirectory.isAbsolute() || hlsDirectory.toString().indexOf('%') >= 0) {
             throw new IllegalArgumentException("The HLS directory must be an absolute path without '%'");
         }
+        return arguments(settings, demuxer, input, metadata, false,
+                hlsDirectory.resolve(SEGMENTS).resolve(SEGMENT_PATTERN).toString(),
+                hlsDirectory.resolve(PLAYLIST).toString());
+    }
+
+    static List<String> sinkArguments(TranscodeSettings settings, TrustedDemuxer demuxer, Path input,
+                                      HlsEncodeSink sink, MediaMetadata metadata) {
+        String url = sink.baseUrl();
+        return arguments(settings, demuxer, input, metadata, true, url + SEGMENTS + "/" + SEGMENT_PATTERN,
+                url + PLAYLIST);
+    }
+
+    private static List<String> arguments(TranscodeSettings settings, TrustedDemuxer demuxer, Path input,
+                                          MediaMetadata metadata, boolean useSink, String segments, String playlist) {
+        if (!input.isAbsolute()) throw new IllegalArgumentException("FFmpeg input must be an absolute path");
         String threads = String.valueOf(settings.threads());
-        List<String> arguments = new ArrayList<>(List.of(settings.ffmpegPath(), "-nostdin", "-hide_banner",
+        List<String> arguments = new ArrayList<>();
+        if (useSink) arguments.addAll(List.of("/usr/bin/prlimit", "--fsize=0", "--core=0", "--"));
+        arguments.addAll(List.of(settings.ffmpegPath(), "-nostdin", "-hide_banner",
                 "-xerror", "-nostats", "-loglevel", "error", "-progress", "pipe:1", "-stats_period", "1",
                 "-protocol_whitelist", "file",
                 "-codec_whitelist", AllowedDecoder.codecWhitelist(),
@@ -71,8 +87,9 @@ final class FfmpegCommand {
                 "-f", "hls", "-hls_time", String.valueOf(settings.segmentSeconds()), "-hls_playlist_type", "vod",
                 "-hls_list_size", "0", "-hls_segment_type", "mpegts", "-hls_flags", "independent_segments",
                 "-hls_base_url", SEGMENTS + "/",
-                "-hls_segment_filename", hlsDirectory.resolve(SEGMENTS).resolve(SEGMENT_PATTERN).toString(),
-                hlsDirectory.resolve(PLAYLIST).toString()));
+                "-hls_segment_filename", segments));
+        if (useSink) arguments.addAll(List.of("-method", "PUT", "-protocol_whitelist", "http,tcp"));
+        arguments.add(playlist);
         return List.copyOf(arguments);
     }
 

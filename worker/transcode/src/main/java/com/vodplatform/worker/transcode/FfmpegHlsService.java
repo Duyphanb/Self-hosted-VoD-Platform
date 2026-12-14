@@ -10,12 +10,14 @@ import com.vodplatform.worker.probe.TrustedDemuxer;
 import com.vodplatform.worker.probe.WorkerFailureException;
 import com.vodplatform.worker.probe.process.LineOutput;
 import com.vodplatform.worker.probe.process.MediaProcessRunner;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
@@ -34,13 +36,62 @@ public final class FfmpegHlsService {
     public static final String HLS_DIRECTORY = "hls";
     /** FFmpeg formats a log line in at most 1 KiB; longer lines are truncated, never buffered whole. */
     static final int MAX_LINE_BYTES = 4 * 1024;
+    private static final Duration SINK_WAIT = Duration.ofSeconds(10);
     private static final Logger log = LoggerFactory.getLogger(FfmpegHlsService.class);
     private final TranscodeSettings settings;
     private final MediaProcessRunner runner;
+    private final EncodeByteBudget budget;
+    private final long fileLimit;
+    private final long allocationOverhead;
+    private final EncodeFileSystem.AllocatedBytes allocated;
 
-    public FfmpegHlsService(TranscodeSettings settings, MediaProcessRunner runner) {
+    public static FfmpegHlsService forWorkspace(TranscodeSettings settings, MediaProcessRunner runner,
+                                               EncodeByteBudget budget, Path workspace) {
+        requireExecutable(settings.ffmpegPath(), System.getenv("PATH"));
+        long fileLimit = budget.fileBytes(settings);
+        long overhead;
+        try {
+            overhead = EncodeFileSystem.verify(workspace, fileLimit, EncodeFileSystem::allocatedBytes);
+            log.info("Verified ext4 HLS accounting with {} bytes of allocation overhead", overhead);
+        } catch (IOException | RuntimeException e) {
+            throw new IllegalStateException("Worker startup could not verify the HLS filesystem byte ceiling", e);
+        }
+        if (!Files.isExecutable(Path.of("/usr/bin/prlimit"))) {
+            throw new IllegalStateException("Worker startup requires /usr/bin/prlimit for bounded HLS encoding");
+        }
+        return new FfmpegHlsService(settings, runner, budget, EncodeFileSystem::allocatedBytes, overhead);
+    }
+
+    static void requireExecutable(String executable, String searchPath) {
+        Path path = Path.of(executable);
+        if (path.isAbsolute()) {
+            if (Files.isRegularFile(path) && Files.isExecutable(path)) return;
+        } else if (searchPath != null) {
+            for (String entry : searchPath.split(File.pathSeparator)) {
+                Path candidate = Path.of(entry).resolve(path);
+                if (Files.isRegularFile(candidate) && Files.isExecutable(candidate)) return;
+            }
+        }
+        throw new IllegalStateException("FFMPEG_PATH must resolve to an executable file");
+    }
+
+    public long allocationOverhead() {
+        return allocationOverhead;
+    }
+
+    FfmpegHlsService(TranscodeSettings settings, MediaProcessRunner runner, EncodeByteBudget budget,
+                     EncodeFileSystem.AllocatedBytes allocated) {
+        this(settings, runner, budget, allocated, 0);
+    }
+
+    private FfmpegHlsService(TranscodeSettings settings, MediaProcessRunner runner, EncodeByteBudget budget,
+                             EncodeFileSystem.AllocatedBytes allocated, long allocationOverhead) {
+        this.allocationOverhead = allocationOverhead;
         this.settings = Objects.requireNonNull(settings, "settings");
         this.runner = Objects.requireNonNull(runner, "runner");
+        this.budget = Objects.requireNonNull(budget, "budget");
+        this.fileLimit = budget.fileBytes(settings);
+        this.allocated = Objects.requireNonNull(allocated, "allocated");
     }
 
     /**
@@ -70,27 +121,20 @@ public final class FfmpegHlsService {
         Objects.requireNonNull(metadata, "metadata");
         requireJobPaths(jobDirectory, input);
         Path hls = jobDirectory.resolve(HLS_DIRECTORY);
+        HlsEncodeSink sink;
         try {
             Files.createDirectory(hls);
             Files.createDirectory(hls.resolve(FfmpegCommand.SEGMENTS));
+            sink = new HlsEncodeSink(hls, budget.totalBytes(metadata.duration()), fileLimit, allocated);
         } catch (IOException e) {
-            throw new WorkerFailureException(INTERNAL_ERROR, "HLS output directories could not be created", e);
+            throw new WorkerFailureException(INTERNAL_ERROR, "HLS output sink could not be started", e);
         }
         Duration deadline = settings.deadline(metadata.duration());
         FfmpegProgress progress = new FfmpegProgress();
         AtomicLong errorLines = new AtomicLong();
         long started = System.nanoTime();
-        MediaProcessRunner.Result result;
-        try {
-            result = runner.run(FfmpegCommand.arguments(settings, demuxer, input, hls, metadata), deadline,
-                    new LineOutput(MAX_LINE_BYTES, progress),
-                    new LineOutput(MAX_LINE_BYTES, line -> errorLines.incrementAndGet()), cancelled);
-        } catch (IOException e) {
-            throw new WorkerFailureException(INTERNAL_ERROR, "FFmpeg could not be started", e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new WorkerFailureException(WORKER_INTERRUPTED, "FFmpeg was interrupted", e);
-        }
+        MediaProcessRunner.Result result = runEncode(sink, demuxer, input, metadata, cancelled, deadline, progress,
+                errorLines);
         Duration elapsed = Duration.ofNanos(System.nanoTime() - started);
         // Only counts and times are logged: FFmpeg's own lines can quote paths and media metadata (SECURITY.md).
         String encoded = progress.outTime().map(time -> time.toMillis() + " ms").orElse("no");
@@ -107,11 +151,51 @@ public final class FfmpegHlsService {
         }
     }
 
+    private MediaProcessRunner.Result runEncode(HlsEncodeSink sink, TrustedDemuxer demuxer, Path input,
+                                                 MediaMetadata metadata, BooleanSupplier cancelled, Duration deadline,
+                                                 FfmpegProgress progress, AtomicLong errorLines) {
+        MediaProcessRunner.Result result = null;
+        boolean playlistReady = false;
+        CancellationException cancellation = null;
+        try {
+            result = runner.run(FfmpegCommand.sinkArguments(settings, demuxer, input, sink, metadata), deadline,
+                    new LineOutput(MAX_LINE_BYTES, progress),
+                    new LineOutput(MAX_LINE_BYTES, line -> errorLines.incrementAndGet()),
+                    () -> sink.failure() != null || cancelled.getAsBoolean());
+            if (result.succeeded()) playlistReady = sink.awaitPlaylist(SINK_WAIT);
+        } catch (CancellationException e) {
+            cancellation = e;
+        } catch (IOException e) {
+            throw new WorkerFailureException(INTERNAL_ERROR, "FFmpeg could not be started", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new WorkerFailureException(WORKER_INTERRUPTED, "FFmpeg was interrupted", e);
+        } finally {
+            if (!sink.close(SINK_WAIT)) {
+                throw new SinkDidNotStop();
+            }
+        }
+        if (result != null && result.timedOut()) return result;
+        if (sink.failure() != null) throw sink.failure();
+        if (cancellation != null) throw cancellation;
+        if (result.succeeded() && !playlistReady) {
+            throw new WorkerFailureException(ENCODE_FAILED, "HLS sink did not finish the playlist");
+        }
+        return result;
+    }
+
     /** Maps a finished run to a validated output or a D28 failure: the deadline first, then the exit, then D27. */
     static HlsOutput interpret(MediaProcessRunner.Result result, Path hlsDirectory, Duration mediaDuration) {
         if (result.timedOut()) throw new WorkerFailureException(ENCODE_TIMEOUT, "FFmpeg exceeded its deadline");
         if (result.exitCode() != 0) throw new WorkerFailureException(ENCODE_FAILED, "FFmpeg exited with an error");
         return HlsOutputValidator.validate(hlsDirectory, mediaDuration);
+    }
+
+    /** The caller must stop the worker without cleaning up the job directory. */
+    public static final class SinkDidNotStop extends RuntimeException {
+        public SinkDidNotStop() {
+            super("HLS request did not end after the sink closed");
+        }
     }
 
     private static void requireJobPaths(Path jobDirectory, Path input) {
