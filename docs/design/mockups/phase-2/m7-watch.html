@@ -55,7 +55,10 @@
   .ep-list { list-style: none; margin: 0; padding: 0 4px 0 0; display: grid; gap: 4px; overflow: auto; align-content: start; }
   .ep { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 10px; padding: 8px; border-radius: 8px;
     font-weight: 400; align-items: start; }
-  .ep:hover { background: var(--raised); color: var(--text); }
+  a.ep:hover { background: var(--raised); color: var(--text); }
+  .ep-unavailable .lbl { color: var(--text-muted); }
+  /* The tracks stay thin; the pointer target around them is at least 24 px high (ADR-018 D2). */
+  .seek::before, .vol::before { content: ""; position: absolute; left: -4px; right: -4px; top: 50%; height: 24px; transform: translateY(-50%); }
   .ep[aria-current="page"] { background: var(--selected-bg); box-shadow: inset 0 0 0 2px var(--accent); }
   .thumbbox { display: grid; gap: 0; }
   .thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden;
@@ -190,7 +193,7 @@
             <li><a class="ep" href="#"><span class="thumbbox"><span class="thumb" style="--p:#be185d"><span class="dur">24:00</span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 6 · Phố đèn lồng và người bán đèn già cuối con hẻm nhỏ</span><span class="st">Chưa xem</span></span></a></li>
             <li><a class="ep" href="#"><span class="thumbbox"><span class="thumb" style="--p:#9d174d"></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 6.5 · Đặc biệt</span><span class="st">Chưa xem · chưa rõ thời lượng</span></span></a></li>
             <li><a class="ep" href="#"><span class="thumbbox"><span class="thumb" style="--p:#52525b"><span class="dur">24:00</span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 7 · Người lái đò</span><span class="st">Chưa xem</span></span></a></li>
-            <li><a class="ep" href="#"><span class="thumbbox"><span class="thumb none">Chưa có ảnh</span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 8</span><span class="st">Chưa có video</span></span></a></li>
+            <li><div class="ep ep-unavailable"><span class="thumbbox"><span class="thumb none">Chưa có ảnh</span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 8</span><span class="st">Chưa có video</span></span></div></li>
           </ol>
         </nav>
       </div>
@@ -200,7 +203,7 @@
         <li>Thanh tua: phần đã phát màu <code>accent</code>; phần đã tải xám sáng, vẽ đúng từng khoảng của <code>video.buffered</code> (có thể rời nhau); phần chưa tải màu nền. Tooltip thời gian hiện khi rê chuột, kéo, hoặc khi thanh có focus bàn phím; luôn nằm trong khung. Không có ảnh xem trước khi tua (BACKLOG 10.10).</li>
         <li>Ảnh tập: một khung WebP 16:9 mỗi tập, lấy từ khung hình worker đã sinh ở bước sau mã hóa (BACKLOG 8.20) và phục vụ qua đường ảnh có xác thực (8.19, ADR-020 chưa merge). Chưa có ảnh: ô giữ tỉ lệ, chữ "Chưa có ảnh". Ảnh tải lười, không request riêng từng tập ngoài ảnh. Lỗi ảnh không bao giờ làm tập lỗi.</li>
         <li>Dưới video chỉ còn "Tập tiếp theo" (khi <code>nextEpisode</code> khác null). Phát lại: nút Phát sau khi hết tập, hoặc tua về 0 (phím <kbd>0</kbd>). "Xem lại từ đầu" cả phim nằm ở trang phim, có hộp xác nhận (M4-B).</li>
-        <li>Danh sách chi tiết, không có Grid. Tên tập dài xuống tối đa hai dòng; nhãn đặc biệt ("6.5", "SP1") hiện nguyên; không bỏ qua tập thiếu.</li>
+        <li>Tập chưa có video vẫn hiện trong danh sách nhưng không phải link, không có hành động Xem (ADR-013 D3). Danh sách chi tiết, không có Grid. Tên tập dài xuống tối đa hai dòng; nhãn đặc biệt ("6.5", "SP1") hiện nguyên; không bỏ qua tập thiếu.</li>
       </ul>
     </div>
   </section>

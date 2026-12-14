@@ -172,7 +172,12 @@
             <span role="cell" class="muted">Chưa xem</span>
             <span role="cell"><button class="btn btn-ghost cell-btn" type="button" aria-haspopup="dialog" aria-label="Chấm điểm Người Gác Hải Đăng Ở Cuối Bờ Biển Phía Bắc"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg><span class="muted">Chấm</span></button></span>
             <span role="cell" class="muted">01/11/2026</span></div>
-          <div class="pager"><button class="btn btn-secondary btn-sm" type="button" disabled>Trước</button><span class="meta num">Trang 1 / 3</span><button class="btn btn-secondary btn-sm" type="button">Sau</button></div>
+          <div class="lrow" role="row" data-row-status="DROPPED"><span role="cell"><span class="poster p7"></span></span><span role="cell" class="t-name"><a href="#">Đảo Gió</a><span>Anime · 2020</span></span>
+            <span role="cell"><button class="btn btn-secondary cell-btn st-dropped" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Trạng thái xem của Đảo Gió: Đã bỏ"><svg class="icon st-icon" aria-hidden="true"><use href="#i-xc"/></svg>Đã bỏ<svg class="icon caret" aria-hidden="true"><use href="#i-down"/></svg></button></span>
+            <span role="cell" class="stack" style="gap:4px"><span class="num">2/12 tập</span><span class="progress"><span style="width:17%"></span></span></span>
+            <span role="cell"><button class="btn btn-ghost cell-btn" type="button" aria-haspopup="dialog" aria-label="Điểm của tôi cho Đảo Gió: 4,0"><svg class="icon star" aria-hidden="true" style="fill:currentColor"><use href="#i-star"/></svg><span class="num">4,0</span></button></span>
+            <span role="cell" class="muted">20/10/2026</span></div>
+          <div class="pager"><button class="btn btn-secondary btn-sm" type="button" disabled>Trước</button><span class="meta num" id="mine-page">Trang 1 / 3</span><button class="btn btn-secondary btn-sm" type="button">Sau</button></div>
         </div>
         <div data-st="empty"><div class="state-view"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg><h3>Chưa có phim nào</h3>
           <p class="muted">Đặt "Trạng thái xem" trên trang phim, hoặc bắt đầu xem một tập.</p><a class="btn btn-primary" href="#">Khám phá phim</a></div></div>
@@ -293,6 +298,7 @@
       <li>"Phim của tôi" giữ đúng nghĩa ADR-022 D10: <code>view=ALL</code> (có trạng thái hoặc có lịch sử), "Có trạng thái" = <code>view=TRACKED</code>, sáu chip trạng thái = <code>status=…</code>. "Chưa đặt trạng thái" (chỉ có lịch sử) cần thêm <code>view=UNTRACKED</code> ở server (sửa D10 nhỏ), lọc trên toàn bộ dữ liệu, không lọc trên 20 hàng của trang.</li>
       <li>Sửa trạng thái và điểm ngay trong hàng dùng lại đúng hai điều khiển của M4. Phim vừa đổi trạng thái vẫn ở lại trang đang xem đến khi tải lại, để focus không mất. Sắp xếp "Điểm của tôi" đặt phim chưa chấm cuối danh sách, hòa thì theo mã phim.</li>
       <li>Không làm trong S8 (Claude đề xuất, lý do trong báo cáo): ô tìm trong thư viện và lọc khoảng điểm (Browse nâng cao 8.37 đã có lọc trạng thái xem và điểm của tôi); "Xem đến 12:34" trong Lịch sử (API lịch sử không có vị trí; hiện "Chưa xem xong"); ảnh bìa ghép cho danh sách riêng (quyết ở M9).</li>
+      <li>Demo: trang 1 chỉ có 6 hàng mẫu; số phim và số trang của mỗi bộ lọc theo toàn bộ dữ liệu giả, khớp các ô của M10 (bấm ô ở M10 sẽ mở đúng bộ lọc ở đây).</li>
       <li>Xóa lịch sử: ba phạm vi đúng ADR-022 D6 (tập, phần phim, toàn tài khoản), mỗi phạm vi một hộp xác nhận. Không có phạm vi franchise. "Ẩn khỏi Tiếp tục xem" không hỏi, không xóa gì (D5).</li>
     </ul>
   </div>
@@ -330,6 +336,13 @@
     return rowStatus === currentFilter;
   }
 
+  // Totals of the whole fixture, the same as the M10 tiles; the rows above are a sample of page 1.
+  const FILTER_TOTALS = {
+    ALL: 46, TRACKED: 43, UNTRACKED: 3,
+    PLANNING: 12, WATCHING: 5, COMPLETED: 21, PAUSED: 3, DROPPED: 2, REWATCHING: 0,
+  };
+  const PAGE_SIZE = 20;
+
   function applyFilter() {
     let visibleRows = 0;
     document.querySelectorAll('[data-row-status]').forEach(row => {
@@ -340,10 +353,13 @@
     });
     const chip = document.querySelector(`[data-filter="${currentFilter}"]`);
     const label = chip ? chip.textContent.trim() : currentFilter;
-    document.getElementById('mine-count').textContent = currentFilter === 'ALL' ? '46 phim' : `${visibleRows} phim`;
-    document.querySelector('[data-panel="mine"] .pager').hidden = currentFilter !== 'ALL';
+    const total = FILTER_TOTALS[currentFilter] ?? visibleRows;
+    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    document.getElementById('mine-count').textContent = `${total} phim`;
+    document.getElementById('mine-page').textContent = `Trang 1 / ${pages}`;
+    document.querySelector('[data-panel="mine"] .pager').hidden = pages === 1;
     document.getElementById('nomatch-title').textContent = `Không có phim nào khớp bộ lọc "${label}"`;
-    return visibleRows;
+    return total;
   }
 
   function show() {
@@ -357,9 +373,9 @@
     document.querySelectorAll('[data-panel]').forEach(panel => {
       panel.hidden = panel.dataset.panel !== currentTab;
     });
-    const visibleRows = applyFilter();
+    const total = applyFilter();
     let shownState = currentState;
-    if (currentTab === 'mine' && currentState === 'normal' && visibleRows === 0) {
+    if (currentTab === 'mine' && currentState === 'normal' && total === 0) {
       shownState = 'nomatch';
     }
     document.body.dataset.state = shownState;
