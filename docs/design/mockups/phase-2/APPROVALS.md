@@ -44,7 +44,8 @@ text at 200 %.
 Before the screens' code pull requests start, these contract changes must merge (they are drawn as proposals):
 
 - ADR-022: personal rating 1.0-10.0 in steps of 0.1 (D9, D12, D13), the statistics rating figures confirmed with ten
-  ranges (D17), the "Chưa đặt trạng thái" library view and the rating sort (D10).
+  ranges (D17), the "Chưa đặt trạng thái" library view and the rating sort (D10), and the server-side sort of
+  `GET /me/ratings` for the "Đã đánh giá" tab (PR #337).
 - ADR-018: hotkeys always on and scoped to the player's focus, with the player focused on entry and no `hotkeys`
   preference (D3, D6); a quality menu that shows the single real level (D4); buffered ranges, the time tooltip, the
   shortcut help in place of the settings menu and the `0` key (D2, D3).

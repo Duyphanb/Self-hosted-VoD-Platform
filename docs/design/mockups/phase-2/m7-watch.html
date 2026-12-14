@@ -77,6 +77,8 @@
   .endcard .big { font-size: 24px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; flex: none;
     display: inline-flex; width: 44px; height: 44px; align-items: center; justify-content: center; border-radius: 50%;
     border: 3px solid var(--accent); }
+  /* Reduced motion: the countdown shows the number alone, without its ring (ADR-018 D10). */
+  @media (prefers-reduced-motion: reduce) { .endcard .big { border-color: transparent; } }
   .mini .player { border-radius: 12px; }
   .mini .endcard { bottom: 12px; right: 12px; width: calc(100% - 24px); max-height: calc(100% - 24px); }
   .endcard { max-height: calc(100% - 92px); overflow: auto; }
@@ -339,7 +341,7 @@
     </div>
     <div class="mk-note"><strong>Ghi chú</strong>
       <ul>
-        <li>Không lặp: số tập ở dòng chính, tên tập ở dòng phụ; số giây chỉ ở vòng số. Card là <code>role="group"</code> "Tập tiếp theo", không tự lấy focus, đứng trước control bar trong thứ tự Tab; thanh điều khiển vẫn hiện.</li>
+        <li>Không lặp: số tập ở dòng chính, tên tập ở dòng phụ; số giây chỉ ở vòng số. Khi bật giảm chuyển động chỉ hiện con số, không có vòng. Card là <code>role="group"</code> "Tập tiếp theo", không tự lấy focus, đứng trước control bar trong thứ tự Tab; thanh điều khiển vẫn hiện.</li>
         <li>Chỉ đếm khi card nhìn thấy được (tab ẩn, hình trong hình, toàn màn hình không chứa card thì chờ, hiện lại thì đếm lại từ 3). Focus trong card giữ ở 3. Esc trong trình phát hủy. Không tự chuyển do reload, back/forward, link trực tiếp, Thử lại; không nhảy qua tập thiếu, không sang phim khác.</li>
       </ul>
     </div>
@@ -383,8 +385,8 @@
             <div class="bar">
               <div class="seek" role="slider" tabindex="0" aria-label="Thanh tua" aria-valuemin="0" aria-valuemax="6480" aria-valuenow="6480" aria-valuetext="1 giờ 48 phút trên 1 giờ 48 phút"><span class="fill" style="width:100%"></span><span class="thumb" style="left:100%"></span></div>
               <div class="bar-row">
-                <div><button class="pb" type="button" aria-label="Xem lại"><svg class="icon" aria-hidden="true"><use href="#i-replay"/></svg></button><span class="time">1:48:00 / 1:48:00</span></div>
-                <div><button class="pb" type="button" aria-label="Chế độ rạp" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-theater"/></svg></button><button class="pb" type="button" aria-label="Toàn màn hình"><svg class="icon" aria-hidden="true"><use href="#i-full"/></svg></button></div>
+                <div><button class="pb" type="button" aria-label="Xem lại"><svg class="icon" aria-hidden="true"><use href="#i-replay"/></svg></button><button class="pb" type="button" aria-label="Tua lùi 10 giây"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button><button class="pb" type="button" aria-label="Tua tới 10 giây"><svg class="icon" aria-hidden="true"><use href="#i-fwd"/></svg></button><button class="pb" type="button" aria-label="Tắt tiếng"><svg class="icon" aria-hidden="true"><use href="#i-vol"/></svg></button><div class="vol" role="slider" tabindex="0" aria-label="Âm lượng" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80" aria-valuetext="80 %"><span class="fill"></span></div><span class="time">1:48:00 / 1:48:00</span></div>
+                <div><button class="pb" type="button" aria-label="Tốc độ phát: 1x">1x</button><button class="pb" type="button" aria-label="Chất lượng: 1080p">1080p</button><button class="pb" type="button" aria-label="Phím tắt"><svg class="icon" aria-hidden="true"><use href="#i-kbd"/></svg></button><button class="pb" type="button" aria-label="Hình trong hình"><svg class="icon" aria-hidden="true"><use href="#i-pip"/></svg></button><button class="pb" type="button" aria-label="Chế độ rạp" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-theater"/></svg></button><button class="pb" type="button" aria-label="Toàn màn hình"><svg class="icon" aria-hidden="true"><use href="#i-full"/></svg></button></div>
               </div>
             </div>
           </div>
@@ -393,7 +395,7 @@
       </div>
     </div>
     <div class="mk-note"><strong>Ghi chú</strong>
-      <p>Phim lẻ (<code>MOVIE</code>) theo UI-BRIEF 7 và ADR-018 D10: không có danh sách tập, không có nút "Tự động phát tập tiếp theo", dưới video không có "Tập tiếp theo". Khi hết phim không có end card: khung hình cuối giữ nguyên, nút Phát thành "Xem lại" (về 0 rồi phát). Khung rộng: video rộng hết vùng nội dung; khung dưới 600 px: thanh xuống dưới video như phim bộ. Thanh ở ảnh thứ hai rút gọn để thấy trạng thái hết phim.</p>
+      <p>Phim lẻ (<code>MOVIE</code>) theo UI-BRIEF 7 và ADR-018 D10: không có danh sách tập, không có nút "Tự động phát tập tiếp theo", dưới video không có "Tập tiếp theo". Khi hết phim không có end card: khung hình cuối giữ nguyên, nút Phát thành "Xem lại" (về 0 rồi phát). Khung rộng: video rộng hết vùng nội dung; khung dưới 600 px: thanh xuống dưới video như phim bộ. Các nút khác của thanh giữ nguyên khi hết phim.</p>
     </div>
   </section>
 
