@@ -397,6 +397,20 @@ PostgreSQL clusters are created with Vietnamese ICU collation (`POSTGRES_INITDB_
 - An existing `postgres_data` volume keeps the collation it was created with. To adopt the new one, dump the database, recreate the volume and restore the dump; recreating without a dump deletes the data. Check the active setting with `SELECT datlocprovider, daticulocale FROM pg_database WHERE datname = current_database();` (expect `i` and `vi`).
 - After an image change that upgrades ICU (including switching image variants, #54), run `REINDEX DATABASE` before serving traffic, because index order may change.
 
+## Static delivery and compression
+
+The frontend serves Vite's fingerprinted `/assets/` output with a one-year immutable policy.
+Keep unversioned files outside that directory. Missing chunks return 404. The shell (including
+deep links) and favicon require revalidation. Static text compression starts at 1024 bytes.
+
+The edge supplies `no-store` on 413/502/503/504 responses without an upstream cache policy.
+It requests identity encoding from the API and HLS proxy. Only the published title list JSON
+(same fields for every viewer) and HLS playlists (generated media paths, no bearer in the URL)
+opt into gzip. Neither mixes reflected user input with account secrets. Manifest access and
+`no-store` remain mandatory. Segments, auth, uploads, search (echoes the query), admin and
+personal data stay outside the compression allowlist. Recheck those assumptions before HTTPS
+(#250) and before adding routes or personalized fields to either compressed representation.
+
 ## Edge Port Binding
 
 `NGINX_HTTP_PORT` sets the host address and port that publish the Nginx edge.

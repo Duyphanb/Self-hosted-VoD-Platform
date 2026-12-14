@@ -40,6 +40,49 @@ assert_reserved_route() {
     fi
 }
 
+check_headers() {
+    path="$1"
+    status="$2"
+    headers="$(curl --silent --show-error --compressed -H 'Accept-Encoding: gzip' \
+        --dump-header - --output /dev/null "${edge_url}${path}")"
+    printf '%s\n' "${headers}" | grep -q "^HTTP/1.1 ${status} " || fail "Expected ${status} for ${path}"
+    require_header 'X-Content-Type-Options: nosniff'
+    require_header 'X-Frame-Options: DENY'
+    require_header 'Referrer-Policy: no-referrer'
+}
+
+require_header() {
+    printf '%s\n' "${headers}" | tr -d '\r' | grep -Fxiq "$1" || fail "Expected $1 for ${path}"
+}
+
+assert_static_policy() {
+    for route in / /index.html /login /account; do
+        check_headers "${route}" 200
+        require_header 'Cache-Control: no-cache'
+    done
+
+    check_headers /assets/missing.js 404
+    if printf '%s\n' "${headers}" | grep -iq immutable; then
+        fail 'A missing asset received the immutable cache policy'
+    fi
+
+    check_headers /favicon.ico 200
+    require_header 'Content-Type: image/svg+xml'
+    require_header 'Cache-Control: no-cache'
+
+    shell="$(curl --fail --silent --show-error "${edge_url}/")"
+    for extension in js css; do
+        asset="$(printf '%s' "${shell}" | grep -Eo "/assets/[^\"]+-[a-zA-Z0-9_-]{8}\\.${extension}\"" \
+            | head -n 1 | tr -d '"')"
+        test -n "${asset}" || fail "Missing hashed ${extension} reference"
+        check_headers "${asset}" 200
+        require_header 'Cache-Control: public, max-age=31536000, immutable'
+        require_header 'Content-Encoding: gzip'
+        require_header 'Vary: Accept-Encoding'
+    done
+    printf '%s\n' 'PASS SPA revalidation, missing assets, favicon, immutable gzip bundles and security headers'
+}
+
 edge_identity() {
     docker inspect -f '{{.Id}} {{.State.StartedAt}}' "${edge_container}"
 }
@@ -107,5 +150,6 @@ docker rm -f "${frontend_container}" >/dev/null
 curl --fail --silent --show-error --max-time 10 --retry 6 --retry-delay 2 \
     --output /dev/null "${edge_url}/login"
 assert_spa_route /login
+assert_static_policy
 test "$(edge_identity)" = "${original_edge}" || fail 'Edge restarted during frontend recreation'
 printf 'PASS frontend moved from %s to %s without restarting the edge\n' "${original_ip}" "${new_ip}"
