@@ -127,12 +127,13 @@ describe('MovieDetailPage through AppRoutes', () => {
     }
   });
 
-  it('shows explicit empty metadata and omits absent personal fields', async () => {
+  it('shows empty metadata without adding a block for the tracking status', async () => {
     const { playbackProgress: _omitted, ...movie } = movieDetail({
       releaseYear: null,
       maturityRating: null,
       genres: [],
-      people: []
+      people: [],
+      libraryStatus: 'COMPLETED'
     });
     fetchMock.mockResolvedValue(jsonResponse(movie));
     renderDetail();
@@ -146,14 +147,16 @@ describe('MovieDetailPage through AppRoutes', () => {
     expect(headingSection(strings.catalog.cast)).toHaveTextContent(strings.catalog.unlisted);
     expect(screen.queryByText(strings.catalog.yourRating)).not.toBeInTheDocument();
     expect(screen.queryByText(strings.catalog.inWatchlist)).not.toBeInTheDocument();
+    expect(screen.queryByText('COMPLETED')).not.toBeInTheDocument();
+    expect(screen.getByRole('article').querySelectorAll('dl')).toHaveLength(1);
     expect(screen.queryByRole('heading', { name: strings.catalog.playbackProgress })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: strings.catalog.otherCredits })).not.toBeInTheDocument();
   });
 
-  it('shows personal rating, watchlist membership and saved progress when present', async () => {
+  it('shows personal rating and saved progress without rendering the tracking status', async () => {
     fetchMock.mockResolvedValue(jsonResponse(movieDetail({
       userRating: 4,
-      inWatchlist: true,
+      libraryStatus: 'PLANNING',
       playbackProgress: {
         episodeId: filmEpisodeId(movieId),
         currentSeconds: 754,
@@ -166,7 +169,8 @@ describe('MovieDetailPage through AppRoutes', () => {
 
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
     expect(fieldValue(strings.catalog.yourRating)).toHaveTextContent(strings.catalog.rating(4));
-    expect(screen.getByText(strings.catalog.inWatchlist)).toBeInTheDocument();
+    expect(screen.queryByText(strings.catalog.inWatchlist)).not.toBeInTheDocument();
+    expect(screen.queryByText('PLANNING')).not.toBeInTheDocument();
     const progress = headingSection(strings.catalog.playbackProgress);
     expect(progress).toHaveTextContent('754');
     expect(progress).toHaveTextContent(strings.catalog.seconds(5400));
@@ -512,7 +516,7 @@ describe('MovieDetailPage through AppRoutes', () => {
     const nextUserResponse = deferredResponse();
     fetchMock.mockResolvedValueOnce(jsonResponse(movieDetail({
       userRating: 5,
-      inWatchlist: true,
+      libraryStatus: 'PLANNING',
       status: 'DRAFT'
     })))
       .mockReturnValueOnce(nextUserResponse.promise);
@@ -601,7 +605,7 @@ function movieDetail(overrides: Partial<MovieDetail> = {}): MovieDetail {
       { personId: 'd8635ad2-7dc9-478d-8c42-2c486d030d48', name: 'Actor Second', role: 'ACTOR' }
     ],
     userRating: null,
-    inWatchlist: false,
+    libraryStatus: null,
     playbackProgress: null, episode: null,
     ...overrides
   };

@@ -10,6 +10,7 @@ export interface PlaybackInfo {
   hlsManifestUrl: string;
   /** Where playback resumes, in whole seconds; 0 starts from the beginning (ADR-011 D11). */
   resumeSeconds: number;
+  progressGeneration: number;
   durationSeconds: number | null;
 }
 
@@ -18,6 +19,7 @@ export interface ProgressSave {
   videoAssetId: string;
   currentSeconds: number;
   finished: boolean;
+  progressGeneration: number;
 }
 
 export class InvalidPlaybackResponseError extends Error {
@@ -96,13 +98,15 @@ export function decodePlaybackInfo(value: unknown): PlaybackInfo | null {
   const durationSeconds = candidate.durationSeconds ?? null;
   const validResume = Number.isInteger(resumeSeconds) && (resumeSeconds as number) >= 0;
   const validDuration = durationSeconds === null || Number.isInteger(durationSeconds);
+  const generation = candidate.progressGeneration;
   if (!isCanonicalUuid(candidate.episodeId) || !isCanonicalUuid(candidate.titleId)
     || !isCanonicalUuid(candidate.videoAssetId)) {
     return null;
   }
   // The bearer token goes only to the same-origin HLS proxy of this asset (ADR-011 D3, D4).
   const validManifest = candidate.hlsManifestUrl === hlsManifestPath(candidate.videoAssetId);
-  if (!validManifest || !validResume || !validDuration) {
+  if (!validManifest || !validResume || !validDuration
+    || typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 0) {
     return null;
   }
   return {
@@ -111,6 +115,7 @@ export function decodePlaybackInfo(value: unknown): PlaybackInfo | null {
     videoAssetId: candidate.videoAssetId,
     hlsManifestUrl: candidate.hlsManifestUrl as string,
     resumeSeconds: resumeSeconds as number,
+    progressGeneration: generation,
     durationSeconds: durationSeconds as number | null
   };
 }

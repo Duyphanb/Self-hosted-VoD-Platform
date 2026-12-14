@@ -223,7 +223,8 @@ function createHarness(): Harness {
   }));
   const saveOnUnload = vi.fn<(snapshot: ProgressSave) => void>();
   const onAssetNotCurrent = vi.fn<() => void>();
-  const saver = new ProgressSaver({ save, saveOnUnload, onAssetNotCurrent });
+  const onProgressSuperseded = vi.fn();
+  const saver = new ProgressSaver({ save, saveOnUnload, onAssetNotCurrent, onProgressSuperseded });
 
   const settleOldest = async (settle: (entry: (typeof running)[number]) => void) => {
     const entry = running.shift();
@@ -245,7 +246,7 @@ function createHarness(): Harness {
 }
 
 function position(currentSeconds: number, finished = false): ProgressSave {
-  return { videoAssetId: ASSET_ID, currentSeconds, finished };
+  return { videoAssetId: ASSET_ID, currentSeconds, finished, progressGeneration: 0 };
 }
 
 function apiError(status: number, code: string): object {

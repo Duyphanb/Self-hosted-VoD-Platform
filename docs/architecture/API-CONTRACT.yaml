@@ -46,12 +46,10 @@ info:
     1.0.0-frozen.
     ADR-022 (library and tracking, #130) replaces the watchlist with library
     entries under /api/v1/me/library and adds history deletion, restart, mark
-    watched and unwatched, hiding from Continue Watching, rating DELETE and the
-    rated-titles list; none of these operations has code yet. Operations that are
-    already served gain only optional fields here (TitleDetail.libraryStatus,
-    PlaybackInfo.progressGeneration and ProgressRequest.progressGeneration),
-    which the #300 library pull request makes required, and PUT progress adds
-    409 PROGRESS_SUPERSEDED. Library operations apply ownership and visibility
+    watched and unwatched, and hiding from Continue Watching. TitleDetail.libraryStatus,
+    PlaybackInfo.progressGeneration and ProgressRequest.progressGeneration are
+    required. PUT progress can return 409 PROGRESS_SUPERSEDED. The ratings pull
+    request delivers rating DELETE and the rated-titles list. Library operations apply ownership and visibility
     before paging and counting, end every list order with a unique key, and
     leave the same state when a PUT or DELETE is repeated. Its amendment of
     2026-12-13 (#329) makes ratings personal, integers from 1 to 10 with no
@@ -1210,7 +1208,7 @@ paths:
         400 VALIDATION_ERROR.
         Planned (ADR-013): from S5 the current asset is the one an admin activated, and the
         response adds timelineId and activationGeneration.
-        Planned (ADR-022 D3): the response carries the caller's progressGeneration,
+        ADR-022 D3: the response carries the caller's progressGeneration,
         which every progress save of this playback sends back.
       responses:
         "200":
@@ -1370,12 +1368,12 @@ paths:
         Planned (ADR-013): from S5 the request also carries activationGeneration;
         a value that is not the episode's current generation answers 409
         VIDEO_ASSET_NOT_CURRENT, and a position saved on another cut reads as 0.
-        Planned (ADR-022 D3, D4): the save takes the caller's progress generation
+        ADR-022 D3 and D4: the save takes the caller's progress generation
         row shared before the checks, and after the asset checks answers 409
         PROGRESS_SUPERSEDED, writing nothing, when progressGeneration is not the
         caller's current generation: an explicit library action (mark watched or
-        unwatched, history deletion, restart, hide) ran after this playback read
-        it. progressGeneration becomes required with the #300 library pull request.
+        unwatched, history deletion, restart, hide, or entering PLANNING) advanced
+        the generation after this playback read it.
         An accepted save of any episode moves the caller's PLANNING entry of the
         title to WATCHING in the same transaction; nothing else changes a status.
       requestBody:
@@ -1403,7 +1401,7 @@ paths:
             another episode of the title is playable.
             VIDEO_ASSET_NOT_CURRENT - videoAssetId is not the episode's current
             asset; fetch the playback info again.
-            PROGRESS_SUPERSEDED (planned, ADR-022 D3) - progressGeneration is not the
+            PROGRESS_SUPERSEDED (ADR-022 D3) - progressGeneration is not the
             caller's current generation; drop the pending save, fetch the playback info
             again and adopt its progressGeneration.
           content:
@@ -2584,7 +2582,7 @@ components:
             UPLOAD_STORAGE_UNAVAILABLE, UPLOAD_DATABASE_ERROR, UPLOAD_OUTCOME_UNKNOWN,
             UPLOAD_CAPACITY_UNAVAILABLE (planned, ADR-016),
             INTERNAL_ERROR, VIDEO_NOT_READY, VIDEO_ASSET_NOT_FOUND,
-            VIDEO_ASSET_NOT_CURRENT, PROGRESS_SUPERSEDED (planned, ADR-022),
+            VIDEO_ASSET_NOT_CURRENT, PROGRESS_SUPERSEDED (ADR-022),
             LIST_NOT_FOUND, LIST_NAME_TAKEN and LIST_LIMIT_REACHED (planned, ADR-022 D16),
             HLS_STORAGE_UNAVAILABLE, VIDEO_ASSET_NOT_RETRYABLE, ORIGIN_NOT_ALLOWED, AUTH_STATE_UNAVAILABLE,
             UPSTREAM_UNAVAILABLE and UPSTREAM_TIMEOUT. The list is not exhaustive.
@@ -2885,7 +2883,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/TitleSummary"
         - type: object
-          required: [maturityRating, people, userRating, inWatchlist]
+          required: [maturityRating, people, userRating, libraryStatus]
           properties:
             maturityRating:
               $ref: "#/components/schemas/MaturityRating"
@@ -2903,19 +2901,13 @@ components:
               nullable: true
               minimum: 1
               maximum: 5
-            inWatchlist:
-              type: boolean
-              description: >
-                Planned (ADR-022 D1): replaced by libraryStatus in the #300 library
-                pull request, which removes this field together with its decoder.
             libraryStatus:
               type: string
               nullable: true
               enum: [PLANNING, WATCHING, COMPLETED, PAUSED, DROPPED, REWATCHING, null]
               description: >
                 The caller's tracking status (a LibraryStatus), or null without a
-                library entry (ADR-022 D1). Optional until the #300 library pull
-                request makes it required.
+                library entry (ADR-022 D1).
             episode:
               description: The single playable unit for a MOVIE title.
               $ref: "#/components/schemas/EpisodeSummary"
@@ -3195,7 +3187,7 @@ components:
 
     PlaybackInfo:
       type: object
-      required: [episodeId, titleId, videoAssetId, status, hlsManifestUrl]
+      required: [episodeId, titleId, videoAssetId, status, hlsManifestUrl, progressGeneration]
       properties:
         episodeId:
           type: string
@@ -3231,12 +3223,11 @@ components:
           description: >
             The caller's progress generation, 0 before the first library action, read
             in the same snapshot as resumeSeconds (ADR-022 D3). Every progress save of this
-            playback sends it back. Optional until the #300 library pull request
-            makes it required.
+            playback sends it back.
 
     ProgressRequest:
       type: object
-      required: [videoAssetId, currentSeconds, finished]
+      required: [videoAssetId, currentSeconds, finished, progressGeneration]
       properties:
         videoAssetId:
           type: string
@@ -3264,8 +3255,7 @@ components:
           description: >
             PlaybackInfo.progressGeneration of the playback being saved, or the value
             the player adopted after a 409 PROGRESS_SUPERSEDED (ADR-022 D3).
-            Required from the #300 library pull request; a save without it then
-            returns 400 VALIDATION_ERROR.
+            A save without it returns 400 VALIDATION_ERROR.
 
     ProgressResponse:
       type: object

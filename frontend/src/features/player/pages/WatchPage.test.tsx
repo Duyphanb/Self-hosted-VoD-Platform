@@ -713,7 +713,7 @@ function movieDetail(overrides: Partial<MovieDetail> = {}): MovieDetail {
     maturityRating: 'T16',
     people: [],
     userRating: null,
-    inWatchlist: false,
+    libraryStatus: null,
     playbackProgress: null, episode: null,
     ...overrides
   };
@@ -727,6 +727,7 @@ function playbackInfo(overrides: Partial<PlaybackInfo> = {}): PlaybackInfo {
     videoAssetId,
     hlsManifestUrl: `/hls/video-assets/${videoAssetId}/master.m3u8`,
     resumeSeconds: 754,
+    progressGeneration: 0,
     durationSeconds: 3600,
     ...overrides
   };

@@ -138,7 +138,7 @@ const detail: MovieDetail = {
     { personId: '1c9e4b63-7b4f-4e1d-8b5c-4a3f2e1d0c9b', name: 'Đỗ Thị Hải Yến', role: 'ACTOR' }
   ],
   userRating: 4,
-  inWatchlist: true,
+  libraryStatus: 'PLANNING',
   playbackProgress: {
     episodeId: filmEpisodeId(movie.id),
     currentSeconds: 754,
@@ -251,7 +251,7 @@ const WRONG_DETAIL_VALUES: Partial<Record<keyof MovieDetail, unknown>> = {
   maturityRating: 16,
   people: 'cast',
   userRating: '4',
-  inWatchlist: 'yes'
+  libraryStatus: true
 };
 
 const WRONG_CREDIT_VALUES: Partial<Record<keyof MovieCredit, unknown>> = {

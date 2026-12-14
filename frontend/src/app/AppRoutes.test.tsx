@@ -135,7 +135,7 @@ describe('AppRoutes guard wiring', () => {
           id: TITLE_ID, title: 'The Long Night', slug: 'the-long-night', description: 'A story.',
           releaseYear: null, posterUrl: null, genres: [], averageRating: null, status: 'PUBLISHED',
           contentType: 'MOVIE', partLabel: null, episodeCount: 1, playableEpisodeCount: 1, availability: 'PLAYABLE',
-          maturityRating: null, people: [], userRating: null, inWatchlist: false,
+          maturityRating: null, people: [], userRating: null, libraryStatus: null,
           episode: {
             id: EPISODE_ID, titleId: TITLE_ID, ordinal: 1, displayLabel: '1',
             name: null, videoStatus: 'READY', progress: null
