@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M8 Thư viện của tôi · Mockup Yuumé</title>
+<link rel="stylesheet" href="mockup.css">
+<style>
+  .lib { padding: 24px; display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
+  .lib h3.page { font-size: 36px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chips .div { width: 1px; height: 24px; background: var(--line); margin: 0 4px; }
+  .lrow { display: grid; grid-template-columns: 48px minmax(0, 2.2fr) 1.3fr 1.1fr 0.9fr 0.9fr; gap: 16px; align-items: center;
+    padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .lrow.head { color: var(--text-muted); font-weight: 600; font-size: 13px; }
+  .lrow[hidden] { display: none; }
+  .lrow .poster { width: 48px; border-radius: 6px; }
+  .lrow .poster::after, .cw .poster::after, .hrow .poster::after { content: none; }
+  .t-name { display: grid; gap: 2px; min-width: 0; }
+  .t-name a { font-size: 15px; }
+  .t-name span { color: var(--text-muted); font-size: 13px; }
+  .cell-btn { min-height: 32px; padding: 4px 10px; justify-content: flex-start; }
+  .cw-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
+  .cw { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 12px; padding: 12px; align-items: start; position: relative; }
+  .cw .poster { width: 72px; }
+  .cw-menu { position: absolute; right: 12px; top: 56px; z-index: 3; }
+  .lists { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); }
+  .hgroup { font-size: 14px; font-weight: 700; color: var(--text-muted); padding: 12px 12px 4px; }
+  .hrow { display: grid; grid-template-columns: minmax(0, 2fr) 1.1fr 0.9fr auto; gap: 16px; align-items: center; padding: 10px 12px;
+    border-bottom: 1px solid var(--line); font-size: 14px; position: relative; }
+  .hmenu { position: absolute; right: 12px; top: 50px; z-index: 3; }
+  .pager { display: flex; gap: 8px; align-items: center; justify-content: center; padding-top: 8px; }
+  .pager[hidden] { display: none; }
+  .dlg-host { display: grid; place-items: center; padding: 24px 12px; background: rgb(11 11 16 / 0.9); }
+  .scope { font-size: 14px; margin: 0; padding-left: 18px; }
+  [data-st] { display: none; }
+  body[data-state="normal"] [data-st~="normal"], body[data-state="loading"] [data-st~="loading"],
+  body[data-state="empty"] [data-st~="empty"], body[data-state="error"] [data-st~="error"],
+  body[data-state="gone"] [data-st~="gone"], body[data-state="nomatch"] [data-st~="nomatch"] { display: block; }
+  @media (max-width: 900px) {
+    .lrow { grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr); }
+    .lrow > :nth-child(2) { grid-column: 2 / -1; }
+    .lrow > :first-child { grid-row: span 3; align-self: start; }
+    .lrow.head { display: none; }
+    .hrow { grid-template-columns: minmax(0, 1fr) auto; }
+    .hrow > :nth-child(2), .hrow > :nth-child(3) { grid-column: 1; }
+  }
+</style>
+</head>
+<body data-state="normal">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-playc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z"/></symbol>
+  <symbol id="i-checkc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-pausec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7M14 8.5v7"/></symbol>
+  <symbol id="i-xc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M4 11V9a3 3 0 0 1 3-3h12l-3-3M20 13v2a3 3 0 0 1-3 3H5l3 3"/></symbol>
+</svg>
+
+<div class="mk-top"><div class="frame">
+  <a href="index.html">← Mục lục mockup</a>
+  <strong>Lô A · M8 Thư viện của tôi · bản sửa 14/12</strong>
+  <span>Dữ liệu giả</span>
+  <div class="mk-switcher" role="group" aria-label="Trạng thái mockup của tab đang chọn">
+    <span>Trạng thái:</span>
+    <button type="button" data-set-state="normal" aria-pressed="true">Bình thường</button>
+    <button type="button" data-set-state="loading" aria-pressed="false">Đang tải</button>
+    <button type="button" data-set-state="empty" aria-pressed="false">Rỗng</button>
+    <button type="button" data-set-state="error" aria-pressed="false">Lỗi</button>
+    <button type="button" data-set-state="gone" aria-pressed="false">Trang cuối bị xóa rỗng</button>
+    <button type="button" data-set-state="nomatch" aria-pressed="false">Lọc không khớp</button>
+  </div>
+</div></div>
+
+<main class="frame mk-page">
+  <div class="mk-intro">
+    <h1>M8 · Thư viện của tôi</h1>
+    <p class="muted">Phương án B của owner (14/12): sáu tab, "Tất cả" và "Danh sách của tôi" gộp thành <strong>Phim của tôi</strong>.
+      Mở từ "Thư viện" trên header (M0). Bấm tab để đổi tab; thanh vàng phía trên đổi trạng thái của tab đang mở.</p>
+  </div>
+
+  <div class="mk-canvas">
+    <div class="lib">
+      <h3 class="page">Thư viện của tôi</h3>
+      <nav class="tabs" aria-label="Các mục thư viện">
+        <a class="nav-link" href="#tab=mine" data-tab="mine" aria-current="page">Phim của tôi</a>
+        <a class="nav-link" href="#tab=cw" data-tab="cw">Tiếp tục xem</a>
+        <a class="nav-link" href="#tab=lists" data-tab="lists">Danh sách riêng</a>
+        <a class="nav-link" href="#tab=history" data-tab="history">Lịch sử</a>
+        <a class="nav-link" href="#tab=rated" data-tab="rated">Đã đánh giá</a>
+        <a class="nav-link" href="#tab=stats" data-tab="stats">Thống kê</a>
+      </nav>
+
+      <div data-st="loading" aria-busy="true">
+        <div class="stack"><div class="skel-line" style="width:30%"></div>
+          <div class="skel" style="height:64px"></div><div class="skel" style="height:64px"></div><div class="skel" style="height:64px"></div><div class="skel" style="height:64px"></div></div>
+        <p class="sr-only" role="status">Đang tải…</p>
+      </div>
+      <div data-st="error">
+        <div class="state-view err" role="alert">
+          <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+          <h3>Không tải được mục này</h3>
+          <p class="muted">Kiểm tra kết nối rồi thử lại. Các tab khác không bị ảnh hưởng.</p>
+          <button class="btn btn-secondary" type="button">Thử lại</button>
+        </div>
+      </div>
+      <div data-st="gone">
+        <div class="state-view">
+          <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+          <h3>Trang 3 không còn mục nào</h3>
+          <p class="muted">Mục cuối của trang này vừa bị xóa. Còn 40 mục ở các trang trước.</p>
+          <button class="btn btn-secondary" type="button">Về trang 2</button>
+          <p class="meta muted">(Chỉ ở tab có phân trang: Phim của tôi, Lịch sử, Đã đánh giá.)</p>
+        </div>
+      </div>
+
+      <!-- Tab: Phim của tôi -->
+      <section data-panel="mine" aria-label="Phim của tôi">
+        <div data-st="normal nomatch" class="stack">
+          <p class="meta muted">Phim bạn đã đặt trạng thái xem hoặc đã xem ít nhất một tập. Phim chỉ được chấm điểm nằm ở tab "Đã đánh giá".</p>
+          <div class="toolbar">
+            <div class="chips" role="group" aria-label="Lọc theo trạng thái xem">
+              <button class="chip" type="button" data-filter="ALL" aria-pressed="true"><svg class="icon check" aria-hidden="true"><use href="#i-check"/></svg>Tất cả</button>
+              <button class="chip" type="button" data-filter="TRACKED" aria-pressed="false"><svg class="icon check" aria-hidden="true"><use href="#i-check"/></svg>Có trạng thái</button>
+              <button class="chip" type="button" data-filter="UNTRACKED" aria-pressed="false"><svg class="icon check" aria-hidden="true"><use href="#i-check"/></svg>Chưa đặt trạng thái</button>
+              <span class="div" aria-hidden="true"></span>
+              <button class="chip st-planning" type="button" data-filter="PLANNING" aria-pressed="false"><svg class="icon check" aria-hidden="true"><use href="#i-check"/></svg><svg class="icon st-icon" aria-hidden="true"><use href="#i-clock"/></svg>Dự định xem</button>
+              <button class="chip st-watching" type="button" data-filter="WATCHING" aria-pressed="false"><svg class="icon check" aria-hidden="true"><use href="#i-check"/></svg><svg class="icon st-icon" aria-hidden="true"><use href="#i-playc"/></svg>Đang xem</button>
+              <button class="chip st-completed" type="button" data-filter="COMPLETED" aria-pressed="false"><svg class="icon check" aria-hidden="true"><use href="#i-check"/></svg><svg class="icon st-icon" aria-hidden="true"><use href="#i-checkc"/></svg>Hoàn thành</button>
+              <button class="chip st-paused" type="button" data-filter="PAUSED" aria-pressed="false"><svg class="icon check" aria-hidden="true"><use href="#i-check"/></svg><svg class="icon st-icon" aria-hidden="true"><use href="#i-pausec"/></svg>Tạm dừng</button>
+              <button class="chip st-dropped" type="button" data-filter="DROPPED" aria-pressed="false"><svg class="icon check" aria-hidden="true"><use href="#i-check"/></svg><svg class="icon st-icon" aria-hidden="true"><use href="#i-xc"/></svg>Đã bỏ</button>
+              <button class="chip st-rewatching" type="button" data-filter="REWATCHING" aria-pressed="false"><svg class="icon check" aria-hidden="true"><use href="#i-check"/></svg><svg class="icon st-icon" aria-hidden="true"><use href="#i-repeat"/></svg>Xem lại</button>
+            </div>
+            <div class="row"><span class="meta muted num" id="mine-count">46 phim</span>
+              <label class="meta" for="sort1">Sắp xếp</label>
+              <select class="select" id="sort1"><option>Hoạt động gần nhất</option><option>Tên A–Z</option><option>Điểm của tôi: cao → thấp</option></select></div>
+          </div>
+        </div>
+        <div data-st="normal" role="table" aria-label="Phim của tôi">
+          <div class="lrow head" role="row"><span role="columnheader"><span class="sr-only">Ảnh</span></span><span role="columnheader">Phim</span><span role="columnheader">Trạng thái xem</span><span role="columnheader">Tiến độ</span><span role="columnheader">Điểm của tôi</span><span role="columnheader">Hoạt động</span></div>
+          <div class="lrow" role="row" data-row-status="WATCHING"><span role="cell"><span class="poster p1"></span></span><span role="cell" class="t-name"><a href="#">Hành Trình Mùa Thu</a><span>Phim bộ · 2025</span></span>
+            <span role="cell"><button class="btn btn-secondary cell-btn st-watching" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Trạng thái xem của Hành Trình Mùa Thu: Đang xem"><svg class="icon st-icon" aria-hidden="true"><use href="#i-playc"/></svg>Đang xem<svg class="icon caret" aria-hidden="true"><use href="#i-down"/></svg></button></span>
+            <span role="cell" class="stack" style="gap:4px"><span class="num">3/8 tập</span><span class="progress"><span style="width:37%"></span></span></span>
+            <span role="cell"><button class="btn btn-ghost cell-btn" type="button" aria-haspopup="dialog" aria-label="Điểm của tôi cho Hành Trình Mùa Thu: 8,4"><svg class="icon star" aria-hidden="true" style="fill:currentColor"><use href="#i-star"/></svg><span class="num">8,4</span></button></span>
+            <span role="cell" class="muted">2 giờ trước</span></div>
+          <div class="lrow" role="row" data-row-status="COMPLETED"><span role="cell"><span class="poster p4"></span></span><span role="cell" class="t-name"><a href="#">Biển Sao Lặng</a><span>Anime · 2024</span></span>
+            <span role="cell"><button class="btn btn-secondary cell-btn st-completed" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Trạng thái xem của Biển Sao Lặng: Hoàn thành"><svg class="icon st-icon" aria-hidden="true"><use href="#i-checkc"/></svg>Hoàn thành<svg class="icon caret" aria-hidden="true"><use href="#i-down"/></svg></button></span>
+            <span role="cell" class="stack" style="gap:4px"><span class="num">12/12 tập</span><span class="badge badge-ok" style="justify-self:start">Đã xem hết tập hiện có</span></span>
+            <span role="cell"><button class="btn btn-ghost cell-btn" type="button" aria-haspopup="dialog" aria-label="Điểm của tôi cho Biển Sao Lặng: 9,6"><svg class="icon star" aria-hidden="true" style="fill:currentColor"><use href="#i-star"/></svg><span class="num">9,6</span></button></span>
+            <span role="cell" class="muted">Hôm qua</span></div>
+          <div class="lrow" role="row" data-row-status="NONE"><span role="cell"><span class="poster p3"></span></span><span role="cell" class="t-name"><a href="#">Thành Phố Không Ngủ</a><span>Phim lẻ · 2023</span></span>
+            <span role="cell"><button class="btn btn-secondary cell-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Trạng thái xem của Thành Phố Không Ngủ: chưa đặt">Chưa đặt<svg class="icon caret" aria-hidden="true"><use href="#i-down"/></svg></button></span>
+            <span role="cell" class="muted">Xem dở</span>
+            <span role="cell"><button class="btn btn-ghost cell-btn" type="button" aria-haspopup="dialog" aria-label="Chấm điểm Thành Phố Không Ngủ"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg><span class="muted">Chấm</span></button></span>
+            <span role="cell" class="muted">3 ngày trước</span></div>
+          <div class="lrow" role="row" data-row-status="PAUSED"><span role="cell"><span class="poster p5"></span></span><span role="cell" class="t-name"><a href="#">Khúc Ca Gió Bấc</a><span>Phim bộ · 2022</span></span>
+            <span role="cell"><button class="btn btn-secondary cell-btn st-paused" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Trạng thái xem của Khúc Ca Gió Bấc: Tạm dừng"><svg class="icon st-icon" aria-hidden="true"><use href="#i-pausec"/></svg>Tạm dừng<svg class="icon caret" aria-hidden="true"><use href="#i-down"/></svg></button></span>
+            <span role="cell" class="stack" style="gap:4px"><span class="num">5/24 tập</span><span class="progress"><span style="width:21%"></span></span></span>
+            <span role="cell"><button class="btn btn-ghost cell-btn" type="button" aria-haspopup="dialog" aria-label="Điểm của tôi cho Khúc Ca Gió Bấc: 6,5"><svg class="icon star" aria-hidden="true" style="fill:currentColor"><use href="#i-star"/></svg><span class="num">6,5</span></button></span>
+            <span role="cell" class="muted">12/11/2026</span></div>
+          <div class="lrow" role="row" data-row-status="PLANNING"><span role="cell"><span class="poster p6"></span></span><span role="cell" class="t-name"><a href="#">Người Gác Hải Đăng Ở Cuối Bờ Biển Phía Bắc</a><span>Phim lẻ · 2021</span></span>
+            <span role="cell"><button class="btn btn-secondary cell-btn st-planning" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Trạng thái xem của Người Gác Hải Đăng Ở Cuối Bờ Biển Phía Bắc: Dự định xem"><svg class="icon st-icon" aria-hidden="true"><use href="#i-clock"/></svg>Dự định xem<svg class="icon caret" aria-hidden="true"><use href="#i-down"/></svg></button></span>
+            <span role="cell" class="muted">Chưa xem</span>
+            <span role="cell"><button class="btn btn-ghost cell-btn" type="button" aria-haspopup="dialog" aria-label="Chấm điểm Người Gác Hải Đăng Ở Cuối Bờ Biển Phía Bắc"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg><span class="muted">Chấm</span></button></span>
+            <span role="cell" class="muted">01/11/2026</span></div>
+          <div class="lrow" role="row" data-row-status="DROPPED"><span role="cell"><span class="poster p7"></span></span><span role="cell" class="t-name"><a href="#">Đảo Gió</a><span>Anime · 2020</span></span>
+            <span role="cell"><button class="btn btn-secondary cell-btn st-dropped" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Trạng thái xem của Đảo Gió: Đã bỏ"><svg class="icon st-icon" aria-hidden="true"><use href="#i-xc"/></svg>Đã bỏ<svg class="icon caret" aria-hidden="true"><use href="#i-down"/></svg></button></span>
+            <span role="cell" class="stack" style="gap:4px"><span class="num">2/12 tập</span><span class="progress"><span style="width:17%"></span></span></span>
+            <span role="cell"><button class="btn btn-ghost cell-btn" type="button" aria-haspopup="dialog" aria-label="Điểm của tôi cho Đảo Gió: 4,0"><svg class="icon star" aria-hidden="true" style="fill:currentColor"><use href="#i-star"/></svg><span class="num">4,0</span></button></span>
+            <span role="cell" class="muted">20/10/2026</span></div>
+          <div class="pager"><button class="btn btn-secondary btn-sm" type="button" disabled>Trước</button><span class="meta num" id="mine-page">Trang 1 / 3</span><button class="btn btn-secondary btn-sm" type="button">Sau</button></div>
+        </div>
+        <div data-st="empty"><div class="state-view"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg><h3>Chưa có phim nào</h3>
+          <p class="muted">Đặt "Trạng thái xem" trên trang phim, hoặc bắt đầu xem một tập.</p><a class="btn btn-primary" href="#">Khám phá phim</a></div></div>
+        <div data-st="nomatch"><div class="state-view"><h3 id="nomatch-title">Không có phim nào khớp bộ lọc "Xem lại"</h3><button class="btn btn-secondary" type="button" data-filter-reset>Hiện tất cả</button></div></div>
+      </section>
+
+      <!-- Tab: Tiếp tục xem -->
+      <section data-panel="cw" aria-label="Tiếp tục xem" hidden>
+        <div data-st="normal" class="stack">
+          <div class="notice notice-ok" role="status"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>
+            <p>Đã ẩn "Vườn Đêm" khỏi Tiếp tục xem. Phim sẽ quay lại khi bạn xem tiếp. Lịch sử và tiến độ giữ nguyên.</p></div>
+          <div class="cw-grid">
+            <div class="panel cw"><span class="poster p1"></span>
+              <div class="stack" style="gap:6px"><a href="#">Hành Trình Mùa Thu</a><span class="meta muted">Tập 3 · Xem tiếp từ 12:34</span><span class="progress"><span style="width:52%"></span></span></div>
+              <button class="btn btn-ghost btn-icon" type="button" aria-label="Tùy chọn cho Hành Trình Mùa Thu" aria-haspopup="menu" aria-expanded="true" aria-controls="cwm"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button>
+              <ul class="menu cw-menu" id="cwm" role="menu" aria-label="Tùy chọn cho Hành Trình Mùa Thu"><li role="menuitem" class="is-active">Ẩn khỏi Tiếp tục xem</li></ul>
+            </div>
+            <div class="panel cw"><span class="poster p5"></span>
+              <div class="stack" style="gap:6px"><a href="#">Khúc Ca Gió Bấc</a><span class="meta muted">Tập tiếp theo: Tập 6</span></div>
+              <button class="btn btn-ghost btn-icon" type="button" aria-label="Tùy chọn cho Khúc Ca Gió Bấc" aria-haspopup="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button>
+            </div>
+            <div class="panel cw"><span class="poster p3"></span>
+              <div class="stack" style="gap:6px"><a href="#">Thành Phố Không Ngủ</a><span class="meta muted">Xem tiếp từ 1:02:10</span><span class="progress"><span style="width:64%"></span></span></div>
+              <button class="btn btn-ghost btn-icon" type="button" aria-label="Tùy chọn cho Thành Phố Không Ngủ" aria-haspopup="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button>
+            </div>
+          </div>
+          <p class="meta muted">Bấm thẻ là vào thẳng trang xem của tập đang dở hoặc tập kế. Tối đa 50 phim, không phân trang (ADR-013 D8).</p>
+        </div>
+        <div data-st="empty"><div class="state-view"><h3>Chưa có gì để xem tiếp</h3><p class="muted">Tập bạn xem dở sẽ hiện ở đây.</p></div></div>
+      </section>
+
+      <!-- Tab: Danh sách riêng -->
+      <section data-panel="lists" aria-label="Danh sách riêng" hidden>
+        <div data-st="normal" class="stack">
+          <div class="spread"><p class="meta muted">3/50 danh sách · chỉ bạn thấy <span class="mk-flag ctx">tạo, sửa, xóa, chi tiết ở M9 · lô B</span></p>
+            <button class="btn btn-primary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Tạo danh sách</button></div>
+          <div class="lists">
+            <a class="panel panel-pad stack" href="#" style="gap:4px"><span>Anime nhẹ nhàng</span><span class="meta muted num">7 phim · cập nhật 3 ngày trước</span></a>
+            <a class="panel panel-pad stack" href="#" style="gap:4px"><span>Cuối tuần xem cùng nhà</span><span class="meta muted num">12 phim · cập nhật hôm qua</span></a>
+            <a class="panel panel-pad stack" href="#" style="gap:4px"><span>Xem lại mùa đông</span><span class="meta muted num">4 phim · cập nhật 01/12/2026</span></a>
+          </div>
+        </div>
+        <div data-st="empty"><div class="state-view"><h3>Chưa có danh sách riêng</h3><p class="muted">Gom phim theo ý bạn; một phim có thể ở nhiều danh sách.</p>
+          <button class="btn btn-primary" type="button">Tạo danh sách</button></div></div>
+      </section>
+
+      <!-- Tab: Lịch sử -->
+      <section data-panel="history" aria-label="Lịch sử" hidden>
+        <div data-st="normal" class="stack">
+          <div class="spread"><p class="meta muted">Mỗi dòng là một tập, hoạt động gần nhất trước.</p>
+            <button class="btn btn-secondary" type="button" aria-haspopup="dialog" style="color:var(--danger)">Xóa toàn bộ lịch sử…</button></div>
+          <div>
+            <h4 class="hgroup">Hôm nay</h4>
+            <div class="hrow"><span class="t-name"><a href="#">Hành Trình Mùa Thu</a><span>Tập 3 · Lá đỏ bên sông</span></span><span class="muted">Chưa xem xong</span><span class="muted num">20:15</span>
+              <button class="btn btn-ghost btn-icon" type="button" aria-label="Tùy chọn lịch sử: Hành Trình Mùa Thu, Tập 3" aria-haspopup="menu" aria-expanded="true" aria-controls="hm"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button>
+              <ul class="menu hmenu" id="hm" role="menu" aria-label="Tùy chọn lịch sử"><li role="menuitem" class="is-active">Xóa lịch sử tập này…</li><li role="menuitem">Xóa lịch sử toàn bộ phần phim này…</li></ul></div>
+            <div class="hrow"><span class="t-name"><a href="#">Hành Trình Mùa Thu</a><span>Tập 2 · Ga nhỏ trên đồi</span></span><span style="color:var(--success)">Đã xem xong</span><span class="muted num">19:40</span>
+              <button class="btn btn-ghost btn-icon" type="button" aria-label="Tùy chọn lịch sử: Hành Trình Mùa Thu, Tập 2" aria-haspopup="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button></div>
+            <h4 class="hgroup">Hôm qua</h4>
+            <div class="hrow"><span class="t-name"><a href="#">Biển Sao Lặng</a><span>Tập 12 · Bờ bên kia</span></span><span style="color:var(--success)">Đã xem xong</span><span class="muted num">23:05</span>
+              <button class="btn btn-ghost btn-icon" type="button" aria-label="Tùy chọn lịch sử: Biển Sao Lặng, Tập 12" aria-haspopup="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button></div>
+            <h4 class="hgroup">Trước đó</h4>
+            <div class="hrow"><span class="t-name"><a href="#">Thành Phố Không Ngủ</a><span>Phim lẻ</span></span><span class="muted">Chưa xem xong</span><span class="muted num">10/12/2026</span>
+              <button class="btn btn-ghost btn-icon" type="button" aria-label="Tùy chọn lịch sử: Thành Phố Không Ngủ" aria-haspopup="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button></div>
+          </div>
+          <div class="pager"><button class="btn btn-secondary btn-sm" type="button" disabled>Trước</button><span class="meta num">Trang 1 / 5</span><button class="btn btn-secondary btn-sm" type="button">Sau</button></div>
+          <p class="meta muted">Phim lẻ: menu chỉ có "Xóa lịch sử phim này…".</p>
+          <p class="mk-flag ctx" style="justify-self:start">Ba hộp xác nhận (vẽ tĩnh)</p>
+          <div class="mk-grid">
+            <div class="dlg-host"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="d1h" aria-describedby="d1p">
+              <h3 id="d1h">Xóa lịch sử tập này?</h3>
+              <div id="d1p" class="stack" style="gap:8px"><p class="muted">"Hành Trình Mùa Thu · Tập 3"</p>
+                <ul class="scope"><li>Xóa lịch sử và vị trí xem của tập này; lần sau tập phát từ đầu.</li><li>Giữ trạng thái xem, điểm, danh sách riêng.</li><li>Không hoàn tác được.</li></ul></div>
+              <div class="actions"><button class="btn btn-secondary" type="button">Hủy</button><button class="btn btn-danger" type="button">Xóa lịch sử tập</button></div></div></div>
+            <div class="dlg-host"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="d2h" aria-describedby="d2p">
+              <h3 id="d2h">Xóa lịch sử toàn bộ phần phim này?</h3>
+              <div id="d2p" class="stack" style="gap:8px"><p class="muted">"Hành Trình Mùa Thu"</p>
+                <ul class="scope"><li>Xóa lịch sử và vị trí xem của mọi tập trong phần phim này; xem lại sẽ bắt đầu từ đầu.</li><li>Các phần khác cùng bộ (nếu có) không bị ảnh hưởng.</li><li>Giữ trạng thái xem, điểm, danh sách riêng. Không hoàn tác được.</li></ul></div>
+              <div class="actions"><button class="btn btn-secondary" type="button">Hủy</button><button class="btn btn-danger" type="button">Xóa lịch sử phần phim</button></div></div></div>
+            <div class="dlg-host"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="d3h" aria-describedby="d3p">
+              <h3 id="d3h">Xóa toàn bộ lịch sử xem của tài khoản?</h3>
+              <div id="d3p" class="stack" style="gap:8px">
+                <ul class="scope"><li>Xóa mọi lịch sử và vị trí xem của tài khoản này; Tiếp tục xem sẽ trống.</li><li>Giữ trạng thái xem, điểm, danh sách riêng.</li><li>Không hoàn tác được.</li></ul></div>
+              <div class="actions"><button class="btn btn-secondary" type="button">Hủy</button><button class="btn btn-danger" type="button">Xóa toàn bộ lịch sử</button></div></div></div>
+          </div>
+        </div>
+        <div data-st="empty"><div class="state-view"><h3>Lịch sử xem trống</h3><p class="muted">Các tập bạn mở xem sẽ hiện ở đây.</p></div></div>
+      </section>
+
+      <!-- Tab: Đã đánh giá -->
+      <section data-panel="rated" aria-label="Đã đánh giá" hidden>
+        <div data-st="normal" class="stack">
+          <div class="spread"><p class="meta muted">Điểm riêng của bạn, 1,0–10,0. Chỉ bạn thấy.</p>
+            <div class="row"><label class="meta" for="sort2">Sắp xếp</label>
+              <select class="select" id="sort2"><option>Mới chấm</option><option>Điểm cao → thấp</option><option>Điểm thấp → cao</option></select><span class="mk-flag prop">CHỜ #337: sort ở GET /me/ratings</span></div></div>
+          <div>
+            <div class="hrow"><span class="t-name"><a href="#">Biển Sao Lặng</a><span>Anime · 2024</span></span>
+              <span><button class="btn btn-ghost cell-btn" type="button" aria-haspopup="dialog" aria-label="Điểm của tôi cho Biển Sao Lặng: 9,6"><svg class="icon star" aria-hidden="true" style="fill:currentColor"><use href="#i-star"/></svg><strong class="num">9,6</strong>/10</button></span><span class="muted">chấm 11/12/2026</span><span></span></div>
+            <div class="hrow"><span class="t-name"><a href="#">Hành Trình Mùa Thu</a><span>Phim bộ · 2025</span></span>
+              <span><button class="btn btn-ghost cell-btn" type="button" aria-haspopup="dialog" aria-label="Điểm của tôi cho Hành Trình Mùa Thu: 8,4"><svg class="icon star" aria-hidden="true" style="fill:currentColor"><use href="#i-star"/></svg><strong class="num">8,4</strong>/10</button></span><span class="muted">chấm 09/12/2026</span><span></span></div>
+            <div class="hrow"><span class="t-name"><a href="#">Mưa Ở Thành Phố Cảng</a><span>Phim lẻ · 2019 · chưa xem</span></span>
+              <span><button class="btn btn-ghost cell-btn" type="button" aria-haspopup="dialog" aria-label="Điểm của tôi cho Mưa Ở Thành Phố Cảng: 7,0"><svg class="icon star" aria-hidden="true" style="fill:currentColor"><use href="#i-star"/></svg><strong class="num">7,0</strong>/10</button></span><span class="muted">chấm 20/11/2026</span><span></span></div>
+          </div>
+          <div class="pager"><button class="btn btn-secondary btn-sm" type="button" disabled>Trước</button><span class="meta num">Trang 1 / 3</span><button class="btn btn-secondary btn-sm" type="button">Sau</button></div>
+        </div>
+        <div data-st="empty"><div class="state-view"><h3>Bạn chưa chấm điểm phim nào</h3><p class="muted">Chấm từ 1,0 đến 10,0 trên trang phim. Chỉ bạn thấy điểm của mình.</p></div></div>
+      </section>
+
+      <!-- Tab: Thống kê -->
+      <section data-panel="stats" aria-label="Thống kê" hidden>
+        <div data-st="normal empty"><div class="state-view"><h3>Nội dung tab này ở M10</h3><a class="btn btn-secondary" href="m10-stats.html">Mở mockup M10 · Thống kê</a></div></div>
+      </section>
+    </div>
+  </div>
+
+  <div class="mk-note"><strong>Ghi chú</strong>
+    <ul>
+      <li>"Phim của tôi" giữ đúng nghĩa ADR-022 D10: <code>view=ALL</code> (có trạng thái hoặc có lịch sử), "Có trạng thái" = <code>view=TRACKED</code>, sáu chip trạng thái = <code>status=…</code>. "Chưa đặt trạng thái" (chỉ có lịch sử) cần thêm <code>view=UNTRACKED</code> ở server (sửa D10 nhỏ), lọc trên toàn bộ dữ liệu, không lọc trên 20 hàng của trang.</li>
+      <li>Sửa trạng thái và điểm ngay trong hàng dùng lại đúng hai điều khiển của M4. Phim vừa đổi trạng thái vẫn ở lại trang đang xem đến khi tải lại, để focus không mất. Sắp xếp "Điểm của tôi" đặt phim chưa chấm cuối danh sách, hòa thì theo mã phim.</li>
+      <li>Không làm trong S8 (Claude đề xuất, lý do trong báo cáo): ô tìm trong thư viện và lọc khoảng điểm (Browse nâng cao 8.37 đã có lọc trạng thái xem và điểm của tôi); "Xem đến 12:34" trong Lịch sử (API lịch sử không có vị trí; hiện "Chưa xem xong"); ảnh bìa ghép cho danh sách riêng (quyết ở M9).</li>
+      <li>Demo: trang 1 chỉ có 6 hàng mẫu; số phim và số trang của mỗi bộ lọc theo toàn bộ dữ liệu giả, khớp các ô của M10 (bấm ô ở M10 sẽ mở đúng bộ lọc ở đây).</li>
+      <li>Xóa lịch sử: ba phạm vi đúng ADR-022 D6 (tập, phần phim, toàn tài khoản), mỗi phạm vi một hộp xác nhận. Không có phạm vi franchise. "Ẩn khỏi Tiếp tục xem" không hỏi, không xóa gì (D5).</li>
+    </ul>
+  </div>
+
+  <section class="mk-state" aria-labelledby="sx">
+    <h2 id="sx">Đặc tả kèm màn</h2>
+    <div class="mk-specs">
+      <div class="mk-note"><strong>Thứ tự focus</strong><ol><li>Tiêu đề trang (shell đưa focus tới)</li><li>Tab</li><li>Bộ lọc, Sắp xếp</li><li>Hàng: tên phim, Trạng thái xem, Điểm</li><li>Phân trang</li></ol>
+        <p>Đổi tab, trang hoặc lọc: focus về tiêu đề danh sách. Sau xóa: focus về hàng kế, hoặc tiêu đề khi hết hàng.</p></div>
+      <div class="mk-note"><strong>Vùng aria-live</strong><p>Một <code>role="status"</code>: "Đang tải…", "Đã ẩn…", "Đã xóa lịch sử tập 3", "Đã lưu điểm 9,0". Lỗi tải: <code>role="alert"</code>.</p></div>
+      <div class="mk-note"><strong>Phím</strong><p>Tab qua tab, chip, hàng. Menu trạng thái, hộp điểm, menu ba chấm và hộp xác nhận theo mẫu chung: Esc đóng, focus về nút mở.</p></div>
+      <div class="mk-note"><strong>Ảnh và bố cục</strong><p>Ảnh bìa nhỏ 48×72 có chỗ giữ sẵn (2:3), ảnh sinh tự động khi thiếu. Skeleton giữ kích thước hàng; tối đa 20 ảnh mỗi trang. Dưới 900 px cột xếp lại trong hàng.</p></div>
+    </div>
+  </section>
+</main>
+<script>
+  // Mockup only: switch the open tab, the filter and the shown state.
+  // A hash such as #tab=history&state=empty or #tab=mine&status=WATCHING works too.
+  const options = new URLSearchParams(location.hash.slice(1));
+  let currentTab = options.get('tab') || 'mine';
+  let currentState = options.get('state') || 'normal';
+  // M10 links here with status=…; the chips also accept view=TRACKED or view=UNTRACKED.
+  let currentFilter = options.get('status') || options.get('view') || 'ALL';
+
+  function rowMatchesFilter(rowStatus) {
+    if (currentFilter === 'ALL') {
+      return true;
+    }
+    if (currentFilter === 'TRACKED') {
+      return rowStatus !== 'NONE';
+    }
+    if (currentFilter === 'UNTRACKED') {
+      return rowStatus === 'NONE';
+    }
+    return rowStatus === currentFilter;
+  }
+
+  // Totals of the whole fixture, the same as the M10 tiles; the rows above are a sample of page 1.
+  const FILTER_TOTALS = {
+    ALL: 46, TRACKED: 43, UNTRACKED: 3,
+    PLANNING: 12, WATCHING: 5, COMPLETED: 21, PAUSED: 3, DROPPED: 2, REWATCHING: 0,
+  };
+  const PAGE_SIZE = 20;
+
+  function applyFilter() {
+    let visibleRows = 0;
+    document.querySelectorAll('[data-row-status]').forEach(row => {
+      row.hidden = !rowMatchesFilter(row.dataset.rowStatus);
+      if (!row.hidden) {
+        visibleRows += 1;
+      }
+    });
+    const chip = document.querySelector(`[data-filter="${currentFilter}"]`);
+    const label = chip ? chip.textContent.trim() : currentFilter;
+    const total = FILTER_TOTALS[currentFilter] ?? visibleRows;
+    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    document.getElementById('mine-count').textContent = `${total} phim`;
+    document.getElementById('mine-page').textContent = `Trang 1 / ${pages}`;
+    document.querySelector('[data-panel="mine"] .pager').hidden = pages === 1;
+    document.getElementById('nomatch-title').textContent = `Không có phim nào khớp bộ lọc "${label}"`;
+    return total;
+  }
+
+  function show() {
+    document.querySelectorAll('[data-tab]').forEach(link => {
+      if (link.dataset.tab === currentTab) {
+        link.setAttribute('aria-current', 'page');
+      } else {
+        link.removeAttribute('aria-current');
+      }
+    });
+    document.querySelectorAll('[data-panel]').forEach(panel => {
+      panel.hidden = panel.dataset.panel !== currentTab;
+    });
+    const total = applyFilter();
+    let shownState = currentState;
+    if (currentTab === 'mine' && currentState === 'normal' && total === 0) {
+      shownState = 'nomatch';
+    }
+    document.body.dataset.state = shownState;
+    document.querySelectorAll('[data-filter]').forEach(chip => {
+      chip.setAttribute('aria-pressed', String(chip.dataset.filter === currentFilter));
+    });
+    document.querySelectorAll('[data-set-state]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.setState === currentState));
+    });
+  }
+
+  document.querySelectorAll('[data-tab]').forEach(link => {
+    link.addEventListener('click', event => {
+      event.preventDefault();
+      currentTab = link.dataset.tab;
+      currentState = 'normal';
+      show();
+    });
+  });
+  document.querySelectorAll('[data-filter]').forEach(chip => {
+    chip.addEventListener('click', () => {
+      currentFilter = chip.dataset.filter;
+      show();
+    });
+  });
+  document.querySelector('[data-filter-reset]').addEventListener('click', () => {
+    currentFilter = 'ALL';
+    currentState = 'normal';
+    show();
+  });
+  document.querySelectorAll('[data-set-state]').forEach(button => {
+    button.addEventListener('click', () => {
+      currentState = button.dataset.setState;
+      show();
+    });
+  });
+  show();
+</script>
+</body>
+</html>
