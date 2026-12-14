@@ -37,7 +37,18 @@ class FfmpegHlsServiceTests {
             assertCode(() -> service.transcode(job, input, extension, METADATA), UNSUPPORTED_MEDIA);
         }
         assertThat(job.resolve("hls")).doesNotExist();
+    }
 
+    @Test
+    void missingFfmpegFailsStartupForBothAbsolutePathsAndCommandNames() {
+        for (String executable : new String[] {directory.resolve("missing").toString(), "absent-ffmpeg-190"}) {
+            var settings = new TranscodeSettings(executable, 60, BigDecimal.ONE, 6, 720, 4000, 1, 8);
+            assertThatThrownBy(() -> FfmpegHlsService.forWorkspace(settings, new MediaProcessRunner(),
+                    new EncodeByteBudget(5000), directory))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("FFMPEG_PATH");
+        }
+        assertThatThrownBy(() -> FfmpegHlsService.requireExecutable(directory.toString(), null))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test

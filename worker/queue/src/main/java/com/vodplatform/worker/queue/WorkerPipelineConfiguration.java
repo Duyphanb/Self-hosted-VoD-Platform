@@ -39,8 +39,10 @@ public class WorkerPipelineConfiguration {
     }
 
     @Bean
-    WorkerDiskBudget workerDiskBudget(Environment environment, EncodeByteBudget outputBudget) {
-        return new WorkerDiskBudget(outputBudget, positive(environment, "WORKER_DISK_RESERVE_MB"));
+    WorkerDiskBudget workerDiskBudget(Environment environment, EncodeByteBudget outputBudget,
+                                      FfmpegHlsService transcode) {
+        return new WorkerDiskBudget(outputBudget, positive(environment, "WORKER_DISK_RESERVE_MB"),
+                transcode.allocationOverhead());
     }
 
     @Bean

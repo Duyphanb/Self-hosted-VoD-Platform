@@ -7,10 +7,10 @@ import static com.vodplatform.worker.probe.WorkerFailureCode.WORKER_INTERRUPTED;
 
 import com.vodplatform.worker.probe.MediaMetadata;
 import com.vodplatform.worker.probe.TrustedDemuxer;
-import com.vodplatform.worker.probe.WorkerFailureCode;
 import com.vodplatform.worker.probe.WorkerFailureException;
 import com.vodplatform.worker.probe.process.LineOutput;
 import com.vodplatform.worker.probe.process.MediaProcessRunner;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -42,13 +42,16 @@ public final class FfmpegHlsService {
     private final MediaProcessRunner runner;
     private final EncodeByteBudget budget;
     private final long fileLimit;
+    private final long allocationOverhead;
     private final EncodeFileSystem.AllocatedBytes allocated;
 
     public static FfmpegHlsService forWorkspace(TranscodeSettings settings, MediaProcessRunner runner,
                                                EncodeByteBudget budget, Path workspace) {
-        var service = new FfmpegHlsService(settings, runner, budget, EncodeFileSystem::allocatedBytes);
+        requireExecutable(settings.ffmpegPath(), System.getenv("PATH"));
+        long fileLimit = budget.fileBytes(settings);
+        long overhead;
         try {
-            long overhead = EncodeFileSystem.verify(workspace, service.fileLimit, service.allocated);
+            overhead = EncodeFileSystem.verify(workspace, fileLimit, EncodeFileSystem::allocatedBytes);
             log.info("Verified ext4 HLS accounting with {} bytes of allocation overhead", overhead);
         } catch (IOException | RuntimeException e) {
             throw new IllegalStateException("Worker startup could not verify the HLS filesystem byte ceiling", e);
@@ -56,11 +59,34 @@ public final class FfmpegHlsService {
         if (!Files.isExecutable(Path.of("/usr/bin/prlimit"))) {
             throw new IllegalStateException("Worker startup requires /usr/bin/prlimit for bounded HLS encoding");
         }
-        return service;
+        return new FfmpegHlsService(settings, runner, budget, EncodeFileSystem::allocatedBytes, overhead);
+    }
+
+    static void requireExecutable(String executable, String searchPath) {
+        Path path = Path.of(executable);
+        if (path.isAbsolute()) {
+            if (Files.isRegularFile(path) && Files.isExecutable(path)) return;
+        } else if (searchPath != null) {
+            for (String entry : searchPath.split(File.pathSeparator)) {
+                Path candidate = Path.of(entry).resolve(path);
+                if (Files.isRegularFile(candidate) && Files.isExecutable(candidate)) return;
+            }
+        }
+        throw new IllegalStateException("FFMPEG_PATH must resolve to an executable file");
+    }
+
+    public long allocationOverhead() {
+        return allocationOverhead;
     }
 
     FfmpegHlsService(TranscodeSettings settings, MediaProcessRunner runner, EncodeByteBudget budget,
                      EncodeFileSystem.AllocatedBytes allocated) {
+        this(settings, runner, budget, allocated, 0);
+    }
+
+    private FfmpegHlsService(TranscodeSettings settings, MediaProcessRunner runner, EncodeByteBudget budget,
+                             EncodeFileSystem.AllocatedBytes allocated, long allocationOverhead) {
+        this.allocationOverhead = allocationOverhead;
         this.settings = Objects.requireNonNull(settings, "settings");
         this.runner = Objects.requireNonNull(runner, "runner");
         this.budget = Objects.requireNonNull(budget, "budget");
@@ -146,7 +172,7 @@ public final class FfmpegHlsService {
             throw new WorkerFailureException(WORKER_INTERRUPTED, "FFmpeg was interrupted", e);
         } finally {
             if (!sink.close(SINK_WAIT)) {
-                throw new SinkDidNotStop(result != null && result.timedOut() ? ENCODE_TIMEOUT : ENCODE_FAILED);
+                throw new SinkDidNotStop();
             }
         }
         if (result != null && result.timedOut()) return result;
@@ -167,15 +193,8 @@ public final class FfmpegHlsService {
 
     /** The caller must stop the worker without cleaning up the job directory. */
     public static final class SinkDidNotStop extends RuntimeException {
-        private final WorkerFailureCode code;
-
-        public SinkDidNotStop(WorkerFailureCode code) {
+        public SinkDidNotStop() {
             super("HLS request did not end after the sink closed");
-            this.code = code;
-        }
-
-        public WorkerFailureCode code() {
-            return code;
         }
     }
 

@@ -138,7 +138,8 @@ final class HlsEncodeSink {
                     StandardOpenOption.WRITE)) {
                 refreshDirectories();
                 byte[] chunk = new byte[CHUNK_BYTES];
-                for (int read; (read = body.read(chunk)) != -1; ) {
+                int read;
+                while ((read = body.read(chunk)) != -1) {
                     long next = size + read;
                     checkLimit(next, EncodeFileSystem.roundedBytes(next));
                     writes.write(output, ByteBuffer.wrap(chunk, 0, read));

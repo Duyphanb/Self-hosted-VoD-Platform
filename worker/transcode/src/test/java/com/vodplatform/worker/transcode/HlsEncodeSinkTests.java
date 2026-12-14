@@ -75,6 +75,28 @@ class HlsEncodeSinkTests {
     }
 
     @Test
+    void reservesWholeBlocksBeforeWritingEvenTheFirstChunk() throws Exception {
+        start(2 * BLOCK + 3000, BLOCK);
+        assertThat(send("PUT", SEGMENT, new byte[2000])).isEqualTo(413);
+        assertThat(Files.size(directory.resolve(".hls-put"))).isZero();
+        assertThat(sink.failure().code()).isEqualTo(MEDIA_LIMIT_EXCEEDED);
+    }
+
+    @Test
+    void refusesMissingAndForeignAttemptPrefixesBeforeOpeningAFile() throws Exception {
+        start(16 * BLOCK, BLOCK);
+        URI base = URI.create(sink.baseUrl());
+        for (String prefix : new String[] {"/", "/" + java.util.UUID.randomUUID() + "/"}) {
+            var request = HttpRequest.newBuilder(base.resolve(prefix + PLAYLIST)).timeout(WAIT)
+                    .PUT(HttpRequest.BodyPublishers.ofString("test")).build();
+            assertThat(http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(404);
+        }
+        assertThat(directory.resolve(PLAYLIST)).doesNotExist();
+        assertThat(directory.resolve(".hls-put")).doesNotExist();
+        assertThat(sink.failure()).isNull();
+    }
+
+    @Test
     void acceptsExactlyLButRefusesOneByteMoreWithoutWritingThatChunk() throws Exception {
         start(16 * BLOCK, BLOCK);
         assertThat(send("PUT", SEGMENT, new byte[(int) BLOCK])).isEqualTo(201);

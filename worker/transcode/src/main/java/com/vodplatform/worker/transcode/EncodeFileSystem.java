@@ -97,19 +97,35 @@ final class EncodeFileSystem {
         for (String line : mountInfo) {
             String[] fields = line.split(" ");
             int separator = 6;
-            while (separator < fields.length && !fields[separator].equals("-")) separator++;
-            if (fields.length != separator + 4 || !fields[2].matches("[0-9]+:[0-9]+")) {
+            while (separator < fields.length && !fields[separator].equals("-")) {
+                separator++;
+            }
+            if (fields.length != separator + 4) {
                 throw new IOException("Invalid mountinfo record");
             }
-            Path mountPoint = Path.of(MOUNT_ESCAPE.matcher(fields[4]).replaceAll(match -> Matcher.quoteReplacement(
-                    Character.toString(Integer.parseInt(match.group(1), 8)))));
+            String device = fields[2];
+            Path mountPoint = unescapeMountPoint(fields[4]);
+            String mountOptions = fields[5];
+            String filesystem = fields[separator + 1];
+            String superOptions = fields[separator + 3];
+            if (!device.matches("[0-9]+:[0-9]+")) {
+                throw new IOException("Invalid mountinfo record");
+            }
             if (path.startsWith(mountPoint) && mountPoint.getNameCount() >= depth) {
                 depth = mountPoint.getNameCount();
-                best = new Mount(fields[2], fields[separator + 1], stripe(fields[5]) || stripe(fields[separator + 3]));
+                best = new Mount(device, filesystem, stripe(mountOptions) || stripe(superOptions));
             }
         }
         if (best == null) throw new IOException("Could not find the HLS filesystem mount");
         return best;
+    }
+
+    private static Path unescapeMountPoint(String value) {
+        String decoded = MOUNT_ESCAPE.matcher(value).replaceAll(match -> {
+            int code = Integer.parseInt(match.group(1), 8);
+            return Matcher.quoteReplacement(Character.toString(code));
+        });
+        return Path.of(decoded);
     }
 
     private static boolean stripe(String options) {

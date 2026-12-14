@@ -2,6 +2,7 @@ package com.vodplatform.worker.queue;
 
 import static com.vodplatform.worker.probe.WorkerFailureCode.ENCODE_FAILED;
 import static com.vodplatform.worker.probe.WorkerFailureCode.INTERNAL_ERROR;
+import static com.vodplatform.worker.probe.WorkerFailureCode.MEDIA_LIMIT_EXCEEDED;
 import static com.vodplatform.worker.probe.WorkerFailureCode.STORAGE_ERROR;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -32,6 +33,7 @@ import com.vodplatform.worker.status.WorkerJobStatus.Ready;
 import com.vodplatform.worker.storage.HlsUploadService;
 import com.vodplatform.worker.storage.HlsUploadService.UploadedHls;
 import com.vodplatform.worker.storage.WorkerObjectStorage;
+import com.vodplatform.worker.transcode.EncodeByteBudget;
 import com.vodplatform.worker.transcode.FfmpegHlsService;
 import com.vodplatform.worker.transcode.HlsOutput;
 import java.io.IOException;
@@ -245,6 +247,27 @@ class WorkerPipelineProcessorTests {
         assertWorkspaceEmpty(workspace);
     }
 
+    @Test
+    void aMeasuredHlsTreeOneByteOverBudgetFailsBeforeAnyUpload() throws Exception {
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        downloadsThreeRawBytes();
+        var budget = new EncodeByteBudget(5000);
+        var hls = mock(HlsOutput.class);
+        Path output = temp.resolve("hls");
+        when(hls.directory()).thenReturn(output);
+        when(probe.probe(any(), eq("mp4"))).thenReturn(metadata);
+        when(transcode.transcode(any(), any(), eq("mp4"), eq(metadata), any())).thenReturn(hls);
+        var failed = new Failed(MEDIA_LIMIT_EXCEEDED);
+        when(status.finish(attempt, failed)).thenReturn(new Finish(FinishOutcome.COMPLETED, null));
+        try (var disk = new WorkerDiskBudget(budget, 1, 17L << 20, ignored -> Long.MAX_VALUE,
+                path -> output.equals(path) ? budget.totalBytes(metadata.duration()) + 1 : 3)) {
+            processor(workspace, disk).process(message);
+        }
+        verifyNoInteractions(upload);
+        verify(status).finish(attempt, failed);
+        assertWorkspaceEmpty(workspace);
+    }
+
     private void downloadsThreeRawBytes() throws Exception {
         when(status.claim(attempt)).thenReturn(new Claim(ClaimOutcome.ACQUIRED, raw));
         when(storage.rawSize(raw.objectKey())).thenReturn(3L);
@@ -263,7 +286,7 @@ class WorkerPipelineProcessorTests {
     @Test
     void anUnstoppableHlsSinkFailsTheAttemptBeforeHaltingAndKeepsTheWorkspace() throws Exception {
         var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
-        var failure = new FfmpegHlsService.SinkDidNotStop(ENCODE_FAILED);
+        var failure = new FfmpegHlsService.SinkDidNotStop();
         var failed = new Failed(ENCODE_FAILED);
         var halted = new AtomicBoolean();
         var persisted = new AtomicBoolean();
