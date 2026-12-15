@@ -43,6 +43,21 @@ CREATE VIEW public.current_episode_assets AS
   WHERE ((status)::text = 'READY'::text)
   ORDER BY episode_id, created_at DESC, id DESC;
 
+CREATE TABLE public.custom_list_items (
+    list_id uuid NOT NULL,
+    title_id uuid NOT NULL,
+    added_at timestamp with time zone NOT NULL
+);
+
+CREATE TABLE public.custom_lists (
+    id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    name character varying(100) NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    CONSTRAINT ck_custom_lists_name CHECK (((name)::text <> ''::text))
+);
+
 CREATE TABLE public.encoding_jobs (
     id uuid NOT NULL,
     video_asset_id uuid NOT NULL,
@@ -258,6 +273,12 @@ ALTER TABLE ONLY public.auth_sessions
 ALTER TABLE ONLY public.continue_watching_hidden
     ADD CONSTRAINT continue_watching_hidden_pkey PRIMARY KEY (user_id, title_id);
 
+ALTER TABLE ONLY public.custom_list_items
+    ADD CONSTRAINT custom_list_items_pkey PRIMARY KEY (list_id, title_id);
+
+ALTER TABLE ONLY public.custom_lists
+    ADD CONSTRAINT custom_lists_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.encoding_jobs
     ADD CONSTRAINT encoding_jobs_pkey PRIMARY KEY (id);
 
@@ -419,6 +440,8 @@ CREATE INDEX ix_video_assets_status ON public.video_assets USING btree (status);
 
 CREATE INDEX ix_watch_history_user_recent ON public.watch_history USING btree (user_id, last_watched_at DESC, episode_id DESC);
 
+CREATE UNIQUE INDEX ux_custom_lists_user_name ON public.custom_lists USING btree (user_id, lower((name)::text));
+
 CREATE UNIQUE INDEX ux_users_email_identity ON public.users USING btree (lower((email)::text));
 
 CREATE UNIQUE INDEX ux_video_assets_episode_in_flight ON public.video_assets USING btree (episode_id) WHERE ((status)::text = ANY ((ARRAY['UPLOADED'::character varying, 'QUEUED'::character varying, 'PROCESSING'::character varying])::text[]));
@@ -433,6 +456,15 @@ ALTER TABLE ONLY public.continue_watching_hidden
 
 ALTER TABLE ONLY public.continue_watching_hidden
     ADD CONSTRAINT continue_watching_hidden_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.custom_list_items
+    ADD CONSTRAINT custom_list_items_list_id_fkey FOREIGN KEY (list_id) REFERENCES public.custom_lists(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.custom_list_items
+    ADD CONSTRAINT custom_list_items_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY public.custom_lists
+    ADD CONSTRAINT custom_lists_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.encoding_jobs
     ADD CONSTRAINT encoding_jobs_video_asset_id_fkey FOREIGN KEY (video_asset_id) REFERENCES public.video_assets(id) ON DELETE CASCADE;

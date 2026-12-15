@@ -57,7 +57,7 @@ info:
     GET /api/v1/me/stats. TitleDetail and LibraryItem carry the viewer's personal score.
     info.version stays 1.0.0-frozen. The ADR-022 custom lists amendment of
     2026-12-13 (#331, D16) adds the caller's private lists under
-    /api/v1/me/lists, which no code serves yet: another viewer's list answers
+    /api/v1/me/lists. Another viewer's list answers
     404 LIST_NOT_FOUND for every role, admins included. The ADR-022 amendment
     of 2026-12-14 (#336) makes a rating a decimal from 1.0 to 10.0 in steps of
     0.1, a JSON number in the viewer's units (8.7, never 87) checked before any
@@ -2656,7 +2656,7 @@ components:
             UPLOAD_CAPACITY_UNAVAILABLE (planned, ADR-016),
             INTERNAL_ERROR, VIDEO_NOT_READY, VIDEO_ASSET_NOT_FOUND,
             VIDEO_ASSET_NOT_CURRENT, PROGRESS_SUPERSEDED (ADR-022),
-            LIST_NOT_FOUND, LIST_NAME_TAKEN and LIST_LIMIT_REACHED (planned, ADR-022 D16),
+            LIST_NOT_FOUND, LIST_NAME_TAKEN and LIST_LIMIT_REACHED (ADR-022 D16),
             HLS_STORAGE_UNAVAILABLE, VIDEO_ASSET_NOT_RETRYABLE, ORIGIN_NOT_ALLOWED, AUTH_STATE_UNAVAILABLE,
             UPSTREAM_UNAVAILABLE and UPSTREAM_TIMEOUT. The list is not exhaustive.
         message:

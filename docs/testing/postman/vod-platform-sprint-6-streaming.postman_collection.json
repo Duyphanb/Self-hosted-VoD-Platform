@@ -1269,6 +1269,248 @@
       }
     },
     {
+      "name": "P-CL1 - Create private list",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
+              "const body = pm.response.json();",
+              "pm.variables.set('customListId', body.id);",
+              "pm.test('Empty list', () => pm.expect(body.itemCount).to.equal(0));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/lists",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"name\":\"Cinema\"}"
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P-CL1 - Rename list",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
+              "const body = pm.response.json();",
+              "pm.test('Renamed', () => pm.expect(body.name).to.equal('My films'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/lists/{{customListId}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"name\":\"My films\"}"
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P-CL1 - Add title",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 204', () => pm.response.to.have.status(204));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/lists/{{customListId}}/items/{{libraryTitleId}}"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P-CL1 - List memberships",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
+              "const body = pm.response.json();",
+              "pm.test('Membership', () => pm.expect(body[0].containsTitle).to.equal(true));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/lists?titleId={{libraryTitleId}}"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P-CL1 - Read items",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
+              "const body = pm.response.json();",
+              "pm.test('Visible item', () => pm.expect(body.items[0].title.id).to.equal(pm.variables.get('libraryTitleId')));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/lists/{{customListId}}/items"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P-CL1 - Remove title",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 204', () => pm.response.to.have.status(204));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/lists/{{customListId}}/items/{{libraryTitleId}}"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P-CL1 - Delete list",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 204', () => pm.response.to.have.status(204));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/lists/{{customListId}}"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
       "name": "P03 - Keep library private from viewer B",
       "event": [
         {
