@@ -427,6 +427,19 @@ foreign keys keep `ON DELETE CASCADE`.
 - New `franchises`: `id` uuid PK, `name` varchar(255) not null, `slug` varchar(255) unique not null (ADR-009 slug rule), `description` text null, `poster_object_key` varchar(512) null, `status` (`DRAFT`, `PUBLISHED`, `ARCHIVED`), `created_at`, `updated_at`.
 - `titles` gains `franchise_id uuid` (FK -> `franchises.id` restrict delete) and `franchise_order int` (check `> 0`), both null or both set, with `ux_titles_franchise_order UNIQUE (franchise_id, franchise_order) DEFERRABLE INITIALLY IMMEDIATE`.
 
+**R5b, Browse and Admin/Viewer catalog metadata (planned).**
+
+- P-B1 adds nullable `titles.franchise_role varchar(16)`. The check requires a franchise for a stored role and
+  accepts the six values in [ADR-013 D17](adr/ADR-013.md#d17-franchise-part-roles-and-release-order). A null role on
+  a member reads as `MAIN`. Existing memberships start with a null stored role.
+- S4 adds nullable `titles.expected_episode_count integer`, greater than zero and restricted to non-`MOVIE`
+  titles. Existing rows start null. See [ADR-013 D16](adr/ADR-013.md#d16-series-navigation-and-expected-episode-count)
+  for the presence-aware title PUT and the distinction between planned, visible, playable and completed counts.
+- P20a reads the existing genre assignments, current asset, progress, tracking and rating relations. Progress
+  groups are computed on read. Bulk episode creation reuses the title lock and `(title_id, ordinal)` constraint and
+  checks labels in the transaction, including against archived rows. See [ADR-013 D13](adr/ADR-013.md#d13-migration-cutover-and-rollback)
+  for the rollout and evidence required with the new Flyway migrations.
+
 **S5, activation (planned).**
 
 - `episodes` gains `active_video_asset_id uuid` null and `activation_generation bigint NOT NULL DEFAULT 0`, with the foreign key (`id`, `active_video_asset_id`) -> `video_assets` (`episode_id`, `id`), which needs the new unique constraint `ux_video_assets_episode_id_id` on `video_assets` (`episode_id`, `id`).
