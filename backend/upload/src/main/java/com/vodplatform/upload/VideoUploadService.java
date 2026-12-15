@@ -103,13 +103,7 @@ public class VideoUploadService {
             reservation.spooled(assetId, file.getSize());
             return store(episodeId, file, safeRequestId, reservation, titleId, assetId, mime);
         } finally {
-            // No future storage writes. Lower before the dispatcher unlinks the spool. During a
-            // database outage the reservation still covers the tail and release is retried.
-            try {
-                reservation.beforeSpoolCleanup();
-            } catch (RuntimeException failure) {
-                log.error("Cannot lower completed upload footprint videoAssetId={}", assetId);
-            }
+            reservation.beforeSpoolCleanup();
         }
     }
 

@@ -112,6 +112,25 @@ class UploadReservationsTests {
     }
 
     @Test
+    void lostReductionReplyRetriesBeforeTomcatMayUnlinkAndKeepsTheStoredObjectCredit() {
+        disk.advance(15);
+        reservations.maintain();
+        when(ledger.reserve(any(), anyLong(), any())).thenReturn("GRANTED");
+        var request = reservations.reserve(100);
+        request.spooled(UUID.randomUUID(), 80);
+        request.storageEnded();
+        request.stored(80);
+        doThrow(new IllegalStateException("lost reply")).doNothing().when(ledger).report(any(), eq(80L), eq(null));
+        request.beforeSpoolCleanup();
+        verify(ledger, times(2)).report(any(), eq(80L), eq(null));
+        verify(ledger, never()).release(any());
+        request.close();
+        disk.advance(15);
+        reservations.maintain();
+        verify(ledger).release(any());
+    }
+
+    @Test
     void headroomCannotBeDisabledOrOverflow() {
         assertThatThrownBy(() -> new UploadReservations(ledger, disk, 479, disk))
                 .isInstanceOf(IllegalArgumentException.class);

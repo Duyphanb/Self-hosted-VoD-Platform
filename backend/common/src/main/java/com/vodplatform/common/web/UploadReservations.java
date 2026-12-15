@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 
 import java.io.IOException;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
@@ -125,7 +126,40 @@ public final class UploadReservations {
 
         @Override
         public void beforeSpoolCleanup() {
-            ledger.report(id, storedBytes, null);
+            // Returning allows Tomcat to unlink immediately. A lost commit reply is not proof of
+            // the reduction. Retry just the idempotent report, outside any business transaction.
+            long delay = 100;
+            boolean interrupted = false;
+            try {
+                while (true) {
+                    try {
+                        ledger.report(id, storedBytes, null);
+                        return;
+                    } catch (RuntimeException failure) {
+                        if (delay == 100) log.error("Waiting for upload footprint reduction before spool cleanup");
+                        if (superseded(failure)) {
+                            // The successor already reclaimed this incarnation under the domain lock.
+                            log.error("Upload ledger incarnation superseded during spool cleanup");
+                            return;
+                        }
+                    }
+                    try {
+                        Thread.sleep(delay);
+                    } catch (InterruptedException ignored) {
+                        interrupted = true;
+                    }
+                    delay = Math.min(5000, delay * 2);
+                }
+            } finally {
+                if (interrupted) Thread.currentThread().interrupt();
+            }
+        }
+
+        private static boolean superseded(Throwable failure) {
+            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                if (cause instanceof SQLException sql && "P0190".equals(sql.getSQLState())) return true;
+            }
+            return false;
         }
 
         @Override

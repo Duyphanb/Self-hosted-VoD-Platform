@@ -1004,6 +1004,9 @@ SELECT id, kind, holder_role, subject_id, reserved_bytes, materialized_bytes,
 FROM disk_reservations WHERE domain='media' AND holder_role <> 'SESSION' ORDER BY created_at;
 ```
 
+If PostgreSQL goes down after spooling, the upload thread waits for the ledger reduction before Tomcat can
+remove its file. A client timeout during this wait can hide a successful commit. Restore PostgreSQL and check
+the asset before retrying. The ledger retries only its accounting update.
 Investigate stuck writers and database availability. Never delete rows by age. Audit possible raw orphans from
 the backend's asset ID warnings before any cleanup. A drained ledger allows disk inspection only. It does not
 settle sessions, Silo writes or database activity for backup. The queue and backup switches are independent.

@@ -26,7 +26,7 @@ class UploadAdmissionConfiguration {
     @FunctionalInterface
     interface Ticker extends java.util.function.LongSupplier {}
 
-    @Bean
+    @Bean(defaultCandidate = false)
     ThreadPoolTaskScheduler uploadLedgerScheduler() {
         var scheduler = new ThreadPoolTaskScheduler();
         scheduler.setThreadNamePrefix("upload-ledger-");
