@@ -3,25 +3,45 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mockup Sprint 8 lô A · Yuumé</title>
+<title>Mockup Sprint 8 · Yuumé</title>
 <link rel="stylesheet" href="mockup.css">
 <style>
   .cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
   .card { padding: 20px; display: grid; gap: 8px; align-content: start; }
-  .card h2 { font-size: 20px; }
+  .card h2, .card h3 { font-size: 20px; }
   .card .id { font-size: 13px; font-weight: 700; color: var(--accent-hover); }
 </style>
 </head>
 <body>
 <div class="mk-top"><div class="frame">
-  <strong>Mockup Sprint 8 · lô A (R5a-1) · bản sửa 2 · 14/12</strong>
-  <span>Tĩnh, HTML/CSS, dữ liệu giả. Owner đã duyệt cả 7 màn ngày 14/12, kể cả phần thêm vào M7 sau review (xem <code>APPROVALS.md</code>).</span>
+  <strong>Mockup Sprint 8</strong>
+  <span>Tĩnh, HTML/CSS, dữ liệu giả. Phê duyệt Batch A ngày 14/12 được lưu trong <code>APPROVALS.md</code>. Các phần cập nhật ngày 15/12 có ảnh riêng.</span>
 </div></div>
 
 <main class="frame mk-page">
+  <h1>Mockup Yuumé</h1>
+  <section class="mk-state" id="batch-b" aria-labelledby="batch-b-label">
+    <h2 id="batch-b-label">Lô B (R5a-2) · Revision 2 · 15/12/2026</h2>
+    <div class="row">
+      <a class="btn btn-primary" href="batch-b-review.html#xac-nhan-cuoi">Xem F01 và F02</a>
+      <a class="btn btn-secondary" href="batch-b-review.html">Gói ảnh Batch B</a>
+      <a class="btn btn-secondary" href="APPROVALS.md#batch-b-r5a-2">Trạng thái duyệt</a>
+    </div>
+    <p class="muted">Owner đã nghiệm thu artifact cuối R5a-2 ngày 15/12/2026, gồm 7/7 màn Revision 2, các cập nhật Batch A, hộp Điểm của tôi (F01) và danh sách tập M7 khi mở từ Batch B (F02).</p>
+    <div class="cards">
+      <a class="panel card" href="m1-home.html"><span class="id">M1</span><h3>Trang chủ có lịch sử</h3><span class="muted meta">Hero, Đang xem, bộ sưu tập ghim, gợi ý cá nhân và hai tab nội dung mới.</span></a>
+      <a class="panel card" href="m2-home-new.html"><span class="id">M2</span><h3>Trang chủ người mới</h3><span class="muted meta">Hero, bộ sưu tập đủ điều kiện và cách khám phá khi chưa có phim phát được.</span></a>
+      <a class="panel card" href="m3-browse.html"><span class="id">M3</span><h3>Duyệt phim</h3><span class="muted meta">Grid poster, bộ lọc compact, tìm kiếm, tổng số và phân trang.</span></a>
+      <a class="panel card" href="m9-lists.html"><span class="id">M9</span><h3>Danh sách riêng</h3><span class="muted meta">Tổng quan, chi tiết, lưu phim, tạo tại chỗ, đổi tên và xóa.</span></a>
+      <a class="panel card" href="m4b-title-series.html"><span class="id">M4-B</span><h3>Trang phim bộ</h3><span class="muted meta">Phần phim, tóm tắt từng tập, ba điều khiển cá nhân và đường sang M7.</span></a>
+      <a class="panel card" href="m5-title-variants.html"><span class="id">M5</span><h3>Biến thể trang phim</h3><span class="muted meta">Phim lẻ, Sắp có, 404, đặt lại tiến độ và xóa lịch sử.</span></a>
+      <a class="panel card" href="m6-franchise.html"><span class="id">M6</span><h3>Loạt phim</h3><span class="muted meta">Các phần hiện có, vai trò và hai thứ tự sắp xếp.</span></a>
+    </div>
+  </section>
+
   <div class="mk-intro">
-    <h1>Mockup lô A</h1>
-    <p class="muted">Bản sửa theo quyết định owner ngày 14/12 (Master UI/UX Review Handoff). Hợp đồng đối chiếu trên <code>main</code>: ADR-011, ADR-013,
+    <h2 id="batch-a">Mockup lô A</h2>
+    <p class="muted">Các quyết định ngày 14/12 tiếp tục áp dụng cho phần Batch A giữ nguyên. Gói Revision 2 ghi riêng các delta ngày 15/12. Hợp đồng đối chiếu trên <code>main</code>: ADR-011, ADR-013,
       ADR-018, ADR-022, BACKLOG 8.19–8.20 và 8.24–8.40, OUT_OF_SCOPE, UI-BRIEF; token màu và chữ lấy từ <code>frontend/src/styles.css</code>.
       Bố cục rộng gợi ý từ AniList; không dùng tài sản hay nhận diện của AniList.</p>
   </div>
@@ -30,7 +50,7 @@
     <a class="panel card" href="m0-header.html"><span class="id">M0 · B</span><h2>Header và điều hướng</h2>
       <span class="muted meta">5 mục khám phá, tìm kiếm, Thư viện trên header, menu tài khoản (Cài đặt, Quản trị, Đăng xuất). Không chuông.</span></a>
     <a class="panel card" href="m4-title-controls.html"><span class="id">M4-A · B</span><h2>Trang phim: ba điều khiển</h2>
-      <span class="muted meta">Trạng thái xem, Điểm của tôi 1,0–10,0 (thanh trượt + ô nhập), Lưu vào danh sách. Không nút Theo dõi.</span></a>
+      <span class="muted meta">Trạng thái xem, Điểm của tôi 1,0–10,0 (chọn nhanh + ô nhập), Lưu vào danh sách. Hộp Rating F01 đã được duyệt.</span></a>
     <a class="panel card" href="m7-watch.html"><span class="id">M7</span><h2>Trang xem</h2>
       <span class="muted meta">Danh sách tập có ảnh, thanh tua có phần đã tải và tooltip, menu Chất lượng một mức thật, bảng phím tắt, end card, Auto Next 3 giây.</span></a>
     <a class="panel card" href="m8-library.html"><span class="id">M8 · B</span><h2>Thư viện của tôi</h2>
