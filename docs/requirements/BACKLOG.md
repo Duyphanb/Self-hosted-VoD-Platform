@@ -1323,9 +1323,9 @@ Verified against `main` at `09662df` on 2026-12-12; see the [Sprint 7 closeout e
 
 **Scope decisions of 2026-12-09 and 2026-12-12 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)):** on 2026-12-09 the owner made the rating personal, an integer from 1 to 10, with no average, count or ranking of this site's ratings across viewers (Issues 8.3 and 8.7; Issues 8.4 and 8.25 superseded); set the Auto Next countdown to 3 seconds (Issue 8.28); merged "Mới thêm" and "Mới cập nhật tập" into one Home section with two tabs (Issue 8.26); and added personal custom lists (Issue 8.34), basic statistics (Issue 8.36), advanced Browse filters (Issue 8.37), bulk episode creation (Issue 8.38), franchise viewing order, release order and part roles (Issue 8.39) and one Settings page (Issue 8.40); Web Push, Discord, Telegram, Social Feed, Friends and Reviews were removed (`OUT_OF_SCOPE.md`). On 2026-12-12 the owner approved the Sprint 8 plan built on them with conditions: "Mới thêm" counts from the moment a title first becomes truly playable; Top Rated moves to the Metadata and Upload milestone with one verified external score (Issue MU.10); the countdown holds while keyboard focus is in the end card and Escape in the player cancels it; bulk episode creation stays in this sprint; the owner approves each screen's mockups before that screen is built; avatar, password change and theme are deferred. The owner's independent review of that plan, forwarded on 2026-12-12, added: no separate "Phim nổi bật" Home row (the hero and pinned collections, one pinned by default, from 0 to 3 as the admin sets; Issue 8.15), recommendations seeded by ratings of 8 or more (Issue 8.14), Browse genres matched with AND by default, limits of 50 custom lists per viewer and 1,000 titles per list, and two batches of mockups. The owner also accepted the review items R8-01 to R8-10 on 2026-12-09; they are handled inside the acceptance criteria of the existing issues, not as new issues.
 
-**Batch A** ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md)). The watch page focuses the player once on entry. Its shortcuts work only while it has focus (Issue 8.8), and Settings lists them as help (Issue 8.40). Issue 8.35 is deferred until after the MVP. Home keeps the event of Issue 8.26.
+**Batch A** ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md)). The watch page focuses the player once on entry. Its shortcuts work only while it has focus (Issue 8.8), and Settings lists them as help (Issue 8.40). Issue 8.35 is deferred until after the MVP. Home keeps the event of Issue 8.26. Personal Smart Lists remain a high-priority research candidate for Sprint 9/10.
 
-**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (merged with #267) for the title and episode level of Issues 8.1-8.7 (watchlist and rating per title, history per episode; their paths follow the contract as ADR-013 amends it); the following are written in this sprint before the items that need them (ADR-022 merged in #311, ADR-018 in #313 and ADR-016 in #316 with its amendment in #320; the others planned): ADR-022 (library and tracking, [#130](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/130)), ADR-016 (its Sprint 8 part: the disk ledger with a reservation kind for resumable upload sessions and the encode's byte ceiling, the sandbox interface, the two-stage probe and stream selection, the post-encode stage with the HLS integrity decode; designed under [#190](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/190)), ADR-020 (images, [#199](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/199)), ADR-018 (player controls and Auto Next, [#249](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249); it amends ADR-011 D6 and D8 and ADR-013 D4), ADR-019 (subtitles and timed metadata, [#247](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/247)), ADR-021 (collections and the hero), an ADR-015 amendment (the Home order, the "Mới thêm" and "Mới cập nhật tập" tabs and the moment an episode first becomes playable, the rating threshold of the personal row, dropped titles left out of it) and an ADR-013 amendment (the Browse filters of Issue 8.37, the expected episode count, bulk episode creation and franchise part roles, with the UI brief phase 2 of [#304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304)). Since #327 also: an ADR-022 amendment (the personal rating, custom lists and statistics) and the ADR-018 amendment of #327 itself (the 3-second countdown and the Settings page).
+**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (merged with #267) for the title and episode level of Issues 8.1-8.7 (watchlist and rating per title, history per episode; their paths follow the contract as ADR-013 amends it); the following are written in this sprint before the items that need them (ADR-022 merged in #311, ADR-018 in #313 and ADR-016 in #316 with its amendment in #320; the others planned): ADR-022 (library and tracking, [#130](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/130)), ADR-016 (its Sprint 8 part: the disk ledger with a reservation kind for resumable upload sessions and the encode's byte ceiling, the sandbox interface, the two-stage probe and stream selection, the post-encode stage with the HLS integrity decode; designed under [#190](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/190)), ADR-020 (images, [#199](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/199)), ADR-018 (player controls and Auto Next, [#249](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249); it amends ADR-011 D6 and D8 and ADR-013 D4), ADR-019 (subtitles and timed metadata, [#247](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/247)), ADR-021 (collections and the hero), the R4 ADR-015 amendment (caller-specific recommendations, effective MAIN next part, the Home order and first-availability tabs) with ADR-013 D5–D7 and the PostgreSQL privilege contract for recording first availability and an ADR-013 amendment (the Browse filters of Issue 8.37, the expected episode count, bulk episode creation and franchise part roles, with the UI brief phase 2 of [#304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304)). Since #327 also: an ADR-022 amendment (the personal rating, custom lists and statistics) and the ADR-018 amendment of #327 itself (the 3-second countdown and the Settings page).
 
 **GitHub issues:** [#299](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/299) (this scope record), [#130](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/130) (ADR-022 and the `/me/library` contract), [#300](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/300) (library backend: Issues 8.1-8.3 and 8.21-8.23), [#301](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/301) (library page: Issues 8.5-8.7 and 8.24), [#131](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/131) (profile edit UI), [#190](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/190) (ADR-016 and Issue 8.16), [#302](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/302) (Issues 8.17-8.18), [#199](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/199) (ADR-020), [#303](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/303) (Issues 8.19-8.20 and 8.31-8.32), [#249](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249) (ADR-018, Issues 8.8 and 8.29), [#247](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/247) (ADR-019, Issues 8.9-8.10 and 8.30), [#304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304) (UI brief phase 2 and the ADR-013 amendment, Issues 8.11-8.12 and 8.28), [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305) (ADR-015 amendment, Issues 8.13-8.14 and 8.26), [#306](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/306) (ADR-021, Issues 8.15 and 8.27) and [#307](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/307) (Issue 8.33 and the closeout). [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327) records the decisions of 2026-12-09 and 2026-12-12; the GitHub issues of Issues 8.34 and 8.36-8.40 are created or rewritten after it, and #300 and #305 no longer carry the superseded Issues 8.4 and 8.25.
 
@@ -1562,6 +1562,9 @@ Franchise page with the part strip, title page with the episode grid and part sw
 
 ### Issue 8.13: Similar Titles
 
+**GitHub:** [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305); planned contract in
+[ADR-015 D12](../architecture/adr/ADR-015.md#d12-similar-titles-rc-1-backlog-issue-813).
+
 **Description:**  
 "Tương tự" on the title page, from shared genres and people of the admin's own data (TMDB-imported genres or people only after ADR-014 records that use as allowed); reasons shown as text, no score.
 
@@ -1574,13 +1577,26 @@ Franchise page with the part strip, title page with the episode grid and part sw
 
 ### Issue 8.14: "Vì bạn đã xem X" Home Row
 
+**GitHub:** [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305); planned contract in
+[ADR-015 D13](../architecture/adr/ADR-015.md#d13-the-personal-row-rc-2-backlog-issue-814).
+
 **Description:**  
-One personal Home row from one seed: a visible title the viewer rated 8.0 or more (on the 1.0-10.0 scale of Issue 8.3; the threshold of 8 is from the owner's forwarded review of 2026-12-12, #327), else the visible title with the latest completed episode, unless the viewer rated it low. The ADR-015 amendment sets that low-rating cutoff on the 1.0-10.0 scale (the 1-5 rule left out titles rated 1-3); the owner's decision fixes only the 8.0-or-more seed. When the seed belongs to a visible franchise and the viewer has finished the seed title's last visible episode, the row starts with the next visible, playable part in franchise order that the viewer has not started (whether parts that are not main parts are skipped, Issue 8.39, is set by the ADR-015 amendment); the seed's similar titles follow, by the same rule as Issue 8.13. Titles the viewer has started or rated never appear in the row. With no eligible seed there is no personal row; the other eligible Home rows (Continue Watching, pinned collections, the "Mới thêm" and "Mới cập nhật tập" tabs of Issue 8.26 and the hero of Issue 8.27) stay.
+Choose one visible title rated `>= 8.0` by the caller, ordered by rating update time, or fall back to the
+latest visible episode completion on a visible title the caller has not rated `<= 6.0`. Use the timestamp and
+title UUID order from D13. When the caller completed the seed's last visible episode and its franchise is
+visible, start with the first eligible later part of effective role `MAIN` in franchise viewing order. Skip
+hidden, unplayable, started, rated and `DROPPED` candidates. Append D12 similar titles with the same caller
+exclusions before deduplication and limit. Max 12 items. Hide the row below three items unless it has a next part.
 
 **Acceptance Criteria:**
-- Two users isolated; a title rated below 8.0 (7.9 included) is never a seed by its rating, and a low-rated completed title is never the fallback seed (cutoff from the ADR-015 amendment); a row below 3 items is hidden unless it holds a next part; Admin Preview creates no seed; `Cache-Control: no-store`
+- Verify exact decimal boundaries `6.0/6.1` and `7.9/8.0`, timestamp and UUID ties, ADR-022 completion actions,
+  effective `MAIN` including a null member role, and the skip rules. The franchise strip and episode Auto Next
+  follow their existing contracts.
+- Test caller isolation, Admin Preview, `Cache-Control: no-store`, an empty row, and a fixed statement count
+  in one consistent snapshot.
 
-**Dependencies:** Issue 7.3, Issue 8.3, Issue 8.13, the ADR-015 amendment (#305) for the fallback cutoff and the role rule
+**Dependencies:** Issue 7.3, delivered ADR-022 library completion and decimal ratings (Issue 8.3), Issue 8.13,
+merged R4 amendment (#305), and effective franchise role served by P-B1 (Issue 8.39).
 
 ---
 
@@ -1735,21 +1751,31 @@ Superseded by the owner's decisions of 2026-12-09 and 2026-12-12 ([#327](https:/
 
 ### Issue 8.26: New Titles and New Episodes Tabs
 
-**GitHub:** [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305) (owner decision 2026-12-07, #299; changed on 2026-12-09 and 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327))
-
-**Changed (owner, 2026-12-09 and 2026-12-12):** "Mới thêm" and "Mới cập nhật tập" are one Home section with two tabs instead of two rows (2026-12-09), and "Mới thêm" counts from the moment a title first becomes truly playable, never from its creation or from publishing a title with nothing playable yet (2026-12-12).
+**GitHub:** [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305); planned contract in
+[ADR-015 D20](../architecture/adr/ADR-015.md#d20-first-availability-and-the-home-availability-read).
 
 **Description:**
 
-One Home section with two tabs, "Mới thêm" (open by default) and "Mới cập nhật tập". "Mới thêm" lists titles by the moment they first became playable for viewers (a visible episode with a current asset). "Mới cập nhật tập" lists titles that are not a MOVIE by the moment their newest episode first became playable, one card per title naming its new episodes; whether a series whose first episodes became playable with it also shows here is for the ADR-015 amendment. Each title and each episode has one first playable moment, recorded once: whatever first makes it playable records it (an encode finishing, a successful retry, a publish or a republish, of the episode or of its title), and nothing after it moves the title up again (a re-encode, a retry, a replaced video, an archive and republish). No existing column records these moments: an episode can finish encoding while it or its title is still hidden, and `updated_at` changes with any edit. One first-availability event records them for Home and is shared with asset activation in Sprint 9. The ADR-015 amendment (#305) defines it and how existing episodes are dated. Only the open tab loads, and each tab has its own loading, empty and error state.
+One Home section with "Mới thêm" open by default and "Mới cập nhật tập" for later episode updates. Record first
+availability transactionally when a published title first has a published episode with a canonical playable
+asset, and when each episode first qualifies. An episode playable when its title launches contributes only
+to "Mới thêm". For a later update, show one card per series title, up to three labels from the newest eligible
+update group in deterministic order and a count of its remaining eligible episodes. Migration marks currently
+playable rows as legacy at one fixed observation point. Legacy titles sort after live additions and legacy
+episodes do not fill the update tab. The timestamp is internal.
 
 **Acceptance Criteria:**
-- Hidden episodes, hidden titles and episodes without a current asset never move a title up; once a title's or episode's first playable moment is recorded, a metadata edit, a re-encode, a retry, a replaced video and a republish never move the title up; a retry or a republish (of the episode or of its title) that first makes it playable records that moment
-- A title with nothing playable yet ("Sắp có") never appears in "Mới thêm"
-- The tabs follow the keyboard tab pattern; switching tabs reloads nothing else on Home
-- Deterministic order; fixed query count
+- Recheck current visibility and canonical playability before grouping, counting and limiting. Use a stable
+  update-group ID independent of labels. A title with zero playable episodes is absent from both tabs.
+- Preserve recorded markers through metadata edits, re-encode, retry, asset replacement and archive/restore or
+  republish. A successful pre-S5 READY finish, publish or S5 activation that first qualifies writes the markers
+  in its transaction. Prove lock order, attempt fencing, rollback and least privilege on PostgreSQL.
+- Deterministic ranking and label order, fixed query count and independent loading, empty and error states.
+  Request only the open tab. Follow the approved Batch B keyboard pattern and leave other Home sources alone.
 
-**Dependencies:** the ADR-015 amendment merged (#305), Issue 8.12
+**Dependencies:** P24a (markers) needs the merged R4 design and the canonical playback rule in force. P24b (read
+and Home UI) needs P24a, the #304 Home row list and approved Batch B M1/M2 for UI. Viewer series publication
+continues to use the separate S4 gate (Issue 8.12).
 
 ---
 
@@ -2811,6 +2837,7 @@ After Sprint 10 and the Metadata and Upload milestone, and as the Pre-production
 | 2026-12-13 | 1.13 | Owner decisions of 2026-12-09 and 2026-12-12, with the owner's forwarded review of 2026-12-12 (#327): Sprint 8 goal, scope decisions, design authority (ADR-016 with its #320 amendment, ADR-018 and ADR-022 merged; the ADR-022 amendment and ADR-023 added) and GitHub issue lines; the personal 1-10 rating in Issues 8.3, 8.7 and 8.14; Issues 8.4 and 8.25 superseded; Issue 8.26 rewritten as the "Mới thêm" and "Mới cập nhật tập" tabs; the 3-second countdown in Issue 8.28; pinned collections in Issue 8.15; Issues 8.34-8.40 added (custom lists, Follow and in-app notifications, statistics, advanced Browse filters, bulk episode creation, franchise orders and part roles, the Settings page); the Sprint 8 Definition of Done; Issues MU.9 and MU.10 (the external reference score and Top Rated by it) with the Metadata and Upload goal and Definition of Done |
 | 2026-12-14 | 1.14 | Owner decisions of 2026-12-14 (ADR-022 decimal ratings amendment, [#336](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/336)): the personal rating becomes a decimal from 1.0 to 10.0 in steps of 0.1 in the Sprint 8 goal, Issues 8.3, 8.7, 8.14 and 8.37 and the Sprint 8 Definition of Done; the viewer's own rating figures of Issue 8.36 are confirmed, in ten ranges; Issues 8.1 and 8.24 gain the "Chưa đặt trạng thái" view and the sort by the viewer's own rating |
 | 2026-12-14 | 1.15 | Batch A ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md), #341) covers watch-page focus, controls and shortcut help, the library link and Settings. Follow and in-app notifications are deferred until after the MVP. Home retains the first-playable event. |
+| 2026-12-15 | 1.16 | R4 (#305) records the final recommendation and Home availability rules for Issues 8.13, 8.14 and 8.26, including P-B1 and Batch B dependencies and the PostgreSQL evidence due at implementation. |
 
 ---
 
