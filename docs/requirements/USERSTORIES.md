@@ -267,4 +267,8 @@ Acceptance criteria:
 
 - Home shows one section with the tabs "Mới thêm" and "Mới cập nhật tập" (Issue 8.26).
 - A title counts as new from the moment it first becomes watchable; a title with nothing watchable yet is not new.
-- A title or episode counts from the moment it first becomes watchable, whatever made it so; re-encoding, replacing a video or republishing after that never makes it look new again.
+- Episodes playable at a title's launch contribute to "Mới thêm". Later playable episodes can put the title
+  in "Mới cập nhật tập", with up to three labels and the remaining count for the latest eligible update group.
+- Re-encoding, replacing a video or republishing preserves first availability. Titles already playable at
+  cutover appear after live additions in "Mới thêm". Legacy episodes do not fill "Mới cập nhật tập". See
+  [ADR-015 D20](../architecture/adr/ADR-015.md#d20-first-availability-and-the-home-availability-read).

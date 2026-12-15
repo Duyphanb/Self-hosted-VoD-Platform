@@ -142,14 +142,57 @@ when ADR-014 introduces provenance.
 
 ### Search and discovery (ADR-015)
 
-[ADR-015](adr/ADR-015.md) (#128) adds search on titles, title suggestions, similar titles and one personal Home row. Each rule takes effect with the slice that ships the feature. SR-2 (#279) shipped `POST /api/v1/search` with its input and log rules, S3 (#287) added the franchise-name rules, and SR-3 (#264) implements suggestions and the search page's fragment state. Similar titles (RC-1) and the personal row (RC-2) are planned.
+[ADR-015](adr/ADR-015.md) (#128) adds search on titles, title suggestions, similar titles and one personal Home row. Each rule takes effect with the slice that ships the feature. SR-2 (#279) shipped `POST /api/v1/search` with its input and log rules, S3 (#287) added the franchise-name rules, and SR-3 (#264) implements suggestions and the search page's fragment state. Similar titles (RC-1), the personal row (RC-2) and Home availability (P24a/P24b) are planned.
 
 - **Eligibility.** Results, suggestions, similar titles and the personal row contain only visible titles, for every role, through the catalog's visibility check; counts exclude hidden titles before paging. A hidden franchise's name never matches, never appears as `matchedName` and never appears on a card. Suggestions name titles only, never genres or people, so a genre or person linked only to an unpublished title is never revealed ([ADR-015 D1, D10](adr/ADR-015.md#d1-what-search-returns-to-whom)).
-- **Caller-only signals.** `GET /api/v1/me/recommendations` reads only the caller's own ratings, history and progress, takes no user parameter, stores and logs nothing, uses no other account's data and answers with `Cache-Control: no-store`. Admin Preview creates no history, so it never seeds a recommendation ([ADR-015 D13](adr/ADR-015.md#d13-the-personal-row-rc-2-backlog-issue-814)).
+- **Caller-only signals.** `GET /api/v1/me/recommendations` reads only the caller's own ratings, history, progress and tracking status, takes no user parameter, stores and logs nothing, uses no other account's data and answers with `Cache-Control: no-store`. Admin Preview creates no history, so it never seeds a recommendation ([ADR-015 D13](adr/ADR-015.md#d13-the-personal-row-rc-2-backlog-issue-814)).
 - **Input.** The search text travels only in a JSON request body (`POST /api/v1/search` and `/api/v1/search/suggestions`), never in a URL; bearer authentication in the header, not a cookie, keeps a cross-site `POST` without credentials. `q` is trimmed, holds 1-100 code points and no control character (400 `VALIDATION_ERROR` otherwise), and only ever reaches SQL as a bound parameter; full text uses `plainto_tsquery`, never `to_tsquery` on user input, and matching patterns are built from normalized keys that cannot contain `%`, `_` or `\` ([ADR-015 D6](adr/ADR-015.md#d6-query-input)).
 - **No search terms in logs.** Nginx's access logs record the path without its query string; Nginx appends the request line to every error at any severity, and any URL can carry a query string, so neither Nginx server writes a request-scoped error log (the access log carries the upstream fields for diagnosis); Tomcat's logging of requests it rejects while parsing is disabled; the SPA keeps search state in the URL fragment, which never reaches a server; the backend logs no request parameter, and SQL bind logging stays off ([ADR-015 D15](adr/ADR-015.md#d15-privacy-logs-and-caching)). `Referrer-Policy: no-referrer` stays.
 - **Provider data.** Search never calls a provider. Only the admin's own values and AniList-origin aliases are indexed, never a provider description, and filters and similar titles use only the admin's own data until ADR-014 (planned) allows a provider use ([ADR-015 D11](adr/ADR-015.md#d11-provider-data)).
 - **Evidence.** `SearchApiIntegrationTests` covers DRAFT and ARCHIVED titles for `ROLE_USER` and `ROLE_ADMIN` and verifies that a person or genre linked only to a DRAFT title produces no results or suggestions. `CatalogAdministrationIntegrationTests` verifies that editing a hidden franchise leaves search results and their order unchanged. `deploy/tests/search-log-privacy-smoke.py` checks that the synthetic query marker stays out of both Nginx servers' access and error logs and the backend logs, including edge requests made while the backend is stopped. RC-2 will cover isolation between two users and `no-store` on the personal row.
+
+- **Home availability.** The authenticated viewer read applies title and episode visibility and canonical
+  playability before grouping, counting or limiting. Admins use the same rules. The response contains no
+  legacy observation time, event ID, hidden label or hidden episode count. See
+  [ADR-015 D20](adr/ADR-015.md#d20-first-availability-and-the-home-availability-read).
+
+### First-availability PostgreSQL privileges (ADR-015 R4, planned)
+
+- Before S5, add one worker-callable READY-finish function with a narrow, typed interface. The worker supplies
+  asset ID, job ID, attempt and the existing validated READY media result. The function takes no catalog ID,
+  timestamp, group ID, eligibility flag or arbitrary table input. It resolves the relationship itself, locks
+  and fences the attempt under ADR-013 D5/D6, and performs only the READY transition and its first-availability
+  writes. It returns only the existing finish outcome and media result. Catalog publishers write through the
+  backend with its existing DML. S5 activation writes through the backend.
+- The Flyway schema-owner role owns the `SECURITY DEFINER` function. Use static SQL and schema-qualified
+  application objects, pin a trusted `search_path` with `pg_temp` last, keep application roles from creating
+  objects in the trusted schema and declare the function `VOLATILE`. Within it, lock, change state and read
+  eligibility in separate statements to get the post-lock `READ COMMITTED` snapshot. No helper that writes
+  a marker independently is executable by a runtime role.
+- Revoke default `PUBLIC` execution when creating the function in the migration transaction. The idempotent
+  role callback grants `EXECUTE` on that exact signature to the worker only. No direct worker privileges on the
+  catalog tables or canonical view are added. Keep existing encoding reads and disk-ledger privileges.
+- Remove the worker's table-wide encoding updates. For the pre-S5 direct paths, grant column updates only on
+  `video_assets.status, failure_reason, updated_at` and `encoding_jobs.status, started_at, finished_at, error_message`.
+  Asset and job identity, ownership relationships, attempts and READY media fields remain outside those grants.
+  An invoker-context lifecycle guard on both tables allows direct worker state changes only from QUEUED to
+  PROCESSING or FAILED and from PROCESSING to FAILED. READY requires the schema-owner context of the fenced
+  function. Base that decision on the effective database role, never a caller-set flag or search-path object.
+  The guard adds no parent or cross-table lock. Check the effective privileges and guard while writers are fenced,
+  including inherited, default and previous grants and row-lock privileges needed by the existing claim/fail paths.
+- When S5 serves active assets, require the column-scoped worker rights in both release orders. Retire any
+  pre-S5 function and worker grant in the fenced cutover. The S5 worker's direct finish can transition the pair
+  from PROCESSING to READY. Worker updates to media-result columns must accompany that transition on the asset.
+  Deny direct edits to READY media results and updates to asset/job relationships, attempt identities,
+  `retired_at`, `timeline_id` and catalog activation state. If S5 arrives before P24a, its worker needs no
+  first-availability function.
+- Prove the real role matrix on PostgreSQL: current-attempt READY succeeds through the function, a matching
+  replay is idempotent, and mismatched or superseded attempts preserve markers. Deny unauthorized execution,
+  direct catalog access, relationship/attempt mutation and direct pre-S5 READY on either table. Exercise
+  claim, failure and startup recovery as positive controls. Check rollback, trusted namespaces and grants
+  on fresh and upgraded databases. Exercise S5 before and after P24a and a fresh S5 install, including refusal
+  to change READY media and activation fields under the worker role. See the PostgreSQL 16
+  [function security guidance](https://www.postgresql.org/docs/16/sql-createfunction.html#SQL-CREATEFUNCTION-SECURITY).
 
 ## HLS Access Control
 
@@ -316,7 +359,7 @@ Never commit:
 
 Decision (#106, extending the #169 storage split): every application holds only its own least-privilege identity for each data store, so a SQL injection in the backend or a parser exploit in the worker does not become a full data-plane compromise. Bootstrap identities (the PostgreSQL superuser, the RabbitMQ administrator and the storage root) stay with their servers, one-shot initialization and explicit operator maintenance; Flyway, the backend and the worker never receive them.
 
-- PostgreSQL: Flyway migrates as a dedicated schema owner. The backend role has DML only on the application tables, with no DDL, `TRUNCATE`, temporary tables or migration-history access. The worker role can only read and update `encoding_jobs` and `video_assets` (the ADR-010 claim, finish and startup recovery). No application role is a superuser, creates roles or databases, bypasses RLS or holds a role membership, and `PUBLIC` has no database or schema access.
+- PostgreSQL: Flyway migrates as a dedicated schema owner. The backend role has DML only on the application tables, with no DDL, `TRUNCATE`, temporary tables or migration-history access. The worker role has the existing encoding and disk-ledger rights (ADR-010 and ADR-016). The planned pre-S5 R4 function is the only added privilege for first availability. No application role is a superuser, creates roles or databases, bypasses RLS or holds a role membership, and `PUBLIC` has no database or schema access.
 - RabbitMQ: the backend and worker users have no management tag and are limited to the ADR-010 encoding queue, its DLX and DLQ on vhost `/`. Only the backend can publish jobs; neither can read the DLQ, which stays an operator task.
 - Silo: the scoped backend/worker policies of [#169](#object-storage-security).
 - Network: only Nginx/frontend share `vod_edge`; only Nginx/backend share the IPv4 `vod_proxy` link. Backend also joins `vod_internal` with the data stores, init jobs and worker; those peers have no egress or published ports. Frontend cannot reach backend, and private internal peers cannot supply trusted forwarded values.

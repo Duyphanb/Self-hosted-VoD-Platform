@@ -440,13 +440,26 @@ foreign keys keep `ON DELETE CASCADE`.
   checks labels in the transaction, including against archived rows. See [ADR-013 D13](adr/ADR-013.md#d13-migration-cutover-and-rollback)
   for the rollout and evidence required with the new Flyway migrations.
 
+**R4 P24a, first availability (planned).**
+
+- `titles` gains nullable `first_playable_at timestamptz` and `first_playable_source` (`LIVE`, `LEGACY`).
+- `episodes` gains nullable `first_playable_at timestamptz`, `first_playable_kind` (`LAUNCH`, `UPDATE`,
+  `LEGACY`) and `first_playable_group_id uuid`. Timestamp and source/kind are null or set together. The
+  group ID is set exactly for `UPDATE`. One transition for one title shares a group ID and timestamp across
+  its first-playable update episodes.
+- The fenced migration marks currently playable rows `LEGACY` with one observation timestamp. Existing markers
+  survive S5 activation seeding and asset changes. See
+  [ADR-015 D20](adr/ADR-015.md#d20-first-availability-and-the-home-availability-read) for the viewer rules and
+  [ADR-013 D13](adr/ADR-013.md#d13-migration-cutover-and-rollback) for rollout and recovery.
+
 **S5, activation (planned).**
 
 - `episodes` gains `active_video_asset_id uuid` null and `activation_generation bigint NOT NULL DEFAULT 0`, with the foreign key (`id`, `active_video_asset_id`) -> `video_assets` (`episode_id`, `id`), which needs the new unique constraint `ux_video_assets_episode_id_id` on `video_assets` (`episode_id`, `id`).
 - `video_assets` gains `timeline_id uuid` null (null until the asset is first activated; every activation sets it: `SAME` copies the active asset's timeline, `NEW` creates one) and `retired_at timestamptz` null (the asset's HLS objects may be gone; it can never be activated or previewed; the purge procedure sets it before deleting objects).
 - `playback_progress` gains `timeline_id uuid NOT NULL`, backfilled with the timeline of the episode's seeded active asset.
 - Seeding: each episode's current asset (the READY asset with greatest `created_at`, `id`) becomes active with a new timeline and generation 1; every other READY asset is retired, because an earlier manual purge left no record; a preflight stops when a progress row's episode has no READY asset.
-- The worker role keeps its grants on `encoding_jobs` and `video_assets` and writes none of these columns.
+- S5 keeps worker lifecycle and media-result writes on encoding rows. Activation fields remain backend-owned.
+  See [SECURITY](SECURITY.md#first-availability-postgresql-privileges-adr-015-r4-planned) for the R4 grant handoff.
 
 **Later, owned by other decisions.** `titles.description` becomes nullable with the metadata foundation of ADR-014 (planned); `title_relations` waits for a consumer; delivered search tables are described below; future metadata, subtitle, marker and image tables belong to their own ADRs.
 
