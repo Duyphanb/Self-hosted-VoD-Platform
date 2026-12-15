@@ -84,13 +84,18 @@ class NginxUploadEdgeTests(unittest.TestCase):
         cls.http, = select(cls.tree, "http")
         cls.server, = select(cls.http.children, "server")
         cls.api, = select(cls.server.children, "location", ("/api/v1/",))
-        cls.upload, = select(cls.api.children, "location")
+        cls.upload, = select(cls.api.children, "location", ("~", UPLOAD_PATTERN))
+        cls.catalog, = select(cls.api.children, "location", ("=", "/api/v1/titles"))
 
     def require_directive(self, nodes, name, *arguments):
         self.assertEqual(select(nodes, name), [Directive(name, tuple(arguments))])
 
     def test_only_exact_upload_path_has_the_large_unbuffered_nested_location(self):
-        self.assertEqual(self.upload.arguments, ("~", UPLOAD_PATTERN))
+        self.assertEqual(select(self.api.children, "location"), [self.catalog, self.upload])
+        self.require_directive(self.catalog.children, "proxy_pass", "http://backend_upstream/api/v1/titles")
+        self.require_directive(self.catalog.children, "gzip", "on")
+        self.require_directive(self.catalog.children, "gzip_types", "application/json")
+        self.assertEqual(select(self.catalog.children, "proxy_set_header"), [])
         self.assertEqual(select(self.upload.children, "location"), [])
         self.require_directive(self.http.children, "client_max_body_size", "1m")
         self.require_directive(self.upload.children, "client_max_body_size", "2048m")
@@ -126,6 +131,7 @@ class NginxUploadEdgeTests(unittest.TestCase):
             Directive("proxy_set_header", ("Forwarded", "")),
             Directive("proxy_set_header", ("X-Request-ID", "$request_id")),
             Directive("proxy_set_header", ("Authorization", "$http_authorization")),
+            Directive("proxy_set_header", ("Accept-Encoding", "")),
         ])
         for forbidden in ("proxy_set_header", "add_header", "error_page", "proxy_http_version",
                           "client_body_timeout", "send_timeout", "proxy_send_timeout"):
@@ -148,6 +154,7 @@ class NginxUploadEdgeTests(unittest.TestCase):
             Directive("add_header", ("X-Content-Type-Options", "nosniff", "always")),
             Directive("add_header", ("X-Frame-Options", "DENY", "always")),
             Directive("add_header", ("Referrer-Policy", "no-referrer", "always")),
+            Directive("add_header", ("Cache-Control", "$edge_error_cache", "always")),
         ])
         codes = {413: "PAYLOAD_TOO_LARGE", 502: "UPSTREAM_UNAVAILABLE",
                  503: "UPSTREAM_UNAVAILABLE", 504: "UPSTREAM_TIMEOUT"}
@@ -175,6 +182,9 @@ class NginxUploadEdgeTests(unittest.TestCase):
         expected = parse_nginx("""
             location = /hls { return 404; }
             location /hls/ {
+                gzip on;
+                gzip_types application/vnd.apple.mpegurl;
+                proxy_set_header Accept-Encoding "";
                 proxy_pass http://backend_upstream/hls/;
                 proxy_http_version 1.1;
                 proxy_set_header Host $host;
