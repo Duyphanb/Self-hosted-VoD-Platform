@@ -53,5 +53,7 @@ Before the screens' code pull requests start, these contract changes must merge 
 - UI-BRIEF: section 8.1 for the header (library link in the header, account menu with settings, admin and sign-out
   only, no bell) and section 8.4 for the watch page, which focuses the player once on entry (M0, M7, M8).
 - BACKLOG 8.35 and `OUT_OF_SCOPE.md`: Follow and in-app notifications deferred after the MVP (owner, 2026-12-14).
-- Planned designs still pending: ADR-019 (subtitle menu), ADR-020 (episode thumbnails served), the ADR-013 amendment
-  R5b (bulk creation and part roles).
+- M13 implementation requires the merged [ADR-013 R5b amendment](../../../architecture/adr/ADR-013.md#d14-implementation-slices).
+  P-B1 owns bulk creation and part roles. S4 owns the expected episode count. The M13 revision and its UI decisions
+  stay as approved above. The R5b proposal callout in the archived M13 mockup records its state on the approval date.
+- The subtitle menu and served episode thumbnails remain planned under ADR-019 and ADR-020.

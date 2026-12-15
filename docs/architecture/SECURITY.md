@@ -123,6 +123,17 @@ Title and episode visibility is the catalog access rule referenced by playback, 
 - The catalog module owns one visibility check that other modules reuse; modules must not re-implement the status rule.
 - A franchise status gates its page, strip, references in viewer title responses and tier 7 matches. Hidden franchise detail returns FRANCHISE_NOT_FOUND for every role. Title and episode visibility is independent of the franchise status.
 
+### Browse, franchise roles and bulk episode creation (ADR-013 R5b, planned)
+
+- Browse genre options require at least one published title using the genre. Personalized Browse conditions read
+  only the authenticated caller's progress, library entry and decimal rating. Filter and visibility checks precede
+  count and paging. The resulting pages carry `Cache-Control: no-store` when a personal condition is active.
+- Viewer part roles are scoped to visible franchise detail and visible parts. The existing viewer title reference
+  remains subject to the franchise visibility check. Viewer title completion counts use caller-only progress and
+  `no-store` on the detail response.
+- `POST /api/v1/admin/titles/{titleId}/episodes/bulk` uses the existing admin authorization and all-status catalog
+  scope. It creates only DRAFT episodes in one transaction. See [ADR-013 D18](adr/ADR-013.md#d18-bulk-episode-creation).
+
 ### Search foundation (ADR-015)
 
 `GET` and `PUT /api/v1/admin/titles/{titleId}/aliases` require `ROLE_ADMIN` for titles in every status.

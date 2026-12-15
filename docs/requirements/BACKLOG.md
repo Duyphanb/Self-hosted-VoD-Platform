@@ -1549,14 +1549,14 @@ Home, browse ("Phim lẻ", "Phim bộ", "Anime"), the title header and the Conti
 **Description:**  
 Franchise page with the part strip, title page with the episode grid and part switcher, watch page with the detailed episode list (beside the player on wide screens, below on narrow ones, [owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md), [M7](../design/mockups/phase-2/m7-watch.html)), previous and next episode, Continue Watching per title, and the "Tập tiếp theo" button that starts the next episode once (never on reload or a shared link). Lifts the Issue 7.3 guard, so titles that are not a MOVIE can be published; a test publishes a series title and navigates its episodes.
 
-**Expanded (owner, 2026-12-07, #299):** the episodes show as a grid or a list with each episode's state (watched, in progress) and synopsis; the title shows its available episode count beside an optional expected count entered by the admin (for example "8/12 tập hiện có · dự kiến 28"), which never creates episodes (ADR-013); the viewing order is the admin's franchise order, with release order as an alternative, and each part's role is Issue 8.39 (owner, 2026-12-09, #327); marking watched and restarting come from Issue 8.23; automatic playback of the next episode is Issue 8.28. The ADR-013 amendment of #304 defines the expected count in the schema and the contract before code; a new Flyway migration adds it.
+**Expanded (owner, 2026-12-07, #299):** the episodes show as a grid or a list with each episode's state (watched, in progress) and synopsis; the title labels the visible, playable and optional admin-entered expected counts (for example “12 tập hiện có · 8 tập phát được · dự kiến 28 tập”). Separately, the caller’s completed count describes viewing progress (for example “Đã xem 5/8 tập phát được”). The expected count never creates episodes ([ADR-013 D16](../architecture/adr/ADR-013.md#d16-series-navigation-and-expected-episode-count)); the viewing order is the admin's franchise order, with release order as an alternative, and each part's role is Issue 8.39 (owner, 2026-12-09, #327); marking watched and restarting come from Issue 8.23; automatic playback of the next episode is Issue 8.28. The ADR-013 amendment of #304 defines the expected count in the schema and the contract before code; a new Flyway migration adds it.
 
 **Acceptance Criteria:**
 - Two-episode tests: finished last episode with a next one; hidden or unready next episode
 - "Tập tiếp theo" starts once; reload, back and forward, Retry and a deep link stay paused
 - The expected count never creates, reveals or reorders episodes
 
-**Dependencies:** Issue 7.3, Issue 8.11, Issue 8.8, the ADR-013 amendment (#304)
+**Dependencies:** Issue 7.3, Issue 8.11, Issue 8.8/#249, the merged R5b amendment (#304), P-B1 part roles and the approved series viewer mockups, including M7.
 
 ---
 
@@ -1911,14 +1911,14 @@ A "Thống kê" tab of the library page: the number of titles in each tracking s
 
 **Description:**
 
-Browse keeps its basic filters (type, genre, year and sorting, as Issue 8.11) and adds advanced filters, collapsed by default: viewing progress ("Tất cả", "Chưa bắt đầu", "Đang xem dở", "Đã xem hết tập hiện có", counted on the current viewing run), library status (several statuses, or "Chưa có trong thư viện"), the viewer's own rating (a range from 1.0 to 10.0 in steps of 0.1, or "Chưa chấm"), genres matched all (AND, the default, from the owner's forwarded review of 2026-12-12) or any (OR), and a range of release years. Progress and library status are separate filters, and a status set by hand never changes the progress result (owner, 2026-12-09). Each condition shows as a chip with "Xóa bộ lọc"; results show as a grid or a list with their total. Published titles with nothing playable yet stay in Browse, labelled "Sắp có". There is no release-status filter and no community-score filter. This issue covers Browse only; the search page keeps its filters (ADR-015 D9) unless a later decision extends them, and its keyword never goes in the URL (ADR-015 D15). The ADR-013 amendment of #304 defines the filters in the contract, with genres by a stable ID, and the progress rule before any code.
+Browse keeps its basic filters (type, genre, year and sorting, as Issue 8.11) and adds advanced filters, collapsed by default: viewing progress ("Tất cả", "Chưa bắt đầu", "Đang xem dở", "Đã xem hết tập hiện có", counted on the current viewing run), library status (several statuses, or "Chưa có trong thư viện"), the viewer's own rating (a range from 1.0 to 10.0 in steps of 0.1, or "Chưa chấm"), genres matched all (AND, the default, from the owner's forwarded review of 2026-12-12) or any (OR), and a range of release years. Progress and library status are separate filters, and a status set by hand never changes the progress result (owner, 2026-12-09). Each condition shows as a chip with "Xóa bộ lọc"; results show as a grid or a list with their total. Published titles with nothing playable yet stay in ordinary Browse, labelled "Sắp có", outside all three personal progress groups. There is no release-status filter and no community-score filter. This issue covers Browse only; the search page keeps its filters (ADR-015 D9) unless a later decision extends them, and its keyword never goes in the URL (ADR-015 D15). [ADR-013 D15](../architecture/adr/ADR-013.md#d15-browse-filters) defines the filter contract and current-playable progress rule for P20a.
 
 **Acceptance Criteria:**
 - Filters apply before paging and counting; the progress cases (no episode, some, all, a new episode after all were watched, restart, mark watched or unwatched, history deletion, an archived episode) are tested on PostgreSQL
 - AND and OR genre matching; a title without a year is left out when a year range is set; a genre used only by hidden titles is never listed
 - Two users isolated; results that use the viewer's data are `no-store`
 
-**Dependencies:** the ADR-013 amendment (#304), the ADR-022 amendment, Issues 8.3, 8.11, 8.21 and 8.23
+**Dependencies:** P20a uses the merged R5b amendment (#304), the ADR-022 amendments and the delivered backend of Issues 8.3, 8.21 and 8.23. The UI also needs Issue 8.11 and the approved M2/M3 Batch B screens.
 
 ---
 
@@ -1928,13 +1928,13 @@ Browse keeps its basic filters (type, genre, year and sorting, as Issue 8.11) an
 
 **Description:**
 
-The admin adds many episodes of a title at once ("Thêm nhiều tập"): a range of numbers with a label pattern, or a pasted list of names, then a preview and one confirmation. Every episode is created as a draft after the title's last episode, all or nothing. A label that already exists in the title, or that appears twice in the request, rejects the whole request, so a retry after a success creates nothing. The expected episode count never creates episodes. There is no upload here: bulk upload and file matching are Sprint 9 research. This issue stays in Sprint 8 (owner, 2026-12-12); moving it for schedule reasons needs the owner's approval. The ADR-013 amendment of #304 defines the operation and its limit.
+The admin adds many episodes of a title at once ("Thêm nhiều tập"): a range of numbers with a label pattern, or a pasted list of names, then a preview and one confirmation. Every episode is created as a draft after the title's last episode, all or nothing. A label that already exists in the title, including in an archived episode, or that appears twice in the request, rejects the whole request. After an unknown outcome the admin refreshes the episode list before another submission. A replay with retained labels creates nothing. The expected episode count never creates episodes. There is no upload here: bulk upload and file matching are Sprint 9 research. This issue stays in Sprint 8 (owner, 2026-12-12); moving it for schedule reasons needs the owner's approval. [ADR-013 D18](../architecture/adr/ADR-013.md#d18-bulk-episode-creation) defines the operation and its 200-episode limit. Global episode-label uniqueness remains a research candidate before Automatic File Matching and Batch Upload in Sprint 9.
 
 **Acceptance Criteria:**
 - A batch at the limit the ADR-013 amendment sets is created in one transaction; a duplicate label creates nothing
 - A `MOVIE` title is refused; admin-only; the order stays correct when the title has archived episodes
 
-**Dependencies:** the ADR-013 amendment (#304), Issue 7.3, the approved mockups (#304)
+**Dependencies:** P-B1 uses the merged R5b amendment (#304), Issue 7.3 and the approved M13 mockup.
 
 ---
 
@@ -1948,9 +1948,9 @@ A franchise page lists its parts in viewing order (the admin's franchise order) 
 
 **Acceptance Criteria:**
 - Both orders tested, including a part without a year
-- The next part follows the ADR-015 amendment's rule for roles in Issue 8.14 too; a part's role never reorders or hides episodes
+- A part role never reorders or hides episodes and is public only in visible franchise detail. Issue 8.14 and #305 own the next-part recommendation rule.
 
-**Dependencies:** the ADR-013 amendment (#304), the ADR-015 amendment (#305) for the next part's role rule, Issue 8.12
+**Dependencies:** the merged R5b amendment (#304) and M13 for the P-B1 role projection. Issue 8.12 (S4) adds viewer release order. The ADR-015 amendment (#305) gates next-part recommendation work only.
 
 ---
 
