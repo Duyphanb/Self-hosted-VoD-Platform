@@ -119,6 +119,7 @@ Acceptance criteria:
 - Frontend plays `.m3u8` HLS output through hls.js only; a browser that hls.js cannot run in shows an unsupported-browser state (ADR-011 D1).
 - Player shows loading, buffering, and error states.
 - Not-ready or failed assets are shown with clear status.
+- On watch-page entry the player receives focus once unless I already chose another target. Its hotkeys are always active only while it has focus ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md), [ADR-018 D3](../architecture/adr/ADR-018.md#d3-keyboard)).
 
 ### US-011 - Resume Playback
 
@@ -231,19 +232,12 @@ Acceptance criteria:
 
 - User can create, rename and delete private lists and add or remove titles; one title can be in several lists (Issue 8.34).
 - Lists are never visible to another user, admin included, and are never shared.
-- Deleting a list leaves tracking statuses, ratings, follows and history unchanged.
+- Deleting a list leaves tracking statuses, ratings and history unchanged.
 - A user has at most 50 lists of at most 1,000 titles each.
 
 ### US-021 - Follow a Title
 
-As a user, I want to follow a title so that the app tells me when new episodes become watchable.
-
-Acceptance criteria:
-
-- User can follow and unfollow a title, independently of the library (Issue 8.35).
-- A followed title notifies the user in the app once per new episode, only for episodes that become watchable after the follow; several new episodes gather in one unread notification per title.
-- An episode notifies once, when it first becomes watchable, whatever made it so; re-encoding, replacing its video or republishing after that never notifies again; hidden titles and episodes never appear in a notification.
-- No push, chat or email notification is sent.
+Follow and in-app notifications are deferred until after the MVP ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md), [Issue 8.35](BACKLOG.md#issue-835-follow-and-in-app-notifications)). The first-playable event stays with Home (US-024).
 
 ### US-022 - See My Viewing Statistics
 
@@ -261,7 +255,7 @@ As a user, I want one Settings page so that I can change my profile and my playe
 
 Acceptance criteria:
 
-- The page edits the display name (US-019) and the player preferences Auto Next, hotkeys and default speed, later also subtitle and audio language (Issue 8.40).
+- The page edits the display name (US-019), Auto Next and default speed, later also subtitle and audio language (Issue 8.40). It lists the player shortcuts as help ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md)).
 - Player preferences are stored on this device for this user and take effect in the player.
 - Avatar, password change and theme are not offered (deferred by the owner, 2026-12-12).
 
