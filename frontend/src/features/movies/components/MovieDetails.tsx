@@ -51,9 +51,6 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
               ) : null}
             </div>
           </MetadataField>
-          <MetadataField label={strings.catalog.averageRating}>
-            {movie.averageRating === null ? strings.catalog.noRatings : strings.catalog.rating(movie.averageRating)}
-          </MetadataField>
         </dl>
         <section aria-labelledby="movie-description-heading">
           <h2 className="text-lg font-semibold text-white" id="movie-description-heading">{strings.catalog.description}</h2>

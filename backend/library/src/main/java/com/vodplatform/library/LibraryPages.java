@@ -5,6 +5,7 @@ import com.vodplatform.catalog.dto.MovieSummaryResponse;
 import com.vodplatform.catalog.dto.PageMeta;
 import com.vodplatform.catalog.service.MovieService;
 import com.vodplatform.catalog.service.MovieVisibility;
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -39,9 +40,8 @@ public class LibraryPages {
             )
             """;
     private static final String COUNTS_AND_RATING = """
-            SELECT page.*, rating.rating AS user_rating, watched.episode_count AS watched_episode_count
+            SELECT page.*, watched.episode_count AS watched_episode_count
             FROM title_page page
-            LEFT JOIN ratings rating ON rating.title_id = page.id AND rating.user_id = :user
             CROSS JOIN LATERAL (
                 SELECT count(*) AS episode_count
                 FROM episodes episode
@@ -65,7 +65,7 @@ public class LibraryPages {
     }
 
     public enum LibrarySort {
-        RECENT, TITLE
+        RECENT, TITLE, RATING_DESC
     }
 
     public record LibraryPage(List<LibraryItem> items, PageMeta page) {
@@ -73,11 +73,11 @@ public class LibraryPages {
 
     public record LibraryItem(MovieSummaryResponse title, LibraryStatus status, Instant addedAt,
                               Instant statusUpdatedAt, Instant lastWatchedAt, Instant activityAt,
-                              int watchedEpisodeCount, Integer userRating) {
+                              int watchedEpisodeCount, BigDecimal userRating) {
     }
 
     private record TitleRow(UUID titleId, LibraryStatus status, Instant addedAt, Instant statusUpdatedAt,
-                            Instant lastWatchedAt, Instant activityAt, int watchedEpisodeCount, Integer userRating) {
+                            Instant lastWatchedAt, Instant activityAt, int watchedEpisodeCount, BigDecimal userRating) {
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -85,10 +85,16 @@ public class LibraryPages {
         String order = switch (sort) {
             case TITLE -> "lower(title) ASC, id ASC";
             case RECENT -> "activity_at DESC, id DESC";
+            case RATING_DESC -> "user_rating DESC NULLS LAST, id DESC";
         };
         long total = query(ELIGIBLE_TITLES + "SELECT count(*) FROM eligible", user, view, status)
                 .query(Long.class).single();
-        String sql = ELIGIBLE_TITLES + ", title_page AS (SELECT * FROM eligible ORDER BY " + order
+        String sql = ELIGIBLE_TITLES + """
+                , rated AS (
+                    SELECT eligible.*, rating.rating AS user_rating
+                    FROM eligible LEFT JOIN ratings rating ON rating.title_id = eligible.id AND rating.user_id = :user
+                ), title_page AS (SELECT * FROM rated ORDER BY
+                """ + order
                 + " LIMIT :size OFFSET :offset) " + COUNTS_AND_RATING + " " + order;
         var rows = query(sql, user, view, status).param("size", size).param("offset", page * size)
                 .query(LibraryPages::row).list();
@@ -111,7 +117,7 @@ public class LibraryPages {
         return new TitleRow(row.getObject("id", UUID.class), status == null ? null : LibraryStatus.valueOf(status),
                 instant(row, "created_at"), instant(row, "updated_at"), instant(row, "last_watched_at"),
                 instant(row, "activity_at"), row.getInt("watched_episode_count"),
-                row.getObject("user_rating", Integer.class));
+                row.getBigDecimal("user_rating"));
     }
 
     private static Instant instant(ResultSet row, String name) throws SQLException {

@@ -1127,6 +1127,148 @@
       }
     },
     {
+      "name": "P04 - Rate the title",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
+              "const body = pm.response.json();",
+              "pm.test('Personal score', () => pm.expect(body.rating).to.equal(8.7));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/titles/{{libraryTitleId}}/rating",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"rating\":8.7}"
+        }
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P04 - Read ratings",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
+              "const body = pm.response.json();",
+              "pm.test('Rated title', () => {",
+              "  pm.expect(body.items[0].rating).to.equal(8.7);",
+              "  pm.expect(body.items[0].title).not.to.have.property('averageRating');",
+              "  pm.expect(body.items[0].title).not.to.have.property('ratingCount');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/ratings?sort=rating_desc"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P04 - Read personal statistics",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
+              "const body = pm.response.json();",
+              "pm.test('Personal statistics', () => pm.expect(body.ratings.distribution[7].count).to.equal(1));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me/stats"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
+      "name": "P04 - Remove personal score",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 204', () => pm.response.to.have.status(204));",
+              "pm.test('Private response is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{viewerAToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/titles/{{libraryTitleId}}/rating"
+      },
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      }
+    },
+    {
       "name": "P-CL1 - Create private list",
       "event": [
         {

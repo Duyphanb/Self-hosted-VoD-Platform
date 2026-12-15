@@ -77,7 +77,6 @@ function renderCard(progress: Pick<PlaybackProgress, 'currentSeconds' | 'duratio
       releaseYear: 2019,
       posterUrl: null,
       genres: ['Drama'],
-      averageRating: null,
       status: 'PUBLISHED', contentType: 'MOVIE', partLabel: null,
       videoStatus: 'READY'
     },

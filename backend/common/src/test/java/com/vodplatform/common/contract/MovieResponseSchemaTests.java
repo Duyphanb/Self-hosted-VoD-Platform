@@ -17,7 +17,7 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * The movie response schemas of the contract (Issue #153): {@code MovieSummary} and
  * {@code MovieDetail} require every field the API always emits, keep their nullable fields
- * nullable, and bound {@code releaseYear}, {@code averageRating} and {@code userRating} to their
+ * nullable, and bound {@code releaseYear} and {@code userRating} to their
  * input domains. Summaries are checked as items of {@code GET /api/v1/titles} and details as
  * {@code GET /api/v1/titles/{movieId}}; each failing case changes one field of a body that
  * otherwise conforms.
@@ -32,14 +32,14 @@ class MovieResponseSchemaTests {
     private static final ObjectMapper MAPPER = JsonMapperFactory.getInstance();
 
     private static final List<String> SUMMARY_KEYS = List.of(
-            "id", "title", "slug", "description", "releaseYear", "posterUrl", "genres", "averageRating", "status",
+            "id", "title", "slug", "description", "releaseYear", "posterUrl", "genres", "status",
             "contentType", "partLabel", "episodeCount", "playableEpisodeCount", "availability");
     private static final List<String> DETAIL_ONLY_KEYS = List.of("maturityRating", "people", "userRating", "libraryStatus");
 
     private static final String SUMMARY = """
             {"id": "%s", "title": "Spirited Away", "slug": "spirited-away", "description": "A girl.",
              "releaseYear": 2001, "posterUrl": "https://cdn.example.com/poster.jpg", "genres": ["Animation"],
-             "averageRating": 4.5, "status": "PUBLISHED", "contentType": "MOVIE", "partLabel": "Part 1",
+             "status": "PUBLISHED", "contentType": "MOVIE", "partLabel": "Part 1",
              "episodeCount": 1, "playableEpisodeCount": 1, "availability": "PLAYABLE"}
             """.formatted(MOVIE_ID);
     private static final String DETAIL_ONLY = """
@@ -78,7 +78,6 @@ class MovieResponseSchemaTests {
             movie.putNull("releaseYear");
             movie.putNull("posterUrl");
             movie.putArray("genres");
-            movie.putNull("averageRating");
             movie.putNull("partLabel");
         };
         assertThat(listViolations(nullSummaryFields)).isEmpty();
@@ -108,8 +107,7 @@ class MovieResponseSchemaTests {
     @ParameterizedTest
     @CsvSource({
             "releaseYear, 1887", "releaseYear, 2101", "releaseYear, 0",
-            "averageRating, 0", "averageRating, 0.99", "averageRating, 5.01", "averageRating, -1",
-            "userRating, 0", "userRating, 6"
+            "userRating, 0", "userRating, 10.1", "userRating, 8.55"
     })
     void valuesOutsideTheirDomainFail(String key, String value) {
         if (SUMMARY_KEYS.contains(key)) {
@@ -123,8 +121,7 @@ class MovieResponseSchemaTests {
     @ParameterizedTest
     @CsvSource({
             "releaseYear, 1888", "releaseYear, 2100",
-            "averageRating, 1", "averageRating, 1.0", "averageRating, 3.25", "averageRating, 5",
-            "userRating, 1", "userRating, 5"
+            "userRating, 1", "userRating, 8.7", "userRating, 10.0"
     })
     void valuesAtTheBoundsOfTheirDomainConform(String key, String value) {
         if (SUMMARY_KEYS.contains(key)) {

@@ -402,7 +402,6 @@ function movie(index: number, overrides: Partial<MovieSummary> = {}): MovieSumma
     releaseYear: 2020,
     posterUrl: null,
     genres: ['Drama'],
-    averageRating: null,
     status: 'DRAFT',
     contentType: 'MOVIE',
     partLabel: null,

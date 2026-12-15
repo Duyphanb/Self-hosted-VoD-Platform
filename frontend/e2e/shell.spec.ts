@@ -9,7 +9,7 @@ const episodeId = '5f1e2d3c-4b5a-4968-8776-655443322110';
 const title = {
   id: titleId, title: 'The Night Train', slug: 'night-train',
   description: 'A passenger wakes up on a train travelling through the mountains.',
-  releaseYear: 2025, posterUrl: null, genres: ['Drama'], averageRating: null,
+  releaseYear: 2025, posterUrl: null, genres: ['Drama'],
   status: 'PUBLISHED', contentType: 'MOVIE', partLabel: null, episodeCount: 1,
   playableEpisodeCount: 0, availability: 'UNAVAILABLE'
 };

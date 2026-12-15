@@ -102,6 +102,7 @@ def main():
         verify_typo_extension_guard(sql, migrate)
         verify_franchise_upgrade(container, sql, migrate)
         verify_library_upgrade(sql, migrate)
+        verify_ratings_upgrade(sql, migrate)
         verify_custom_lists(sql, migrate)
     finally:
         docker("rm", "-f", "-v", container)
@@ -292,7 +293,64 @@ def verify_library_upgrade(sql, migrate):
           flush=True)
 
 
+def verify_ratings_upgrade(sql, migrate):
+    assert sql("SELECT has_database_privilege('fixture_owner', current_database(), 'TEMP')") == "f"
+    sql("""
+        INSERT INTO titles (id,title,slug,description,status,created_at,updated_at,content_type)
+        SELECT gen_random_uuid(), 'Rating', 'score-' || i, 'Score fixture', 'PUBLISHED', now(), now(), 'MOVIE'
+        FROM generate_series(1,5) i;
+        INSERT INTO ratings (id,user_id,title_id,rating,created_at,updated_at)
+        SELECT gen_random_uuid(), u.id, t.id, right(t.slug,1)::int, now() - interval '1 day', now()
+        FROM users u CROSS JOIN titles t WHERE t.slug LIKE 'score-%'
+          AND u.email IN ('first@example.test','second@example.test');
+        CREATE TABLE before_v8.v12_scores AS TABLE ratings;
+        SET ROLE fixture_owner;
+        ALTER TABLE ratings ADD CONSTRAINT ck_ratings_rating CHECK (true);
+    """)
+    failure = migrate(13, check=False)
+    assert failure.returncode and "ck_ratings_rating" in failure.stdout + failure.stderr
+    assert sql("""
+        SELECT to_regclass('public.ratings_scale_copy') IS NULL
+          AND (SELECT data_type = 'integer' FROM information_schema.columns
+               WHERE table_schema='public' AND table_name='ratings' AND column_name='rating')
+          AND EXISTS (SELECT FROM pg_constraint WHERE conrelid='ratings'::regclass
+                      AND conname='ratings_rating_check')
+          AND NOT EXISTS (TABLE before_v8.v12_scores EXCEPT TABLE ratings);
+    """) == "t"
+    sql("SET ROLE fixture_owner; ALTER TABLE ratings DROP CONSTRAINT ck_ratings_rating;")
+    migrate(13)
+    assert sql("""
+        WITH expected AS (
+            SELECT id,user_id,title_id,rating*2,created_at,updated_at FROM before_v8.v12_scores
+        )
+        SELECT to_regclass('public.ratings_scale_copy') IS NULL AND (SELECT count(*) FROM ratings)=10
+          AND NOT EXISTS ((TABLE expected EXCEPT TABLE ratings) UNION ALL (TABLE ratings EXCEPT TABLE expected));
+    """) == "t"
+    assert sql("""
+        SET ROLE fixture_owner;
+        DO $$
+        DECLARE score numeric;
+        BEGIN
+            FOREACH score IN ARRAY ARRAY[0.9,10.1] LOOP
+                BEGIN
+                    UPDATE ratings SET rating=score;
+                    RAISE EXCEPTION 'Invalid score accepted';
+                EXCEPTION WHEN check_violation THEN NULL;
+                END;
+            END LOOP;
+        END $$;
+        UPDATE ratings SET rating=1.0;
+        UPDATE ratings SET rating=8.7;
+        UPDATE ratings SET rating=10.0;
+        WITH removed AS (DELETE FROM ratings RETURNING *)
+        INSERT INTO ratings SELECT id,user_id,title_id,8.55,created_at,updated_at FROM removed;
+        SELECT count(*) FROM ratings WHERE rating=8.6;
+    """) == "10"
+    print("V13 rollback, ten scores, keys, timestamps, bounds and numeric rounding passed", flush=True)
+
+
 def verify_custom_lists(sql, migrate):
+    sql("CREATE TABLE before_v8.v13_scores AS TABLE ratings;")
     sql("SET ROLE fixture_owner; CREATE TABLE ux_custom_lists_user_name (collision integer);")
     failure = migrate(14, check=False)
     assert failure.returncode and "ux_custom_lists_user_name" in failure.stdout + failure.stderr
@@ -317,6 +375,12 @@ def verify_custom_lists(sql, migrate):
             AND NOT has_table_privilege('fixture_worker','custom_list_items','SELECT')
         FROM custom_lists;
     """) == "t"
+    assert sql("""
+        SELECT (SELECT count(*) FROM flyway_schema_history WHERE version IN ('13', '14') AND success) = 2
+          AND NOT EXISTS ((TABLE before_v8.v13_scores EXCEPT ALL TABLE ratings)
+                         UNION ALL (TABLE ratings EXCEPT ALL TABLE before_v8.v13_scores));
+    """) == "t"
+    print("V14 preserved all migrated V13 ratings, including keys and timestamps", flush=True)
     print("V14 rolled back on collision and enforced case-insensitive per-viewer uniqueness", flush=True)
 
 
