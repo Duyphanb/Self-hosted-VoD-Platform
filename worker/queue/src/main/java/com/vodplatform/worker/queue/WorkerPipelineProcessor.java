@@ -1,6 +1,7 @@
 package com.vodplatform.worker.queue;
 
 import static com.vodplatform.worker.probe.WorkerFailureCode.ENCODE_FAILED;
+import static com.vodplatform.worker.probe.WorkerFailureCode.INSUFFICIENT_DISK;
 import static com.vodplatform.worker.probe.WorkerFailureCode.INTERNAL_ERROR;
 import static com.vodplatform.worker.probe.WorkerFailureCode.STORAGE_ERROR;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
@@ -10,7 +11,9 @@ import static java.nio.file.StandardOpenOption.WRITE;
 import com.vodplatform.worker.cleanup.AttemptPrefixCleanup;
 import com.vodplatform.worker.cleanup.JobWorkspace;
 import com.vodplatform.worker.probe.FfprobeService;
+import com.vodplatform.worker.probe.MediaMetadata;
 import com.vodplatform.worker.probe.WorkerFailureException;
+import com.vodplatform.worker.queue.WorkerDiskAdmission.Reservation;
 import com.vodplatform.worker.queue.messaging.EncodingJobMessage;
 import com.vodplatform.worker.queue.messaging.EncodingJobProcessor;
 import com.vodplatform.worker.status.WorkerJobStatus;
@@ -54,19 +57,22 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
     private final HlsUploadService upload;
     private final AttemptPrefixCleanup cleanup;
     private final String rawBucket;
+    private final WorkerDiskAdmission admission;
     private final Runnable haltWorker;
     private volatile boolean stopping;
 
     WorkerPipelineProcessor(WorkerJobStatus status, JobWorkspace workspace, WorkerDiskBudget disk,
             WorkerObjectStorage storage, FfprobeService probe, FfmpegHlsService transcode,
-            HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket) {
-        this(status, workspace, disk, storage, probe, transcode, upload, cleanup, rawBucket,
+            HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket, WorkerDiskAdmission admission) {
+        this(status, workspace, disk, storage, probe, transcode, upload, cleanup, rawBucket, admission,
                 () -> Runtime.getRuntime().halt(1));
     }
 
     WorkerPipelineProcessor(WorkerJobStatus status, JobWorkspace workspace, WorkerDiskBudget disk,
             WorkerObjectStorage storage, FfprobeService probe, FfmpegHlsService transcode,
-            HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket, Runnable haltWorker) {
+            HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket, WorkerDiskAdmission admission,
+            Runnable haltWorker) {
+        this.admission = admission;
         this.haltWorker = haltWorker;
         this.status = status;
         this.workspace = workspace;
@@ -82,10 +88,58 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
     @Override
     public void process(EncodingJobMessage message) {
         var attempt = new Attempt(message.encodingJobId(), message.videoAssetId(), message.attempt());
-        RawObject raw = claim(attempt);
+        RawObject raw = claim(attempt, true);
         if (raw == null) return;
+        long bytes;
+        try {
+            bytes = rawSize(raw);
+        } catch (WorkerFailureException missing) {
+            // A failed stat writes nothing, but even its terminal claim must respect the pause.
+            bytes = 0;
+        }
+        var reservation = admission.begin(attempt.jobId(), this::requireRunning);
+        try {
+            if (!reservation.admit(Math.max(1, bytes), false)) {
+                failQueued(attempt);
+            } else {
+                RawObject claimed = claim(attempt, false);
+                if (claimed != null) complete(attempt, claimed, raw.equals(claimed) ? bytes : 0, reservation);
+            }
+        } catch (FfmpegHlsService.SinkDidNotStop fatal) {
+            // A successor alone can release this reservation, after the process and sink are gone.
+            throw fatal;
+        } catch (ImmediateRequeueAmqpException stopped) {
+            throw stopped;
+        } catch (RuntimeException failure) {
+            reservation.release();
+            throw failure;
+        }
+        reservation.release();
+    }
 
-        Completion completion = processMedia(attempt, raw);
+    private void failQueued(Attempt attempt) {
+        var backoff = new DatabaseBackoff("refused claim", attempt);
+        while (true) {
+            requireRunning();
+            try {
+                switch (status.failQueued(attempt)) {
+                    case STALE -> {
+                        log.info("Encoding job {} capacity wait ended before claim", attempt.jobId());
+                        return;
+                    }
+                    case INVALID -> throw new AmqpRejectAndDontRequeueException(
+                            "Encoding job identifiers do not match");
+                    default -> { /* Retry an inconsistent pair without claiming. */ }
+                }
+            } catch (SQLException ignored) {
+                // Includes lost commits. The next locked observation recognizes a terminal or superseded pair.
+            }
+            backoff.pause();
+        }
+    }
+
+    private void complete(Attempt attempt, RawObject raw, long bytes, Reservation reservation) {
+        Completion completion = processMedia(attempt, raw, bytes, reservation);
         Finish finished = finish(attempt, completion);
         if (finished.outcome() == FinishOutcome.LOST) {
             log.warn("Encoding job {} for video asset {} attempt {} lost its conditional finish to a newer state",
@@ -98,17 +152,23 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
                     attempt.assetId(), attempt.number());
         }
         if (completion instanceof Failed || finished.outcome() == FinishOutcome.LOST) {
-            cleanup.deleteUnreferenced(attempt, finished.referencedHls());
+            try {
+                reservation.report(0);
+                cleanup.deleteUnreferenced(attempt, finished.referencedHls());
+            } finally {
+                reservation.storageEnded();
+            }
         }
     }
 
-    private RawObject claim(Attempt attempt) {
+    private RawObject claim(Attempt attempt, boolean inspect) {
         var backoff = new DatabaseBackoff("claim", attempt);
         boolean readback = false;
         while (true) {
             requireRunning();
             try {
-                var claim = readback ? status.readClaimAfterUnknownCommit(attempt) : status.claim(attempt);
+                var claim = inspect ? status.inspect(attempt)
+                        : readback ? status.readClaimAfterUnknownCommit(attempt) : status.claim(attempt);
                 switch (claim.outcome()) {
                     case ACQUIRED -> {
                         log.info("Encoding job {} for video asset {} attempt {} claimed", attempt.jobId(),
@@ -121,8 +181,12 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
                                 attempt.number());
                         return null;
                     }
-                    case INVALID -> throw new AmqpRejectAndDontRequeueException("Encoding job identifiers do not match");
-                    case RETRY -> readback = false;
+                    case INVALID -> throw new AmqpRejectAndDontRequeueException(
+                            "Encoding job identifiers do not match");
+                    case RETRY -> {
+                        if (inspect) return claim.raw();
+                        readback = false;
+                    }
                     case UNRESOLVED -> { /* Hold the delivery while the DB outcome is unknown. */ }
                 }
             } catch (CommitOutcomeUnknownException ignored) {
@@ -156,20 +220,38 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
         }
     }
 
-    private Completion processMedia(Attempt attempt, RawObject raw) {
+    private Completion processMedia(Attempt attempt, RawObject raw, long rawBytes, Reservation reservation) {
         Path job = null;
         try {
             requireRunning();
+            if (rawBytes == 0) throw new WorkerFailureException(STORAGE_ERROR, "Raw metadata unavailable");
             job = workspace.createJobDirectory();
-            long rawBytes = rawSize(raw);
-            disk.beforeDownload(job, rawBytes);
             Path input = job.resolve("source");
-            download(raw, input, rawBytes);
+            try (var downloadWatch = disk.watchDownload(job)) {
+                downloadWatch.check();
+                try {
+                    download(raw, input, rawBytes, downloadWatch);
+                } finally {
+                    downloadWatch.check();
+                }
+            }
+            reservation.report(rawBytes);
             requireRunning();
             int dot = raw.objectKey().lastIndexOf('.');
             String extension = dot < 0 ? "" : raw.objectKey().substring(dot + 1);
-            var metadata = probe.probe(input, extension);
-            disk.afterProbe(job, rawBytes, metadata.duration());
+            MediaMetadata metadata;
+            try (var watch = disk.watchDownload(job)) {
+                watch.check();
+                try {
+                    metadata = probe.probe(input, extension, () -> stopping || watch.failed());
+                } finally {
+                    watch.check();
+                }
+            }
+            if (!reservation.admit(disk.finalReservation(rawBytes, metadata.duration()), true)) {
+                throw new WorkerFailureException(INSUFFICIENT_DISK, "Disk reservation growth timed out");
+            }
+            reservation.encoding(job.resolve(FfmpegHlsService.HLS_DIRECTORY).resolve("segments"));
 
             // Until the split arrives the downloaded object is the encode source and G is zero.
             HlsOutput hls;
@@ -184,18 +266,23 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
                 throw failure;
             }
             encode.check();
+            long output = disk.beforeUpload(hls.directory(), metadata.duration());
+            reservation.report(rawBytes + output);
+            reservation.report(output);
             Files.delete(input);
             requireRunning();
-            disk.beforeUpload(hls.directory(), metadata.duration());
-            var watch = disk.watch(job, upload::cancelActiveUpload);
+            var watch = disk.watchUpload(job, metadata.duration(), upload::cancelActiveUpload);
             HlsUploadService.UploadedHls result;
             try (watch) {
                 watch.check();
                 BooleanSupplier cancelled = () -> stopping || watch.failed();
                 try {
-                    result = upload.upload(attempt.assetId(), attempt.number(), hls, cancelled);
+                    reservation.uploading();
+                    result = upload.upload(attempt.assetId(), attempt.number(), hls, cancelled, reservation::stored);
                 } catch (IOException ignored) {
                     throw new WorkerFailureException(STORAGE_ERROR, "Worker HLS upload failed");
+                } finally {
+                    reservation.storageEnded();
                 }
             } catch (RuntimeException failure) {
                 watch.check();
@@ -222,6 +309,8 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
         } finally {
             if (job != null) {
                 try {
+                    // Serialize against periodic reports and lower before local and remote cleanup.
+                    reservation.beforeWorkspaceRemoval();
                     workspace.removeJobDirectory(job);
                 } catch (IOException ignored) {
                     log.warn("Could not remove the local workspace for encoding job {} for video asset {}",
@@ -259,8 +348,9 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
         throw new WorkerFailureException(STORAGE_ERROR, "Raw object metadata is unavailable");
     }
 
-    private void download(RawObject raw, Path input, long size) {
-        try (var output = new BoundedDownload(Files.newOutputStream(input, CREATE_NEW, WRITE, NOFOLLOW_LINKS), size)) {
+    private void download(RawObject raw, Path input, long size, WorkerDiskBudget.Watch watch) {
+        try (var output = new BoundedDownload(Files.newOutputStream(input, CREATE_NEW, WRITE, NOFOLLOW_LINKS),
+                size, watch)) {
             if (storage.downloadRaw(raw.objectKey(), output) != size || output.remaining != 0) {
                 throw new IOException("Raw object length changed during download");
             }
@@ -309,9 +399,11 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
 
     private static final class BoundedDownload extends FilterOutputStream {
         private long remaining;
+        private final WorkerDiskBudget.Watch watch;
 
-        private BoundedDownload(OutputStream output, long size) {
+        private BoundedDownload(OutputStream output, long size, WorkerDiskBudget.Watch watch) {
             super(output);
+            this.watch = watch;
             remaining = size;
         }
 
@@ -330,6 +422,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
         }
 
         private void requireCapacity(int length) throws IOException {
+            watch.check();
             if (length > remaining) throw new IOException("Raw object exceeded its verified length");
         }
     }

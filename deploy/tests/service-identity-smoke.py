@@ -215,6 +215,12 @@ class Smoke:
                 expected = ""
             elif relation == "roles_id_seq":
                 expected = backend + "=SELECT+USAGE"
+            elif relation == "disk_domains":
+                expected = ",".join(sorted([backend + "=SELECT", worker + "=SELECT"]))
+            elif relation == "disk_ledger_holders":
+                expected = ",".join(sorted([dml, worker + "=INSERT+SELECT+UPDATE"]))
+            elif relation == "disk_reservations":
+                expected = ",".join(sorted([dml, worker + "=DELETE+INSERT+SELECT+UPDATE"]))
             elif relation in ("encoding_jobs", "video_assets"):
                 expected = ",".join(sorted([dml, worker + "=SELECT+UPDATE"]))
             else:

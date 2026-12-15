@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rehearse populated V7 through V14 upgrades as the restricted Flyway owner."""
+"""Rehearse populated V7 through V15 upgrades as the restricted Flyway owner."""
 from pathlib import Path
 import subprocess
 import time
@@ -19,6 +19,84 @@ def docker(*args, data=None, check=True):
     if check and result.returncode:
         raise RuntimeError(f"Docker {args[0]} exited {result.returncode}")
     return result
+
+
+def verify_ledger(sql, migrate):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    migrate(15)
+    migrate(15)  # Callback reapplies the same restricted grants even without pending migrations.
+    assert sql("""
+        SELECT bool_and(has_column_privilege(r, 'disk_domains','updated_at','UPDATE')
+          AND NOT has_column_privilege(r,'disk_domains','mode','UPDATE')
+          AND NOT has_table_privilege(r,'disk_domains','INSERT,DELETE,TRUNCATE'))
+        FROM unnest(ARRAY['fixture_worker','fixture_backend']) r;
+    """) == 't'
+    backend, worker, job, attempt, session = [uuid.uuid4() for _ in range(5)]
+
+    def invoke(role, expression):
+        return sql(f"SET ROLE fixture_{role}; BEGIN; SELECT mode FROM disk_domains WHERE name='media' FOR UPDATE;"
+                   f"SELECT {expression}; COMMIT;").split('\n')[-1]
+
+    def register(role, incarnation, headroom=100):
+        invoke(role, f"disk_register('{role.upper()}', '{incarnation}', 1000, {headroom})")
+
+    def upload(key, free):
+        return invoke("backend", f"disk_reserve('BACKEND','{backend}','{key}',NULL,200,{free},false)")
+
+    def encode(size, free, final=False):
+        return invoke("worker", f"disk_reserve('WORKER','{worker}','{attempt}','{job}',{size},{free},{final})")
+
+    register("backend", backend)
+    register("worker", worker, 101)
+    assert upload(uuid.uuid4(), 1000) == "MISMATCH"
+    worker = uuid.uuid4()
+    register("worker", worker)
+    assert encode(100, 199) == "SHORT"
+    assert upload(uuid.uuid4(), 1000) == "SHORT"
+    sql("SET ROLE fixture_owner; UPDATE disk_domains SET mode='PAUSED';")
+    assert encode(100, 1000) == "PAUSED"
+    assert sql("SELECT admission_hold FROM disk_ledger_holders WHERE role='WORKER';") == "f"
+    sql("SET ROLE fixture_owner; UPDATE disk_domains SET mode='OPEN';")
+    assert encode(100, 1000) == "GRANTED"
+    assert upload(uuid.uuid4(), 900) == "SHORT"
+    invoke("worker", f"disk_report('WORKER','{worker}','{attempt}',100,NULL)")
+    sql("SET ROLE fixture_owner; UPDATE disk_domains SET mode='PAUSED';")
+    assert encode(500, 900, True) == "GRANTED"
+    assert upload(uuid.uuid4(), 900) == "PAUSED"
+    sql("SET ROLE fixture_owner; UPDATE disk_domains SET mode='OPEN';")
+    # R-019: without reservations, a third concurrent 200-byte upload could take free
+    # below H after the encode writes its remaining 400. Only two fit with the ledger.
+    assert 900 - 3 * 200 - 400 < 100
+    keys = [uuid.uuid4() for _ in range(6)]
+    barrier = Barrier(len(keys))
+
+    def race(key):
+        barrier.wait(timeout=15)
+        return upload(key, 900)
+
+    with ThreadPoolExecutor(max_workers=len(keys)) as pool:
+        results = list(pool.map(race, keys))
+    assert results.count("GRANTED") == 2 and results.count("SHORT") == 4
+    assert sql("SELECT sum(reserved_bytes-materialized_bytes) FROM disk_reservations;") == "800"
+    kept, forgotten = [key for key, result in zip(keys, results) if result == "GRANTED"]
+    invoke("backend", f"disk_reconcile('BACKEND','{backend}',ARRAY['{kept}']::uuid[])")
+    assert sql(f"SELECT count(*) FROM disk_reservations WHERE id='{forgotten}';") == '0'
+    assert sql(f"SELECT count(*) FROM disk_reservations WHERE id IN ('{attempt}','{kept}');") == '2'
+    for _ in range(2):
+        invoke("worker", f"disk_release('WORKER','{worker}','{attempt}',false)")
+    sql(f"""INSERT INTO disk_reservations VALUES ('{session}','media','UPLOAD_SESSION','SESSION',
+        '{session}','{session}',20,0,now(),now());""")
+    register("backend", uuid.uuid4())
+    assert sql("SELECT kind FROM disk_reservations;") == "UPLOAD_SESSION"
+    sql(f"""SET ROLE fixture_backend;
+        DO $$ BEGIN
+            PERFORM disk_reserve('BACKEND','{backend}','{kept}',NULL,200,1000,false);
+            RAISE EXCEPTION 'stale holder admitted';
+        EXCEPTION WHEN SQLSTATE 'P0190' THEN NULL;
+        END $$;""")
+    print("V15 grants, pause, R-019, concurrent admissions, reconciliation and fencing passed", flush=True)
 
 
 def main():
@@ -104,6 +182,7 @@ def main():
         verify_library_upgrade(sql, migrate)
         verify_ratings_upgrade(sql, migrate)
         verify_custom_lists(sql, migrate)
+        verify_ledger(sql, migrate)
     finally:
         docker("rm", "-f", "-v", container)
         assert docker("inspect", container, check=False).returncode != 0

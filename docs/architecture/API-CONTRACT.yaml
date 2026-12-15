@@ -1113,7 +1113,7 @@ paths:
         Backend failures return ApiError with requestId. The upload was not accepted and manual retry is allowed
         for 503 AUTH_STATE_UNAVAILABLE (before multipart parsing), 503 UPLOAD_STORAGE_UNAVAILABLE
         (raw storage or spool I/O), and 500 UPLOAD_DATABASE_ERROR.
-        Planned (ADR-016 D5): after authorization and before multipart parsing the backend
+        Under ADR-016 D5, after authorization and before multipart parsing the backend
         reserves disk for the request; 503 UPLOAD_CAPACITY_UNAVAILABLE means the reservation
         was refused, the body was not read and the upload was not accepted (manual retry).
         500 UPLOAD_OUTCOME_UNKNOWN means the commit could not be confirmed and the
@@ -1180,7 +1180,7 @@ paths:
             The upload was not accepted. Manual retry is allowed.
             UPLOAD_STORAGE_UNAVAILABLE from the backend - raw storage or spool I/O
             failed before commit; the upload was not accepted; manual retry allowed.
-            UPLOAD_CAPACITY_UNAVAILABLE (planned, ADR-016 D5) - the disk ledger refused the
+            UPLOAD_CAPACITY_UNAVAILABLE (ADR-016 D5) - the disk ledger refused the
             request before multipart parsing (too little capacity, uploads paused or held, or
             the ledger unavailable); the upload was not accepted; manual retry allowed. A
             browser may report this early refusal as a connection error.
@@ -2653,7 +2653,7 @@ components:
             GENRE_NOT_FOUND, PERSON_NOT_FOUND, TITLE_SLUG_CONFLICT, GENRE_CONFLICT,
             PAYLOAD_TOO_LARGE, UNSUPPORTED_VIDEO_TYPE, VIDEO_UPLOAD_IN_PROGRESS,
             UPLOAD_STORAGE_UNAVAILABLE, UPLOAD_DATABASE_ERROR, UPLOAD_OUTCOME_UNKNOWN,
-            UPLOAD_CAPACITY_UNAVAILABLE (planned, ADR-016),
+            UPLOAD_CAPACITY_UNAVAILABLE (ADR-016),
             INTERNAL_ERROR, VIDEO_NOT_READY, VIDEO_ASSET_NOT_FOUND,
             VIDEO_ASSET_NOT_CURRENT, PROGRESS_SUPERSEDED (ADR-022),
             LIST_NOT_FOUND, LIST_NAME_TAKEN and LIST_LIMIT_REACHED (ADR-022 D16),

@@ -273,7 +273,17 @@ class FlywayGrantCallbackTests(unittest.TestCase):
             'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "${backend_role}";',
             'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "${backend_role}";',
             'REVOKE ALL ON TABLE "${flyway:table}" FROM "${backend_role}";',
-            'GRANT SELECT, UPDATE ON TABLE encoding_jobs, video_assets TO "${worker_role}";'])
+            'GRANT SELECT, UPDATE ON TABLE encoding_jobs, video_assets TO "${worker_role}";',
+            'DO $grants$',
+            'BEGIN',
+            "IF to_regclass('public.disk_domains') IS NOT NULL THEN",
+            'REVOKE INSERT, DELETE, UPDATE ON disk_domains FROM "${backend_role}";',
+            'GRANT SELECT, UPDATE (updated_at) ON disk_domains TO "${backend_role}", "${worker_role}";',
+            'GRANT SELECT, INSERT, UPDATE ON disk_ledger_holders TO "${worker_role}";',
+            'GRANT SELECT, INSERT, UPDATE, DELETE ON disk_reservations TO "${worker_role}";',
+            'END IF;',
+            'END',
+            '$grants$;'])
         compose = (REPOSITORY / "deploy/docker-compose.yml").read_text(encoding="utf-8")
         self.assertIn("FLYWAY_PLACEHOLDERS_BACKEND_ROLE: ${POSTGRES_BACKEND_USER:-vod_backend}", compose)
         self.assertIn("FLYWAY_PLACEHOLDERS_WORKER_ROLE: ${POSTGRES_WORKER_USER:-vod_worker}", compose)

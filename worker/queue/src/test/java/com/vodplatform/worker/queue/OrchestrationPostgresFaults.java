@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.postgresql.jdbc.PreferQueryMode;
 
@@ -87,13 +88,16 @@ final class OrchestrationPostgresFaults implements AutoCloseable {
         try (worker; Socket postgres = new Socket()) {
             if (refuseConnection()) return;
             postgres.connect(new InetSocketAddress("postgres", 5432), 3_000);
-            threads.submit(() -> forwardWorker(worker, postgres));
+            // D4 transactions share the datasource. Cut only a paired status transition.
+            var statusWrite = new AtomicBoolean();
+            threads.submit(() -> forwardWorker(worker, postgres, statusWrite));
             var source = new DataInputStream(postgres.getInputStream());
             var destination = new DataOutputStream(worker.getOutputStream());
             for (int type; (type = source.read()) != -1;) {
                 byte[] body = readBody(source);
                 // A server CommandComplete with this tag proves the real COMMIT ran.
-                if (type == 'C' && Arrays.equals(body, COMMIT) && dropCommit(Cut.AFTER_COMMIT)) return;
+                if (type == 'C' && Arrays.equals(body, COMMIT) && statusWrite.get()
+                        && dropCommit(Cut.AFTER_COMMIT)) return;
                 writeFrame(destination, type, body);
             }
         } catch (IOException ignored) {
@@ -103,7 +107,7 @@ final class OrchestrationPostgresFaults implements AutoCloseable {
         }
     }
 
-    private void forwardWorker(Socket worker, Socket postgres) {
+    private void forwardWorker(Socket worker, Socket postgres, AtomicBoolean statusWrite) {
         try {
             var source = new DataInputStream(worker.getInputStream());
             var destination = new DataOutputStream(postgres.getOutputStream());
@@ -113,7 +117,11 @@ final class OrchestrationPostgresFaults implements AutoCloseable {
             destination.write(startup);
             for (int type; (type = source.read()) != -1;) {
                 byte[] body = readBody(source);
-                if (type == 'Q' && Arrays.equals(body, COMMIT) && dropCommit(Cut.BEFORE_COMMIT)) break;
+                if (type == 'Q' && new String(body, StandardCharsets.UTF_8).contains("UPDATE encoding_jobs")) {
+                    statusWrite.set(true);
+                }
+                if (type == 'Q' && Arrays.equals(body, COMMIT) && statusWrite.get()
+                        && dropCommit(Cut.BEFORE_COMMIT)) break;
                 writeFrame(destination, type, body);
             }
         } catch (IOException ignored) {

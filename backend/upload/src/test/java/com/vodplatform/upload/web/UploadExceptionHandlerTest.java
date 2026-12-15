@@ -67,7 +67,7 @@ class UploadExceptionHandlerTest {
     }
 
     private ResultActions upload(Supplier<RuntimeException> failure) throws Exception {
-        when(service.upload(eq(MOVIE), any(), any())).thenThrow(failure.get());
+        when(service.upload(eq(MOVIE), any(), any(), any())).thenThrow(failure.get());
         var file = new MockPart("file", "movie.mp4", new byte[] {0, 0, 0, 8, 'f', 't', 'y', 'p'});
         file.getHeaders().setContentType(MediaType.parseMediaType("video/mp4"));
         return mvc.perform(multipart("/api/v1/admin/episodes/{episodeId}/video", MOVIE).part(file));
@@ -116,7 +116,7 @@ class UploadExceptionHandlerTest {
         logs.start();
         logger.addAppender(logs);
         try {
-            when(service.upload(eq(MOVIE), any(), any()))
+            when(service.upload(eq(MOVIE), any(), any(), any()))
                     .thenThrow(new IllegalStateException("secret key vod-raw/abc"));
             var file = new MockPart("file", "movie.mp4", new byte[] {0, 0, 0, 8, 'f', 't', 'y', 'p'});
             mvc.perform(
@@ -145,7 +145,8 @@ class UploadExceptionHandlerTest {
 
     @Test
     void acceptedUploadIsAcceptedStatus() throws Exception {
-        when(service.upload(eq(MOVIE), any(), any())).thenReturn(VideoAssetStatusResponse.queued(UUID.randomUUID()));
+        when(service.upload(eq(MOVIE), any(), any(), any()))
+                .thenReturn(VideoAssetStatusResponse.queued(UUID.randomUUID()));
         var file = new MockPart("file", "movie.mp4", new byte[] {0, 0, 0, 8, 'f', 't', 'y', 'p'});
         mvc.perform(multipart("/api/v1/admin/episodes/{episodeId}/video", MOVIE).part(file))
                 .andExpect(status().isAccepted())

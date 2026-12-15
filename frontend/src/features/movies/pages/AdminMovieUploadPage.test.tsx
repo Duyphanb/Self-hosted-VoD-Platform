@@ -315,16 +315,18 @@ describe('AdminMovieUploadPage through the data router', () => {
     });
 
   it.each([
-    [503, 'AUTH_STATE_UNAVAILABLE'],
-    [503, 'UPLOAD_STORAGE_UNAVAILABLE'],
-    [500, 'UPLOAD_DATABASE_ERROR']
+    [503, 'AUTH_STATE_UNAVAILABLE', strings.upload.authUnavailable],
+    [503, 'UPLOAD_CAPACITY_UNAVAILABLE', strings.upload.capacityUnavailable],
+    [503, 'UPLOAD_STORAGE_UNAVAILABLE', strings.upload.storageUnavailable],
+    [500, 'UPLOAD_DATABASE_ERROR', strings.upload.databaseUnavailable]
   ] as const)(
-    'classifies %s/%s as not accepted and only retries on a new click', async (status, code) => {
+    'classifies %s/%s as not accepted and only retries on a new click', async (status, code, message) => {
       renderUpload();
       await start();
       respondError(status, code);
-      await outcome(code === 'AUTH_STATE_UNAVAILABLE' ? strings.upload.authUnavailable
-        : code === 'UPLOAD_STORAGE_UNAVAILABLE' ? strings.upload.storageUnavailable : strings.upload.databaseUnavailable);
+      const panel = await outcome(message);
+      expect(panel).toHaveTextContent(strings.upload.retryManually);
+      expect(panel).toHaveTextContent(strings.common.requestIdText('upload-test-request'));
       expect(FakeXhr.instances.length).toBe(1);
       fireEvent.click(uploadButton());
       await waitFor(() => expect(FakeXhr.instances.length).toBe(2));

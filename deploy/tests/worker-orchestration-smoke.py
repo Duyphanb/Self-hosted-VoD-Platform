@@ -56,7 +56,9 @@ def test_overlay(image, repository):
         "command": ["-B", "-ntp", "-Dmaven.repo.local=/m2/repository", "-pl", "queue", "-am",
                     "-Dtest=" + SUITE, "-Dsurefire.failIfNoSpecifiedTests=false", "test"],
         "environment": environment,
-        "volumes": [{"type": "bind", "source": str(ROOT / "worker"), "target": "/workspace"},
+        # Exercise the same ext4 startup check as the real worker, outside the container overlay.
+        "volumes": [{"type": "volume", "source": "worker_temp", "target": "/tmp"},
+                    {"type": "bind", "source": str(ROOT / "worker"), "target": "/workspace"},
                     {"type": "bind", "source": str(repository), "target": "/m2/repository"}],
         # The database, broker and storage are still on the private network and publish no ports.
         "networks": ["vod_internal", "maven_downloads"],

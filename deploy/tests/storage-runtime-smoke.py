@@ -62,6 +62,7 @@ def validate_config(services):
     assert server["image"] == init["image"] == IMAGE, "Storage image pin mismatch"
     assert re.search(r"@sha256:[0-9a-f]{64}$", server["image"]), "Storage image must be digest pinned"
     assert server["environment"]["MINIO_BROWSER"] == "off", "Console must be off"
+    assert server["environment"]["MINIO_API_REQUESTS_MAX"] == "96", "Storage concurrency bound changed"
     assert server["command"] == ["server", "/data"], "Unexpected storage command"
     assert not server.get("ports"), "Storage must not publish ports"
     assert server["healthcheck"]["test"] == ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"], "Storage healthcheck mismatch"

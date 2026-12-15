@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import com.vodplatform.common.contract.ApiContract;
 import com.vodplatform.common.support.BearerSessionFixture;
+import com.vodplatform.common.web.UploadFixture;
 import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import com.vodplatform.common.support.EpisodeFixtures;
@@ -61,7 +62,7 @@ import java.util.concurrent.TimeUnit;
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "auth.tokens.secret=test-only-secret-with-at-least-32-bytes")
-class UploadEndpointPostgresTests implements PostgresTestDatabase {
+class UploadEndpointPostgresTests implements PostgresTestDatabase, UploadFixture {
 
     private static final String PREFIX =
             "--race\r\n"

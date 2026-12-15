@@ -970,3 +970,48 @@ mc rm --recursive --force "vod-store/$HLS_BUCKET/$ATTEMPT_PREFIX"
 These examples are not a bulk script. Refuse unset/empty variables, non-private buckets, any `..`/unexpected key structure, current/non-terminal assets or archive media. Log one safe result per deletion with asset/job IDs; keep the approved manifest and failure list outside Git. Repeating an already successful deletion is safe, but never broaden a failed target to a bucket root. Verify protected objects still exist, terminal DB history is unchanged and playback resolves the current prefix before resuming writers. Restore a matching backup to recover a mistaken deletion.
 
 Orphan audit covers crash-before-DB raw objects and abandoned multipart uploads, not a scheduled janitor. Compare a private object/incomplete-upload inventory against **all** DB raw/HLS references while writers are quiesced. Missing DB references alone are insufficient: require proof of an interrupted upload, no active request/job, and explicit approval of the exact orphan key. Use `mc rm --dry-run` first; for a proven abandoned multipart upload use `mc rm --incomplete --dry-run` then `mc rm --incomplete` on that exact object target, never recursively at bucket root. Keep raw for newest FAILED/current/in-flight assets and preserve everything on archive. The single known-limitation statement lives in ADR-010; no retention scheduler or ILM is introduced here.
+
+## Disk admission and maintenance
+
+Apply V15 before starting the new services. Stop the previous backend and worker completely before replacement.
+Keep one replica per role. Never start a successor alongside a live process. Only startup recovery may reclaim a
+previous incarnation. Both services use `DISK_HEADROOM_MB=5120` instead of `WORKER_DISK_RESERVE_MB`.
+Both roles reject headroom below 480 MiB. Keep at least 480 MiB of this allowance for Silo's storage tail in addition to operational growth. Verify the
+Docker root and volumes share a device and measure the margin on A1 (#137) before public deployment.
+
+Uploads can return 503 `UPLOAD_CAPACITY_UNAVAILABLE` during registration (at least 15 seconds), during a worker's
+provisional reservation, on a layout mismatch or when the available capacity is insufficient. Check the response
+before retrying manually. A missing response can mean an unknown outcome. Check the asset first. Never automatically
+resubmit an upload. A waiting worker checks every 30 seconds for up to `WORKER_DISK_WAIT_SECONDS=1800` seconds
+of unpaused capacity wait.
+
+Use the database owner in psql with autocommit. Pause and commit before polling so active work can finish.
+
+```sql
+UPDATE disk_domains SET mode='PAUSED', updated_at=now() WHERE name='media' RETURNING mode;
+```
+
+Repeat the following query until no process rows remain. Inspect free space with `df -B1` on the host Docker data
+root and compare the registered filesystem sizes and headroom. After a volume resize restart both roles without
+overlap and verify their new registrations agree before resuming.
+
+```sql
+SELECT role, incarnation, filesystem_bytes, headroom_bytes, admission_hold, registered_at
+FROM disk_ledger_holders WHERE domain='media';
+
+SELECT id, kind, holder_role, subject_id, reserved_bytes, materialized_bytes,
+       reserved_bytes - materialized_bytes AS remaining_growth, updated_at
+FROM disk_reservations WHERE domain='media' AND holder_role <> 'SESSION' ORDER BY created_at;
+```
+
+If PostgreSQL goes down after spooling, the upload thread waits for the ledger reduction before Tomcat can
+remove its file. A client timeout during this wait can hide a successful commit. Restore PostgreSQL and check
+the asset before retrying. The ledger retries only its accounting update.
+Investigate stuck writers and database availability. Never delete rows by age. Audit possible raw orphans from
+the backend's asset ID warnings before any cleanup. A drained ledger allows disk inspection only. It does not
+settle sessions, Silo writes or database activity for backup. The queue and backup switches are independent.
+Resume with the owner role after maintenance.
+
+```sql
+UPDATE disk_domains SET mode='OPEN', updated_at=now() WHERE name='media' RETURNING mode;
+```

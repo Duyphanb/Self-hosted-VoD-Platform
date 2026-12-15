@@ -15,6 +15,7 @@ import java.util.HashSet;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongConsumer;
 import java.util.regex.Pattern;
 
 /** Publishes the validated D27 output to one private attempt prefix. */
@@ -37,13 +38,18 @@ public final class HlsUploadService {
 
     /** The caller persists the returned location only in its conditional READY transaction. */
     public UploadedHls upload(UUID assetId, int attempt, HlsOutput output) throws IOException {
-        return uploadFiles(assetId, attempt, output, () -> false);
+        return uploadFiles(assetId, attempt, output, () -> false, ignored -> {});
     }
 
     public UploadedHls upload(UUID assetId, int attempt, HlsOutput output, BooleanSupplier cancelled) throws IOException {
+        return upload(assetId, attempt, output, cancelled, ignored -> {});
+    }
+
+    public UploadedHls upload(UUID assetId, int attempt, HlsOutput output, BooleanSupplier cancelled,
+                              LongConsumer stored) throws IOException {
         writes.begin(cancelled);
         try {
-            return uploadFiles(assetId, attempt, output, cancelled);
+            return uploadFiles(assetId, attempt, output, cancelled, stored);
         } finally {
             writes.end();
         }
@@ -53,8 +59,8 @@ public final class HlsUploadService {
         writes.cancelActiveWrites();
     }
 
-    private UploadedHls uploadFiles(UUID assetId, int attempt, HlsOutput output, BooleanSupplier cancelled)
-            throws IOException {
+    private UploadedHls uploadFiles(UUID assetId, int attempt, HlsOutput output, BooleanSupplier cancelled,
+                                    LongConsumer stored) throws IOException {
         String prefix = attemptPrefix(assetId, attempt);
         Path directory = output.directory().toAbsolutePath().normalize();
         Path segmentsDirectory = directory.resolve(SEGMENTS);
@@ -77,10 +83,10 @@ public final class HlsUploadService {
             }
             // Publish the playlist only after every referenced segment has been written.
             for (Path segment : segments) {
-                put(segment, prefix + SEGMENTS + "/" + segment.getFileName(), "video/mp2t", cancelled);
+                stored.accept(put(segment, prefix + SEGMENTS + "/" + segment.getFileName(), "video/mp2t", cancelled));
             }
             String masterKey = prefix + PLAYLIST;
-            put(playlist, masterKey, "application/vnd.apple.mpegurl", cancelled);
+            stored.accept(put(playlist, masterKey, "application/vnd.apple.mpegurl", cancelled));
             HlsWriteGuard.check(cancelled);
             return new UploadedHls(hlsBucket, masterKey);
         } catch (IOException ignored) {
@@ -94,7 +100,7 @@ public final class HlsUploadService {
         return "video-assets/" + assetId + "/attempt-" + attempt + "/";
     }
 
-    private void put(Path file, String key, String contentType, BooleanSupplier cancelled) throws IOException {
+    private long put(Path file, String key, String contentType, BooleanSupplier cancelled) throws IOException {
         HlsWriteGuard.check(cancelled);
         try (var channel = Files.newByteChannel(file, READ, NOFOLLOW_LINKS)) {
             long size = channel.size();
@@ -113,6 +119,7 @@ public final class HlsUploadService {
                 }
             };
             storage.putHls(key, input, size, contentType);
+            return size;
         }
     }
 

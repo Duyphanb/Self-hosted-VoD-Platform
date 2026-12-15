@@ -99,8 +99,10 @@ class WorkerOrchestrationIntegrationTests {
         backendStorage = storage("MINIO_BACKEND");
         workerStorage = storage("MINIO_WORKER");
         scratch = Files.createDirectory(sandbox.resolve("worker-scratch"));
-        encodeCalls = sandbox.resolve("encode-calls");
-        ffmpeg = script("count-ffmpeg", "printf 'encode\\n' >> " + quote(encodeCalls)
+        // The real encode runs under prlimit --fsize=0. Count invocations without extending a file.
+        encodeCalls = Files.createDirectory(sandbox.resolve("encode-calls"));
+        String counter = "mktemp -d " + quote(encodeCalls.resolve("call-XXXXXXXX")) + " >/dev/null || exit 1";
+        ffmpeg = script("count-ffmpeg", counter
                 + "\nexec /usr/bin/ffmpeg \"$@\"\n");
         media = new MediaFixtures(MediaTools.fromEnvironment(), sandbox.resolve("generated"));
     }
@@ -143,6 +145,7 @@ class WorkerOrchestrationIntegrationTests {
                 faults.resume();
                 await("server committed claim but JDBC lost the response", () -> faults.droppedCommits() == 1);
                 await("claim transaction committed before the reply was cut", () -> state(first).processing());
+                assertReservation(first, true, true);
                 Timestamp originalClaim = state(first).started();
                 assertThat(ready(QUEUE)).isEqualTo(1);
                 assertThat(calls()).isZero();
@@ -153,6 +156,7 @@ class WorkerOrchestrationIntegrationTests {
                 assertThat(calls()).isEqualTo(1);
                 assertStoredHls(first);
                 assertRawRetained(first);
+                await("stored HLS tail eventually releases the reservation", () -> !reservationExists(first));
 
                 faults.cutCommit(OrchestrationPostgresFaults.Cut.BEFORE_COMMIT, 1);
                 publish(finish);
@@ -238,6 +242,7 @@ class WorkerOrchestrationIntegrationTests {
         }
         await("crash requeued the unacknowledged delivery", () -> ready(QUEUE) == 1 && consumers() == 0);
         assertThat(state(interrupted).processing()).isTrue();
+        assertReservation(interrupted, true, true);
         assertThat(readHls(interrupted.prefix() + "master.m3u8")).isNotEmpty();
 
         try (var worker = startWorker(settings("ffprobe", reserve()), null)) {
@@ -245,6 +250,7 @@ class WorkerOrchestrationIntegrationTests {
                     () -> state(interrupted).failed("WORKER_INTERRUPTED") && ready(QUEUE) == 0 && consumers() == 1);
             assertNoJobDirectories();
             assertThat(Files.readString(sentinel)).isEqualTo("keep");
+            assertReservation(interrupted, false, false);
             assertMissingHls(interrupted.prefix() + "master.m3u8");
             assertThat(readHls(attemptTen)).isNotEmpty();
             assertThat(readHls(other)).isNotEmpty();
@@ -264,6 +270,7 @@ class WorkerOrchestrationIntegrationTests {
             publish(job);
             await("disk check persists FAILED and acknowledges the delivery",
                     () -> state(job).failed("INSUFFICIENT_DISK") && ready(QUEUE) == 0);
+            assertThat(state(job).started()).isNull();
             assertRawRetained(job);
             assertThat(calls()).isZero();
             assertNoJobDirectories();
@@ -377,6 +384,28 @@ class WorkerOrchestrationIntegrationTests {
         }
     }
 
+    private void assertReservation(Job job, boolean expected, boolean hold) throws Exception {
+        assertThat(reservationExists(job)).isEqualTo(expected);
+        try (var connection = database.getConnection();
+                var statement = connection.prepareStatement(
+                        "SELECT admission_hold FROM disk_ledger_holders WHERE role = 'WORKER'");
+                var result = statement.executeQuery()) {
+            assertThat(result.next()).isTrue();
+            assertThat(result.getBoolean(1)).isEqualTo(hold);
+        }
+    }
+
+    private boolean reservationExists(Job job) throws Exception {
+        try (var connection = database.getConnection();
+                var statement = connection.prepareStatement(
+                        "SELECT FROM disk_reservations WHERE subject_id = ? AND holder_role = 'WORKER'")) {
+            statement.setObject(1, job.job());
+            try (var rows = statement.executeQuery()) {
+                return rows.next();
+            }
+        }
+    }
+
     private Snapshot state(Job job) throws Exception {
         try (var connection = database.getConnection(); var statement = connection.prepareStatement("""
                 SELECT a.status, j.status, a.hls_master_object_key, a.failure_reason, j.error_message,
@@ -476,7 +505,7 @@ class WorkerOrchestrationIntegrationTests {
                 Map.entry("HLS_SEGMENT_SECONDS", "6"), Map.entry("HLS_TARGET_HEIGHT", "720"),
                 Map.entry("HLS_VIDEO_MAXRATE_KBPS", "4000"), Map.entry("WORKER_FFMPEG_THREADS", "1"),
                 Map.entry("WORKER_OUTPUT_BUDGET_KBPS", "5000"),
-                Map.entry("WORKER_DISK_RESERVE_MB", Long.toString(reserveMb))));
+                Map.entry("WORKER_DISK_WAIT_SECONDS", "2"), Map.entry("DISK_HEADROOM_MB", Long.toString(reserveMb))));
         settings.put("SPRING_MAIN_WEB_APPLICATION_TYPE", "none");
         settings.put("SPRING_MAIN_BANNER_MODE", "off");
         return settings;
@@ -524,11 +553,13 @@ class WorkerOrchestrationIntegrationTests {
     }
 
     private static long reserve() {
-        return Long.parseLong(System.getenv().getOrDefault("WORKER_TEST_DISK_RESERVE_MB", "1"));
+        return Long.parseLong(System.getenv().getOrDefault("WORKER_TEST_DISK_RESERVE_MB", "512"));
     }
 
     private int calls() throws IOException {
-        return Files.exists(encodeCalls) ? Files.readAllLines(encodeCalls).size() : 0;
+        try (var calls = Files.list(encodeCalls)) {
+            return Math.toIntExact(calls.count());
+        }
     }
 
     private void assertNoJobDirectories() throws Exception {

@@ -61,6 +61,8 @@ import java.util.stream.Stream;
 
 class VideoUploadServiceTest {
 
+    private final UploadReservation reservation = mock(UploadReservation.class);
+
     private final ObjectStorage storage = mock(ObjectStorage.class);
 
     private final EncodingJobService jobs = mock(EncodingJobService.class);
@@ -100,7 +102,7 @@ class VideoUploadServiceTest {
     void streamsKnownLengthUsesTrustedExtensionAndCommitsBeforePublishing(String type)
             throws Exception {
         byte[] bytes = type.contains("mp4") || type.contains("quicktime") ? iso : ebml;
-        var result = service.upload(episodeId, file(type, bytes), Optional.empty());
+        var result = service.upload(episodeId, file(type, bytes), Optional.empty(), reservation);
         assertThat(result.status()).isEqualTo("QUEUED");
         String ext =
                 switch (type) {
@@ -109,8 +111,9 @@ class VideoUploadServiceTest {
                     case "video/webm" -> "webm";
                     default -> "mkv";
                 };
-        var order = inOrder(jobs, storage);
+        var order = inOrder(jobs, storage, reservation);
         order.verify(jobs).precheck(episodeId);
+        order.verify(reservation).spooled(result.videoAssetId(), bytes.length);
         order.verify(storage)
                 .put(
                         eq("vod-raw"),
@@ -118,6 +121,8 @@ class VideoUploadServiceTest {
                         any(InputStream.class),
                         eq((long) bytes.length),
                         eq(type));
+        order.verify(reservation).storageEnded();
+        order.verify(reservation).stored(bytes.length);
         order.verify(jobs)
                 .commitNewUpload(
                         eq(episodeId),
@@ -126,6 +131,7 @@ class VideoUploadServiceTest {
                         eq("vod-raw"),
                         anyString());
         order.verify(jobs).publish(any(), eq(Optional.empty()));
+        order.verify(reservation).beforeSpoolCleanup();
         verify(storage, never()).delete(anyString(), anyString());
     }
 
@@ -199,7 +205,7 @@ class VideoUploadServiceTest {
             VideoUploadService target, MockMultipartFile file, HttpStatus status, String code) {
         ApiException failure =
                 catchThrowableOfType(
-                        ApiException.class, () -> target.upload(episodeId, file, Optional.empty()));
+                        ApiException.class, () -> target.upload(episodeId, file, Optional.empty(), reservation));
         assertThat(failure).isNotNull();
         assertThat(failure.getStatus()).isEqualTo(status);
         assertThat(failure.getCode()).isEqualTo(code);
@@ -212,11 +218,16 @@ class VideoUploadServiceTest {
         doThrow(new IOException("untrusted-secret"))
                 .when(storage)
                 .put(anyString(), anyString(), any(), anyLong(), anyString());
-        assertThatThrownBy(() -> service.upload(episodeId, file("video/mp4", iso), Optional.empty()))
+        assertThatThrownBy(() -> service.upload(episodeId, file("video/mp4", iso), Optional.empty(), reservation))
                 .isInstanceOf(UploadStorageException.class)
                 .hasMessage("Upload storage operation failed")
                 .hasNoCause();
-        verify(storage).delete(eq("vod-raw"), matches(titleId + "/[0-9a-f-]+\\.mp4"));
+        var order = inOrder(storage, reservation);
+        order.verify(reservation).storageEnded();
+        order.verify(reservation).beforeDelete();
+        order.verify(storage).delete(eq("vod-raw"), matches(titleId + "/[0-9a-f-]+\\.mp4"));
+        order.verify(reservation).storageEnded();
+        order.verify(reservation).beforeSpoolCleanup();
         verify(jobs, never()).commitNewUpload(any(), any(), any(), anyString(), anyString());
     }
 
@@ -225,14 +236,14 @@ class VideoUploadServiceTest {
         doThrow(new UploadDatabaseException())
                 .when(jobs)
                 .commitNewUpload(any(), any(), any(), anyString(), anyString());
-        assertThatThrownBy(() -> service.upload(episodeId, file("video/mp4", iso), Optional.empty()))
+        assertThatThrownBy(() -> service.upload(episodeId, file("video/mp4", iso), Optional.empty(), reservation))
                 .isInstanceOf(UploadDatabaseException.class);
         verify(storage).delete(anyString(), anyString());
         reset(storage);
         doThrow(new UploadCommitUnknownException())
                 .when(jobs)
                 .commitNewUpload(any(), any(), any(), anyString(), anyString());
-        assertThatThrownBy(() -> service.upload(episodeId, file("video/mp4", iso), Optional.empty()))
+        assertThatThrownBy(() -> service.upload(episodeId, file("video/mp4", iso), Optional.empty(), reservation))
                 .isInstanceOf(UploadCommitUnknownException.class);
         verify(storage, never()).delete(anyString(), anyString());
     }
@@ -259,7 +270,8 @@ class VideoUploadServiceTest {
                                     service.upload(
                                             episodeId,
                                             file("video/mp4", iso),
-                                            Optional.of("safe-id_123")))
+                                            Optional.of("safe-id_123"),
+                                            reservation))
                     .isInstanceOf(VideoUploadInProgressException.class);
             org.mockito.ArgumentCaptor<UUID> asset =
                     org.mockito.ArgumentCaptor.forClass(UUID.class);
@@ -316,7 +328,7 @@ class VideoUploadServiceTest {
         capture.start();
         logger.addAppender(capture);
         try {
-            var result = service.upload(episodeId, file("video/mp4", iso), Optional.of(requestId));
+            var result = service.upload(episodeId, file("video/mp4", iso), Optional.of(requestId), reservation);
             var message = ArgumentCaptor.forClass(EncodingJobMessage.class);
             verify(jobs)
                     .publish(
@@ -359,7 +371,7 @@ class VideoUploadServiceTest {
                 List.of(new VideoUploadInProgressException(), new MovieNotFoundException())) {
             doThrow(failure).when(jobs).precheck(episodeId);
             assertThatThrownBy(
-                            () -> service.upload(episodeId, file("video/mp4", iso), Optional.empty()))
+                            () -> service.upload(episodeId, file("video/mp4", iso), Optional.empty(), reservation))
                     .isSameAs(failure);
         }
         verifyNoInteractions(storage);
@@ -401,7 +413,7 @@ class VideoUploadServiceTest {
                         };
                     }
                 };
-        service.upload(episodeId, file, Optional.empty());
+        service.upload(episodeId, file, Optional.empty(), reservation);
         assertThat(closed.get()).isEqualTo(2);
         verify(storage).put(eq("vod-raw"), endsWith(".mp4"), any(), eq(8L), eq("video/mp4"));
     }

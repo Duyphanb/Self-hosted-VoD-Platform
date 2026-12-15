@@ -4,6 +4,7 @@ import com.vodplatform.encoding.exception.UploadCommitUnknownException;
 import com.vodplatform.encoding.exception.UploadDatabaseException;
 import com.vodplatform.shared.error.ApiException;
 import com.vodplatform.shared.web.RequestIds;
+import com.vodplatform.upload.UploadReservation;
 import com.vodplatform.upload.VideoAssetStatusResponse;
 import com.vodplatform.upload.VideoUploadService;
 import com.vodplatform.upload.exception.UploadInternalException;
@@ -60,7 +61,8 @@ public class VideoUploadController {
         try {
             requireOnlyFilePart(request, file);
             VideoAssetStatusResponse accepted =
-                    uploads.upload(episodeId, file, RequestIds.existing(request));
+                    uploads.upload(episodeId, file, RequestIds.existing(request),
+                            (UploadReservation) request.getAttribute(UploadReservation.class.getName()));
             return ResponseEntity.status(HttpStatus.ACCEPTED).body(accepted);
         } catch (ApiException
                 | UploadStorageException

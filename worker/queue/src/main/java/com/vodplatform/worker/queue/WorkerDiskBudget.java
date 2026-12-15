@@ -52,33 +52,32 @@ final class WorkerDiskBudget implements AutoCloseable {
         this.freeSpace = freeSpace;
     }
 
-    void beforeDownload(Path jobDirectory, long rawBytes) {
-        if (usableSpace(jobDirectory) - reserve < rawBytes) throw insufficient();
-    }
-
-    long requiredAfterProbe(long rawBytes, Duration duration) {
+    // Until the split arrives S = R and G = 0. The final reservation already includes D10's 64 MiB.
+    long finalReservation(long rawBytes, Duration duration) {
         long output = outputBudget.totalBytes(duration);
-        return reserve + Math.max(output, 2 * output - rawBytes);
+        long encode = Math.addExact(rawBytes, Math.addExact(output, overhead));
+        return Math.max(encode, Math.multiplyExact(2, output + 64 * MIB));
     }
 
-    void afterProbe(Path jobDirectory, long rawBytes, Duration duration) {
-        if (usableSpace(jobDirectory) < requiredAfterProbe(rawBytes, duration)) throw insufficient();
+    Watch watchDownload(Path jobDirectory) {
+        // BoundedDownload enforces the raw byte limit on every write, independently of the sample.
+        return new Watch(jobDirectory, () -> {}, Long.MAX_VALUE, false);
     }
 
-    Watch watch(Path jobDirectory, Runnable cancelUpload) {
-        return new Watch(jobDirectory, cancelUpload, Long.MAX_VALUE);
+    Watch watchUpload(Path jobDirectory, Duration duration, Runnable cancelUpload) {
+        return new Watch(jobDirectory, cancelUpload, outputBudget.totalBytes(duration) + 64 * MIB, false);
     }
 
     Watch watchEncode(Path job, long sourceBytes, Duration duration) {
         long limit = Math.addExact(sourceBytes, Math.addExact(outputBudget.totalBytes(duration), overhead));
-        return new Watch(job, () -> {}, limit);
+        return new Watch(job, () -> {}, limit, true);
     }
 
-    void beforeUpload(Path hls, Duration duration) {
-        checkFootprint(hls, outputBudget.totalBytes(duration));
+    long beforeUpload(Path hls, Duration duration) {
+        return checkFootprint(hls, outputBudget.totalBytes(duration), true);
     }
 
-    private void checkFootprint(Path directory, long limit) {
+    private long checkFootprint(Path directory, long limit, boolean encode) {
         long bytes;
         try {
             bytes = directorySize.bytes(directory);
@@ -86,9 +85,11 @@ final class WorkerDiskBudget implements AutoCloseable {
             throw new WorkerFailureException(INTERNAL_ERROR, "Worker disk usage could not be determined");
         }
         if (bytes > limit) {
+            if (!encode) throw insufficient();
             log.error("Measured worker output of {} bytes exceeded the {} byte bound", bytes, limit);
             throw new WorkerFailureException(MEDIA_LIMIT_EXCEEDED, "Worker output exceeded the disk bound");
         }
+        return bytes;
     }
 
     // GNU du includes directories and extent blocks. Retry a traversal racing the sink's atomic rename.
@@ -146,11 +147,13 @@ final class WorkerDiskBudget implements AutoCloseable {
 
     final class Watch implements AutoCloseable {
         private final long limit;
+        private final boolean encode;
         private final ScheduledFuture<?> future;
         private volatile WorkerFailureException failure;
         private boolean closed;
 
-        private Watch(Path directory, Runnable cancelUpload, long limit) {
+        private Watch(Path directory, Runnable cancelUpload, long limit, boolean encode) {
+            this.encode = encode;
             this.limit = limit;
             sample(directory, cancelUpload);
             future = sampler.scheduleAtFixedRate(() -> sample(directory, cancelUpload), 1, 1, TimeUnit.SECONDS);
@@ -160,7 +163,7 @@ final class WorkerDiskBudget implements AutoCloseable {
             if (closed || failure != null) return;
             try {
                 if (usableSpace(directory) < reserve) throw insufficient();
-                if (limit != Long.MAX_VALUE) checkFootprint(directory, limit);
+                if (limit != Long.MAX_VALUE) checkFootprint(directory, limit, encode);
             } catch (WorkerFailureException diskFailure) {
                 failure = diskFailure;
                 cancelUpload.run();

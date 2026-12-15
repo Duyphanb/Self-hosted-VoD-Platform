@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import com.vodplatform.auth.persistence.AuthSessionRepository;
 import com.vodplatform.common.contract.ApiContract;
 import com.vodplatform.common.support.BearerSessionFixture;
+import com.vodplatform.common.web.UploadFixture;
 import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import com.vodplatform.common.support.EpisodeFixtures;
@@ -98,7 +99,7 @@ import java.util.stream.Stream;
             "spring.servlet.multipart.max-request-size=8KB"
         })
 @Import(MultipartLifecycleTests.Endpoint.class)
-class MultipartLifecycleTests implements PostgresTestDatabase {
+class MultipartLifecycleTests implements PostgresTestDatabase, UploadFixture {
 
     private static final UUID MOVIE = UUID.fromString("6f1d2a4e-8c3b-4a5f-9e7d-1b2c3d4e5f60");
 
@@ -135,6 +136,8 @@ class MultipartLifecycleTests implements PostgresTestDatabase {
     @Autowired ApplicationContext context;
 
     @Autowired JdbcTemplate jdbc;
+
+    @Autowired UploadFixture.Disk disk;
 
     @MockitoBean ObjectStorage storage;
 
@@ -253,6 +256,56 @@ class MultipartLifecycleTests implements PostgresTestDatabase {
                         "securityFilterChainRegistration")) {
             assertThat(order).isLessThan(((Ordered) context.getBean(bean)).getOrder());
         }
+    }
+
+    @Test
+    void capacityRefusalRunsAfterSecurityAndBeforeTomcatCanSpoolOrCreateAnAsset() throws Exception {
+        var admission = context.getBean("uploadAdmissionFilter", FilterRegistrationBean.class);
+        assertThat(admission.getOrder())
+                .isGreaterThan(((Ordered) context.getBean("securityFilterChainRegistration")).getOrder());
+        String payload = body(400);
+        disk.usable = UploadFixture.Disk.HEADROOM + payload.length() * 2L - 1;
+        assertNoSpool(() -> {
+            var response = upload(UPLOAD, "upload.capacity", payload);
+            var error = contractError(UPLOAD, response, 503, "UPLOAD_CAPACITY_UNAVAILABLE");
+            assertThat(error.get("requestId").asString()).isEqualTo("upload.capacity");
+        });
+        verifyNoInteractions(storage);
+        verify(uploadController, never()).upload(any(), any(), any());
+        assertThat(jdbc.queryForObject("select count(*) from video_assets where episode_id=?", Integer.class, EPISODE))
+                .isZero();
+        assertThat(jdbc.queryForObject("select count(*) from disk_reservations", Integer.class)).isZero();
+    }
+
+    @Test
+    void chunkedUploadRequiresTwiceTheRouteMaximumEvenForASmallFile() throws Exception {
+        var chunked = HttpRequest.BodyPublishers.ofInputStream(
+                () -> new java.io.ByteArrayInputStream(body(20).getBytes(StandardCharsets.US_ASCII)));
+        var request = request(UPLOAD)
+                .header("Authorization", bearer("ROLE_ADMIN"))
+                .header("Content-Type", CONTENT_TYPE)
+                .POST(chunked).build();
+        disk.usable = UploadFixture.Disk.HEADROOM + 2L * 8192 - 1;
+        assertNoSpool(() -> contractError(UPLOAD, client.send(request, HttpResponse.BodyHandlers.ofString()),
+                503, "UPLOAD_CAPACITY_UNAVAILABLE"));
+        verifyNoInteractions(storage);
+        disk.usable++;
+        assertThat(client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(202);
+        assertThat(jdbc.queryForObject("select reserved_bytes from disk_reservations where kind='UPLOAD_REQUEST'",
+                Long.class)).isEqualTo(16384);
+    }
+
+    @Test
+    void pauseRejectsWithoutSpoolAndResumeRestoresUpload() throws Exception {
+        jdbc.update("update disk_domains set mode='PAUSED' where name='media'");
+        try {
+            assertNoSpool(() -> contractError(UPLOAD, upload(UPLOAD, "upload.paused", body(20)),
+                    503, "UPLOAD_CAPACITY_UNAVAILABLE"));
+            verifyNoInteractions(storage);
+        } finally {
+            jdbc.update("update disk_domains set mode='OPEN' where name='media'");
+        }
+        assertThat(upload(UPLOAD, "upload.resumed", body(20)).statusCode()).isEqualTo(202);
     }
 
     @Test
@@ -459,7 +512,8 @@ class MultipartLifecycleTests implements PostgresTestDatabase {
     }
 
     @Test
-    void nonMultipartBodyIsAMissingFile() throws Exception {
+    void nonMultipartBodyIsAMissingFileEvenWithoutCapacity() throws Exception {
+        disk.usable = 0;
         var request =
                 request(UPLOAD)
                         .header("Authorization", bearer("ROLE_ADMIN"))

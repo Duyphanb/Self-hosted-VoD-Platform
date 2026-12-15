@@ -21,7 +21,7 @@ sequenceDiagram
     Nginx->>Backend: Stream body unbuffered with Authorization
     Backend->>Backend: Validate JWT, then read session and live ROLE_ADMIN before multipart parsing
     Note over Frontend,Backend: An auth-state read failure returns 503 AUTH_STATE_UNAVAILABLE, upload not accepted
-    Backend->>PostgreSQL: Reserve twice the body length in the disk ledger, still before multipart parsing (ADR-016 D5, planned)
+    Backend->>PostgreSQL: Reserve twice the body length in the disk ledger, still before multipart parsing (ADR-016 D5)
     Note over Frontend,Backend: A refused reservation returns 503 UPLOAD_CAPACITY_UNAVAILABLE without reading the body, upload not accepted; the reservation is released when the request completes and the ADR-016 D4 storage-tail wait has passed
     Backend->>Backend: Spool to dedicated temp disk, validate size, MIME and signature family
     Backend->>PostgreSQL: Check movie and in-flight asset (early advisory check)

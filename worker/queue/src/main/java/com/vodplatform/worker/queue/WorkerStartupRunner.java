@@ -9,9 +9,12 @@ import org.springframework.stereotype.Component;
 @Component
 public final class WorkerStartupRunner implements ApplicationRunner {
     private final WorkerStartupRecovery recovery;
+    private final WorkerDiskAdmission admission;
     private final SimpleMessageListenerContainer listener;
 
-    public WorkerStartupRunner(WorkerStartupRecovery recovery, SimpleMessageListenerContainer listener) {
+    public WorkerStartupRunner(WorkerStartupRecovery recovery, SimpleMessageListenerContainer listener,
+                               WorkerDiskAdmission admission) {
+        this.admission = admission;
         this.recovery = recovery;
         this.listener = listener;
     }
@@ -19,6 +22,7 @@ public final class WorkerStartupRunner implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         recovery.recover();
+        admission.register();
         try {
             listener.start();
         } catch (RuntimeException ignored) {

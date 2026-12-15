@@ -40,7 +40,7 @@ BOX = (1280, 720)                        # HLS_TARGET_HEIGHT=720 box, landscape 
 SEGMENT_SECONDS = 6                      # HLS_SEGMENT_SECONDS
 MAX_STREAMS = 8                          # WORKER_MAX_STREAMS
 OUTPUT_BUDGET_KBPS = 5000                # WORKER_OUTPUT_BUDGET_KBPS (ADR-010 D27)
-DISK_RESERVE_MB = 5120                   # WORKER_DISK_RESERVE_MB (ADR-010 D27)
+DISK_RESERVE_MB = 5120                   # DISK_HEADROOM_MB (ADR-010 D27)
 UPLOAD_CAP_BYTES = 2048 * 1024**2        # MAX_UPLOAD_SIZE_MB: the largest raw copy a job can download
 DURATION_TOLERANCE_SECONDS = 1.0         # ADR-010 D27 EXTINF tolerance
 FRAME_RATE = 30
@@ -829,7 +829,7 @@ def main():
               "settings": {"HLS_SEGMENT_SECONDS": SEGMENT_SECONDS, "HLS_TARGET_HEIGHT": BOX[1],
                            "HLS_VIDEO_MAXRATE_KBPS": 4000, "WORKER_MAX_STREAMS": MAX_STREAMS,
                            "WORKER_MAX_DURATION_SECONDS": CAP_SECONDS, "WORKER_OUTPUT_BUDGET_KBPS": OUTPUT_BUDGET_KBPS,
-                           "WORKER_DISK_RESERVE_MB": DISK_RESERVE_MB, "MAX_UPLOAD_SIZE_MB": UPLOAD_CAP_BYTES // 1024**2},
+                           "DISK_HEADROOM_MB": DISK_RESERVE_MB, "MAX_UPLOAD_SIZE_MB": UPLOAD_CAP_BYTES // 1024**2},
               "notes": ["The probe has no -codec_whitelist yet: Issue 5.4 fixes the D26 decoder list.",
                         "Each probe and encode runs in a fresh container, so its cgroup peaks are its own; in "
                         "production FFmpeg shares the worker container with the worker JVM.",

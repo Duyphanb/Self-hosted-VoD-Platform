@@ -134,6 +134,7 @@ def seed(project, base_url, env, worker_image):
     movie_id = uuid.UUID(created["id"])
     episode_id = uuid.UUID(created["episode"]["id"])
     content_type, body = worker["multipart"]("file", "chrome-fixture.mp4", "video/mp4", clip)
+    stack.wait_for_upload_admission()
     status, accepted = stack.request(f"/api/v1/admin/episodes/{episode_id}/video", auth["accessToken"],
                                      body, content_type, timeout=120)
     if status != 202:

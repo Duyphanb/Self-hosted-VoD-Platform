@@ -78,7 +78,7 @@ class UploadPostgresTests extends UploadTransactionTests implements PostgresTest
                         })
                 .when(storage)
                 .put(anyString(), anyString(), any(), anyLong(), anyString());
-        var response = upload.upload(movie, file(), Optional.empty());
+        var response = upload.upload(movie, file(), Optional.empty(), reservation);
         assertThat(
                         jdbc.queryForObject(
                                 "select count(*) from encoding_jobs where video_asset_id=?",
@@ -99,7 +99,7 @@ class UploadPostgresTests extends UploadTransactionTests implements PostgresTest
                         })
                 .when(storage)
                 .put(anyString(), anyString(), any(), anyLong(), anyString());
-        assertThatThrownBy(() -> upload.upload(movie, file(), Optional.empty()))
+        assertThatThrownBy(() -> upload.upload(movie, file(), Optional.empty(), reservation))
                 .isInstanceOf(UploadDatabaseException.class);
         verify(storage).delete(anyString(), anyString());
         verify(publisher, never()).publish(any(), any());
@@ -115,7 +115,7 @@ class UploadPostgresTests extends UploadTransactionTests implements PostgresTest
                         })
                 .when(storage)
                 .put(anyString(), anyString(), any(), anyLong(), anyString());
-        assertThatThrownBy(() -> upload.upload(movie, file(), Optional.empty()))
+        assertThatThrownBy(() -> upload.upload(movie, file(), Optional.empty(), reservation))
                 .isInstanceOf(UploadCommitUnknownException.class);
         failReadback.set(false);
         verify(storage, never()).delete(anyString(), anyString());
@@ -138,7 +138,7 @@ class UploadPostgresTests extends UploadTransactionTests implements PostgresTest
             Callable<Object> run =
                     () -> {
                         try {
-                            return upload.upload(movie, file(), Optional.empty());
+                            return upload.upload(movie, file(), Optional.empty(), reservation);
                         } catch (VideoUploadInProgressException conflict) {
                             return conflict;
                         }
@@ -179,9 +179,9 @@ class UploadPostgresTests extends UploadTransactionTests implements PostgresTest
                 .when(storage)
                 .put(anyString(), anyString(), any(), anyLong(), anyString());
         try (var pool = Executors.newSingleThreadExecutor()) {
-            var first = pool.submit(() -> upload.upload(movie, file(), Optional.empty()));
+            var first = pool.submit(() -> upload.upload(movie, file(), Optional.empty(), reservation));
             assertThat(firstPut.await(10, TimeUnit.SECONDS)).isTrue();
-            var second = upload.upload(movie, file(), Optional.empty());
+            var second = upload.upload(movie, file(), Optional.empty(), reservation);
             jdbc.update("update video_assets set status='READY' where id=?", second.videoAssetId());
             jdbc.update(
                     "update encoding_jobs set status='READY' where video_asset_id=?",
@@ -237,7 +237,7 @@ class UploadPostgresTests extends UploadTransactionTests implements PostgresTest
                             })
                     .when(storage)
                     .put(anyString(), anyString(), any(), anyLong(), anyString());
-            var loser = pool.submit(() -> upload.upload(movie, file(), Optional.empty()));
+            var loser = pool.submit(() -> upload.upload(movie, file(), Optional.empty(), reservation));
             assertThat(inserted.await(10, TimeUnit.SECONDS)).isTrue();
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
             boolean waiting = false;

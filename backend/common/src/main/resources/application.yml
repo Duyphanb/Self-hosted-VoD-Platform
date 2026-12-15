@@ -78,6 +78,9 @@ storage:
   write-timeout-ms: ${MINIO_WRITE_TIMEOUT_MS:60000}
   hls-bucket: ${MINIO_BUCKET_HLS:vod-hls}
 
+disk:
+  headroom-mb: ${DISK_HEADROOM_MB}
+
 upload:
   raw-bucket: ${MINIO_BUCKET_RAW:vod-raw}
   allowed-mime-types: ${ALLOWED_VIDEO_MIME_TYPES:video/mp4,video/x-matroska,video/webm,video/quicktime}

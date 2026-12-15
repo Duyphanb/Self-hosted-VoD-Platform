@@ -31,7 +31,7 @@ public final class WorkerJobStatus {
 
     public enum ClaimOutcome { ACQUIRED, RETRY, STALE, INVALID, UNRESOLVED }
 
-    /** Raw keys are available only to a delivery which owns the claim. */
+    /** The pre-claim inspection exposes only a queued pair to the worker for its bounded stat. */
     public record Claim(ClaimOutcome outcome, RawObject raw) {}
 
     public record HlsObject(String bucket, String masterKey) {
@@ -94,6 +94,33 @@ public final class WorkerJobStatus {
                 }
             }
             return List.copyOf(attempts);
+        });
+    }
+
+    public Claim inspect(Attempt attempt) throws SQLException {
+        return read(connection -> {
+            Pair pair = lockPair(connection, attempt);
+            Claim observed = classifyClaim(pair, false);
+            if (observed.outcome() != ClaimOutcome.RETRY) return observed;
+            return new Claim(ClaimOutcome.RETRY, pair.asset().raw());
+        });
+    }
+
+    /** Retrying an ambiguous commit rechecks both statuses and the latest attempt before writing again. */
+    public ClaimOutcome failQueued(Attempt attempt) throws SQLException {
+        return transaction(connection -> {
+            Claim observed = classifyClaim(lockPair(connection, attempt), false);
+            if (observed.outcome() != ClaimOutcome.RETRY) return new WorkResult<>(observed.outcome(), false);
+            requireOne(update(connection, """
+                    UPDATE video_assets SET status = 'FAILED', failure_reason = 'INSUFFICIENT_DISK',
+                           updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'QUEUED'
+                    """, attempt.assetId()));
+            requireOne(update(connection, """
+                    UPDATE encoding_jobs SET status = 'FAILED', error_message = 'INSUFFICIENT_DISK',
+                           finished_at = CURRENT_TIMESTAMP
+                    WHERE id = ? AND video_asset_id = ? AND attempt = ? AND status = 'QUEUED'
+                    """, attempt.jobId(), attempt.assetId(), attempt.number()));
+            return new WorkResult<>(ClaimOutcome.STALE, true);
         });
     }
 
