@@ -397,6 +397,20 @@ PostgreSQL clusters are created with Vietnamese ICU collation (`POSTGRES_INITDB_
 - An existing `postgres_data` volume keeps the collation it was created with. To adopt the new one, dump the database, recreate the volume and restore the dump; recreating without a dump deletes the data. Check the active setting with `SELECT datlocprovider, daticulocale FROM pg_database WHERE datname = current_database();` (expect `i` and `vi`).
 - After an image change that upgrades ICU (including switching image variants, #54), run `REINDEX DATABASE` before serving traffic, because index order may change.
 
+## Static delivery and compression
+
+The frontend serves Vite's fingerprinted `/assets/` output with a one-year immutable policy.
+Keep unversioned files outside that directory. Missing chunks return 404. The shell (including
+deep links) and favicon require revalidation. Static text compression starts at 1024 bytes.
+
+The edge supplies `no-store` on 413/502/503/504 responses without an upstream cache policy.
+It requests identity encoding from the API and HLS proxy. Only the published title list JSON
+(same fields for every viewer) and HLS playlists (generated media paths, no bearer in the URL)
+opt into gzip. Neither mixes reflected user input with account secrets. Manifest access and
+`no-store` remain mandatory. Segments, auth, uploads, search (echoes the query), admin and
+personal data stay outside the compression allowlist. Recheck those assumptions before HTTPS
+(#250) and before adding routes or personalized fields to either compressed representation.
+
 ## Edge Port Binding
 
 `NGINX_HTTP_PORT` sets the host address and port that publish the Nginx edge.
@@ -432,6 +446,17 @@ joins `vod_internal`. The link is IPv4-only and preserves backend egress. Defaul
 `docker compose up`: `VOD_PROXY_SUBNET=10.94.250.0/29`, `VOD_PROXY_NGINX_IP=10.94.250.2`,
 `VOD_PROXY_BACKEND_IP=10.94.250.3`. Both addresses are static so backend startup cannot take the
 trusted proxy IP and backend recreation preserves Nginx's upstream address.
+
+The edge uses Docker DNS (127.0.0.11, IPv4) for both service names. The shared upstream zones
+and native `resolve` require Nginx 1.27.3 or later (tested on 1.27.5). A five-second validity
+trades a small ongoing DNS load for address refresh without restarting the edge. A lookup times
+out after two seconds. Neither setting bounds the outage: DNS failures, stale peers, connection
+timeouts and application startup can still produce transient 502/504 responses. Check aggregate
+health and the SPA after recreation. Never replay an interrupted upload automatically.
+
+CI exercises a real backend address change on its disposable proxy link before the application
+smokes. `deploy/tests/nginx-routing-smoke.sh` replaces the frontend on an isolated bridge.
+Both check the edge container identity and start time across recovery.
 
 If Docker reports `Pool overlaps` or `address already in use`, inspect existing host/Docker routes
 and choose an unused IPv4 subnet. Change **all three** variables together in the protected env
