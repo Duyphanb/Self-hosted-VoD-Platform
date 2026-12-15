@@ -25,7 +25,7 @@ Out of scope here, designed elsewhere (ADR-013 is merged; the others are planned
 |---|---|
 | Content model, title/episode routes, activation and its dialog, Admin Preview route and player | [ADR-013](../architecture/adr/ADR-013.md) (#244) |
 | Search, suggestions, recommendations and the Home row order | ADR-015 (#128) |
-| Player controls, menus, hotkeys, captions, skip button, end card | ADR-018 (#249) |
+| Player controls, menus, focus-scoped hotkeys, captions, skip button, end card | [ADR-018](../architecture/adr/ADR-018.md) (#249) |
 | Subtitle tracks, markers, seek previews, Marker Editor | ADR-019 (#247, #248) |
 | Posters, backdrops, frames, image upload and delivery | ADR-020 (#199) |
 | Collections, studio and creator pages, personal lists | ADR-021 |
@@ -43,7 +43,7 @@ own issue; sections 7 and 8 give only the layout and navigation rules they inher
 | Mixed density: density A on Home and title pages, density B on browse, search, library and admin; on the Watch page the episode list sits beside the player on wide screens and below it on narrow ones; a film has no list | 2026-11-26 | owner |
 | Vietnamese UI everywhere, admin included, from one typed string table; display title first, original or romaji name as a smaller second line; audio and subtitle names in Vietnamese | 2026-11-26 | owner |
 | Brand name "Yuumé"; the repository and technical identifiers keep their names | 2026-11-26 | owner |
-| Navigation "Trang chủ · Phim lẻ · Phim bộ · Anime · Bộ sưu tập", with search and the account menu on the right | 2026-11-26 | owner |
+| Navigation "Trang chủ · Phim lẻ · Phim bộ · Anime · Bộ sưu tập", then search, "Thư viện" and the account menu | 2026-12-14 | [owner, M0](mockups/phase-2/APPROVALS.md) |
 | Reference screenshots are layout references only: no Netflix name, logo or red, no copied artwork | 2026-11-13 | owner |
 | Desktop first; small screens keep basic, functional layouts but get no mobile redesign | 2026-11-13 | owner |
 | No underlines: current and selected items use a 2 px `accent` ring, links stand out by weight and colour | 2026-11-29 | owner, review of #278 |
@@ -166,7 +166,7 @@ its backdrop in sRGB and rounded to 8-bit channels, as a browser renders it.
   320 CSS px are checked separately (WCAG 1.4.4 and 1.4.10). At 320 px nothing scrolls horizontally except content
   that needs a two-dimensional layout (a video, a wide data table in its own scroll region); rows of cards wrap
   instead of scrolling sideways.
-- **Narrow shells (below 1024 px):** the header keeps its wide order, wordmark, primary navigation, then search and the
+- **Narrow shells (below 1024 px):** the header keeps its wide order, wordmark, primary navigation, then search, "Thư viện" and the
   account menu, in both source and visual order, and lets the groups wrap onto further lines instead of hiding links
   behind a menu, so the keyboard order always matches what is shown (checked at 320 CSS px and with enlarged text).
   The admin rail becomes a wrapped row of links above the content;
@@ -178,24 +178,29 @@ its backdrop in sRGB and rounded to 8-bit channels, as a browser renders it.
   width; cards show the title once as text.
 - **Watch page** (`/watch/:episodeId` from ADR-013 S2; the title page is `/titles/:id`): a 16:9 video area; for a
   title with several episodes the episode list sits in a 280-320 px panel beside the player from 1280 px wide, and
-  below the player on narrower windows; a film has no list. The player and its controls follow ADR-018 (planned).
+  below the player on narrower windows. A film fills the content width with no list, Auto Next or end card.
+  The player and controls follow [ADR-018 D2](../architecture/adr/ADR-018.md#d2-the-control-bar).
 - **Admin:** density B, with server-paged semantic tables; no hero.
 
 ## 8. Navigation and shells
 
 ### 8.1 Viewer shell
 
-- Header: wordmark, primary navigation, then search and the account menu on the right.
+- **Signed-in header** ([owner decision of 2026-12-14](mockups/phase-2/APPROVALS.md),
+  [M0](mockups/phase-2/m0-header.html)). Source and visual order are wordmark, primary navigation, search,
+  "Thư viện" and the account menu. There is no bell. The header sticks from 1024 px, with `scroll-padding-top`
+  matching its height so it never covers focus or anchors. Below 1024 px it wraps and does not stick.
+  "Thư viện" opens [M8](mockups/phase-2/m8-library.html) and stays current across its tabs and subpages.
+  Signed-out visitors see the wordmark, "Đăng nhập" and "Đăng ký".
 - **Target primary navigation:** Trang chủ · Phim lẻ · Phim bộ · Anime · Bộ sưu tập. "Phim lẻ" lists films, "Phim
   bộ" lists seasons, OVAs, ONAs and specials, "Anime" filters by the owner's "Anime" genre, and "Bộ sưu tập" appears
   once collections ship (ADR-021). The routes behind these items come with the content model (ADR-013) and the
   viewer phase 2; an item is shown only when its route exists.
 - **Interim navigation** (until those routes exist): "Phim" (today's `/movies` list; the list moves to `/titles` with
   ADR-013 S2, and old bookmarks follow ADR-013 D13's URL mapping) and "Đang xem" (`/continue-watching`), with search
-  added when it ships. "Đang xem" moves into the account menu once Home with its "Đang xem" row exists.
-- **Account menu** (a menu button): Đang xem (only after it has left the primary navigation), Danh sách của tôi (once
-  the watchlist ships, Sprint 8), Tài khoản, Quản trị (administrators only; visibility in the menu is presentation, the
-  server still enforces the role), Đăng xuất. Choosing "Đăng xuất" closes the menu; while sign-out is pending the menu
+  added when it ships. Continue Watching becomes a Home row and the "Tiếp tục xem" tab in "Thư viện của tôi".
+- **Account menu** (a menu button) offers only "Cài đặt", "Quản trị" (administrators only, with the server
+  still enforcing the role) and "Đăng xuất". Choosing "Đăng xuất" closes the menu. While sign-out is pending the menu
   trigger stays visible and shows "Đang đăng xuất…", and the item cannot start a second sign-out. If a form or upload
   guard asks first, focus after the dialog has one destination per exit: the menu trigger after an explicit "Ở lại"
   or Escape, and the upload outcome or status when the upload settles while the dialog is open (section 8.4); both
@@ -234,14 +239,18 @@ its backdrop in sRGB and rounded to 8-bit channels, as a browser renders it.
   cancelling does not roll back server work. The admin status filter shows its selected button visibly (today both
   states share one style; section 4.2).
 - Every route sets the document title ("Danh sách phim · Yuumé").
-- Focus on page changes has one owner, the shell: after an in-app navigation it moves focus to the new page's heading
-  or page region. On the initial page load nothing moves focus, so the first Tab reaches the skip link; client-side
+- Except for watch-page entry below, the shell moves focus to the new heading or page region after in-app
+  navigation. On initial load focus stays in place so the first Tab reaches the skip link. Client-side
   redirects made while the session bootstraps (signed-in landing, sign-in, forbidden; `RouteGuards.tsx`) count as part
   of the initial load. A cold protected URL that redirects to sign-in is tested separately from an in-app navigation
-  that moves focus to the destination heading. Today the watch page moves focus on ordinary route entry (that becomes
-  the shell's job); the action-specific destinations that pages set today stay with the pages: the list heading after
-  paging or a filter change, the detail region on retry, and the admin list heading when it is entered with a save
-  notice (one focus move on that return, not two).
+  that moves focus to the destination heading. The pages retain action-specific destinations such as the list
+  heading after paging or a filter change, the detail region on retry and the admin list heading on a return with
+  a save notice (one focus move).
+- **Watch-page exception** ([owner decision of 2026-12-14](mockups/phase-2/APPROVALS.md),
+  [M7](mockups/phase-2/m7-watch.html)). On entry, including initial load, the watch page focuses the player root
+  once at its first ready state without scrolling, unless the viewer already chose another target. A switch from
+  the player keeps focus inside it. Hotkeys, including F, are always active only while focus is in the player
+  ([ADR-018 D3](../architecture/adr/ADR-018.md#d3-keyboard)).
 
 ## 9. Strings and language
 

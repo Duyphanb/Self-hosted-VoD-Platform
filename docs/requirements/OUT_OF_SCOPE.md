@@ -50,7 +50,7 @@ Moved into scope (owner, 2026-11-25/26):
 - **HDR-to-SDR conversion (conditional):** a corrective conversion when HDR sources exist; native HDR output stays out
 - **an extra 720p rendition with adaptive switching (conditional):** only if #233 shows that viewers need it
 - **subtitles:** protected WebVTT tracks, SRT converted on upload, embedded text subtitles extracted by the worker, a remembered language preference; styled ASS and PGS rendering only if the #248 spike passes (ADR-019, planned; #247, #248)
-- **custom player controls:** an own control bar with focus-scoped hotkeys, menus and captions, with a temporary switch back to native controls until the keyboard checks pass; Media Session later, in Sprint 10 (ADR-018, frozen in #313; implementation planned in #249)
+- **custom player controls:** an own control bar with shortcut help, menus, captions and hotkeys always active only while the player has focus ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md)), with a temporary switch back to native controls until the keyboard checks pass; Media Session later, in Sprint 10 (ADR-018, frozen in #313; implementation planned in #249)
 - **timed markers:** intro, ending and chapter markers confirmed by the admin, shown as skip buttons and chapters
 - **"Tập tiếp theo" (next episode):** an explicit button that starts the next episode once; never on reload or a shared link
 
@@ -131,7 +131,8 @@ Out of scope:
 - comments
 - social features, including friends
 - public profiles
-- notification channels outside the website: Web Push, Discord and Telegram (removed by the owner on 2026-12-09, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)); email about new episodes is later work that needs its own design (address verification, opt-in and unsubscribe). In-app notifications moved into scope, below
+- notification channels outside the website: Web Push, Discord and Telegram (removed by the owner on 2026-12-09, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)); email about new episodes is later work that needs its own design (address verification, opt-in and unsubscribe)
+- **Follow and in-app notifications** are deferred until after the MVP ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md), reversing Q1 of 2026-12-12, [Issue 8.35](BACKLOG.md#issue-835-follow-and-in-app-notifications)). Home still needs the first-playable event for [Issue 8.26](BACKLOG.md#issue-826-new-titles-and-new-episodes-tabs) (#305).
 - public reviews and a social feed (removed by the owner on 2026-12-09); a personal rating is not a review
 - a community score: an average or count of this site's ratings across viewers anywhere, admin included, and any ranking computed from them, such as a Top Rated row (owner, 2026-12-09 and 2026-12-12)
 - measuring real viewing time, which needs recorded viewing sessions and a retention policy (owner, 2026-12-09: later); the basic statistics do not need it
@@ -157,12 +158,11 @@ Moved into scope (owner, 2026-12-07/08, #299):
 
 - **one library ("Thư viện của tôi"):** the watchlist, history, ratings, Continue Watching and per-title tracking statuses on one set of data, with the watchlist as one view of the statuses; hiding a title from Continue Watching, deleting history, marking an episode watched and restarting a title, each distinct (hiding ≠ deleting history ≠ resetting progress); "Dự định xem" becomes "Đang xem" automatically on the first play, and "Hoàn thành" is never set automatically (ADR-022, frozen in #311; #130; BACKLOG Issues 8.21-8.24)
 - **a "Đánh giá cao" (Top Rated) row** from this site's own ratings: superseded 2026-12-12 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)). The rating is a personal score, from 1.0 to 10.0 in steps of 0.1 since 2026-12-14, with no community score (2026-12-09), and Top Rated moved to the Metadata and Upload milestone, ranked by one verified external score (Metadata And Providers, above; BACKLOG Issues 8.25 and MU.10)
-- **a "Mới cập nhật tập" row** of series with a newly playable episode: superseded 2026-12-09 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)): "Mới thêm" and "Mới cập nhật tập" are one Home section with two tabs, keyed on the moment an episode first becomes truly playable (owner, 2026-12-12; ADR-015 amendment and ADR-023, planned; BACKLOG Issue 8.26)
+- **a "Mới cập nhật tập" row** of series with a newly playable episode: superseded 2026-12-09 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)): "Mới thêm" and "Mới cập nhật tập" are one Home section with two tabs, keyed on the moment an episode first becomes truly playable (owner, 2026-12-12; ADR-015 amendment, planned; BACKLOG Issue 8.26)
 - **a Home hero** of admin-managed entries in the admin's order (ADR-021, planned; BACKLOG Issue 8.27)
 
 Moved into scope (owner, 2026-12-09 and 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)):
 
-- **in-app notifications of new episodes** for titles the viewer explicitly follows; Follow is separate from the library, and one unread notification per title gathers its new episodes (the owner's forwarded review of 2026-12-12) (ADR-023, planned; BACKLOG Issue 8.35)
 - **personal custom lists ("Danh sách riêng"):** private, one title in several lists, never shared; at most 50 lists per viewer and 1,000 titles per list (the owner's forwarded review of 2026-12-12) (ADR-022 amendment, planned; BACKLOG Issue 8.34)
 - **basic personal statistics** from the library and history, without measuring real viewing time (ADR-022 amendment, planned; BACKLOG Issue 8.36)
 
