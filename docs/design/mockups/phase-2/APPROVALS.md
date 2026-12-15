@@ -57,3 +57,40 @@ Before the screens' code pull requests start, these contract changes must merge 
   P-B1 owns bulk creation and part roles. S4 owns the expected episode count. The M13 revision and its UI decisions
   stay as approved above. The R5b proposal callout in the archived M13 mockup records its state on the approval date.
 - The subtitle menu and served episode thumbnails remain planned under ADR-019 and ADR-020.
+
+## Batch B (R5a-2)
+
+Ngày 15/12/2026, owner đã nghiệm thu 7/7 màn Batch B Revision 2, các delta Batch A và hai chỉnh sửa cuối F01/F02. **Artifact cuối R5a-2 đã được owner nghiệm thu.**
+Bản mẫu Revision 2 dùng base `a3d52e74db3aa8d5af6ce791ac34fcbe13620661` (#348).
+Ảnh hai chỉnh sửa cuối đã nghiệm thu ở [F01](batch-b-review.html#f01) và [F02](batch-b-review.html#f02).
+Mở [gói duyệt Batch B](batch-b-review.html) và [mapping, checklist, contract gates](BATCH-B-REVIEW.md).
+
+| Màn | Quyết định đã chốt ngày 15/12 | Trạng thái artifact |
+|---|---|---|
+| [M1](m1-home.html) | Hero 4 giây, carousel, menu Đang xem, click nhãn tập và CTA Khám phá | Revision 2 đã nghiệm thu |
+| [M2](m2-home-new.html) | Home chung, CTA đúng phim/tập, giữ fallback R1 | Revision 2 đã nghiệm thu |
+| [M3](m3-browse.html) | Compact dropdown, năm thống nhất, 5 sort, Grid 24 và Search | Revision 2 đã nghiệm thu |
+| [M4-B](m4b-title-series.html) | Hero compact, synopsis, chuyển phần ngang, episode Grid và tiến độ | Đã nghiệm thu (Revision 2 và F01) |
+| [M5](m5-title-variants.html) | Cùng bố cục title và thanh phần khi có franchise, Đặt lại tiến độ | Đã nghiệm thu (Revision 2 và F01) |
+| [M6](m6-franchise.html) | Một Grid, hai thứ tự trực tiếp, giữ vị trí xem trên poster | Revision 2 đã nghiệm thu |
+| [M9](m9-lists.html) | Menu thẻ chữ và Grid phim, CTA thêm dẫn Browse | Revision 2 đã nghiệm thu |
+
+### Các phần cập nhật Batch A
+
+Giữ bản ghi approval ngày 14/12 ở trên. Các delta này có ảnh và demo riêng trong gói duyệt.
+
+| Màn | Delta ngày 15/12 | Trạng thái artifact |
+|---|---|---|
+| [M0](m0-header.html) | Gợi ý cục bộ và đường vào kết quả M3, giữ nhóm điều hướng đã duyệt | Đã nghiệm thu |
+| [M4-A](m4-title-controls.html) | Hộp Điểm của tôi chọn nhanh 1–10 và nhập trực tiếp thay slider | Đã nghiệm thu (gồm F01) |
+| [M7](m7-watch.html) | Link thumbnail/tên mở đúng tập, giữ danh sách chi tiết và control bar | Đã nghiệm thu (gồm F02) |
+| [M8](m8-library.html) | Dùng chung Rating, link poster/tên, luồng M9 | Đã nghiệm thu (gồm F01) |
+
+Owner đã review đủ bảy màn Revision 1 để chốt các yêu cầu trên. [Ảnh Revision 1](png/batch-b/) được giữ làm mốc đối chiếu.
+
+### Hai chỉnh sửa cuối
+
+| Delta | Phạm vi | Trạng thái |
+|---|---|---|
+| [F01](batch-b-review.html#f01) | M4-A, M4-B, M5 và M8 dùng chung Rating phương án B với nhận xét điểm nháp, hướng dẫn nhập lẻ và Chấm nhanh | Owner đã nghiệm thu |
+| [F02](batch-b-review.html#f02) | M7 khi mở từ Batch B có thời lượng, tiến độ và dấu đã xem trên danh sách tập đã duyệt | Owner đã nghiệm thu |

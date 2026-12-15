@@ -19,7 +19,11 @@
   .list-pop input { width: 18px; height: 18px; accent-color: var(--accent); }
   .menu .st-icon { margin-left: auto; }
   @media (max-width: 760px) { .title-head { grid-template-columns: 1fr; } .title-head .poster { width: 120px; } }
+  main { overflow-wrap: anywhere; }
+  .mk-note, .mk-specs > * { min-width: 0; }
 </style>
+<link rel="stylesheet" href="batch-b/rating.css">
+<script src="batch-b/rating.js" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -40,7 +44,7 @@
 
 <div class="mk-top"><div class="frame">
   <a href="index.html">← Mục lục mockup</a>
-  <strong>Lô A · M4 Trang phim: phần điều khiển · bản sửa 14/12</strong>
+  <strong>Lô A · M4 Trang phim: phần điều khiển · delta 15/12</strong>
   <span>Dữ liệu giả; banner, poster, CTA và trang phim đầy đủ thuộc M4-B (lô B)</span>
 </div></div>
 
@@ -48,7 +52,7 @@
   <div class="mk-intro">
     <h1>M4 · Ba điều khiển cá nhân trên trang phim</h1>
     <p class="muted">Phương án B của owner (14/12): <strong>Trạng thái xem</strong> (ADR-022 D1), <strong>Điểm của tôi</strong> 1,0–10,0 bước 0,1
-      (quyết định owner 14/12, cần sửa D9 trước khi code) và <strong>Lưu vào danh sách</strong> (danh sách riêng, D16). Bỏ nút Theo dõi.
+      (ADR-022 D9, hộp chọn nhanh theo quyết định 15/12) và <strong>Lưu vào danh sách</strong> (danh sách riêng, D16). Bỏ nút Theo dõi.
       Xem phim là CTA chính; ba nút này là nút phụ có chữ và icon.</p>
   </div>
 
@@ -67,8 +71,8 @@
             <button class="btn btn-secondary" type="button" aria-haspopup="menu" aria-expanded="false">
               <svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg>Trạng thái xem<svg class="icon caret" aria-hidden="true"><use href="#i-down"/></svg>
             </button>
-            <button class="btn btn-secondary" type="button" aria-haspopup="dialog" aria-expanded="false">
-              <svg class="icon" aria-hidden="true"><use href="#i-star"/></svg>Chấm điểm
+            <button class="btn btn-secondary" type="button" data-rating-demo="" aria-haspopup="dialog">
+              <svg class="icon" aria-hidden="true"><use href="#i-star"/></svg><span data-score-label>Chấm điểm</span>
             </button>
             <button class="btn btn-secondary" type="button" aria-haspopup="dialog" aria-expanded="false">
               <svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Lưu vào danh sách
@@ -86,8 +90,8 @@
         <button class="btn btn-secondary st-watching" type="button" aria-haspopup="menu" aria-expanded="false">
           <svg class="icon st-icon" aria-hidden="true"><use href="#i-playc"/></svg><span>Trạng thái xem: Đang xem</span><svg class="icon caret" aria-hidden="true"><use href="#i-down"/></svg>
         </button>
-        <button class="btn btn-secondary" type="button" aria-haspopup="dialog" aria-expanded="false">
-          <svg class="icon star" aria-hidden="true" style="fill:currentColor"><use href="#i-star"/></svg><span>Điểm của tôi: <strong class="num">8,4</strong>/10</span>
+        <button class="btn btn-secondary" type="button" data-rating-demo="" data-score="8.4" aria-haspopup="dialog">
+          <svg class="icon star" aria-hidden="true" style="fill:currentColor"><use href="#i-star"/></svg><span data-score-label>8,4/10</span>
         </button>
         <button class="btn btn-secondary" type="button" aria-haspopup="dialog" aria-expanded="false">
           <svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Lưu vào danh sách
@@ -129,72 +133,24 @@
   </section>
 
   <section class="mk-state" aria-labelledby="s4">
-    <h2 id="s4">4 · Hộp "Điểm của tôi" <span class="mk-sub">(chưa chấm · đang sửa · nhập sai · lỗi lưu)</span></h2>
-    <div class="mk-grid">
-      <div class="mk-canvas pad">
-        <div class="rate-pop" role="dialog" aria-labelledby="r1h">
-          <h4 id="r1h">Điểm của tôi</h4>
-          <p class="meta muted">Chỉ bạn thấy điểm này. Kéo thanh hoặc nhập số từ 1,0 đến 10,0.</p>
-          <div class="rate-row">
-            <button class="btn btn-secondary btn-icon" type="button" aria-label="Giảm 0,1">−</button>
-            <input class="rate-range" type="range" min="10" max="100" step="1" value="70" aria-label="Điểm của tôi" aria-valuetext="Chưa chấm">
-            <button class="btn btn-secondary btn-icon" type="button" aria-label="Tăng 0,1">+</button>
-          </div>
-          <div class="rate-row"><label class="meta" for="r1">Điểm</label><input class="input rate-input" id="r1" inputmode="decimal" placeholder="—"><span class="muted">/ 10</span></div>
-          <div class="row" style="justify-content:flex-end"><button class="btn btn-secondary" type="button">Hủy</button><button class="btn btn-primary" type="button" disabled>Lưu điểm</button></div>
-        </div>
-        <p class="meta muted" style="margin-top:8px">Chưa chấm: "Lưu điểm" khóa đến khi chọn hoặc nhập điểm.</p>
+    <h2 id="s4">4 · Hộp Điểm của tôi <span class="mk-sub">(delta 15/12)</span></h2>
+    <div class="mk-canvas pad stack">
+      <p>Chọn nhanh 1–10 hoặc nhập điểm từ 1,0 đến 10,0. Chỉ bạn có thể xem điểm của mình.</p>
+      <div class="row">
+        <button class="btn btn-secondary" type="button" data-rating-demo="" aria-haspopup="dialog"><span data-score-label>Chấm điểm</span></button>
+        <button class="btn btn-secondary" type="button" data-rating-demo="" data-score="8.4" aria-haspopup="dialog"><span data-score-label>8,4/10</span></button>
+        <button class="btn btn-secondary" type="button" data-rating-demo="invalid" data-score="8.4" aria-haspopup="dialog">Ví dụ nhập sai</button>
+        <button class="btn btn-secondary" type="button" data-rating-demo="failure" data-score="8.4" aria-haspopup="dialog">Ví dụ lỗi lưu và thử lại</button>
       </div>
-      <div class="mk-canvas pad">
-        <div class="rate-pop" role="dialog" aria-labelledby="r2h">
-          <h4 id="r2h">Điểm của tôi</h4>
-          <p class="rate-value">8,4 <span class="meta muted">/ 10</span></p>
-          <div class="rate-row">
-            <button class="btn btn-secondary btn-icon" type="button" aria-label="Giảm 0,1">−</button>
-            <input class="rate-range" type="range" min="10" max="100" step="1" value="84" aria-label="Điểm của tôi" aria-valuetext="8,4">
-            <button class="btn btn-secondary btn-icon" type="button" aria-label="Tăng 0,1">+</button>
-          </div>
-          <div class="rate-row"><label class="meta" for="r2">Điểm</label><input class="input rate-input" id="r2" inputmode="decimal" value="8,4"><span class="muted">/ 10</span></div>
-          <div class="spread"><button class="btn btn-ghost" type="button" style="color:var(--danger)">Xóa điểm</button>
-            <div class="row"><button class="btn btn-secondary" type="button">Hủy</button><button class="btn btn-primary" type="button">Lưu điểm</button></div></div>
-        </div>
-      </div>
-      <div class="mk-canvas pad">
-        <div class="rate-pop" role="dialog" aria-labelledby="r3h">
-          <h4 id="r3h">Điểm của tôi</h4>
-          <div class="rate-row">
-            <button class="btn btn-secondary btn-icon" type="button" aria-label="Giảm 0,1">−</button>
-            <input class="rate-range" type="range" min="10" max="100" step="1" value="84" aria-label="Điểm của tôi" aria-valuetext="8,4">
-            <button class="btn btn-secondary btn-icon" type="button" aria-label="Tăng 0,1">+</button>
-          </div>
-          <div class="rate-row"><label class="meta" for="r3">Điểm</label><input class="input rate-input" id="r3" inputmode="decimal" value="8,55" aria-invalid="true" aria-describedby="r3e"><span class="muted">/ 10</span></div>
-          <p class="field-error" id="r3e"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>Điểm chỉ chính xác tới 0,1, ví dụ 8,5 hoặc 8,6.</p>
-          <div class="row" style="justify-content:flex-end"><button class="btn btn-secondary" type="button">Hủy</button><button class="btn btn-primary" type="button" disabled aria-describedby="r3e">Lưu điểm</button></div>
-        </div>
-        <p class="meta muted" style="margin-top:8px">Khi ô nhập sai, "Lưu điểm" khóa đến khi sửa xong. Ngoài khoảng: "Điểm từ 1,0 đến 10,0." "8,70" và "8,7" cùng hợp lệ và hiện là 8,7 (số 0 ở cuối không tính); "8,55" sai. Thanh giữ giá trị hợp lệ gần nhất; ô nhập giữ bản nháp để sửa.</p>
-      </div>
-      <div class="mk-canvas pad">
-        <div class="rate-pop" role="dialog" aria-labelledby="r4h">
-          <h4 id="r4h">Điểm của tôi</h4>
-          <p class="rate-value">9,0 <span class="meta muted">/ 10</span></p>
-          <div class="notice notice-err" role="alert"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
-            <p>Chưa lưu được. Điểm đã lưu vẫn là 8,4. Kiểm tra kết nối rồi thử lại.</p></div>
-          <div class="row" style="justify-content:flex-end"><button class="btn btn-secondary" type="button">Hủy</button><button class="btn btn-primary" type="button">Thử lại</button></div>
-        </div>
-      </div>
+      <p class="muted" id="rating-feedback" role="status"></p>
     </div>
-    <div class="mk-note"><strong>Ghi chú</strong>
-      <ul>
-        <li>Thanh trượt chạy trên số nguyên phần mười (10–100) nên không có lỗi số thực; hiển thị và đọc bằng dấu phẩy ("8,4"). Ô nhập nhận "8,4" hoặc "8.4"; gửi JSON number <code>8.4</code>.</li>
-        <li>Kéo thanh không gọi API; chỉ "Lưu điểm" lưu (PUT). "Xóa điểm" (DELETE) chỉ có khi đã chấm, không hỏi xác nhận. Esc hoặc "Hủy" đóng, bỏ bản nháp, focus về nút mở.</li>
-        <li>Nút −/+ đổi 0,1 (tiện cho chuột; bàn phím dùng ←/→ trên thanh, PageUp/PageDown đổi 1,0). Không có nhãn cảm tính kiểu "Hay/Xuất sắc".</li>
-        <li>Không có điểm trung bình, số người chấm hay điểm nguồn ngoài ở đây (D9; điểm tham khảo nguồn ngoài thuộc MU, vẽ ở M4-B).</li>
-      </ul>
+    <div class="mk-note"><strong>Chọn nhanh và nhập trực tiếp</strong>
+      <p>Chọn số chỉ đổi điểm nháp. Enter hoặc Lưu điểm mới lưu. Xóa điểm hiện khi đã chấm. Esc và Hủy bỏ bản nháp. Hộp này cũng dùng ở M4-B, M5 và M8.</p>
     </div>
   </section>
 
   <section class="mk-state" aria-labelledby="s5">
-    <h2 id="s5">5 · Lưu vào danh sách <span class="mk-sub">(dạng cơ bản; tạo, đổi tên, lỗi trùng tên và giới hạn ở M9, lô B)</span></h2>
+    <h2 id="s5">5 · Lưu vào danh sách <span class="mk-sub">(dạng cơ bản; <a href="m9-lists.html?state=save&amp;title=autumn" style="color:inherit">tạo, đổi tên, lỗi trùng tên và giới hạn ở M9, lô B</a>)</span></h2>
     <div class="mk-canvas pad open-host">
       <div class="pop-host">
         <button class="btn btn-secondary" type="button" aria-haspopup="dialog" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Lưu vào danh sách</button>
@@ -220,7 +176,7 @@
       <div class="mk-canvas pad stack">
         <div class="controls" role="group" aria-label="Phim này với bạn (đang lưu)">
           <button class="btn btn-secondary" type="button" aria-haspopup="menu" aria-expanded="false" aria-disabled="true" aria-busy="true">Đang lưu…</button>
-          <button class="btn btn-secondary" type="button" aria-haspopup="dialog" aria-expanded="false"><svg class="icon star" aria-hidden="true" style="fill:currentColor"><use href="#i-star"/></svg><span>Điểm của tôi: <strong class="num">8,4</strong>/10</span></button>
+          <button class="btn btn-secondary" type="button" data-rating-demo="" data-score="8.4" aria-haspopup="dialog"><svg class="icon star" aria-hidden="true" style="fill:currentColor"><use href="#i-star"/></svg><span data-score-label>8,4/10</span></button>
         </div>
         <div class="notice notice-ok" role="status"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><p>Đã lưu điểm 9,0.</p></div>
       </div>
@@ -242,13 +198,13 @@
     <div class="mk-specs">
       <div class="mk-note"><strong>Thứ tự focus</strong>
         <ol><li>CTA chính (M4-B)</li><li>Trạng thái xem</li><li>Điểm của tôi</li><li>Lưu vào danh sách</li></ol>
-        <p>Hộp điểm: focus vào thanh trượt; Tab qua −, +, ô nhập, Xóa điểm, Hủy, Lưu điểm. Đóng: focus về nút mở.</p>
+        <p>Hộp điểm: focus vào ô nhập và chọn số cũ. Tab qua các mức chọn nhanh, Xóa điểm, Hủy và Lưu điểm. Đóng: focus về nút mở.</p>
       </div>
       <div class="mk-note"><strong>Vùng aria-live</strong>
         <p>Một <code>role="status"</code> của trang: "Đã đặt trạng thái Đang xem", "Đã lưu điểm 9,0", "Đã xóa điểm", "Đã bỏ trạng thái xem". Lỗi: <code>role="alert"</code> trong hộp hoặc dưới hàng nút.</p>
       </div>
       <div class="mk-note"><strong>Phím</strong>
-        <p>Menu: Enter/Space/↓ mở, ↑/↓, Home/End, Esc. Thanh điểm: ←/→ 0,1; PageUp/PageDown 1,0; Home/End 1,0 và 10,0. Enter trong ô nhập = Lưu điểm.</p>
+        <p>Menu: Enter/Space/↓ mở, ↑/↓, Home/End, Esc. Hộp điểm: Tab tới các mức chọn nhanh, Enter hoặc Space chọn điểm nháp. Enter trong ô nhập lưu điểm hợp lệ. Esc đóng và trả focus.</p>
       </div>
       <div class="mk-note"><strong>Ảnh và bố cục</strong>
         <p>Ba nút hiện cùng dữ liệu phim (<code>libraryStatus</code>, <code>userRating</code>), không chờ request riêng. Chiều cao và độ ổn định bố cục đo ở PR code.</p>
