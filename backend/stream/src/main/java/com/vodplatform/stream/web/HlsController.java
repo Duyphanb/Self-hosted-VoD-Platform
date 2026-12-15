@@ -79,6 +79,7 @@ public class HlsController {
                 } catch (IOException failure) {
                     if (response.isCommitted()) throw new IOException("HLS storage stream interrupted");
                     response.reset();
+                    RequestIds.current().ifPresent(value -> response.setHeader(RequestIds.HEADER, value));
                     response.setHeader("Cache-Control", "no-store");
                     throw new HlsStorageUnavailableException();
                 }

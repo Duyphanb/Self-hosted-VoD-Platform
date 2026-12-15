@@ -31,7 +31,7 @@ def docker(*args, include_stderr=False):
 
 def request(port, path, *, body=None, token=None, timeout=15):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
-    headers = {}
+    headers = {"X-Request-ID": "spoofed-client-id", "Cookie": "fixture=private-cookie-139"}
     if body is not None:
         headers["Content-Type"] = "application/json"
     if token:
@@ -41,8 +41,12 @@ def request(port, path, *, body=None, token=None, timeout=15):
     try:
         connection.request("POST" if body is not None else "GET", path, body, headers)
         response = connection.getresponse()
+        ids = response.headers.get_all("X-Request-ID", [])
+        assert len(ids) == 1 and re.fullmatch(r"[a-f0-9]{32}", ids[0]), "Missing or duplicate public ID"
         payload = response.read()
         data = json.loads(payload) if response.headers.get_content_type() == "application/json" else None
+        if data and response.status >= 400:
+            assert data.get("requestId") == ids[0], "Error and public header disagree"
         return response.status, data
     finally:
         connection.close()
@@ -107,11 +111,13 @@ def main():
     assert status == 200, "Fixture login failed"
     token = login["accessToken"]
     body = json.dumps({"q": marker})
+    rejected_ids = []
     for path in (SEARCH, SUGGESTIONS):
         status, search = request(port, path, body=body, token=token)
         assert status == 200 and search["query"] == marker and search["items"] == [], f"Expected empty {path}"
         status, invalid = request(port, path, body='{"q":"' + marker, token=token)
         assert status == 400 and invalid["code"] == "MALFORMED_REQUEST", f"Malformed JSON did not reach {path}"
+        rejected_ids.append(invalid["requestId"])
     assert request(port, TITLES + "?genre=" + marker, token=token)[0] == 200, "Catalog filter failed"
     assert request(port, "/?q=" + marker)[0] == 200, "Static server check failed"
     assert rejected_header(port, SEARCH + "?probe=" + marker) == 400, "Nginx did not reject invalid headers"
@@ -134,7 +140,14 @@ def main():
     assert request(port, "/?q=" + marker)[0] == 200, "Static server must remain reachable"
 
     logs = docker(*compose, "logs", "--no-color", include_stderr=True)
-    assert marker not in logs, "Synthetic query marker reached a container log"
+    for value in (marker, token, credentials["password"], credentials["email"],
+                  "private-cookie-139", "spoofed-client-id"):
+        assert value not in logs, "Sensitive fixture data reached a container log"
+    assert len(set(rejected_ids)) == 2
+    for identifier in rejected_ids:
+        assert any(" POST " in line and identifier in line for line in logs.splitlines()), "Missing edge ID"
+        assert any(f"[requestId={identifier}]" in line and "code=MALFORMED_REQUEST" in line
+                   for line in logs.splitlines()), "Missing correlated application rejection"
     # Assert request origin for each parser failure using the access log's upstream status field.
     assert re.search(r" GET /api/v1/titles 400 \d+ \S+ \S+ \S+ 400 ", logs), "Missing Tomcat 400 access record"
     assert re.search(r" GET /api/v1/search 400 \d+ \S+ \S+ - - ", logs), "Missing Nginx 400 access record"

@@ -138,9 +138,15 @@ Sprint 5 fixes the worker failure-code enum ([ADR-010 D28](adr/ADR-010.md#sprint
 
 MVP uses `X-Request-ID`.
 
-- Nginx accepts or generates `X-Request-ID`.
-- Nginx forwards `X-Request-ID` to backend.
-- Backend includes `requestId` in logs and error responses.
+- Nginx replaces the client header with `$request_id`, forwards that value to the backend and returns it once on
+  public responses, including edge errors. It hides the upstream response header.
+- Before multipart, CORS and security checks the backend reuses a header matching `[A-Za-z0-9._-]{1,64}` or
+  generates a UUID. It returns `X-Request-ID` and uses that value for `ApiError.requestId`.
+- The backend log pattern includes `[requestId=%X{requestId}]`. Servlet REQUEST, ASYNC and ERROR dispatches
+  bind the same request attribute to the MDC. MVC and auth-state tasks carry only that MDC key. Each scope
+  restores the previous value on exit. Requests rejected before the servlet filters run have only edge correlation.
+- Correlation adds no per-segment or progress-save success events. Auth event categories and consumption of the
+  optional AMQP header by the worker are separate parts of #139.
 - Worker logs include `encodingJobId` and `videoAssetId`.
 - Queue payloads include `encodingJobId` and `videoAssetId`.
 - The versioned IDs-only envelope is `{schemaVersion: 1, encodingJobId, videoAssetId, attempt}`; optional `x-request-id` is an AMQP header, not a Java class/type header. [ADR-010](adr/ADR-010.md#message-consumer-and-recovery-d18-d21) is the schema/claim/ack authority; backend and worker parse the same golden fixture in implementation tests.

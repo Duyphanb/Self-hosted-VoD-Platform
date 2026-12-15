@@ -1,5 +1,6 @@
 package com.vodplatform.common;
 
+import static com.vodplatform.common.support.CorrelatedError.correlatedError;
 import static com.vodplatform.common.contract.ContractValidation.offContract;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -241,9 +242,10 @@ class AdminUrlAuthorizationIntegrationTests implements PostgresTestDatabase {
 
     private static ResultMatcher apiError(int status, String code, String message, String fieldError) {
         String fieldErrors = fieldError == null ? "" : ", \"fieldErrors\": [" + fieldError + "]";
-        return content().json("""
+        return correlatedError("""
                 {
                   "timestamp": "any instant",
+                  "requestId": "{{requestId}}",
                   "status": %d,
                   "code": "%s",
                   "message": "%s"%s

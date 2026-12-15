@@ -65,6 +65,9 @@ def main():
         with response:
             raw = response.read()
             data = json.loads(raw) if raw and response.headers.get_content_type() == "application/json" else None
+            if response.status >= 400 and isinstance(data, dict):
+                ids = response.headers.get_all("X-Request-ID", [])
+                assert len(ids) == 1 and ids[0] and data.get("requestId") == ids[0]
             return response.status, capture_auth_cookie(response, data, path)
 
     password = "Audit-fixture-only!0917"
@@ -132,7 +135,11 @@ def main():
     wrong_status, wrong = login(secret="wrong-password")
     missing_status, missing = login("missing@example.test", "wrong-password")
     assert wrong_status == missing_status == 401
-    assert {k: v for k, v in wrong.items() if k != "timestamp"} == {k: v for k, v in missing.items() if k != "timestamp"}
+    assert wrong["requestId"] != missing["requestId"]
+    varying = {"timestamp", "requestId"}
+    assert {k: v for k, v in wrong.items() if k not in varying} == {
+        k: v for k, v in missing.items() if k not in varying
+    }
     status, session = login()
     assert status == 200 and session["expiresInSeconds"] > 0
     assert request("/api/v1/auth/login", {"email": email, "password": password},
