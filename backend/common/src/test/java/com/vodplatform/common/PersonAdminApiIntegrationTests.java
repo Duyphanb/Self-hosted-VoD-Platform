@@ -1,5 +1,6 @@
 package com.vodplatform.common;
 
+import static com.vodplatform.common.support.CorrelatedError.correlatedError;
 import static com.vodplatform.common.contract.ContractValidation.offContract;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -258,9 +259,10 @@ class PersonAdminApiIntegrationTests implements PostgresTestDatabase {
 
     private static ResultMatcher apiError(int status, String code, String message, String fieldError) {
         String fieldErrors = fieldError == null ? "" : ", \"fieldErrors\": [" + fieldError + "]";
-        return content().json("""
+        return correlatedError("""
                 {
                   "timestamp": "any instant",
+                  "requestId": "{{requestId}}",
                   "status": %d,
                   "code": "%s",
                   "message": "%s"%s

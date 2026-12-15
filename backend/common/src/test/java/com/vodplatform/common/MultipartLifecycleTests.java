@@ -241,7 +241,9 @@ class MultipartLifecycleTests implements PostgresTestDatabase {
         var registration = context.getBean("multipartRouteFilter", FilterRegistrationBean.class);
         assertThat(registration.getFilter()).isInstanceOf(MultipartRouteFilter.class);
         int order = registration.getOrder();
-        assertThat(order).isEqualTo(Ordered.HIGHEST_PRECEDENCE + 1);
+        assertThat(order).isEqualTo(Ordered.HIGHEST_PRECEDENCE + 2);
+        assertThat(context.getBean("requestCorrelationFilter", FilterRegistrationBean.class).getOrder())
+                .isLessThan(order);
         assertThat(((Ordered) context.getBean("characterEncodingFilter")).getOrder())
                 .isLessThan(order);
         for (String bean :
@@ -706,7 +708,7 @@ class MultipartLifecycleTests implements PostgresTestDatabase {
                         chain.doFilter(request, response);
                     };
             var registration = new FilterRegistrationBean<>(reader);
-            registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 2);
+            registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 3);
             return registration;
         }
 

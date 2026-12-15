@@ -4,6 +4,7 @@ import com.vodplatform.auth.security.AccessTokenAuthenticationConverter;
 import com.vodplatform.auth.security.ApiAccessDeniedHandler;
 import com.vodplatform.auth.security.ApiAuthenticationEntryPoint;
 import com.vodplatform.auth.security.AuthEndpoints;
+import jakarta.servlet.DispatcherType;
 import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -55,6 +56,8 @@ public class SecurityConfiguration {
     );
 
     private static final RequestMatcher PUBLIC_ENDPOINTS = new OrRequestMatcher(
+            request -> request.getDispatcherType() == DispatcherType.ERROR
+                    && request.getRequestURI().equals(request.getContextPath() + "/error"),
             AuthEndpoints.POSTS,
             get("/api/v1/health"),
             get("/actuator/health"),

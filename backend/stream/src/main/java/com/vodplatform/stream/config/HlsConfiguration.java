@@ -16,7 +16,7 @@ public class HlsConfiguration {
         var registration = new FilterRegistrationBean<>(new HlsRouteFilter());
         registration.setName("hlsRouteFilter");
         registration.addUrlPatterns("/hls/*");
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
         return registration;
     }
 }

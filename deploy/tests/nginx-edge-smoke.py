@@ -37,12 +37,19 @@ def docker(*arguments, check=True, timeout=180):
     return result
 
 
+def response_headers(response):
+    ids = response.headers.get_all("X-Request-ID", [])
+    assert ids == [response.headers["X-Smoke-Request-ID"]], "Expected exactly one edge-generated response ID"
+    assert re.fullmatch(r"[0-9a-f]{32}", ids[0]), "Invalid edge ID"
+    return {key.lower(): value for key, value in response.getheaders()}
+
+
 def request(port, path, body=None, headers=None, method="GET"):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
         connection.request(method, path, body=body, headers=headers or {})
         response = connection.getresponse()
-        return response.status, dict((key.lower(), value) for key, value in response.getheaders()), response.read()
+        return response.status, response_headers(response), response.read()
     finally:
         connection.close()
 
@@ -74,7 +81,7 @@ def header_only_request(port, path, size):
                             "Connection: close\r\n\r\n").encode("ascii"))
         response = http.client.HTTPResponse(connection)
         response.begin()
-        return response.status, dict((key.lower(), value) for key, value in response.getheaders()), response.read()
+        return response.status, response_headers(response), response.read()
 
 
 def state(port, token):
@@ -124,7 +131,7 @@ def streaming_upload(port, chunked):
             connection.sendall(b"0\r\n\r\n")
         response = http.client.HTTPResponse(connection)
         response.begin()
-        headers = dict((key.lower(), value) for key, value in response.getheaders())
+        headers = response_headers(response)
         result = json.loads(response.read())
         assert response.status == 202, "2 MiB upload was not accepted"
     assert_security(headers)
