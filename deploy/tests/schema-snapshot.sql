@@ -128,10 +128,10 @@ CREATE TABLE public.ratings (
     id uuid NOT NULL,
     user_id uuid NOT NULL,
     title_id uuid NOT NULL,
-    rating integer NOT NULL,
+    rating numeric(3,1) NOT NULL,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
-    CONSTRAINT ratings_rating_check CHECK (((rating >= 1) AND (rating <= 5)))
+    CONSTRAINT ck_ratings_rating CHECK (((rating >= 1.0) AND (rating <= 10.0)))
 );
 
 CREATE TABLE public.refresh_tokens (

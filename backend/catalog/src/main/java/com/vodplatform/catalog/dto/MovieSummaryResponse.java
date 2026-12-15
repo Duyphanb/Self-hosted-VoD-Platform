@@ -13,7 +13,6 @@ import java.util.UUID;
  *
  * @param posterUrl     always null: posters are deferred (ERD {@code poster_object_key})
  * @param genres        genre names ordered by genre slug
- * @param averageRating null until ratings are implemented
  * @param videoStatus   READY if a READY asset exists, otherwise the newest asset's status by
  *                      {@code (created_at, id)}; null when the movie has no video asset
  */
@@ -25,7 +24,6 @@ public record MovieSummaryResponse(
         Integer releaseYear,
         String posterUrl,
         List<String> genres,
-        Double averageRating,
         MovieStatus status,
         ContentType contentType,
         String partLabel,
@@ -53,7 +51,6 @@ public record MovieSummaryResponse(
                 summary.releaseYear(),
                 null,
                 summary.genres(),
-                null,
                 summary.status(),
                 summary.contentType(),
                 summary.partLabel(),

@@ -448,7 +448,6 @@ function item(movieId: string, title: string, progress: Partial<PlaybackProgress
     releaseYear: 2019,
     posterUrl: null,
     genres: ['Drama'],
-    averageRating: null,
     status: 'PUBLISHED', contentType: 'MOVIE', partLabel: null,
     videoStatus: 'READY'
   };

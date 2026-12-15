@@ -810,7 +810,6 @@ function movieSummary(index: number, overrides: Partial<MovieSummary> = {}): Mov
     releaseYear: 2000 + (index % 100),
     posterUrl: null,
     genres: ['Drama'],
-    averageRating: null,
     status: 'PUBLISHED', contentType: 'MOVIE', partLabel: null,
     videoStatus: null,
     ...overrides

@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.vodplatform.catalog.persistence.ContentType;
 import com.vodplatform.catalog.persistence.MaturityRating;
 import com.vodplatform.catalog.persistence.MovieStatus;
+import com.vodplatform.catalog.service.TitleLibraryState.State;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -16,11 +18,10 @@ import java.util.UUID;
  *
  * @param posterUrl     always null: posters are deferred (ERD {@code poster_object_key})
  * @param genres        genre names ordered by genre slug
- * @param averageRating null until ratings are implemented
  * @param videoStatus   READY if a READY asset exists, otherwise the newest asset's status by
  *                      {@code (created_at, id)}; null when the movie has no video asset
  * @param people        credits in display order ({@code sort_order})
- * @param userRating    the caller's rating; null until ratings are implemented
+ * @param userRating    the caller's rating; null without a rating
  * @param libraryStatus the caller's tracking status, or null without an entry
  */
 public record MovieDetailResponse(
@@ -31,7 +32,6 @@ public record MovieDetailResponse(
         Integer releaseYear,
         String posterUrl,
         List<String> genres,
-        Double averageRating,
         MovieStatus status,
         ContentType contentType,
         String partLabel,
@@ -41,7 +41,7 @@ public record MovieDetailResponse(
         @JsonInclude(JsonInclude.Include.NON_NULL) EpisodeSummary episode,
         MaturityRating maturityRating,
         List<CreditedPerson> people,
-        Integer userRating,
+        BigDecimal userRating,
         String libraryStatus,
         @JsonInclude(JsonInclude.Include.NON_NULL) FranchiseReference franchise
 ) {
@@ -51,24 +51,27 @@ public record MovieDetailResponse(
         people = List.copyOf(people);
     }
 
-    /**
-     * The administrative response without private tracking state.
-     */
+    /** New or hidden titles have no visible tracking state. */
     public static MovieDetailResponse of(MovieDetail detail) {
+        return forAdmin(detail, new State(null, null));
+    }
+
+    /** Keep the administrative episode status and leave playback progress null. */
+    public static MovieDetailResponse forAdmin(MovieDetail detail, State state) {
         Objects.requireNonNull(detail, "detail");
-        return of(detail, detail.episode(), null);
+        return of(detail, detail.episode(), state);
     }
 
     /** The viewer response: the film episode carries the caller's progress and no admin-only status. */
-    public static MovieDetailResponse of(MovieDetail detail, EpisodeSummary.Progress progress, String libraryStatus) {
+    public static MovieDetailResponse of(MovieDetail detail, EpisodeSummary.Progress progress, State state) {
         Objects.requireNonNull(detail, "detail");
         var stored = detail.episode();
         var episode = stored == null ? null : new EpisodeSummary(stored.id(), stored.titleId(), stored.ordinal(),
                 stored.displayLabel(), stored.name(), stored.videoStatus(), progress);
-        return of(detail, episode, libraryStatus);
+        return of(detail, episode, state);
     }
 
-    private static MovieDetailResponse of(MovieDetail detail, EpisodeSummary episode, String libraryStatus) {
+    private static MovieDetailResponse of(MovieDetail detail, EpisodeSummary episode, State state) {
         var availability = detail.availability();
         return new MovieDetailResponse(
                 detail.id(),
@@ -78,7 +81,6 @@ public record MovieDetailResponse(
                 detail.releaseYear(),
                 null,
                 detail.genres(),
-                null,
                 detail.status(),
                 detail.contentType(),
                 detail.partLabel(),
@@ -88,8 +90,8 @@ public record MovieDetailResponse(
                 episode,
                 detail.maturityRating(),
                 detail.people(),
-                null,
-                libraryStatus,
+                state.rating(),
+                state.status(),
                 detail.franchise()
         );
     }

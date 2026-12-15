@@ -29,7 +29,7 @@ from first_admin import documented_first_admin_procedure
 LOCAL_STACK_PROJECT = "vod-platform"
 VIEWER_TITLES = "/api/v1/titles"
 ADMIN_TITLES = "/api/v1/admin/titles"
-SUMMARY_KEYS = {"id", "title", "slug", "description", "releaseYear", "posterUrl", "genres", "averageRating",
+SUMMARY_KEYS = {"id", "title", "slug", "description", "releaseYear", "posterUrl", "genres",
                 "status", "contentType", "partLabel", "episodeCount", "playableEpisodeCount", "availability"}
 DETAIL_KEYS = SUMMARY_KEYS | {"maturityRating", "people", "userRating", "libraryStatus", "episode"}
 CONTROL = "must not contain control characters"
