@@ -58,9 +58,12 @@ public class LibraryEntries implements AcceptedProgressSave, TitleLibraryState {
     }
 
     @Override
-    public String status(UUID user, UUID title) {
-        return forEntry("SELECT status FROM library_entries WHERE user_id = :user AND title_id = :title",
-                user, title).query(String.class).optional().orElse(null);
+    public State find(UUID user, UUID title) {
+        return forEntry("""
+                SELECT (SELECT status FROM library_entries WHERE user_id = :user AND title_id = :title) AS status,
+                       (SELECT rating FROM ratings WHERE user_id = :user AND title_id = :title) AS rating
+                """, user, title).query((row, index) -> new State(row.getString("status"),
+                row.getBigDecimal("rating"))).single();
     }
 
     @Override

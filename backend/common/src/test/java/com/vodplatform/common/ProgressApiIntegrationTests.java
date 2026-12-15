@@ -530,7 +530,7 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
 
         mvc.perform(get("/api/v1/me/library").param("view", "TRACKED").header("Authorization", token))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].status").value("PAUSED"))
-                .andExpect(jsonPath("$.items[0].userRating").value(4))
+                .andExpect(jsonPath("$.items[0].userRating").value(4.0))
                 .andExpect(jsonPath("$.items[0].watchedEpisodeCount").value(1));
         mvc.perform(get("/api/v1/me/library").header("Authorization", otherToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].status").value("DROPPED"))
@@ -843,6 +843,280 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
             pool.shutdownNow();
             assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         }
+    }
+
+
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ROLE_USER", "ROLE_ADMIN"})
+    void ratingWritesRequireVisibleTitles(String role) throws Exception {
+        var fixture = MovieVisibilityRule.persistFixtures(movies);
+        movieIds.addAll(List.of(fixture.published(), fixture.draft(), fixture.archived()));
+        String auth = token(user, role);
+        for (UUID id : List.of(fixture.draft(), fixture.archived(), UUID.randomUUID())) {
+            String path = "/api/v1/titles/{id}/rating";
+            for (var request : List.of(put(path, id).contentType(MediaType.APPLICATION_JSON).content("{\"rating\":8}"),
+                    delete(path, id))) {
+                mvc.perform(request.header("Authorization", auth)).andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.code").value("TITLE_NOT_FOUND"));
+            }
+        }
+    }
+
+    @Test
+    void parallelRatingWritesKeepOneRowAndAnEmptyPageRetainsTotals() throws Exception {
+        UUID title = movieIds.getFirst();
+        mvc.perform(put("/api/v1/titles/{id}/rating", title).header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var holder = new AtomicReference<Thread>();
+        var pid = new AtomicInteger();
+        doAnswer(call -> {
+            String sql = call.getArgument(0);
+            if (Thread.currentThread() == holder.get() && sql.contains("updated_at AS rated_at FROM ratings")) {
+                pid.set(jdbc.queryForObject("select pg_backend_pid()", Integer.class));
+                entered.countDown();
+                if (!release.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("Timed out");
+            }
+            return call.callRealMethod();
+        }).when(jdbcClient).sql(org.mockito.ArgumentMatchers.anyString());
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> {
+                holder.set(Thread.currentThread());
+                return rate(title, "1").andExpect(status().isOk());
+            });
+            assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
+            var second = pool.submit(() -> rate(title, "10").andExpect(status().isOk()));
+            awaitLockWait(pid.get(), "%INSERT INTO ratings%");
+            release.countDown();
+            first.get(20, TimeUnit.SECONDS).andExpect(jsonPath("$.rating").value(1.0));
+            second.get(20, TimeUnit.SECONDS).andExpect(jsonPath("$.rating").value(10.0));
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+        stats(token).andExpect(jsonPath("$.ratings.meanRating").value(10.0));
+        mvc.perform(get("/api/v1/me/ratings?page=1&size=1").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty())
+                .andExpect(jsonPath("$.page.totalElements").value(1));
+    }
+
+    @Test
+    void genreCountsUseDistinctVisibleTitlesAndFiveQueriesRegardlessOfVolume() throws Exception {
+        UUID title = series();
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        try {
+            for (UUID genre : List.of(a, b)) {
+                jdbc.update("insert into genres(id,name,slug) values(?,?,?)", genre, "Genre " + genre, "g-" + genre);
+                jdbc.update("insert into title_genres(title_id,genre_id) values(?,?)", title, genre);
+            }
+            for (int i = 1; i <= 2; i++) {
+                UUID episode = seriesEpisode(title, i);
+                asset(episode, "READY", 90, 0);
+                markWatched(episode).andExpect(status().isOk());
+            }
+            clearInvocations(jdbcClient);
+            stats(token).andExpect(jsonPath("$.topGenres.length()").value(2))
+                    .andExpect(jsonPath("$.topGenres[0].titleCount").value(1))
+                    .andExpect(jsonPath("$.topGenres[1].titleCount").value(1));
+            assertThat(mockingDetails(jdbcClient).getInvocations().stream()
+                    .filter(invocation -> invocation.getMethod().getName().equals("sql"))).hasSize(5);
+            stats(token(user(), "ROLE_USER")).andExpect(jsonPath("$.completedEpisodeCount").value(0));
+            jdbc.update("update titles set status='ARCHIVED' where id=?", title);
+            stats(token).andExpect(jsonPath("$.topGenres").isEmpty())
+                    .andExpect(jsonPath("$.completedEpisodeCount").value(0));
+        } finally {
+            jdbc.update("delete from title_genres where title_id=?", title);
+            jdbc.update("delete from genres where id in (?,?)", a, b);
+        }
+    }
+
+    private ResultActions rate(UUID title, String value) throws Exception {
+        return mvc.perform(put("/api/v1/titles/{id}/rating", title).header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"rating\":" + value + "}"));
+    }
+
+    private ResultActions stats(String auth) throws Exception {
+        return mvc.perform(get("/api/v1/me/stats").header("Authorization", auth))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", containsString("no-store")));
+    }
+
+    @Test
+    void exactNumericTokenIsValidatedBeforePostgresCanRound() throws Exception {
+        UUID title = movieIds.getFirst();
+        var first = rate(title, "8.7").andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(first).contains("\"rating\":8.7");
+        now.set(T0.plusSeconds(3));
+        for (String invalid : List.of("null", "0.9", "10.1", "8.55", "8.01", "9.95", "8.70000000000000001",
+                "1e2147483647", "1e-2147483647")) {
+            rate(title, invalid).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+        for (String invalid : List.of("\"8.7\"", "true", "[]", "{}", "1e2147483648")) {
+            var response = rate(title, invalid).andExpect(status().isBadRequest()).andReturn().getResponse();
+            assertThat(response.getContentAsString()).as("invalid token %s", invalid).contains("MALFORMED_REQUEST");
+        }
+        assertThat(rate(title, "8.70").andReturn().getResponse().getContentAsString()).isEqualTo(first);
+        for (String valid : List.of("1", "8", "8.0", "1e1")) {
+            rate(title, valid).andExpect(status().isOk()).andExpect(jsonPath("$.rating").value(Double.valueOf(valid)));
+        }
+        mvc.perform(get("/api/v1/titles/{id}", title).header("Authorization", token))
+                .andExpect(jsonPath("$.userRating").value(10.0)).andExpect(jsonPath("$.averageRating").doesNotHaveJsonPath());
+        assertThat(generation(user)).isZero();
+        assertThat(progressCount()).isZero();
+        stats(token).andExpect(jsonPath("$.ratings.distribution[9].count").value(1));
+        stats(token(user(), "ROLE_ADMIN")).andExpect(jsonPath("$.ratings.ratedTitleCount").value(0))
+                .andExpect(jsonPath("$.ratings.meanRating").isEmpty());
+    }
+
+    @Test
+    void ratingsOrderBeforePagingAndLeaveUnratedLast() throws Exception {
+        UUID first = movieIds.getFirst();
+        UUID second = series();
+        UUID third = series();
+        for (UUID title : movieIds) setStatus(title, "PLANNING", token).andExpect(status().isOk());
+        rate(first, "8.9").andExpect(status().isOk());
+        now.set(T0.plusSeconds(1));
+        rate(second, "8.0").andExpect(status().isOk());
+        for (String sort : List.of("recent", "rating_asc", "rating_desc")) {
+            mvc.perform(get("/api/v1/me/ratings").param("sort", sort).param("size", "1").header("Authorization", token))
+                    .andExpect(status().isOk()).andExpect(header().string("Cache-Control", containsString("no-store")))
+                    .andExpect(jsonPath("$.items[0].rating").value(sort.equals("rating_desc") ? 8.9 : 8.0));
+        }
+        for (int i = 0; i < 3; i++) {
+            mvc.perform(get("/api/v1/me/library?sort=rating_desc&size=1&page=" + i).header("Authorization", token))
+                    .andExpect(jsonPath("$.items[0].title.id").value(List.of(first, second, third).get(i).toString()));
+        }
+        stats(token).andExpect(jsonPath("$.ratings.meanRating").value(8.5))
+                .andExpect(jsonPath("$.ratings.distribution[7].count").value(2));
+        jdbc.update("update titles set status='ARCHIVED' where id=?", first);
+        stats(token).andExpect(jsonPath("$.ratings.ratedTitleCount").value(1));
+        rate(first, "1").andExpect(status().isNotFound());
+        jdbc.update("update titles set status='PUBLISHED' where id=?", first);
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(delete("/api/v1/titles/{id}/rating", second).header("Authorization", token))
+                    .andExpect(status().isNoContent()).andExpect(header().string("Cache-Control", containsString("no-store")));
+        }
+        stats(token).andExpect(jsonPath("$.ratings.meanRating").value(8.9));
+    }
+
+    @Test
+    void ratingsBreakTiesByTitleIdAcrossPages() throws Exception {
+        // PostgreSQL orders UUIDs by unsigned bytes. Java UUID.compareTo uses signed longs.
+        var ids = List.of(movieIds.getFirst(), series(), series(), series()).stream()
+                .sorted(Comparator.comparing(UUID::toString)).toList();
+        UUID firstId = ids.get(0);
+        UUID secondId = ids.get(1);
+        UUID thirdId = ids.get(2);
+        UUID fourthId = ids.get(3);
+        // All four ratings share the same clock instant. Insert the tied scores out of ID order.
+        rate(thirdId, "8.7").andExpect(status().isOk());
+        rate(firstId, "8.7").andExpect(status().isOk());
+        rate(fourthId, "8.7").andExpect(status().isOk());
+        rate(secondId, "9.1").andExpect(status().isOk());
+
+        assertRatingPages("recent", List.of(fourthId, thirdId, secondId, firstId));
+        assertRatingPages("rating_desc", List.of(secondId, fourthId, thirdId, firstId));
+        assertRatingPages("rating_asc", List.of(firstId, thirdId, fourthId, secondId));
+
+        // The library uses a separate query and also returns tracked titles without ratings.
+        var libraryOrder = List.of(fourthId, thirdId, firstId, series());
+        for (UUID title : libraryOrder) {
+            setStatus(title, "PLANNING", token).andExpect(status().isOk());
+        }
+        for (int page = 0; page < libraryOrder.size(); page++) {
+            mvc.perform(get("/api/v1/me/library?sort=rating_desc&size=1&page=" + page).header("Authorization", token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items[0].title.id").value(libraryOrder.get(page).toString()));
+        }
+    }
+
+    private void assertRatingPages(String sort, List<UUID> expected) throws Exception {
+        for (int page = 0; page < expected.size(); page++) {
+            mvc.perform(get("/api/v1/me/ratings").param("sort", sort).param("size", "1")
+                            .param("page", Integer.toString(page)).header("Authorization", token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items.length()").value(1))
+                    .andExpect(jsonPath("$.items[0].title.id").value(expected.get(page).toString()));
+        }
+    }
+
+    @Test
+    void ratingDistributionSeparatesAdjacentBoundaryValues() throws Exception {
+        rate(series(), "1.9").andExpect(status().isOk());
+        rate(series(), "9.9").andExpect(status().isOk());
+        stats(token).andExpect(jsonPath("$.ratings.distribution[0].count").value(1))
+                .andExpect(jsonPath("$.ratings.distribution[1].count").value(0))
+                .andExpect(jsonPath("$.ratings.distribution[8].count").value(1))
+                .andExpect(jsonPath("$.ratings.distribution[9].count").value(0));
+
+        rate(series(), "2.0").andExpect(status().isOk());
+        rate(series(), "10.0").andExpect(status().isOk());
+        var result = stats(token).andExpect(jsonPath("$.ratings.ratedTitleCount").value(4));
+        for (int i = 0; i < 10; i++) {
+            int expected = i < 2 || i >= 8 ? 1 : 0;
+            result.andExpect(jsonPath("$.ratings.distribution[" + i + "].count").value(expected));
+        }
+    }
+
+    @Test
+    void ratingsOnlyMeanRoundsOnceAndIncludesAllZeroBuckets() throws Exception {
+        for (int i = 0; i < 19; i++) rate(series(), "8.2").andExpect(status().isOk());
+        rate(series(), "9.1").andExpect(status().isOk());
+        var result = stats(token).andExpect(jsonPath("$.ratings.meanRating").value(8.2))
+                .andExpect(jsonPath("$.ratings.ratedTitleCount").value(20))
+                .andExpect(jsonPath("$.ratings.distribution.length()").value(10));
+        for (int i = 0; i < 10; i++) {
+            String path = "$.ratings.distribution[" + i + "]";
+            result.andExpect(jsonPath(path + ".min").value(i + 1.0))
+                    .andExpect(jsonPath(path + ".max").value(i == 9 ? 10.0 : i + 1.9))
+                    .andExpect(jsonPath(path + ".count").value(i == 7 ? 19 : i == 8 ? 1 : 0));
+        }
+    }
+
+    @Test
+    void statisticsSeparateHistoryFromCurrentPlayableProgress() throws Exception {
+        UUID title = series();
+        UUID one = seriesEpisode(title, 1);
+        asset(one, "READY", 45, 0);
+        stats(token).andExpect(jsonPath("$.statusCounts.length()").value(6))
+                .andExpect(jsonPath("$.statusCounts.PLANNING").value(0));
+        markWatched(one).andExpect(status().is2xxSuccessful());
+        stats(token).andExpect(jsonPath("$.allAvailableWatchedTitleCount").value(1))
+                .andExpect(jsonPath("$.completedEpisodeDuration.estimatedSeconds").value(45));
+        UUID two = seriesEpisode(title, 2);
+        asset(two, "READY", null, 0);
+        stats(token).andExpect(jsonPath("$.allAvailableWatchedTitleCount").value(0));
+        markWatched(two).andExpect(status().is2xxSuccessful());
+        jdbc.update("update episodes set status='ARCHIVED' where id=?", two);
+        stats(token).andExpect(jsonPath("$.allAvailableWatchedTitleCount").value(1))
+                .andExpect(jsonPath("$.completedEpisodeCount").value(1));
+        jdbc.update("update episodes set status='PUBLISHED' where id=?", two);
+        stats(token).andExpect(jsonPath("$.allAvailableWatchedTitleCount").value(1))
+                .andExpect(jsonPath("$.completedEpisodeCount").value(2));
+        mvc.perform(delete("/api/v1/episodes/{id}/watched", two).header("Authorization", token))
+                .andExpect(status().isNoContent());
+        stats(token).andExpect(jsonPath("$.allAvailableWatchedTitleCount").value(0))
+                .andExpect(jsonPath("$.completedEpisodeCount").value(1));
+        markWatched(two).andExpect(status().is2xxSuccessful());
+        stats(token).andExpect(jsonPath("$.allAvailableWatchedTitleCount").value(1))
+                .andExpect(jsonPath("$.completedEpisodeCount").value(2));
+
+        mvc.perform(delete("/api/v1/titles/{id}/progress", title).header("Authorization", token))
+                .andExpect(status().is2xxSuccessful());
+        stats(token).andExpect(jsonPath("$.allAvailableWatchedTitleCount").value(0))
+                .andExpect(jsonPath("$.completedEpisodeCount").value(2));
+        mvc.perform(delete("/api/v1/episodes/{id}/watched", two).header("Authorization", token))
+                .andExpect(status().is2xxSuccessful());
+        jdbc.update("delete from video_assets where episode_id=?", one);
+        stats(token).andExpect(jsonPath("$.completedEpisodeCount").value(1))
+                .andExpect(jsonPath("$.completedEpisodeDuration.unknownEpisodeCount").value(1));
     }
 
     private ResultActions markWatched(UUID episode) throws Exception {

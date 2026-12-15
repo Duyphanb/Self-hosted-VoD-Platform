@@ -122,7 +122,9 @@ CI runs this collection in the full-stack step, after the Sprint 3 catalog colle
 playback and progress endpoints and Continue Watching through Nginx. It checks anonymous access, a hidden title,
 a visible episode without READY video, playback of the encoded asset, invalid progress, an outdated asset ID,
 server-normalized progress, isolation between two viewers, and the unfinished-to-finished list transition.
-The collection reads back persisted progress on the same asset. The P03 requests cover tracking status, library and
+The collection reads back persisted progress on the same asset. The P04 requests save a personal rating, check the rated page and statistics, then delete the rating.
+The P-CL1 requests create and rename a list, add and look up a title, read the page and remove the item and list.
+The P03 requests cover tracking status, library and
 history pages, all deletion scopes, watched and unwatched, restart and hide. They check private response caching,
 viewer isolation and rejection of a delayed progress save. The backend PostgreSQL test
 [`unknownDurationsAndShorterReplacementNormalizeEveryResponse`](../../../backend/common/src/test/java/com/vodplatform/common/ProgressApiIntegrationTests.java)

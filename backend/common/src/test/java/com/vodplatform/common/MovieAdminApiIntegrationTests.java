@@ -208,20 +208,22 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         UpsertMovieRequest create = request("mat-biec");
         UpsertMovieRequest update = request("existing-movie");
 
-        SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken("user", null, "ROLE_USER"));
+        var user = new TestingAuthenticationToken(UUID.randomUUID().toString(), null, "ROLE_USER");
+        SecurityContextHolder.getContext().setAuthentication(user);
         assertThatExceptionOfType(AccessDeniedException.class).isThrownBy(() -> movieController.create(create));
         assertThatExceptionOfType(AccessDeniedException.class)
-                .isThrownBy(() -> movieController.update(EXISTING_MOVIE, update));
+                .isThrownBy(() -> movieController.update(EXISTING_MOVIE, update, user));
         assertThatExceptionOfType(AccessDeniedException.class)
                 .isThrownBy(() -> movieController.archive(EXISTING_MOVIE));
         assertThat(movieRepository.count()).isEqualTo(1);
         assertThat(movieRepository.findById(EXISTING_MOVIE).orElseThrow().getStatus()).isEqualTo(MovieStatus.PUBLISHED);
 
-        SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken("admin", null, "ROLE_ADMIN"));
+        var admin = new TestingAuthenticationToken(UUID.randomUUID().toString(), null, "ROLE_ADMIN");
+        SecurityContextHolder.getContext().setAuthentication(admin);
         ResponseEntity<MovieDetailResponse> created = movieController.create(create);
         assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(created.getBody().slug()).isEqualTo("mat-biec");
-        assertThat(movieController.update(EXISTING_MOVIE, update).title()).isEqualTo("Mắt Biếc");
+        assertThat(movieController.update(EXISTING_MOVIE, update, admin).title()).isEqualTo("Mắt Biếc");
         movieController.archive(EXISTING_MOVIE);
         assertThat(movieRepository.findById(EXISTING_MOVIE).orElseThrow().getStatus()).isEqualTo(MovieStatus.ARCHIVED);
     }
@@ -254,7 +256,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         String expected = """
                 {
                   "id": "%s", "title": "Mắt Biếc", "slug": "mat-biec", "description": "Line one\\n\\tLine two",
-                  "releaseYear": 2019, "posterUrl": null, "genres": ["Hành Động", "Tình Cảm"], "averageRating": null,
+                  "releaseYear": 2019, "posterUrl": null, "genres": ["Hành Động", "Tình Cảm"],
                   "status": "PUBLISHED", "maturityRating": "T13",
                   "contentType": "MOVIE", "partLabel": null, "episodeCount": 1,
                   "playableEpisodeCount": 0, "availability": "UNAVAILABLE",
@@ -302,7 +304,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch("""
                 {
                   "id": "%s", "title": "Mắt Biếc", "slug": "mat-biec", "description": "A story of first love.",
-                  "releaseYear": null, "posterUrl": null, "genres": ["Tình Cảm"], "averageRating": null,
+                  "releaseYear": null, "posterUrl": null, "genres": ["Tình Cảm"],
                   "status": "DRAFT", "maturityRating": null, "people": [],
                   "contentType": "MOVIE", "partLabel": null, "episodeCount": 1,
                   "playableEpisodeCount": 0, "availability": "UNAVAILABLE",
@@ -324,6 +326,38 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
     }
 
     // ---- update ----
+
+    @Test
+    void adminDetailAndUpdateReturnOnlyTheCallersStateOnPublishedTitles() throws Exception {
+        String admin = bearerToken("ROLE_ADMIN");
+        UUID title = create(admin, VALID_BODY);
+        String path = MOVIES + "/" + title;
+        clearPersistenceContext();
+        perform(json(put(VIEWER_TITLES + "/" + title + "/rating"), "{\"rating\":8.7}"), admin)
+                .andExpect(status().isOk());
+        perform(json(put("/api/v1/me/library/" + title), "{\"status\":\"PAUSED\"}"), admin)
+                .andExpect(status().isOk());
+
+        perform(get(path), bearerToken("ROLE_ADMIN")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.userRating").isEmpty())
+                .andExpect(jsonPath("$.libraryStatus").isEmpty());
+        perform(get(path), admin).andExpect(status().isOk())
+                .andExpect(jsonPath("$.userRating").value(8.7))
+                .andExpect(jsonPath("$.libraryStatus").value("PAUSED"))
+                .andExpect(jsonPath("$.episode.status").value("PUBLISHED"));
+
+        String draft = body(movie -> movie.put("status", "DRAFT"));
+        perform(json(put(path), draft), admin).andExpect(status().isOk())
+                .andExpect(jsonPath("$.userRating").isEmpty())
+                .andExpect(jsonPath("$.libraryStatus").isEmpty());
+        perform(get(path), admin).andExpect(status().isOk())
+                .andExpect(jsonPath("$.userRating").isEmpty())
+                .andExpect(jsonPath("$.libraryStatus").isEmpty());
+        perform(json(put(path), VALID_BODY), admin).andExpect(status().isOk())
+                .andExpect(jsonPath("$.userRating").value(8.7))
+                .andExpect(jsonPath("$.libraryStatus").value("PAUSED"))
+                .andExpect(jsonPath("$.episode.status").value("PUBLISHED"));
+    }
 
     @Test
     void adminUpdatesAMovieAsAFullReplacement() throws Exception {
@@ -350,7 +384,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                 {
                   "id": "%s", "title": "Mắt Biếc (Bản Đặc Biệt)", "slug": "mat-biec-ban-dac-biet",
                   "description": "Updated.", "releaseYear": null, "posterUrl": null, "genres": ["Hành Động"],
-                  "averageRating": null, "status": "DRAFT", "maturityRating": null,
+                  "status": "DRAFT", "maturityRating": null,
                   "contentType": "MOVIE", "partLabel": null, "episodeCount": 1,
                   "playableEpisodeCount": 0, "availability": "UNAVAILABLE",
                   "episode": {

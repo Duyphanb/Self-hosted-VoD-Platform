@@ -133,7 +133,7 @@ describe('AppRoutes guard wiring', () => {
       if (String(input) === `/api/v1/titles/${TITLE_ID}`) {
         return jsonResponse({
           id: TITLE_ID, title: 'The Long Night', slug: 'the-long-night', description: 'A story.',
-          releaseYear: null, posterUrl: null, genres: [], averageRating: null, status: 'PUBLISHED',
+          releaseYear: null, posterUrl: null, genres: [], status: 'PUBLISHED',
           contentType: 'MOVIE', partLabel: null, episodeCount: 1, playableEpisodeCount: 1, availability: 'PLAYABLE',
           maturityRating: null, people: [], userRating: null, libraryStatus: null,
           episode: {

@@ -71,7 +71,6 @@ function item(movieId: string, progressOverrides: Record<string, unknown> = {}) 
       releaseYear: 2019,
       posterUrl: null,
       genres: ['Drama'],
-      averageRating: null,
       status: 'PUBLISHED',
       contentType: 'MOVIE',
       partLabel: null,
