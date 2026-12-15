@@ -18,21 +18,12 @@ class WorkerDiskBudgetTests {
     private static final Path JOB = Path.of("job");
 
     @Test
-    void checksRawSizeAndBothBranchesOfTheExactPostProbeBudget() {
-        var free = new AtomicLong(3 * MIB);
-        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> free.get())) {
-            disk.beforeDownload(JOB, 2 * MIB);
-            assertThatThrownBy(() -> disk.beforeDownload(JOB, 2 * MIB + 1))
-                    .isInstanceOfSatisfying(WorkerFailureException.class,
-                            failure -> assertThat(failure.code()).isEqualTo(INSUFFICIENT_DISK));
+    void finalReservationCoversBothEncodeAndStoredOutputIncludingPostEncodeBudget() {
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
             var duration = Duration.ofNanos(1_000_000_001L);
-            long b = 16 * MIB + 625_001;
-            assertThat(disk.requiredAfterProbe(3 * b, duration)).isEqualTo(MIB + b);
-            assertThat(disk.requiredAfterProbe(1, duration)).isEqualTo(MIB + 2 * b - 1);
-            free.set(MIB + 2 * b - 2);
-            assertThatThrownBy(() -> disk.afterProbe(JOB, 1, duration))
-                    .isInstanceOfSatisfying(WorkerFailureException.class,
-                            failure -> assertThat(failure.code()).isEqualTo(INSUFFICIENT_DISK));
+            long output = 16 * MIB + 625_001;
+            assertThat(disk.finalReservation(300 * MIB, duration)).isEqualTo(300 * MIB + output);
+            assertThat(disk.finalReservation(1, duration)).isEqualTo(2 * (output + 64 * MIB));
         }
     }
 
@@ -65,7 +56,7 @@ class WorkerDiskBudgetTests {
         var free = new AtomicLong(2 * MIB);
         var cancelled = new CountDownLatch(1);
         try (var disk = new WorkerDiskBudget(5000, 1, ignored -> free.get());
-                var watch = disk.watch(JOB, cancelled::countDown)) {
+                var watch = disk.watchUpload(JOB, Duration.ofSeconds(1), cancelled::countDown)) {
             assertThat(watch.failed()).isFalse();
             free.set(MIB - 1);
             assertThat(cancelled.await(3, TimeUnit.SECONDS)).isTrue();

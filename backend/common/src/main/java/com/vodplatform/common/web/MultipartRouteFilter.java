@@ -78,7 +78,7 @@ public final class MultipartRouteFilter extends OncePerRequestFilter {
         mapper.writeValue(response.getOutputStream(), body);
     }
 
-    private static boolean isMultipart(String contentType) {
+    static boolean isMultipart(String contentType) {
         if (contentType == null) {
             return false;
         }

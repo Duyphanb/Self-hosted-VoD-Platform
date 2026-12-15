@@ -554,7 +554,7 @@ erDiagram
 
 ## Disk ledger and stream report (ADR-016)
 
-Planned in [ADR-016](adr/ADR-016.md) (#190); the disk admission pull request of #190 adds one Flyway migration with
+[ADR-016](adr/ADR-016.md) (#190) uses Flyway V15 for
 the three ledger tables, the `media` domain row and the worker grants, and the stream selection pull request of #302
 adds the `video_assets` column. Each regenerates the snapshot. The tables have no foreign key to media rows:
 `subject_id` names an asset, job or session only for the operator and the orphan audit.

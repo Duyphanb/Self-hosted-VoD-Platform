@@ -7,6 +7,8 @@ import static com.vodplatform.worker.probe.WorkerFailureCode.STORAGE_ERROR;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -44,6 +46,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,8 +65,18 @@ class WorkerPipelineProcessorTests {
     private final RawObject raw = new RawObject("vod-raw", "fixture.mp4");
     private final MediaMetadata metadata = new MediaMetadata(Duration.ofSeconds(1), 640, 360, 0, false, "h264", null);
 
+    private final WorkerDiskAdmission admission = mock(WorkerDiskAdmission.class);
+    private final WorkerDiskAdmission.Reservation reservation = mock(WorkerDiskAdmission.Reservation.class);
+
     @TempDir
     Path temp;
+
+    @BeforeEach
+    void admitAttempt() throws Exception {
+        when(status.inspect(attempt)).thenReturn(new Claim(ClaimOutcome.RETRY, raw));
+        when(admission.begin(eq(attempt.jobId()), any())).thenReturn(reservation);
+        when(reservation.admit(anyLong(), anyBoolean())).thenReturn(true);
+    }
 
     @Test
     @ExtendWith(OutputCaptureExtension.class)
@@ -79,9 +92,9 @@ class WorkerPipelineProcessorTests {
             call.<OutputStream>getArgument(1).write(new byte[3]);
             return 3L;
         });
-        when(probe.probe(any(), eq("mp4"))).thenReturn(metadata);
+        when(probe.probe(any(), eq("mp4"), any())).thenReturn(metadata);
         when(transcode.transcode(any(), any(), eq("mp4"), eq(metadata), any())).thenReturn(hls);
-        when(upload.upload(eq(attempt.assetId()), eq(1), eq(hls), any())).thenAnswer(call -> {
+        when(upload.upload(eq(attempt.assetId()), eq(1), eq(hls), any(), any())).thenAnswer(call -> {
             try (var children = Files.list(workspace.root())) {
                 Path job = children.findFirst().orElseThrow();
                 assertThat(Files.notExists(job.resolve("source"))).isTrue();
@@ -96,8 +109,20 @@ class WorkerPipelineProcessorTests {
         }
 
         verify(transcode).transcode(any(), any(), eq("mp4"), eq(metadata), any());
-        verify(upload).upload(eq(attempt.assetId()), eq(1), eq(hls), any());
-        verify(status, times(2)).finish(attempt, expected);
+        verify(upload).upload(eq(attempt.assetId()), eq(1), eq(hls), any(), any());
+        var order = inOrder(reservation, status, storage);
+        order.verify(status).inspect(attempt);
+        order.verify(storage).rawSize(raw.objectKey());
+        order.verify(reservation).admit(3, false);
+        order.verify(status).claim(attempt);
+        order.verify(storage).downloadRaw(eq(raw.objectKey()), any());
+        order.verify(reservation).report(3);
+        order.verify(reservation).admit(anyLong(), eq(true));
+        order.verify(reservation).uploading();
+        order.verify(reservation).storageEnded();
+        order.verify(reservation).beforeWorkspaceRemoval();
+        order.verify(status, times(2)).finish(attempt, expected);
+        order.verify(reservation).release();
         verifyNoInteractions(cleanup);
         String subject = "Encoding job " + attempt.jobId() + " for video asset " + attempt.assetId() + " attempt 1";
         assertThat(output.getOut()).contains(subject + " claimed").contains(subject + " persisted as READY")
@@ -140,9 +165,9 @@ class WorkerPipelineProcessorTests {
         var expected = new Ready(new HlsObject("vod-hls", key), metadata);
         var newer = new HlsObject("vod-hls", HlsUploadService.attemptPrefix(attempt.assetId(), 2) + "master.m3u8");
         downloadsThreeRawBytes();
-        when(probe.probe(any(), eq("mp4"))).thenReturn(metadata);
+        when(probe.probe(any(), eq("mp4"), any())).thenReturn(metadata);
         when(transcode.transcode(any(), any(), eq("mp4"), eq(metadata), any())).thenReturn(hls);
-        when(upload.upload(eq(attempt.assetId()), eq(1), eq(hls), any()))
+        when(upload.upload(eq(attempt.assetId()), eq(1), eq(hls), any(), any()))
                 .thenReturn(new UploadedHls("vod-hls", key));
         when(status.finish(attempt, expected)).thenReturn(new Finish(FinishOutcome.LOST, newer));
 
@@ -151,9 +176,9 @@ class WorkerPipelineProcessorTests {
         }
 
         verify(storage).downloadRaw(eq(raw.objectKey()), any());
-        verify(probe).probe(any(), eq("mp4"));
+        verify(probe).probe(any(), eq("mp4"), any());
         verify(transcode).transcode(any(), any(), eq("mp4"), eq(metadata), any());
-        verify(upload).upload(eq(attempt.assetId()), eq(1), eq(hls), any());
+        verify(upload).upload(eq(attempt.assetId()), eq(1), eq(hls), any(), any());
         var order = inOrder(status, cleanup);
         order.verify(status).finish(attempt, expected);
         order.verify(cleanup).deleteUnreferenced(attempt, newer);
@@ -195,9 +220,9 @@ class WorkerPipelineProcessorTests {
         var hls = mock(HlsOutput.class);
         var failed = new Failed(STORAGE_ERROR);
         downloadsThreeRawBytes();
-        when(probe.probe(any(), eq("mp4"))).thenReturn(metadata);
+        when(probe.probe(any(), eq("mp4"), any())).thenReturn(metadata);
         when(transcode.transcode(any(), any(), eq("mp4"), eq(metadata), any())).thenReturn(hls);
-        when(upload.upload(eq(attempt.assetId()), eq(1), eq(hls), any()))
+        when(upload.upload(eq(attempt.assetId()), eq(1), eq(hls), any(), any()))
                 .thenThrow(new IOException("fixture: retries exhausted"));
         when(status.finish(attempt, failed)).thenReturn(new Finish(FinishOutcome.COMPLETED, null));
 
@@ -216,7 +241,7 @@ class WorkerPipelineProcessorTests {
         var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
         var failed = new Failed(INTERNAL_ERROR);
         downloadsThreeRawBytes();
-        when(probe.probe(any(), eq("mp4"))).thenThrow(new IllegalStateException("fixture: unexpected"));
+        when(probe.probe(any(), eq("mp4"), any())).thenThrow(new IllegalStateException("fixture: unexpected"));
         when(status.finish(attempt, failed)).thenReturn(new Finish(FinishOutcome.COMPLETED, null));
 
         try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
@@ -234,7 +259,7 @@ class WorkerPipelineProcessorTests {
     @ExtendWith(OutputCaptureExtension.class)
     void aStaleDeliveryIsAcknowledgedWithoutMediaWorkAndLogged(CapturedOutput output) throws Exception {
         var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
-        when(status.claim(attempt)).thenReturn(new Claim(ClaimOutcome.STALE, null));
+        when(status.inspect(attempt)).thenReturn(new Claim(ClaimOutcome.STALE, null));
 
         try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
             processor(workspace, disk).process(message);
@@ -255,7 +280,7 @@ class WorkerPipelineProcessorTests {
         var hls = mock(HlsOutput.class);
         Path output = temp.resolve("hls");
         when(hls.directory()).thenReturn(output);
-        when(probe.probe(any(), eq("mp4"))).thenReturn(metadata);
+        when(probe.probe(any(), eq("mp4"), any())).thenReturn(metadata);
         when(transcode.transcode(any(), any(), eq("mp4"), eq(metadata), any())).thenReturn(hls);
         var failed = new Failed(MEDIA_LIMIT_EXCEEDED);
         when(status.finish(attempt, failed)).thenReturn(new Finish(FinishOutcome.COMPLETED, null));
@@ -265,6 +290,72 @@ class WorkerPipelineProcessorTests {
         }
         verifyNoInteractions(upload);
         verify(status).finish(attempt, failed);
+        assertWorkspaceEmpty(workspace);
+    }
+
+    @Test
+    void shortageDuringProbeCancelsTheProcessAndPreventsEncoding() throws Exception {
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        downloadsThreeRawBytes();
+        var full = new AtomicBoolean();
+        when(probe.probe(any(), eq("mp4"), any())).thenAnswer(call -> {
+            full.set(true);
+            var cancelled = call.<java.util.function.BooleanSupplier>getArgument(2);
+            long start = System.nanoTime();
+            while (!cancelled.getAsBoolean() && System.nanoTime() - start < Duration.ofSeconds(5).toNanos()) {
+                Thread.sleep(20);
+            }
+            assertThat(cancelled.getAsBoolean()).isTrue();
+            throw new java.util.concurrent.CancellationException();
+        });
+        var failure = new Failed(com.vodplatform.worker.probe.WorkerFailureCode.INSUFFICIENT_DISK);
+        when(status.finish(attempt, failure)).thenReturn(new Finish(FinishOutcome.COMPLETED, null));
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> full.get() ? 0 : Long.MAX_VALUE)) {
+            processor(workspace, disk).process(message);
+        }
+        verify(status).finish(attempt, failure);
+        verifyNoInteractions(transcode, upload);
+        assertWorkspaceEmpty(workspace);
+    }
+
+    @Test
+    void failedFirstAdmissionNeverClaimsAndRetriesAnAmbiguousTerminalWrite() throws Exception {
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        when(storage.rawSize(raw.objectKey())).thenReturn(3L);
+        when(reservation.admit(3, false)).thenReturn(false);
+        when(status.failQueued(attempt)).thenThrow(new SQLException("fixture")).thenReturn(ClaimOutcome.STALE);
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
+            processor(workspace, disk).process(message);
+        }
+        verify(status, times(0)).claim(any());
+        verify(status, times(2)).failQueued(attempt);
+        verify(reservation).release();
+        verifyNoInteractions(probe, transcode, upload, cleanup);
+        assertWorkspaceEmpty(workspace);
+    }
+
+    @Test
+    void aRefusedGrowUsesTheNormalFinishAndLowersBeforeWorkspaceRemoval() throws Exception {
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        downloadsThreeRawBytes();
+        when(probe.probe(any(), eq("mp4"), any())).thenReturn(metadata);
+        when(reservation.admit(anyLong(), eq(true))).thenReturn(false);
+        var failed = new Failed(com.vodplatform.worker.probe.WorkerFailureCode.INSUFFICIENT_DISK);
+        when(status.finish(attempt, failed)).thenReturn(new Finish(FinishOutcome.COMPLETED, null));
+        org.mockito.Mockito.doAnswer(call -> {
+            try (var paths = Files.list(workspace.root())) {
+                assertThat(paths.findFirst().orElseThrow().resolve("source")).hasSize(3);
+            }
+            return null;
+        }).when(reservation).beforeWorkspaceRemoval();
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
+            processor(workspace, disk).process(message);
+        }
+        verifyNoInteractions(transcode, upload);
+        var order = inOrder(status, reservation);
+        order.verify(reservation).beforeWorkspaceRemoval();
+        order.verify(status).finish(attempt, failed);
+        order.verify(reservation).release();
         assertWorkspaceEmpty(workspace);
     }
 
@@ -296,7 +387,7 @@ class WorkerPipelineProcessorTests {
             call.<OutputStream>getArgument(1).write(new byte[3]);
             return 3L;
         });
-        when(probe.probe(any(), eq("mp4"))).thenReturn(metadata);
+        when(probe.probe(any(), eq("mp4"), any())).thenReturn(metadata);
         when(transcode.transcode(any(), any(), eq("mp4"), eq(metadata), any())).thenThrow(failure);
         when(status.finish(attempt, failed)).thenAnswer(call -> {
             persisted.set(true);
@@ -305,7 +396,7 @@ class WorkerPipelineProcessorTests {
 
         try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
             var processor = new WorkerPipelineProcessor(status, workspace, disk, storage, probe, transcode,
-                    upload, cleanup, "vod-raw", () -> {
+                    upload, cleanup, "vod-raw", admission, () -> {
                         assertThat(persisted).isTrue();
                         halted.set(true);
                     });
@@ -313,6 +404,7 @@ class WorkerPipelineProcessorTests {
         }
 
         assertThat(halted).isTrue();
+        verify(reservation, times(0)).release();
         verifyNoInteractions(cleanup);
         try (var directories = Files.list(workspace.root())) {
             assertThat(directories.findFirst().orElseThrow().resolve("source")).exists();
@@ -321,6 +413,6 @@ class WorkerPipelineProcessorTests {
 
     private WorkerPipelineProcessor processor(JobWorkspace workspace, WorkerDiskBudget disk) {
         return new WorkerPipelineProcessor(status, workspace, disk, storage, probe, transcode, upload, cleanup,
-                raw.bucket());
+                raw.bucket(), admission);
     }
 }

@@ -61,6 +61,7 @@ services:
       MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-vod_minio}
       MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-change-me}
       MINIO_BROWSER: "off"
+      MINIO_API_REQUESTS_MAX: "96"
     volumes:
       - minio_data:/data
     healthcheck:
@@ -143,10 +144,12 @@ services:
       - vod_internal
 
   backend:
+    scale: 1
     build:
       context: ../backend
       dockerfile: Dockerfile
     environment:
+      DISK_HEADROOM_MB: ${DISK_HEADROOM_MB:-5120}
       APP_ENV: ${APP_ENV:-local}
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost}
       SERVER_PORT: ${SERVER_PORT:-8080}
@@ -239,7 +242,8 @@ services:
       HLS_VIDEO_MAXRATE_KBPS: ${HLS_VIDEO_MAXRATE_KBPS:-4000}
       WORKER_FFMPEG_THREADS: ${WORKER_FFMPEG_THREADS:-1}
       WORKER_OUTPUT_BUDGET_KBPS: ${WORKER_OUTPUT_BUDGET_KBPS:-5000}
-      WORKER_DISK_RESERVE_MB: ${WORKER_DISK_RESERVE_MB:-5120}
+      DISK_HEADROOM_MB: ${DISK_HEADROOM_MB:-5120}
+      WORKER_DISK_WAIT_SECONDS: ${WORKER_DISK_WAIT_SECONDS:-1800}
       # Provisional local deadlines from the arm64 runner measurement (#124); production sets its own.
       WORKER_FFPROBE_TIMEOUT_SECONDS: ${WORKER_FFPROBE_TIMEOUT_SECONDS:-15}
       WORKER_FFMPEG_TIMEOUT_MIN_SECONDS: ${WORKER_FFMPEG_TIMEOUT_MIN_SECONDS:-60}

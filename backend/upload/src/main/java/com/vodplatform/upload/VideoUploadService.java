@@ -55,7 +55,7 @@ public class VideoUploadService {
     }
 
     public VideoAssetStatusResponse upload(
-            UUID episodeId, MultipartFile file, Optional<String> requestId) {
+            UUID episodeId, MultipartFile file, Optional<String> requestId, UploadReservation reservation) {
         EncodingJobService.requireNoTransaction();
         Objects.requireNonNull(episodeId, "episodeId");
         Optional<String> safeRequestId =
@@ -99,6 +99,22 @@ public class VideoUploadService {
         }
         UUID titleId = jobs.precheck(episodeId);
         UUID assetId = UUID.randomUUID();
+        try {
+            reservation.spooled(assetId, file.getSize());
+            return store(episodeId, file, safeRequestId, reservation, titleId, assetId, mime);
+        } finally {
+            // No future storage writes. Lower before the dispatcher unlinks the spool. During a
+            // database outage the reservation still covers the tail and release is retried.
+            try {
+                reservation.beforeSpoolCleanup();
+            } catch (RuntimeException failure) {
+                log.error("Cannot lower completed upload footprint videoAssetId={}", assetId);
+            }
+        }
+    }
+
+    private VideoAssetStatusResponse store(UUID episodeId, MultipartFile file, Optional<String> safeRequestId,
+            UploadReservation reservation, UUID titleId, UUID assetId, String mime) {
         UUID jobId = UUID.randomUUID();
         String extension =
                 switch (mime) {
@@ -109,9 +125,14 @@ public class VideoUploadService {
                 };
         String key = titleId + "/" + assetId + "." + extension;
         try (var input = file.getInputStream()) {
-            storage.put(properties.rawBucket(), key, input, file.getSize(), mime);
+            try {
+                storage.put(properties.rawBucket(), key, input, file.getSize(), mime);
+            } finally {
+                reservation.storageEnded();
+            }
+            reservation.stored(file.getSize());
         } catch (IOException | RuntimeException failure) {
-            compensate(episodeId, assetId, jobId, key, safeRequestId);
+            compensate(episodeId, assetId, jobId, key, safeRequestId, reservation);
             throw new UploadStorageException();
         }
         log.info(
@@ -125,7 +146,7 @@ public class VideoUploadService {
         } catch (UploadCommitUnknownException unknown) {
             throw unknown;
         } catch (RuntimeException failure) {
-            compensate(episodeId, assetId, jobId, key, safeRequestId);
+            compensate(episodeId, assetId, jobId, key, safeRequestId, reservation);
             throw failure;
         }
         jobs.publish(new EncodingJobMessage(jobId, assetId, 1), safeRequestId);
@@ -139,9 +160,15 @@ public class VideoUploadService {
     }
 
     private void compensate(
-            UUID episodeId, UUID assetId, UUID jobId, String key, Optional<String> requestId) {
+            UUID episodeId, UUID assetId, UUID jobId, String key, Optional<String> requestId,
+            UploadReservation reservation) {
         try {
-            storage.delete(properties.rawBucket(), key);
+            reservation.beforeDelete();
+            try {
+                storage.delete(properties.rawBucket(), key);
+            } finally {
+                reservation.storageEnded();
+            }
             log.warn(
                     "upload compensated episodeId={} videoAssetId={} encodingJobId={} requestId={}",
                     episodeId,

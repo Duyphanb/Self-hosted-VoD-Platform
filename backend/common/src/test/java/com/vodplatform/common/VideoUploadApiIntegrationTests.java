@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.vodplatform.common.support.BearerSessionFixture;
+import com.vodplatform.common.web.UploadFixture;
 import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import com.vodplatform.common.support.EpisodeFixtures;
@@ -60,7 +61,7 @@ import java.util.UUID;
  */
 @SpringBootTest(properties = {"auth.tokens.secret=test-only-secret-with-at-least-32-bytes"})
 @AutoConfigureMockMvc
-class VideoUploadApiIntegrationTests implements PostgresTestDatabase {
+class VideoUploadApiIntegrationTests implements PostgresTestDatabase, UploadFixture {
 
     private static final byte[] MP4 = {0, 0, 0, 8, 'f', 't', 'y', 'p'};
 

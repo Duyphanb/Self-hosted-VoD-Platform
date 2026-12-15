@@ -130,6 +130,14 @@ class Stack:
                          'psql -X -q -v ON_ERROR_STOP=1 -At -U "$POSTGRES_USER" -d "$POSTGRES_DB"'],
                         "SQL", input_text=statement, timeout=timeout).strip()
 
+    def wait_for_upload_admission(self):
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            if self.sql("SELECT count(*) FROM disk_ledger_holders WHERE role='BACKEND';") == "1":
+                return
+            time.sleep(1)
+        raise RuntimeError("Backend did not register for disk admission")
+
     def request(self, path, token=None, body=None, content_type=None, timeout=60):
         status, _, content = self.raw_request(path, token, body, content_type, timeout)
         return status, json.loads(content) if content else None
@@ -266,6 +274,7 @@ def end_to_end(stack, image, pids_limit, timeout):
         os.chmod(directory, 0o777)
         clip = generate_clip(image, directory)
     content_type, body = multipart("file", "clip.mp4", "video/mp4", clip)
+    stack.wait_for_upload_admission()
     status, accepted = stack.request(f"/api/v1/admin/episodes/{episode}/video", token, body, content_type, timeout=120)
     check(status == 202 and accepted and accepted.get("status") == "QUEUED", f"Upload was not accepted ({status})")
     asset = str(uuid.UUID(accepted["videoAssetId"]))

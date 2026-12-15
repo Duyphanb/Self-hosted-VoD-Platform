@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 
 /**
  * Issue 5.4: probes a downloaded raw video with FFprobe and returns its {@link MediaMetadata}, which Issue 5.7
@@ -46,6 +47,10 @@ public final class FfprobeService {
      *                                interrupted, after the process tree was killed and with the interrupt status kept
      */
     public MediaMetadata probe(Path input, String keyExtension) {
+        return probe(input, keyExtension, () -> false);
+    }
+
+    public MediaMetadata probe(Path input, String keyExtension, BooleanSupplier cancelled) {
         TrustedDemuxer demuxer = TrustedDemuxer.forKeyExtension(keyExtension);
         if (input == null || !input.isAbsolute() || !Files.isRegularFile(input, LinkOption.NOFOLLOW_LINKS)) {
             throw new IllegalArgumentException("FFprobe input must be an absolute path to a regular file");
@@ -55,7 +60,7 @@ public final class FfprobeService {
         MediaProcessRunner.Result result;
         try {
             result = runner.run(FfprobeCommand.arguments(settings, demuxer, input), settings.timeout(), json,
-                    new LineOutput(MAX_LOG_LINE_BYTES, diagnostics));
+                    new LineOutput(MAX_LOG_LINE_BYTES, diagnostics), cancelled);
         } catch (IOException e) {
             throw new WorkerFailureException(INTERNAL_ERROR, "FFprobe could not be started", e);
         } catch (InterruptedException e) {

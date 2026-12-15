@@ -62,10 +62,13 @@ describe('upload transfer percent', () => {
 });
 
 describe('upload failure classification', () => {
-  it('allows manual retry after the upload was refused before multipart parsing', () => {
-    expect(classifyUploadFailure(apiFailure(503, 'AUTH_STATE_UNAVAILABLE'))).toMatchObject({
+  it.each([
+    ['AUTH_STATE_UNAVAILABLE', strings.upload.authUnavailable],
+    ['UPLOAD_CAPACITY_UNAVAILABLE', strings.upload.capacityUnavailable]
+  ])('allows manual retry for 503/%s before multipart parsing', (code, message) => {
+    expect(classifyUploadFailure(apiFailure(503, code))).toEqual({
       kind: 'notAccepted',
-      message: expect.stringContaining(strings.upload.retryManually),
+      message: `${message} ${strings.upload.retryManually}`,
       requestId: 'request-175'
     });
   });
@@ -80,7 +83,8 @@ describe('upload failure classification', () => {
   it.each([
     [500, 'UPLOAD_OUTCOME_UNKNOWN'], [500, 'INTERNAL_ERROR'], [500, 'SOMETHING_ELSE'],
     [502, 'UPSTREAM_UNAVAILABLE'], [503, 'UPSTREAM_UNAVAILABLE'], [504, 'UPSTREAM_TIMEOUT'],
-    [503, 'UPLOAD_DATABASE_ERROR'], [500, 'UPLOAD_STORAGE_UNAVAILABLE'], [500, 'AUTH_STATE_UNAVAILABLE']
+    [503, 'UPLOAD_DATABASE_ERROR'], [500, 'UPLOAD_STORAGE_UNAVAILABLE'], [500, 'AUTH_STATE_UNAVAILABLE'],
+    [500, 'UPLOAD_CAPACITY_UNAVAILABLE']
   ])('treats %s/%s as unknown irrespective of transfer phase', (status, code) => {
     expect(classifyUploadFailure(apiFailure(status as number, code as string))).toMatchObject({
       kind: 'unknown',
@@ -90,6 +94,8 @@ describe('upload failure classification', () => {
 
   it('does not trust malformed, non-ApiError or inconsistent-status 5xx bodies for the not-accepted exception', () => {
     for (const error of [new ApiRequestError(503, 'unavailable'), apiFailure(503, 'UPLOAD_STORAGE_UNAVAILABLE', { timestamp: null }),
+      apiFailure(503, 'UPLOAD_CAPACITY_UNAVAILABLE', { status: 500 }),
+      apiFailure(503, 'UPLOAD_CAPACITY_UNAVAILABLE', { timestamp: null }),
       apiFailure(503, 'UPLOAD_STORAGE_UNAVAILABLE', { status: 500 }), new ApiRequestError(500, null)]) {
       expect(classifyUploadFailure(error).kind).toBe('unknown');
     }

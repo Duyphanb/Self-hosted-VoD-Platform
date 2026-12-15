@@ -81,6 +81,9 @@ export function classifyUploadFailure(error: unknown, options: { userCancelled?:
         `${strings.upload.authUnavailable} ${strings.upload.retryManually}`
       );
     }
+    if (status === 503 && trustedCode === 'UPLOAD_CAPACITY_UNAVAILABLE') {
+      return failure('notAccepted', `${strings.upload.capacityUnavailable} ${strings.upload.retryManually}`);
+    }
     if (status === 503 && trustedCode === 'UPLOAD_STORAGE_UNAVAILABLE') {
       return failure('notAccepted', strings.upload.storageUnavailable);
     }

@@ -23,6 +23,7 @@ import com.vodplatform.encoding.messaging.PublishOutcome;
 import com.vodplatform.encoding.service.EncodingJobService;
 import com.vodplatform.encoding.service.EncodingRelay;
 import com.vodplatform.shared.storage.ObjectStorage;
+import com.vodplatform.upload.UploadReservation;
 import com.vodplatform.upload.VideoUploadService;
 
 import org.junit.jupiter.api.AfterEach;
@@ -48,6 +49,8 @@ import java.util.UUID;
 
 @SpringBootTest(properties = {"auth.tokens.secret=test-only-secret-with-at-least-32-bytes"})
 class UploadTransactionTests implements PostgresTestDatabase {
+    final UploadReservation reservation = org.mockito.Mockito.mock(UploadReservation.class);
+
     @Autowired VideoUploadService upload;
 
     @Autowired EncodingJobService service;
@@ -150,7 +153,7 @@ class UploadTransactionTests implements PostgresTestDatabase {
                             })
                     .when(publisher)
                     .publish(any(), any());
-            var result = upload.upload(id, file(), Optional.empty());
+            var result = upload.upload(id, file(), Optional.empty(), reservation);
             assertThat(result.status()).isEqualTo("QUEUED");
             assertThat(
                             jdbc.queryForObject(
@@ -171,7 +174,7 @@ class UploadTransactionTests implements PostgresTestDatabase {
                         new PublishOutcome.TimedOut(),
                         new PublishOutcome.Failed(PublishOutcome.Kind.UNAVAILABLE))) {
             when(publisher.publish(any(), any())).thenReturn(outcome);
-            var result = upload.upload(movie("DRAFT"), file(), Optional.empty());
+            var result = upload.upload(movie("DRAFT"), file(), Optional.empty(), reservation);
             assertThat(result.status()).isEqualTo("QUEUED");
             assertThat(
                             jdbc.queryForObject(
@@ -193,7 +196,7 @@ class UploadTransactionTests implements PostgresTestDatabase {
                         })
                 .when(storage)
                 .put(anyString(), anyString(), any(), anyLong(), anyString());
-        assertThatThrownBy(() -> upload.upload(id, file(), Optional.empty()))
+        assertThatThrownBy(() -> upload.upload(id, file(), Optional.empty(), reservation))
                 .isInstanceOf(com.vodplatform.catalog.exception.EpisodeNotFoundException.class);
         verify(publisher, never()).publish(any(), any());
         verify(storage).delete(anyString(), anyString());
@@ -215,7 +218,7 @@ class UploadTransactionTests implements PostgresTestDatabase {
     @Test
     void relayHonorsGraceRecoversCrashAndNeverOverwritesFastWorker() {
         when(publisher.publish(any(), any())).thenReturn(new PublishOutcome.TimedOut());
-        var result = upload.upload(movie("DRAFT"), file(), Optional.empty());
+        var result = upload.upload(movie("DRAFT"), file(), Optional.empty(), reservation);
         reset(publisher);
         when(publisher.confirmTimeout()).thenReturn(Duration.ofSeconds(5));
         jdbc.update(
@@ -306,7 +309,7 @@ class UploadTransactionTests implements PostgresTestDatabase {
     void relayNeverPublishesOldNonQueuedJobs() {
         List<UUID> fixtureJobs = new ArrayList<>();
         for (String state : List.of("PROCESSING", "READY", "FAILED")) {
-            var result = upload.upload(movie("DRAFT"), file(), Optional.empty());
+            var result = upload.upload(movie("DRAFT"), file(), Optional.empty(), reservation);
             UUID job =
                     jdbc.queryForObject(
                             "select id from encoding_jobs where video_asset_id=?",
@@ -345,7 +348,7 @@ class UploadTransactionTests implements PostgresTestDatabase {
                             })
                     .when(publisher)
                     .publish(any(), any());
-            var result = upload.upload(movie("DRAFT"), file(), Optional.empty());
+            var result = upload.upload(movie("DRAFT"), file(), Optional.empty(), reservation);
             assertThat(result.status()).isEqualTo("QUEUED");
             assertThat(
                             jdbc.queryForObject(

@@ -103,6 +103,7 @@ services:
   minio:
     environment:
       MINIO_BROWSER: "off"
+      MINIO_API_REQUESTS_MAX: "96"
       MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?Set a non-default production MinIO access key}
       MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?Set a non-default production MinIO secret key}
     depends_on:
@@ -116,7 +117,9 @@ services:
           memory: 512M
 
   backend:
+    scale: 1
     environment:
+      DISK_HEADROOM_MB: ${DISK_HEADROOM_MB:-5120}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_BACKEND_USER:?Set an independent production PostgreSQL backend username}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_BACKEND_PASSWORD:?Set an independent production PostgreSQL backend password}
       JWT_SECRET: ${JWT_SECRET:?Set a non-default production JWT signing secret}
@@ -145,7 +148,8 @@ services:
       HLS_VIDEO_MAXRATE_KBPS: ${HLS_VIDEO_MAXRATE_KBPS:-4000}
       WORKER_FFMPEG_THREADS: ${WORKER_FFMPEG_THREADS:-1}
       WORKER_OUTPUT_BUDGET_KBPS: ${WORKER_OUTPUT_BUDGET_KBPS:-5000}
-      WORKER_DISK_RESERVE_MB: ${WORKER_DISK_RESERVE_MB:-5120}
+      DISK_HEADROOM_MB: ${DISK_HEADROOM_MB:-5120}
+      WORKER_DISK_WAIT_SECONDS: ${WORKER_DISK_WAIT_SECONDS:-1800}
       WORKER_FFPROBE_TIMEOUT_SECONDS: ${WORKER_FFPROBE_TIMEOUT_SECONDS:-}
       WORKER_FFMPEG_TIMEOUT_MIN_SECONDS: ${WORKER_FFMPEG_TIMEOUT_MIN_SECONDS:-}
       WORKER_FFMPEG_TIMEOUT_FACTOR: ${WORKER_FFMPEG_TIMEOUT_FACTOR:-}

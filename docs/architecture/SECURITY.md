@@ -202,17 +202,17 @@ Owner-approved 2026-10-29 in #100/#103/#116 ([ADR-010](adr/ADR-010.md)):
 - Edge upload limit equals backend multipart file/request limit (2048 MiB default); multipart overhead counts toward the total. Other routes have a 1 MiB edge ceiling. [Upload transport](INFRASTRUCTURE.md#upload-transport) defines buffering, idle timeouts, safe ApiError JSON and mandatory consistency checks.
 - Browser early errors may appear as status 0. SPA pre-checks complement server enforcement; never replay an
   upload automatically after 401 or imply Cancel after the body has been sent can cancel committed work. Once
-  the body was fully sent, any 5xx or network error means the upload result is unknown, with three confirmed
+  the body was fully sent, any 5xx or network error means the upload result is unknown, with four confirmed
   pre-acceptance exceptions. These are `AUTH_STATE_UNAVAILABLE` (503 before multipart parsing),
-  `UPLOAD_STORAGE_UNAVAILABLE` (503), and `UPLOAD_DATABASE_ERROR` (500). Show a failure and allow manual retry
-  for those responses; [ADR-016](adr/ADR-016.md) D5 (planned) adds a fourth, 503 `UPLOAD_CAPACITY_UNAVAILABLE`.
+  `UPLOAD_STORAGE_UNAVAILABLE` (503), `UPLOAD_DATABASE_ERROR` (500) and `UPLOAD_CAPACITY_UNAVAILABLE` (503).
+  Show a failure and allow manual retry for those responses.
   Edge 502/503/504, `UPLOAD_OUTCOME_UNKNOWN` (raw retained), `INTERNAL_ERROR` and unmapped
   500s stay unknown; never infer the result from TitleDetail.episode.videoStatus. Upload error bodies carry a safe
   `requestId` and no keys, URLs, bucket names or SDK text. Deliberate re-upload is safe: in-flight returns 409
   VIDEO_UPLOAD_IN_PROGRESS; after completion it creates a newer asset with extra storage for manual purge. Never
   auto-resubmit; a direct newest-asset view arrives with #168, not a new endpoint here.
 - Since [ADR-013](adr/ADR-013.md) S2 the upload operation is `POST /api/v1/admin/episodes/{episodeId}/video`, with these safeguards unchanged.
-- Planned ([ADR-016](adr/ADR-016.md) D5, #190): after authorization and before any multipart parsing, every upload
+- Under [ADR-016](adr/ADR-016.md) D5 (#190), after authorization and before any multipart parsing, every upload
   route reserves twice its admitted body length (`Content-Length`, or the route maximum without one) in the shared
   disk ledger. A refusal answers 503 `UPLOAD_CAPACITY_UNAVAILABLE` without reading the body and creates no spool file,
   raw object or asset/job pair; the reservation is released when the request completes, whatever its outcome, once

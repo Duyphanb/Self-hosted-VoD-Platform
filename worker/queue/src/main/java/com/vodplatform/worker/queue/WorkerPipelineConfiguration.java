@@ -15,6 +15,8 @@ import com.vodplatform.worker.transcode.TranscodeSettings;
 import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -41,8 +43,19 @@ public class WorkerPipelineConfiguration {
     @Bean
     WorkerDiskBudget workerDiskBudget(Environment environment, EncodeByteBudget outputBudget,
                                       FfmpegHlsService transcode) {
-        return new WorkerDiskBudget(outputBudget, positive(environment, "WORKER_DISK_RESERVE_MB"),
+        return new WorkerDiskBudget(outputBudget, positive(environment, "DISK_HEADROOM_MB"),
                 transcode.allocationOverhead());
+    }
+
+    @Bean
+    WorkerDiskAdmission workerDiskAdmission(DataSource source, JobWorkspace workspace, Environment environment) {
+        int headroomMb = positive(environment, "DISK_HEADROOM_MB");
+        if (headroomMb < 480) throw new IllegalArgumentException("DISK_HEADROOM_MB must cover the Silo tail");
+        long headroom = (long) headroomMb << 20;
+        var ledger = new WorkerDiskLedger(source, workspace.root(), headroom,
+                path -> java.nio.file.Files.getFileStore(path).getUsableSpace());
+        return new WorkerDiskAdmission(ledger, positive(environment, "WORKER_DISK_WAIT_SECONDS"),
+                System::nanoTime, TimeUnit.NANOSECONDS::sleep);
     }
 
     @Bean
@@ -69,9 +82,10 @@ public class WorkerPipelineConfiguration {
     @Bean
     WorkerPipelineProcessor encodingJobProcessor(WorkerJobStatus status, JobWorkspace workspace,
             WorkerDiskBudget disk, WorkerObjectStorage storage, FfprobeService probe, FfmpegHlsService transcode,
-            HlsUploadService upload, AttemptPrefixCleanup cleanup, Environment environment) {
+            HlsUploadService upload, AttemptPrefixCleanup cleanup, Environment environment,
+            WorkerDiskAdmission admission) {
         return new WorkerPipelineProcessor(status, workspace, disk, storage, probe, transcode, upload, cleanup,
-                required(environment, "MINIO_BUCKET_RAW"));
+                required(environment, "MINIO_BUCKET_RAW"), admission);
     }
 
     private static int positive(Environment environment, String name) {

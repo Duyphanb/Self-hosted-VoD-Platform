@@ -2,6 +2,127 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
 
 COMMENT ON EXTENSION pg_trgm IS 'text similarity measurement and index searching based on trigrams';
 
+CREATE FUNCTION public.disk_fence(p_role text, p_owner uuid) RETURNS void
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    PERFORM 1 FROM disk_domains WHERE name = 'media' FOR UPDATE;
+    IF NOT EXISTS (SELECT FROM disk_ledger_holders
+                   WHERE domain = 'media' AND role = p_role AND incarnation = p_owner) THEN
+        RAISE EXCEPTION 'Superseded disk ledger holder' USING ERRCODE = 'P0190';
+    END IF;
+END
+$$;
+
+CREATE FUNCTION public.disk_reconcile(p_role text, p_owner uuid, live_ids uuid[]) RETURNS void
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    PERFORM disk_fence(p_role, p_owner);
+    DELETE FROM disk_reservations WHERE holder_role = p_role AND holder_incarnation = p_owner
+        AND id <> ALL(live_ids);
+END
+$$;
+
+CREATE FUNCTION public.disk_register(p_role text, p_owner uuid, capacity bigint, headroom bigint) RETURNS void
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    PERFORM 1 FROM disk_domains WHERE name = 'media' FOR UPDATE;
+    DELETE FROM disk_reservations r USING disk_ledger_holders h
+        WHERE h.role = p_role AND h.incarnation <> p_owner AND r.holder_role = h.role
+          AND r.holder_incarnation = h.incarnation AND r.domain = 'media';
+    INSERT INTO disk_ledger_holders(role, domain, incarnation, filesystem_bytes, headroom_bytes, registered_at)
+    VALUES (p_role, 'media', p_owner, capacity, headroom, now())
+    ON CONFLICT (role) DO UPDATE SET incarnation = p_owner, filesystem_bytes = capacity,
+        headroom_bytes = headroom, admission_hold = false, registered_at = now()
+    WHERE disk_ledger_holders.incarnation <> p_owner;
+END
+$$;
+
+CREATE FUNCTION public.disk_release(p_role text, p_owner uuid, rid uuid, clear_hold boolean DEFAULT true) RETURNS void
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    PERFORM disk_fence(p_role, p_owner);
+    DELETE FROM disk_reservations WHERE id = rid AND holder_role = p_role AND holder_incarnation = p_owner;
+    -- Finalized attempts release asynchronously and never own a subsequent attempt's hold.
+    IF p_role = 'WORKER' AND clear_hold THEN
+        UPDATE disk_ledger_holders SET admission_hold = false WHERE role = p_role AND incarnation = p_owner;
+    END IF;
+END
+$$;
+
+CREATE FUNCTION public.disk_report(p_role text, p_owner uuid, rid uuid, materialized bigint, subject uuid) RETURNS void
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    PERFORM disk_fence(p_role, p_owner);
+    UPDATE disk_reservations SET materialized_bytes = materialized,
+        subject_id = coalesce(subject, subject_id), updated_at = now()
+        WHERE id = rid AND holder_role = p_role AND holder_incarnation = p_owner;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Missing disk reservation';
+    END IF;
+END
+$$;
+
+CREATE FUNCTION public.disk_reserve(p_role text, p_owner uuid, rid uuid, subject uuid, desired bigint, usable bigint, finalized boolean) RETURNS text
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    previous bigint;
+    holder disk_ledger_holders%ROWTYPE;
+    owed numeric;
+BEGIN
+    PERFORM disk_fence(p_role, p_owner);
+    SELECT * INTO STRICT holder FROM disk_ledger_holders WHERE role = p_role AND incarnation = p_owner;
+    SELECT reserved_bytes INTO previous FROM disk_reservations
+        WHERE id = rid AND holder_role = p_role AND holder_incarnation = p_owner
+          AND (p_role = 'BACKEND' OR subject_id = subject);
+    IF previous IS NULL THEN
+        IF (SELECT mode FROM disk_domains WHERE name = 'media') = 'PAUSED' THEN
+            IF p_role = 'WORKER' THEN
+                UPDATE disk_ledger_holders SET admission_hold = false WHERE role = p_role AND incarnation = p_owner;
+            END IF;
+            RETURN 'PAUSED';
+        END IF;
+        IF EXISTS (SELECT FROM disk_ledger_holders WHERE role <> p_role AND admission_hold) THEN
+            RETURN 'SHORT';
+        END IF;
+        IF p_role = 'WORKER' THEN
+            UPDATE disk_ledger_holders SET admission_hold = true WHERE role = p_role AND incarnation = p_owner;
+        END IF;
+    END IF;
+
+    IF desired > coalesce(previous, 0) THEN
+        IF EXISTS (SELECT FROM disk_ledger_holders WHERE domain = 'media'
+                   AND (filesystem_bytes <> holder.filesystem_bytes OR headroom_bytes <> holder.headroom_bytes)) THEN
+            RETURN 'MISMATCH';
+        END IF;
+        SELECT coalesce(sum(reserved_bytes - materialized_bytes), 0) INTO owed
+            FROM disk_reservations WHERE domain = 'media';
+        IF usable IS NULL OR usable::numeric - holder.headroom_bytes - owed < desired - coalesce(previous, 0) THEN
+            RETURN 'SHORT';
+        END IF;
+    END IF;
+
+    IF previous IS NULL THEN
+        INSERT INTO disk_reservations (id, domain, kind, holder_role, holder_incarnation, subject_id,
+                                       reserved_bytes, created_at, updated_at)
+        VALUES (rid, 'media', CASE WHEN p_role = 'BACKEND' THEN 'UPLOAD_REQUEST' ELSE 'ENCODE_JOB' END,
+                p_role, p_owner, subject, desired, now(), now());
+    ELSE
+        UPDATE disk_reservations SET reserved_bytes = desired, updated_at = now()
+            WHERE id = rid AND holder_role = p_role AND holder_incarnation = p_owner;
+    END IF;
+    IF finalized AND p_role = 'WORKER' THEN
+        UPDATE disk_ledger_holders SET admission_hold = false WHERE role = p_role AND incarnation = p_owner;
+    END IF;
+    RETURN 'GRANTED';
+END
+$$;
+
 CREATE TABLE public.auth_sessions (
     id uuid NOT NULL,
     user_id uuid NOT NULL,
@@ -56,6 +177,44 @@ CREATE TABLE public.custom_lists (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     CONSTRAINT ck_custom_lists_name CHECK (((name)::text <> ''::text))
+);
+
+CREATE TABLE public.disk_domains (
+    name character varying(32) NOT NULL,
+    mode character varying(16) NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    CONSTRAINT disk_domains_mode_check CHECK (((mode)::text = ANY ((ARRAY['OPEN'::character varying, 'PAUSED'::character varying])::text[])))
+);
+
+CREATE TABLE public.disk_ledger_holders (
+    role character varying(16) NOT NULL,
+    domain character varying(32) NOT NULL,
+    incarnation uuid NOT NULL,
+    filesystem_bytes bigint NOT NULL,
+    headroom_bytes bigint NOT NULL,
+    admission_hold boolean DEFAULT false NOT NULL,
+    registered_at timestamp with time zone NOT NULL,
+    CONSTRAINT disk_ledger_holders_filesystem_bytes_check CHECK ((filesystem_bytes > 0)),
+    CONSTRAINT disk_ledger_holders_headroom_bytes_check CHECK ((headroom_bytes > 0)),
+    CONSTRAINT disk_ledger_holders_role_check CHECK (((role)::text = ANY ((ARRAY['BACKEND'::character varying, 'WORKER'::character varying])::text[])))
+);
+
+CREATE TABLE public.disk_reservations (
+    id uuid NOT NULL,
+    domain character varying(32) NOT NULL,
+    kind character varying(20) NOT NULL,
+    holder_role character varying(16) NOT NULL,
+    holder_incarnation uuid NOT NULL,
+    subject_id uuid,
+    reserved_bytes bigint NOT NULL,
+    materialized_bytes bigint DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    CONSTRAINT disk_reservations_check CHECK (((materialized_bytes >= 0) AND (materialized_bytes <= reserved_bytes))),
+    CONSTRAINT disk_reservations_check1 CHECK ((((kind)::text = 'UPLOAD_SESSION'::text) = ((holder_role)::text = 'SESSION'::text))),
+    CONSTRAINT disk_reservations_holder_role_check CHECK (((holder_role)::text = ANY ((ARRAY['BACKEND'::character varying, 'WORKER'::character varying, 'SESSION'::character varying])::text[]))),
+    CONSTRAINT disk_reservations_kind_check CHECK (((kind)::text = ANY ((ARRAY['UPLOAD_REQUEST'::character varying, 'UPLOAD_SESSION'::character varying, 'ENCODE_JOB'::character varying, 'SANDBOX_JOB'::character varying])::text[]))),
+    CONSTRAINT disk_reservations_reserved_bytes_check CHECK ((reserved_bytes > 0))
 );
 
 CREATE TABLE public.encoding_jobs (
@@ -279,6 +438,15 @@ ALTER TABLE ONLY public.custom_list_items
 ALTER TABLE ONLY public.custom_lists
     ADD CONSTRAINT custom_lists_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.disk_domains
+    ADD CONSTRAINT disk_domains_pkey PRIMARY KEY (name);
+
+ALTER TABLE ONLY public.disk_ledger_holders
+    ADD CONSTRAINT disk_ledger_holders_pkey PRIMARY KEY (role);
+
+ALTER TABLE ONLY public.disk_reservations
+    ADD CONSTRAINT disk_reservations_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.encoding_jobs
     ADD CONSTRAINT encoding_jobs_pkey PRIMARY KEY (id);
 
@@ -394,6 +562,8 @@ CREATE INDEX ix_auth_sessions_ended ON public.auth_sessions USING btree (LEAST(e
 
 CREATE INDEX ix_auth_sessions_user_created ON public.auth_sessions USING btree (user_id, created_at, id);
 
+CREATE INDEX ix_disk_reservations_holder ON public.disk_reservations USING btree (holder_role, holder_incarnation);
+
 CREATE INDEX ix_encoding_jobs_status ON public.encoding_jobs USING btree (status);
 
 CREATE INDEX ix_encoding_jobs_video_asset_id ON public.encoding_jobs USING btree (video_asset_id);
@@ -465,6 +635,12 @@ ALTER TABLE ONLY public.custom_list_items
 
 ALTER TABLE ONLY public.custom_lists
     ADD CONSTRAINT custom_lists_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.disk_ledger_holders
+    ADD CONSTRAINT disk_ledger_holders_domain_fkey FOREIGN KEY (domain) REFERENCES public.disk_domains(name);
+
+ALTER TABLE ONLY public.disk_reservations
+    ADD CONSTRAINT disk_reservations_domain_fkey FOREIGN KEY (domain) REFERENCES public.disk_domains(name);
 
 ALTER TABLE ONLY public.encoding_jobs
     ADD CONSTRAINT encoding_jobs_video_asset_id_fkey FOREIGN KEY (video_asset_id) REFERENCES public.video_assets(id) ON DELETE CASCADE;
