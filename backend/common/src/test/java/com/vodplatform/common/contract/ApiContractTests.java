@@ -35,13 +35,13 @@ class ApiContractTests {
             """.formatted(USER);
     private static final String MOVIE_SUMMARY = """
             {"id": "%s", "title": "Spirited Away", "slug": "spirited-away", "description": "A girl.",
-             "releaseYear": null, "posterUrl": null, "genres": ["Animation"], "averageRating": null,
+             "releaseYear": null, "posterUrl": null, "genres": ["Animation"],
              "status": "PUBLISHED", "contentType": "MOVIE", "partLabel": null, "episodeCount": 1,
              "playableEpisodeCount": 0, "availability": "UNAVAILABLE"}
             """.formatted(MOVIE_ID);
     private static final String MOVIE_DETAIL = """
             {"id": "%s", "title": "Spirited Away", "slug": "spirited-away", "description": "A girl.",
-             "releaseYear": 2001, "posterUrl": null, "genres": ["Animation"], "averageRating": 4.5,
+             "releaseYear": 2001, "posterUrl": null, "genres": ["Animation"],
              "status": "PUBLISHED", "contentType": "MOVIE", "partLabel": null, "episodeCount": 1,
              "playableEpisodeCount": 1, "availability": "PLAYABLE", "maturityRating": null,
              "episode": {"id": "4457772d-cf31-4c4b-866d-3a9f05f84914", "titleId": "%s", "ordinal": 1,
@@ -55,6 +55,20 @@ class ApiContractTests {
             """;
 
     private final ApiContract contract = ApiContract.get();
+
+    @Test
+    void personalRatingsUseTenths() {
+        String body = """
+                {"titleId":"%s","rating":VALUE,"ratedAt":"2026-10-26T10:15:30.123456Z"}
+                """.formatted(USER_ID);
+        String path = "/api/v1/titles/{titleId}/rating";
+        for (String value : List.of("1", "8.7", "10.0")) {
+            assertThat(violations("PUT", path, 200, body.replace("VALUE", value))).isEmpty();
+        }
+        for (String value : List.of("8.55", "10.1")) {
+            assertThat(violations("PUT", path, 200, body.replace("VALUE", value))).isNotEmpty();
+        }
+    }
 
     @Test
     void everyJsonResponseSchemaOfTheContractCompiles() {

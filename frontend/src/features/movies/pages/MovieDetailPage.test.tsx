@@ -43,7 +43,7 @@ describe('MovieDetailPage through AppRoutes', () => {
   });
 
   it('fetches the movie with authentication and shows metadata in the agreed order', async () => {
-    const movie = movieDetail({ averageRating: 13 / 3 });
+    const movie = movieDetail();
     fetchMock.mockResolvedValue(jsonResponse(movie));
     renderDetail();
 
@@ -56,7 +56,6 @@ describe('MovieDetailPage through AppRoutes', () => {
     expect(fieldValue(strings.catalog.genres)).toHaveTextContent('Drama');
     expect(fieldValue(strings.catalog.genres)).toHaveTextContent('Thriller');
     expect(fieldValue(strings.catalog.availability)).toHaveTextContent(strings.catalog.unavailable);
-    expect(fieldValue(strings.catalog.averageRating)).toHaveTextContent(strings.catalog.rating(4.3));
     expect(headingSection(strings.catalog.description)).toHaveTextContent(movie.description);
     expect(headingSection(strings.catalog.directors)).toHaveTextContent('Director First');
     expect(headingSection(strings.catalog.cast)).toHaveTextContent('Actor First');
@@ -70,7 +69,6 @@ describe('MovieDetailPage through AppRoutes', () => {
       screen.getByText(strings.catalog.maturity),
       screen.getByText(strings.catalog.genres),
       screen.getByText(strings.catalog.availability),
-      screen.getByText(strings.catalog.averageRating),
       screen.getByRole('heading', { name: strings.catalog.description }),
       screen.getByRole('heading', { name: strings.catalog.directors }),
       screen.getByRole('heading', { name: strings.catalog.cast })
@@ -142,7 +140,6 @@ describe('MovieDetailPage through AppRoutes', () => {
     expect(fieldValue(strings.catalog.releaseYear)).toHaveTextContent(strings.common.unspecified);
     expect(fieldValue(strings.catalog.maturity)).toHaveTextContent(strings.catalog.unclassified);
     expect(fieldValue(strings.catalog.genres)).toHaveTextContent(strings.catalog.genreUnlisted);
-    expect(fieldValue(strings.catalog.averageRating)).toHaveTextContent(strings.catalog.noRatings);
     expect(headingSection(strings.catalog.directors)).toHaveTextContent(strings.catalog.unlisted);
     expect(headingSection(strings.catalog.cast)).toHaveTextContent(strings.catalog.unlisted);
     expect(screen.queryByText(strings.catalog.yourRating)).not.toBeInTheDocument();
@@ -155,7 +152,7 @@ describe('MovieDetailPage through AppRoutes', () => {
 
   it('shows personal rating and saved progress without rendering the tracking status', async () => {
     fetchMock.mockResolvedValue(jsonResponse(movieDetail({
-      userRating: 4,
+      userRating: 8.7,
       libraryStatus: 'PLANNING',
       playbackProgress: {
         episodeId: filmEpisodeId(movieId),
@@ -168,7 +165,7 @@ describe('MovieDetailPage through AppRoutes', () => {
     renderDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
-    expect(fieldValue(strings.catalog.yourRating)).toHaveTextContent(strings.catalog.rating(4));
+    expect(fieldValue(strings.catalog.yourRating)).toHaveTextContent('8,7 / 10');
     expect(screen.queryByText(strings.catalog.inWatchlist)).not.toBeInTheDocument();
     expect(screen.queryByText('PLANNING')).not.toBeInTheDocument();
     const progress = headingSection(strings.catalog.playbackProgress);
@@ -595,7 +592,6 @@ function movieDetail(overrides: Partial<MovieDetail> = {}): MovieDetail {
     releaseYear: 2019,
     posterUrl: null,
     genres: ['Drama', 'Thriller'],
-    averageRating: null,
     status: 'PUBLISHED', contentType: 'MOVIE', partLabel: null,
     videoStatus: null,
     maturityRating: 'T16',

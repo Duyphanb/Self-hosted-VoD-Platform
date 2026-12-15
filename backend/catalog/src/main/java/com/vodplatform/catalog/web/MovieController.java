@@ -1,11 +1,13 @@
 package com.vodplatform.catalog.web;
 
+import com.vodplatform.catalog.dto.MovieDetail;
 import com.vodplatform.catalog.dto.MovieDetailResponse;
 import com.vodplatform.catalog.dto.MoviePageResponse;
 import com.vodplatform.catalog.dto.UpsertMovieRequest;
 import com.vodplatform.catalog.exception.EpisodeNotFoundException;
 import com.vodplatform.catalog.exception.MovieNotFoundException;
 import com.vodplatform.catalog.persistence.MovieSort;
+import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.service.CatalogPaging;
 import com.vodplatform.catalog.service.EpisodeProgressLookup;
 import com.vodplatform.catalog.service.TitleLibraryState;
@@ -86,7 +88,7 @@ public class MovieController {
         UUID viewer = UUID.fromString(authentication.getName());
         try {
             var saved = episode == null ? null : progress.find(viewer, episode.id());
-            return MovieDetailResponse.of(title, saved, library.status(viewer, titleId));
+            return MovieDetailResponse.of(title, saved, library.find(viewer, titleId));
         } catch (EpisodeNotFoundException hiddenMeanwhile) {
             // The title was hidden after it was read: answer as the title endpoint does.
             throw new MovieNotFoundException();
@@ -95,8 +97,16 @@ public class MovieController {
 
     @GetMapping("/api/v1/admin/titles/{titleId}")
     @PreAuthorize("hasRole('ADMIN')")
-    public MovieDetailResponse adminGet(@PathVariable UUID titleId) {
-        return MovieDetailResponse.of(movieService.getMovie(titleId, MovieVisibility.ANY_STATUS));
+    public MovieDetailResponse adminGet(@PathVariable UUID titleId, Authentication authentication) {
+        return adminDetail(movieService.getMovie(titleId, MovieVisibility.ANY_STATUS), authentication);
+    }
+
+    private MovieDetailResponse adminDetail(MovieDetail detail, Authentication authentication) {
+        if (detail.status() != MovieStatus.PUBLISHED) {
+            return MovieDetailResponse.of(detail);
+        }
+        UUID viewer = UUID.fromString(authentication.getName());
+        return MovieDetailResponse.forAdmin(detail, library.find(viewer, detail.id()));
     }
 
     @PostMapping("/api/v1/admin/titles")
@@ -111,8 +121,9 @@ public class MovieController {
      */
     @PutMapping("/api/v1/admin/titles/{titleId}")
     @PreAuthorize("hasRole('ADMIN')")
-    public MovieDetailResponse update(@PathVariable UUID titleId, @RequestBody UpsertMovieRequest request) {
-        return MovieDetailResponse.of(movieService.update(titleId, request));
+    public MovieDetailResponse update(@PathVariable UUID titleId, @RequestBody UpsertMovieRequest request,
+                                      Authentication authentication) {
+        return adminDetail(movieService.update(titleId, request), authentication);
     }
 
     /**

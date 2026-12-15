@@ -23,7 +23,7 @@ const movie: MovieDetail = {
   episode: null,
   id: movieId,
   people: [{ personId, role: 'DIRECTOR', name: 'Director' }],
-  posterUrl: null, averageRating: null, videoStatus: null, userRating: null, libraryStatus: null, playbackProgress: null
+  posterUrl: null, videoStatus: null, userRating: null, libraryStatus: null, playbackProgress: null
 };
 const fetchMock = vi.fn<typeof fetch>();
 

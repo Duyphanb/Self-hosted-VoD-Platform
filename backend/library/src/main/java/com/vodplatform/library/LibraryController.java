@@ -51,6 +51,7 @@ public class LibraryController {
         LibrarySort librarySort = switch (sort == null ? "recent" : sort) {
             case "recent" -> LibrarySort.RECENT;
             case "title" -> LibrarySort.TITLE;
+            case "rating_desc" -> LibrarySort.RATING_DESC;
             default -> throw LibraryStatus.invalid("sort");
         };
         return pages.list(user.userId(), libraryView, status == null ? null : LibraryStatus.parse(status),
