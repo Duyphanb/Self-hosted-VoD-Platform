@@ -99,8 +99,10 @@ class WorkerOrchestrationIntegrationTests {
         backendStorage = storage("MINIO_BACKEND");
         workerStorage = storage("MINIO_WORKER");
         scratch = Files.createDirectory(sandbox.resolve("worker-scratch"));
-        encodeCalls = sandbox.resolve("encode-calls");
-        ffmpeg = script("count-ffmpeg", "printf 'encode\\n' >> " + quote(encodeCalls)
+        // The real encode runs under prlimit --fsize=0. Count invocations without extending a file.
+        encodeCalls = Files.createDirectory(sandbox.resolve("encode-calls"));
+        String counter = "mktemp -d " + quote(encodeCalls.resolve("call-XXXXXXXX")) + " >/dev/null || exit 1";
+        ffmpeg = script("count-ffmpeg", counter
                 + "\nexec /usr/bin/ffmpeg \"$@\"\n");
         media = new MediaFixtures(MediaTools.fromEnvironment(), sandbox.resolve("generated"));
     }
@@ -555,7 +557,9 @@ class WorkerOrchestrationIntegrationTests {
     }
 
     private int calls() throws IOException {
-        return Files.exists(encodeCalls) ? Files.readAllLines(encodeCalls).size() : 0;
+        try (var calls = Files.list(encodeCalls)) {
+            return Math.toIntExact(calls.count());
+        }
     }
 
     private void assertNoJobDirectories() throws Exception {
