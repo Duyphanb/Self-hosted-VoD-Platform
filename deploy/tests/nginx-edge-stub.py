@@ -23,6 +23,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Request-ID", "upstream-must-not-override-the-edge")
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "private, no-store")
         self.end_headers()
         self.wfile.write(body)
 
@@ -85,6 +86,17 @@ class Handler(BaseHTTPRequestHandler):
                        "requestId": state["requestId"]}
             # Deliberate whitespace/newline: interception or re-serialization fails equality.
             self.respond(status, json.dumps(payload, indent=2).encode() + b"\n")
+            return
+
+        if self.headers.get("X-Smoke-Compression") == "yes":
+            if self.headers.get("Accept-Encoding") or self.headers.get("Authorization") != "Bearer smoke-placeholder":
+                self.respond(400, b"{}")
+                return
+            if self.path.startswith("/hls/"):
+                content_type = "application/vnd.apple.mpegurl" if self.path.endswith(".m3u8") else "video/mp2t"
+                self.respond(200, self.path.encode() * 128, content_type)
+            else:
+                self.respond(200, json.dumps({"path": self.path, "text": "sample" * 512}).encode())
             return
 
         echo = self.headers.get("X-Smoke-Echo-Headers") == "yes"

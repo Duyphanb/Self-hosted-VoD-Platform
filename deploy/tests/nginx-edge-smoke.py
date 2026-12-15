@@ -7,6 +7,7 @@ reads both body framings; a barrier proves forwarding before the client finishes
 
 import argparse
 from datetime import datetime
+import gzip
 import hashlib
 import http.client
 import ipaddress
@@ -62,6 +63,7 @@ def assert_edge_error(response, status, code):
     actual_status, headers, body = response
     assert actual_status == status, f"Expected edge {status}, got {actual_status}"
     assert headers.get("content-type") == "application/json", "Edge error is not JSON"
+    assert headers.get("cache-control") == "no-store", "Edge error must not be cached"
     assert_security(headers)
     payload = json.loads(body)
     assert set(payload) == {"timestamp", "status", "code", "message", "requestId"}, "Unexpected ApiError shape"
@@ -146,7 +148,29 @@ def streaming_upload(port, chunked):
     print("PASS 2 MiB upload streams before completion (" + ("chunked" if chunked else "Content-Length") + ")", flush=True)
 
 
+def exercise_compression(port):
+    manifest = "/hls/video-assets/smoke/master.m3u8"
+    segment = "/hls/video-assets/smoke/segments/one.ts"
+    catalog = "/api/v1/titles?page=1"
+    for path in (catalog, manifest, segment, "/api/v1/auth/login", "/api/v1/auth/refresh",
+                 "/api/v1/search", "/api/v1/me/history", "/api/v1/titles/smoke/rating", UPLOAD):
+        params = {"X-Smoke-Compression": "yes", "Authorization": "Bearer smoke-placeholder"}
+        status, headers, original = request(port, path, headers=params)
+        assert status == 200 and len(original) > 1024 and "content-encoding" not in headers, path
+        params["Accept-Encoding"] = "gzip"
+        status, headers, body = request(port, path, headers=params)
+        assert status == 200 and headers.get("cache-control") == "private, no-store", path
+        assert_security(headers)
+        if path in (catalog, manifest):
+            assert headers.get("content-encoding") == "gzip" and gzip.decompress(body) == original, path
+            assert "accept-encoding" in headers.get("vary", "").lower(), path
+        else:
+            assert "content-encoding" not in headers and body == original, path
+    print("PASS gzip catalog and manifests only, identity segments and private JSON, upstream no-store", flush=True)
+
+
 def exercise(port):
+    exercise_compression(port)
     for authority, host, browser_port in ((f"localhost:{port}", "localhost", port),
                                            ("localhost", "localhost", 80),
                                            ("[2001:db8::1]:8088", "[2001:db8::1]", 8088),
@@ -182,6 +206,7 @@ def exercise(port):
     for status in (500, 503):
         actual, headers, body = request(port, UPLOAD, b"stub", {"X-Stub-Status": str(status)}, "POST")
         assert actual == status, "Backend upload status was intercepted"
+        assert headers.get("cache-control") == "private, no-store", "Backend cache policy changed"
         request_id = headers["x-smoke-request-id"]
         expected = {"timestamp": "2026-11-02T00:00:00Z", "status": status,
                     "code": "UPLOAD_STORAGE_UNAVAILABLE" if status == 503 else "UPLOAD_OUTCOME_UNKNOWN",
@@ -214,6 +239,7 @@ def exercise(port):
         assert request(port, path)[0] == 404, "Reserved exact route changed"
     # API JSON handling is route scoped, not a blanket edge error policy.
     status, headers, _ = header_only_request(port, "/login", MIB + 1)
+    assert headers.get("cache-control") == "no-store", "Non-API edge error must not be cached"
     assert status == 413 and headers["content-type"].startswith("text/html"), "API mappings leaked to SPA routes"
     print("PASS HLS/health and reserved routing, MIME types, security headers and API-only errors", flush=True)
 
