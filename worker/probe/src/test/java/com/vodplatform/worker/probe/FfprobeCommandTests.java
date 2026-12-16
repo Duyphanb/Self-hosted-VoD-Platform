@@ -20,7 +20,7 @@ class FfprobeCommandTests {
         assertThat(FfprobeCommand.arguments(settings, TrustedDemuxer.MOV, input)).containsExactly(
                 "ffprobe", "-hide_banner", "-loglevel", "error",
                 "-protocol_whitelist", "file",
-                "-codec_whitelist", "h264,hevc,vp8,vp9,libdav1d,mpeg4,aac,mp3float,opus,vorbis,ac3,eac3,flac,alac,"
+                "-codec_whitelist", "h264,hevc,vp8,vp9,libdav1d,mpeg4,aac,mp3float,opus,vorbis,ac3,eac3,dca,truehd,flac,alac,"
                         + "pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,mov_text,srt,ssa,webvtt",
                 "-max_streams", "8",
                 "-f", "mov",

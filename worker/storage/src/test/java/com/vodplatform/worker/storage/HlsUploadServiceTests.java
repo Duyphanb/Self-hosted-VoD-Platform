@@ -57,6 +57,27 @@ class HlsUploadServiceTests {
     }
 
     @Test
+    void putsRequiredSidecarsInThePrivateAttemptBeforePublishingThePlaylist() throws IOException {
+        Path directory = Files.createDirectory(outputDir.toRealPath().resolve("hls"));
+        Path segments = Files.createDirectory(directory.resolve("segments"));
+        Path playlist = Files.writeString(directory.resolve("master.m3u8"), "#EXTM3U");
+        Path segment = Files.writeString(segments.resolve("a.ts"), "segment");
+        Files.writeString(directory.resolveSibling("pgs-3.sup"), "PG");
+        var output = new HlsOutput(directory, playlist, List.of(segment), Duration.ofSeconds(1));
+        var sizes = new java.util.ArrayList<Long>();
+        uploader.upload(ASSET, 2, output, List.of(3), () -> false, sizes::add);
+
+        String prefix = HlsUploadService.attemptPrefix(ASSET, 2);
+        var order = inOrder(storage);
+        order.verify(storage).putHls(eq(prefix + "sidecars/pgs-3.sup"), any(), eq(2L), eq("application/octet-stream"));
+        order.verify(storage).putHls(eq(prefix + "segments/a.ts"), any(), eq(7L), eq("video/mp2t"));
+        order.verify(storage).putHls(eq(prefix + "master.m3u8"), any(), eq(7L), eq("application/vnd.apple.mpegurl"));
+        assertThat(sizes).containsExactly(2L, 7L, 7L);
+        assertThatThrownBy(() -> uploader.upload(ASSET, 2, output, List.of(4), () -> false, sizes::add))
+                .isInstanceOf(IOException.class);
+    }
+
+    @Test
     void rejectsInvalidSegmentNamesAndPathsBeforeAnyWrite() throws IOException {
         Path directory = outputDir.toRealPath();
         Path segments = Files.createDirectory(directory.resolve("segments"));

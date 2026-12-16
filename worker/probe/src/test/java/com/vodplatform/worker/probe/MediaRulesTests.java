@@ -65,11 +65,11 @@ class MediaRulesTests {
         // Pinned against the binary by DecoderAllowlistFfmpegTests; where a codec has several decoders FFmpeg
         // opens the first registered one (srt, ssa, mp3float, libdav1d).
         assertThat(AllowedDecoder.codecWhitelist()).isEqualTo("h264,hevc,vp8,vp9,libdav1d,mpeg4,"
-                + "aac,mp3float,opus,vorbis,ac3,eac3,flac,alac,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,"
+                + "aac,mp3float,opus,vorbis,ac3,eac3,dca,truehd,flac,alac,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,"
                 + "mov_text,srt,ssa,webvtt");
         assertThat(codecs(AllowedDecoder.MediaType.VIDEO)).containsExactly("h264", "hevc", "vp8", "vp9", "av1", "mpeg4");
         assertThat(codecs(AllowedDecoder.MediaType.AUDIO)).containsExactly("aac", "mp3", "opus", "vorbis", "ac3", "eac3",
-                "flac", "alac", "pcm_s16le", "pcm_s16be", "pcm_s24le", "pcm_s24be");
+                "dts", "truehd", "flac", "alac", "pcm_s16le", "pcm_s16be", "pcm_s24le", "pcm_s24be");
         assertThat(codecs(AllowedDecoder.MediaType.SUBTITLE)).containsExactly("mov_text", "subrip", "ass", "webvtt");
     }
 

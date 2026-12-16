@@ -10,8 +10,9 @@ import static java.nio.file.StandardOpenOption.WRITE;
 
 import com.vodplatform.worker.cleanup.AttemptPrefixCleanup;
 import com.vodplatform.worker.cleanup.JobWorkspace;
-import com.vodplatform.worker.probe.FfprobeService;
 import com.vodplatform.worker.probe.MediaMetadata;
+import com.vodplatform.worker.probe.StreamSelection;
+import com.vodplatform.worker.probe.StreamSelector;
 import com.vodplatform.worker.probe.WorkerFailureException;
 import com.vodplatform.worker.queue.WorkerDiskAdmission.Reservation;
 import com.vodplatform.worker.queue.messaging.EncodingJobMessage;
@@ -37,6 +38,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,7 +54,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
     private final JobWorkspace workspace;
     private final WorkerDiskBudget disk;
     private final WorkerObjectStorage storage;
-    private final FfprobeService probe;
+    private final StreamSelector probe;
     private final FfmpegHlsService transcode;
     private final HlsUploadService upload;
     private final AttemptPrefixCleanup cleanup;
@@ -63,7 +65,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
     private volatile boolean stopping;
 
     WorkerPipelineProcessor(WorkerJobStatus status, JobWorkspace workspace, WorkerDiskBudget disk,
-            WorkerObjectStorage storage, FfprobeService probe, FfmpegHlsService transcode,
+            WorkerObjectStorage storage, StreamSelector probe, FfmpegHlsService transcode,
             HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket, WorkerDiskAdmission admission,
             MediaSlot slot) {
         this(status, workspace, disk, storage, probe, transcode, upload, cleanup, rawBucket, admission,
@@ -71,7 +73,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
     }
 
     WorkerPipelineProcessor(WorkerJobStatus status, JobWorkspace workspace, WorkerDiskBudget disk,
-            WorkerObjectStorage storage, FfprobeService probe, FfmpegHlsService transcode,
+            WorkerObjectStorage storage, StreamSelector probe, FfmpegHlsService transcode,
             HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket, WorkerDiskAdmission admission,
             Runnable haltWorker, MediaSlot slot) {
         this.slot = slot;
@@ -112,7 +114,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
                 RawObject claimed = claim(attempt, false);
                 if (claimed != null) complete(attempt, claimed, raw.equals(claimed) ? bytes : 0, reservation);
             }
-        } catch (FfmpegHlsService.SinkDidNotStop fatal) {
+        } catch (FfmpegHlsService.SinkDidNotStop | StreamSelector.WriterDidNotStop fatal) {
             // A successor alone can release this reservation, after the process and sink are gone.
             throw fatal;
         } catch (ImmediateRequeueAmqpException stopped) {
@@ -229,44 +231,81 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
 
     private Completion processMedia(Attempt attempt, RawObject raw, long rawBytes, Reservation reservation) {
         Path job = null;
+        List<StreamSelection.SourceStream> report = null;
         try {
             requireRunning();
             if (rawBytes == 0) throw new WorkerFailureException(STORAGE_ERROR, "Raw metadata unavailable");
             job = workspace.createJobDirectory();
             Path input = job.resolve("source");
-            try (var downloadWatch = disk.watchDownload(job)) {
+            var downloadWatch = disk.watchDownload(job);
+            try (downloadWatch) {
                 downloadWatch.check();
-                try {
-                    download(raw, input, rawBytes, downloadWatch);
-                } finally {
-                    downloadWatch.check();
-                }
+                download(raw, input, rawBytes, downloadWatch);
+            } finally {
+                downloadWatch.check();
             }
             reservation.report(rawBytes);
             requireRunning();
             int dot = raw.objectKey().lastIndexOf('.');
             String extension = dot < 0 ? "" : raw.objectKey().substring(dot + 1);
-            MediaMetadata metadata;
-            try (var watch = disk.watchDownload(job)) {
-                watch.check();
-                try {
-                    metadata = probe.probe(input, extension, () -> stopping || watch.failed());
-                } finally {
-                    watch.check();
+            StreamSelection selection;
+            var inventoryWatch = disk.watchDownload(job);
+            try (inventoryWatch) {
+                inventoryWatch.check();
+                selection = probe.inventory(input, extension, () -> stopping || inventoryWatch.failed());
+                report = selection.report(false);
+                selection.requireUsable();
+            } finally {
+                inventoryWatch.check();
+            }
+
+            long sourceBytes = rawBytes;
+            long sidecars = 0;
+            if (selection.needsCopy()) {
+                long bound = disk.splitReservation(rawBytes, selection.pgs().size());
+                grow(reservation, bound, false);
+                reservation.splitting();
+                StreamSelector.Split split;
+                var splitWatch = disk.watchSplit(job, bound);
+                try (splitWatch) {
+                    splitWatch.check();
+                    split = probe.split(input, extension, selection, () -> stopping || splitWatch.failed());
+                } catch (StreamSelector.WriterDidNotStop fatal) {
+                    throw fatal;
+                } catch (RuntimeException | IOException failure) {
+                    // Closing joins any sample in flight. Its recorded failure survives a recovery in free space.
+                    splitWatch.check();
+                    disk.afterSplit(job, bound);
+                    throw failure;
                 }
+                splitWatch.check();
+                disk.afterSplit(job, bound);
+                sidecars = split.sidecarBytes();
+                sourceBytes = Math.addExact(split.inputBytes(), sidecars);
+                reservation.report(sourceBytes);
+                Files.delete(input);
+                grow(reservation, sourceBytes, false);
+                input = split.input();
+                extension = "mkv";
             }
-            if (!reservation.admit(disk.finalReservation(rawBytes, metadata.duration()), true)) {
-                throw new WorkerFailureException(INSUFFICIENT_DISK, "Disk reservation growth timed out");
+
+            MediaMetadata metadata;
+            var strictWatch = disk.watchDownload(job);
+            try (strictWatch) {
+                strictWatch.check();
+                metadata = probe.probe(input, extension, () -> stopping || strictWatch.failed(), selection);
+            } finally {
+                strictWatch.check();
             }
+            grow(reservation, disk.finalReservation(sourceBytes - sidecars, sidecars, metadata.duration()), true);
             reservation.encoding(job.resolve(FfmpegHlsService.HLS_DIRECTORY).resolve("segments"));
 
-            // Until the split arrives the downloaded object is the encode source and G is zero.
             HlsOutput hls;
-            var encode = disk.watchEncode(job, Files.size(input), metadata.duration());
+            var encode = disk.watchEncode(job, sourceBytes, metadata.duration());
             try (encode) {
                 encode.check();
                 hls = transcode.transcode(job, input, extension, metadata, () -> stopping || encode.failed());
-            } catch (FfmpegHlsService.SinkDidNotStop fatal) {
+            } catch (FfmpegHlsService.SinkDidNotStop | StreamSelector.WriterDidNotStop fatal) {
                 throw fatal;
             } catch (RuntimeException failure) {
                 encode.check();
@@ -274,18 +313,19 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             }
             encode.check();
             long output = disk.beforeUpload(hls.directory(), metadata.duration());
-            reservation.report(rawBytes + output);
-            reservation.report(output);
+            reservation.report(sourceBytes + output);
+            reservation.report(sidecars + output);
             Files.delete(input);
             requireRunning();
-            var watch = disk.watchUpload(job, metadata.duration(), upload::cancelActiveUpload);
+            var watch = disk.watchUpload(job, sidecars, metadata.duration(), upload::cancelActiveUpload);
             HlsUploadService.UploadedHls result;
             try (watch) {
                 watch.check();
                 BooleanSupplier cancelled = () -> stopping || watch.failed();
                 try {
                     reservation.uploading();
-                    result = upload.upload(attempt.assetId(), attempt.number(), hls, cancelled, reservation::stored);
+                    result = upload.upload(attempt.assetId(), attempt.number(), hls, selection.pgs(),
+                            cancelled, reservation::stored);
                 } catch (IOException ignored) {
                     throw new WorkerFailureException(STORAGE_ERROR, "Worker HLS upload failed");
                 } finally {
@@ -297,22 +337,23 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             }
             watch.check();
             requireRunning();
-            return new Ready(new HlsObject(result.bucket(), result.masterObjectKey()), metadata);
-        } catch (FfmpegHlsService.SinkDidNotStop fatal) {
-            // The sink may still own an open file. Leave the workspace for startup recovery.
+            return new Ready(new HlsObject(result.bucket(), result.masterObjectKey()), metadata,
+                    selection.report(true));
+        } catch (FfmpegHlsService.SinkDidNotStop | StreamSelector.WriterDidNotStop fatal) {
+            // An output writer may still own an open file. Leave the workspace for startup recovery.
             job = null;
-            stopAfterSinkFailure(attempt);
+            stopAfterSinkFailure(attempt, new Failed(ENCODE_FAILED, report));
             throw fatal;
         } catch (WorkerFailureException failure) {
             requireRunning();
             log.warn("Encoding job {} for video asset {} attempt {} failed as {}", attempt.jobId(),
                     attempt.assetId(), attempt.number(), failure.code());
-            return new Failed(failure.code());
+            return new Failed(failure.code(), report);
         } catch (IOException | RuntimeException ignored) {
             requireRunning();
             log.warn("Encoding job {} for video asset {} attempt {} failed as {}", attempt.jobId(),
                     attempt.assetId(), attempt.number(), INTERNAL_ERROR);
-            return new Failed(INTERNAL_ERROR);
+            return new Failed(INTERNAL_ERROR, report);
         } finally {
             if (job != null) {
                 try {
@@ -327,13 +368,19 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
         }
     }
 
-    private void stopAfterSinkFailure(Attempt attempt) {
-        log.error("HLS sink did not stop for encoding job {} attempt {}. Exiting worker with {}",
+    private static void grow(Reservation reservation, long bytes, boolean last) {
+        if (!reservation.admit(bytes, last)) {
+            throw new WorkerFailureException(INSUFFICIENT_DISK, "Disk reservation growth timed out");
+        }
+    }
+
+    private void stopAfterSinkFailure(Attempt attempt, Failed failure) {
+        log.error("Output writer did not stop for encoding job {} attempt {}. Exiting worker with {}",
                 attempt.jobId(), attempt.number(), ENCODE_FAILED);
         try {
             // Keep a bounded chance to persist the terminal code without delaying a failed worker indefinitely.
             Thread writeStatus = Thread.ofPlatform().daemon().name("encode-fatal-status")
-                    .start(() -> finish(attempt, new Failed(ENCODE_FAILED)));
+                    .start(() -> finish(attempt, failure));
             if (!writeStatus.join(Duration.ofSeconds(5))) {
                 log.error("Encoding job {} status could not be confirmed before worker exit", attempt.jobId());
             }

@@ -28,6 +28,8 @@ public enum AllowedDecoder {
     VORBIS(MediaType.AUDIO, "vorbis", "vorbis"),
     AC3(MediaType.AUDIO, "ac3", "ac3"),
     EAC3(MediaType.AUDIO, "eac3", "eac3"),
+    DTS(MediaType.AUDIO, "dts", "dca"),
+    TRUEHD(MediaType.AUDIO, "truehd", "truehd"),
     FLAC(MediaType.AUDIO, "flac", "flac"),
     ALAC(MediaType.AUDIO, "alac", "alac"),
     PCM_S16LE(MediaType.AUDIO, "pcm_s16le", "pcm_s16le"),

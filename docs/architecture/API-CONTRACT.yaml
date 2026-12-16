@@ -2955,8 +2955,12 @@ components:
             - UNSUPPORTED_CODEC
             - AUDIO_NOT_PACKAGED
             - AUDIO_TRACK_CAP
+            - PGS_NOT_PRESERVED
             - null
-          description: Why a DROPPED stream was dropped; null for every other outcome.
+          description: >
+            Reason for a DROPPED stream. PGS_NOT_PRESERVED means this attempt recognized a PGS
+            stream but did not publish its complete sidecar. The asset failure code records the
+            cause. Null for every other outcome.
     AdminEpisodePage:
       type: object
       required: [items, page]

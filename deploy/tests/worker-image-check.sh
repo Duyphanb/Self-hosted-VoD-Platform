@@ -34,3 +34,25 @@ fi
 
 docker run --rm --network none --entrypoint dpkg-query "$image" -W ffmpeg openjdk-21-jre-headless
 docker run --rm --network none --entrypoint sh "$image" -c 'ffmpeg -version | head -n 1 && ffprobe -version | head -n 1'
+
+# D9 runs on the deployed FFprobe ABI. Prove it under the real runtime UID on both native CI
+# architectures. A missing or incompatible preload can be ignored by the dynamic loader.
+docker run --rm --network none --read-only --cap-drop ALL --tmpfs /tmp:rw,size=8m,mode=1777 \
+  --entrypoint sh "$image" -ec '
+  shim=/opt/worker/inventory.so
+  test -r "$shim" && test ! -w "$shim" || exit 1
+  test -z "${LD_PRELOAD:-}"
+  ffmpeg -nostdin -v error -f lavfi -i color=s=48x32:r=1:d=1 -threads 1 -c:v libx264 /tmp/test.mkv
+  set -- ffprobe -v error -nofind_stream_info -protocol_whitelist file -codec_whitelist none \
+    -max_streams 32 -f matroska -show_entries stream=codec_name -of csv=p=0 file:/tmp/test.mkv
+  for bad in /tmp/missing.so /tmp/test.mkv; do
+    if LD_PRELOAD="$bad" "$@" >/dev/null 2>/tmp/negative; then exit 1; fi
+    grep -q "not on whitelist" /tmp/negative
+  done
+  codec=$(prlimit --fsize=0 --core=0 --as=1073741824 --cpu=15 -- env LD_PRELOAD="$shim" "$@")
+  test "$codec" = h264
+  frames=$(ffprobe -v error -protocol_whitelist file -codec_whitelist h264 -f matroska \
+    -count_frames -show_entries stream=nb_read_frames -of csv=p=0 file:/tmp/test.mkv)
+  test "$frames" = 1
+  echo "PASS inventory shim, whitelist fallback and independent H.264 decode on $(uname -m)"
+'

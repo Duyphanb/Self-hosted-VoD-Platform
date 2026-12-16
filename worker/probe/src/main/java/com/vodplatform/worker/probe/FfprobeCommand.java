@@ -22,7 +22,9 @@ final class FfprobeCommand {
 
     /** {@code input} must be absolute; it is passed as a {@code file:} URL under the file-only protocol whitelist. */
     static List<String> arguments(ProbeSettings settings, TrustedDemuxer demuxer, Path input) {
-        if (!input.isAbsolute()) throw new IllegalArgumentException("FFprobe input must be an absolute path");
+        if (input == null || !input.isAbsolute()) {
+            throw new IllegalArgumentException("FFprobe input must be an absolute path");
+        }
         return List.of(settings.ffprobePath(), "-hide_banner", "-loglevel", "error",
                 "-protocol_whitelist", "file",
                 "-codec_whitelist", AllowedDecoder.codecWhitelist(),

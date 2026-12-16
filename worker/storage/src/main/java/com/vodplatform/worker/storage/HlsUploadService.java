@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -38,7 +39,7 @@ public final class HlsUploadService {
 
     /** The caller persists the returned location only in its conditional READY transaction. */
     public UploadedHls upload(UUID assetId, int attempt, HlsOutput output) throws IOException {
-        return uploadFiles(assetId, attempt, output, () -> false, ignored -> {});
+        return uploadFiles(assetId, attempt, output, List.of(), () -> false, ignored -> {});
     }
 
     public UploadedHls upload(UUID assetId, int attempt, HlsOutput output, BooleanSupplier cancelled) throws IOException {
@@ -47,9 +48,14 @@ public final class HlsUploadService {
 
     public UploadedHls upload(UUID assetId, int attempt, HlsOutput output, BooleanSupplier cancelled,
                               LongConsumer stored) throws IOException {
+        return upload(assetId, attempt, output, List.of(), cancelled, stored);
+    }
+
+    public UploadedHls upload(UUID assetId, int attempt, HlsOutput output, List<Integer> pgs,
+                              BooleanSupplier cancelled, LongConsumer stored) throws IOException {
         writes.begin(cancelled);
         try {
-            return uploadFiles(assetId, attempt, output, cancelled, stored);
+            return uploadFiles(assetId, attempt, output, pgs, cancelled, stored);
         } finally {
             writes.end();
         }
@@ -59,8 +65,8 @@ public final class HlsUploadService {
         writes.cancelActiveWrites();
     }
 
-    private UploadedHls uploadFiles(UUID assetId, int attempt, HlsOutput output, BooleanSupplier cancelled,
-                                    LongConsumer stored) throws IOException {
+    private UploadedHls uploadFiles(UUID assetId, int attempt, HlsOutput output, List<Integer> pgs,
+                                    BooleanSupplier cancelled, LongConsumer stored) throws IOException {
         String prefix = attemptPrefix(assetId, attempt);
         Path directory = output.directory().toAbsolutePath().normalize();
         Path segmentsDirectory = directory.resolve(SEGMENTS);
@@ -80,6 +86,13 @@ public final class HlsUploadService {
                 if (!SEGMENT_NAME.matcher(name).matches() || !names.add(name)) throw invalidOutput();
                 requireNonemptyFile(segment);
                 segments.add(segment);
+            }
+            for (int index : pgs) {
+                if (index < 0 || index >= 32) throw invalidOutput();
+                String name = "pgs-" + index + ".sup";
+                Path file = directory.resolveSibling(name);
+                requireNonemptyFile(file);
+                stored.accept(put(file, prefix + "sidecars/" + name, "application/octet-stream", cancelled));
             }
             // Publish the playlist only after every referenced segment has been written.
             for (Path segment : segments) {

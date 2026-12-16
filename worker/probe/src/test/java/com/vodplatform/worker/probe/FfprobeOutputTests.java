@@ -76,7 +76,8 @@ class FfprobeOutputTests {
     void readsTheD25OutputOfARotatedFile() {
         MediaMetadata metadata = metadata(ROTATED_MP4);
 
-        assertThat(metadata).isEqualTo(new MediaMetadata(Duration.ofSeconds(2), 180, 320, 90, false, "h264", 383_788));
+        assertThat(metadata).isEqualTo(new MediaMetadata(Duration.ofSeconds(2), 180, 320, 90, false, "h264", 383_788,
+                0, 1, false, false));
         assertThat(metadata.durationSeconds()).isEqualTo(2);
     }
 

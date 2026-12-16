@@ -304,11 +304,12 @@ What the tests pin for FFmpeg 7.1.5 (the ADR-010 D25 binary):
   flood of other errors cannot hide it. `FfprobeServiceFfmpegTests` proves it on both nine-stream files.
 - The D26 decoder names: where a codec has several decoders FFmpeg opens the first registered one,
   so SubRip uses `srt`, ASS `ssa`, MP3 `mp3float` and AV1 `libdav1d`. `DecoderAllowlistFfmpegTests`
-  probes an encoded sample of each of the 22 families with the production FFprobe command, and again
+  probes an encoded sample of each of the 24 families with the production FFprobe command, and again
   without that family's entry, which must fail with "Codec (name) not on whitelist".
 - FFprobe opens a decoder for every stream, cover art included: the PNG cover art of
   `video-with-cover-art.mp4` fails `-codec_whitelist` ("Codec (png) not on whitelist"), so a file with
-  embedded cover art is `UNSUPPORTED_MEDIA` even when it also has a real video stream.
+  embedded cover art fails the strict probe on its own. The D9 inventory now sends the real video
+  through the selected-copy path and drops the cover. See [stream selection evidence](STREAM-SELECTION.md).
 
 The probe module's FFmpeg-tagged `FfprobeServiceFfmpegTests` runs the FFprobe service over this corpus:
 valid families and rotations, key/content mismatch in both directions, moov-at-end truncation,

@@ -509,6 +509,17 @@ export const vietnameseStrings = {
     slug: 'Slug',
     description: 'Mô tả',
     synopsis: 'Tóm tắt',
+    streams: {
+      summary: 'Các luồng của lần tải lên mới nhất',
+      types: { VIDEO: 'Hình ảnh', AUDIO: 'Âm thanh', SUBTITLE: 'Phụ đề', ATTACHMENT: 'Tệp đính kèm', DATA: 'Dữ liệu' },
+      outcomes: { ENCODED: 'Chọn để mã hóa', PRESERVED: 'Đã lưu riêng', DROPPED: 'Bỏ qua' },
+      reasons: {
+        ATTACHED_PICTURE: 'Ảnh bìa', ATTACHMENT: 'Tệp đính kèm', TEXT_SUBTITLE: 'Phụ đề văn bản',
+        DATA_STREAM: 'Luồng dữ liệu', UNSUPPORTED_CODEC: 'Định dạng không được hỗ trợ',
+        PGS_NOT_PRESERVED: 'Chưa lưu được phụ đề PGS',
+        AUDIO_NOT_PACKAGED: 'Chỉ đóng gói một luồng âm thanh', AUDIO_TRACK_CAP: 'Vượt giới hạn số luồng âm thanh'
+      }
+    },
     episodeLabel: 'Nhãn tập',
     titleType: 'Loại nội dung',
     partLabel: 'Nhãn phần',

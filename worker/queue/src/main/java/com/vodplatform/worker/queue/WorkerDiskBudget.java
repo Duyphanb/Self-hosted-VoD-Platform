@@ -4,9 +4,10 @@ import static com.vodplatform.worker.probe.WorkerFailureCode.INSUFFICIENT_DISK;
 import static com.vodplatform.worker.probe.WorkerFailureCode.INTERNAL_ERROR;
 import static com.vodplatform.worker.probe.WorkerFailureCode.MEDIA_LIMIT_EXCEEDED;
 
+import com.vodplatform.worker.probe.StreamSelector;
 import com.vodplatform.worker.probe.WorkerFailureException;
-import com.vodplatform.worker.transcode.EncodeByteBudget;
 import com.vodplatform.worker.probe.process.MediaProcessRunner;
+import com.vodplatform.worker.transcode.EncodeByteBudget;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -52,11 +53,25 @@ final class WorkerDiskBudget implements AutoCloseable {
         this.freeSpace = freeSpace;
     }
 
-    // Until the split arrives S = R and G = 0. The final reservation already includes D10's 64 MiB.
-    long finalReservation(long rawBytes, Duration duration) {
+    long splitReservation(long raw, int pgs) {
+        return Math.addExact(Math.multiplyExact(raw, 2), StreamSelector.COPY_MARGIN + pgs * StreamSelector.PGS_LIMIT);
+    }
+
+    Watch watchSplit(Path job, long limit) {
+        return new Watch(job, () -> {}, limit, false);
+    }
+
+    // A short split can finish between samples. Check allocated blocks with all the files closed
+    // and the original still present, before reducing the D6 reservation.
+    void afterSplit(Path job, long limit) {
+        if (usableSpace(job) < reserve) throw insufficient();
+        checkFootprint(job, limit, false);
+    }
+
+    long finalReservation(long input, long sidecars, Duration duration) {
         long output = outputBudget.totalBytes(duration);
-        long encode = Math.addExact(rawBytes, Math.addExact(output, overhead));
-        return Math.max(encode, Math.multiplyExact(2, output + 64 * MIB));
+        long encode = Math.addExact(Math.addExact(input, sidecars), Math.addExact(output, overhead));
+        return Math.max(encode, Math.multiplyExact(2, sidecars + output + 64 * MIB));
     }
 
     Watch watchDownload(Path jobDirectory) {
@@ -64,8 +79,8 @@ final class WorkerDiskBudget implements AutoCloseable {
         return new Watch(jobDirectory, () -> {}, Long.MAX_VALUE, false);
     }
 
-    Watch watchUpload(Path jobDirectory, Duration duration, Runnable cancelUpload) {
-        return new Watch(jobDirectory, cancelUpload, outputBudget.totalBytes(duration) + 64 * MIB, false);
+    Watch watchUpload(Path jobDirectory, long sidecars, Duration duration, Runnable cancelUpload) {
+        return new Watch(jobDirectory, cancelUpload, sidecars + outputBudget.totalBytes(duration) + 64 * MIB, false);
     }
 
     Watch watchEncode(Path job, long sourceBytes, Duration duration) {

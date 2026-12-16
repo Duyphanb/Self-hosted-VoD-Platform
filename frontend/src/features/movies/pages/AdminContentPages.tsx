@@ -277,6 +277,21 @@ function Episodes({ titleId }: { titleId: string }) {
               {videoStatus === null ? strings.admin.noVideo : strings.videoStatuses[videoStatus]}
             </StatusBadge>
           </div>
+          {!!item.sourceStreams?.length && <details>
+            <summary className="cursor-pointer">{strings.admin.streams.summary}</summary>
+            <ul className="grid gap-1 py-2 [overflow-wrap:anywhere]">
+              {item.sourceStreams.map(stream => {
+                const text = strings.admin.streams;
+                const fields = [text.types[stream.type], stream.codec, stream.language].filter(Boolean);
+                const reason = stream.reason && text.reasons[stream.reason];
+                const outcome = [text.outcomes[stream.outcome], reason].filter(Boolean).join(' · ');
+                return <li key={stream.index}>
+                  #{stream.index} {fields.join(' · ')}
+                  {' — '}{outcome}
+                </li>;
+              })}
+            </ul>
+          </details>}
           {editing === item.id ?
             <EpisodeEditor film={film} current={item} pending={mutation.isPending} save={save} cancel={cancel} /> :
             <div className="flex flex-wrap items-center gap-2">

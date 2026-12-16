@@ -38,30 +38,42 @@ final class FfprobeOutput {
     }
 
     static MediaMetadata metadata(byte[] json, ProbeSettings settings) {
+        return metadata(json, settings, null);
+    }
+
+    static MediaMetadata metadata(byte[] json, ProbeSettings settings, StreamSelection selection) {
         JsonNode root = parse(json);
         JsonNode streams = root.path("streams");
         if (!streams.isArray()) throw failure(PROBE_FAILED, "FFprobe output has no stream list");
         if (streams.size() > settings.maxStreams()) {
             throw failure(MEDIA_LIMIT_EXCEEDED, "Media has more streams than WORKER_MAX_STREAMS");
         }
+        if (selection != null) selection.verify(streams);
+        int videoIndex = -1;
+        Integer audioIndex = null;
+        int index = -1;
         JsonNode selected = null;
         for (JsonNode stream : streams) {
             if (!stream.isObject()) throw failure(PROBE_FAILED, "FFprobe output has a malformed stream");
             String type = text(stream.path("codec_type"));
-            // Data and attachment streams have no decoder, so neither tool decodes them; Issue 5.5 maps only
-            // 0:V:0 and 0:a:0?. A decoded stream must belong to a D26 family, or no listed decoder can open it.
+            index++;
+            if ("audio".equals(type) && audioIndex == null) audioIndex = index;
+            // A decoded stream must belong to an allowed family.
             if (AllowedDecoder.MediaType.isDecoded(type) && !AllowedDecoder.allows(type, text(stream.path("codec_name")))) {
                 throw failure(UNSUPPORTED_MEDIA, "Media has a stream outside the decoder allowlist");
             }
             // D26 and FFmpeg's 0:V:0: the first video stream that is not an attached picture (cover art).
             if (selected == null && "video".equals(type) && isZero(stream.path("disposition").path("attached_pic"))) {
                 selected = stream;
+                videoIndex = index;
             }
         }
         if (selected == null) throw failure(UNSUPPORTED_MEDIA, "Media has no video stream other than cover art");
         int codedWidth = positiveInt(selected.path("width"), "width");
         int codedHeight = positiveInt(selected.path("height"), "height");
-        Rotation rotation = rotation(selected);
+        boolean copy = selection != null && selection.needsCopy();
+        if (selection != null && !copy) audioIndex = selection.audioIndex();
+        Rotation rotation = copy ? selection.orientation() : rotation(selected);
         boolean quarterTurn = rotation.degrees() == 90 || rotation.degrees() == 270;
         int width = quarterTurn ? codedHeight : codedWidth;
         int height = quarterTurn ? codedWidth : codedHeight;
@@ -75,10 +87,11 @@ final class FfprobeOutput {
             throw failure(MEDIA_LIMIT_EXCEEDED, "Media duration exceeds WORKER_MAX_DURATION_SECONDS");
         }
         return new MediaMetadata(toDuration(seconds), width, height, rotation.degrees(), rotation.fromLegacyTag(),
-                text(selected.path("codec_name")), bitrate(root.path("format").path("bit_rate")));
+                text(selected.path("codec_name")), bitrate(root.path("format").path("bit_rate")),
+                videoIndex, audioIndex, copy, copy && rotation.reflected());
     }
 
-    private static JsonNode parse(byte[] json) {
+    static JsonNode parse(byte[] json) {
         try {
             JsonNode root = JSON.readTree(json);
             if (root != null && root.isObject()) return root;
@@ -98,12 +111,13 @@ final class FfprobeOutput {
      * counterclockwise matrix convention, so {@code rotate=90} is 270. Issue 5.5 supplies this fallback angle
      * to FFmpeg 7.1, whose autorotation does not read the tag.
      */
-    private static Rotation rotation(JsonNode stream) {
+    static Rotation rotation(JsonNode stream) {
         JsonNode sideDataList = stream.path("side_data_list");
         if (sideDataList.isArray()) {
             for (JsonNode sideData : sideDataList) {
                 if ("Display Matrix".equals(text(sideData.path("side_data_type")))) {
-                    return new Rotation(rightAngle(finiteNumber(sideData.path("rotation"), "rotation")), false);
+                    return new Rotation(rightAngle(finiteNumber(sideData.path("rotation"), "rotation")),
+                            false, reflected(sideData.path("displaymatrix")));
                 }
             }
         }
@@ -111,14 +125,30 @@ final class FfprobeOutput {
         if (tags.isObject()) {
             for (Map.Entry<String, JsonNode> tag : tags.properties()) {
                 if (tag.getKey().equalsIgnoreCase("rotate")) {
-                    return new Rotation(rightAngle(-finiteNumber(tag.getValue(), "rotation")), true);
+                    return new Rotation(rightAngle(-finiteNumber(tag.getValue(), "rotation")), true, false);
                 }
             }
         }
-        return new Rotation(0, false);
+        return new Rotation(0, false, false);
     }
 
-    private record Rotation(int degrees, boolean fromLegacyTag) {
+    // The sign of the 2x2 linear part separates reflections from rotations with the same FFprobe angle.
+    private static boolean reflected(JsonNode matrix) {
+        if (matrix.isMissingNode()) return false; // Strict probe only asks for the angle.
+        String[] cells = matrix.asString("").strip().split("\\s+");
+        if (cells.length == 12 && cells[0].equals("00000000:") && cells[4].equals("00000001:")) {
+            try {
+                long determinant = (long) Integer.parseInt(cells[1]) * Integer.parseInt(cells[6])
+                        - (long) Integer.parseInt(cells[2]) * Integer.parseInt(cells[5]);
+                if (determinant != 0) return determinant < 0;
+            } catch (NumberFormatException ignored) {
+                // Never include raw side data in a failure.
+            }
+        }
+        throw failure(PROBE_FAILED, "Invalid display matrix");
+    }
+
+    record Rotation(int degrees, boolean fromLegacyTag, boolean reflected) {
     }
 
     /** {@code counterclockwise} rounded to whole degrees and normalized modulo 360; only right angles pass. */

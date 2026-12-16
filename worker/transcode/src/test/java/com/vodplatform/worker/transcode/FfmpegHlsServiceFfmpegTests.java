@@ -244,8 +244,7 @@ class FfmpegHlsServiceFfmpegTests {
     void coverArtOnlyInputFails() throws IOException {
         Path job = job();
         Path input = raw(job, COVER_ART_ONLY_MP4);
-        // The probe rejects this file first (UNSUPPORTED_MEDIA); here FFmpeg itself must not turn the attached
-        // picture into a video: 0:V:0 matches no stream that is not an attached picture.
+        // Even bypassing the probe with cover metadata must never publish audio-only HLS.
         MediaMetadata metadata = new MediaMetadata(Duration.ofSeconds(13), 320, 320, 0, false, "png", null);
 
         assertCode(() -> service(policy()).transcode(job, input, "mp4", metadata), ENCODE_FAILED);

@@ -99,11 +99,15 @@ class DecoderAllowlistFfmpegTests {
             case AUDIO -> {
                 target = directory.resolve(name + ".mkv");
                 arguments.addAll(List.of("-f", "lavfi", "-i", TONE, "-c:a", switch (family) {
+                    case DTS -> "dca";
                     case MP3 -> "libmp3lame";
                     case OPUS -> "libopus";
                     case VORBIS -> "libvorbis";
                     default -> family.decoder();
                 }));
+                if (family == AllowedDecoder.DTS || family == AllowedDecoder.TRUEHD) {
+                    arguments.addAll(List.of("-strict", "experimental", "-ac", "2"));
+                }
             }
             case SUBTITLE -> {
                 // A text cue converted to the family's format; mov_text exists only in MP4.

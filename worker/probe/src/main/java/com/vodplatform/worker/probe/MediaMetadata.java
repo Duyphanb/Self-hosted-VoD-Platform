@@ -20,8 +20,17 @@ import java.util.Objects;
  *                 none or a value outside the int range
  */
 public record MediaMetadata(Duration duration, int width, int height, int rotation, boolean rotationFromLegacyTag,
-                            String codec, Integer bitrate) {
+                            String codec, Integer bitrate, int videoIndex, Integer audioIndex,
+                            boolean replaceMatrix, boolean reflected) {
+    public MediaMetadata(Duration duration, int width, int height, int rotation, boolean rotationFromLegacyTag,
+                         String codec, Integer bitrate) {
+        this(duration, width, height, rotation, rotationFromLegacyTag, codec, bitrate, 0, null, false, false);
+    }
+
     public MediaMetadata {
+        if (videoIndex < 0 || (audioIndex != null && (audioIndex < 0 || audioIndex == videoIndex))) {
+            throw new IllegalArgumentException("Invalid input stream indices");
+        }
         Objects.requireNonNull(duration, "duration");
         if (duration.isNegative() || duration.isZero() || duration.getSeconds() >= Integer.MAX_VALUE) {
             throw new IllegalArgumentException("Media duration must be positive and fit whole int seconds");
