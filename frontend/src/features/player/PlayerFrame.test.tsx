@@ -114,7 +114,13 @@ describe('player controls', () => {
     expect(outside).toHaveFocus();
     const speed = button(/Tốc độ/);
     fireEvent.keyDown(speed, { key: 'ArrowUp' });
-    expect(screen.getByText('2x')).toHaveFocus();
+    const last = screen.getByText('2x');
+    expect(last).toHaveFocus();
+    for (const guard of [{ ctrlKey: true }, { altKey: true }, { metaKey: true },
+      { shiftKey: true }, { isComposing: true }]) {
+      expect(fireEvent.keyDown(last, { key: 'Home', ...guard })).toBe(true);
+      expect(last).toHaveFocus();
+    }
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
     expect(screen.getByText('0,5x')).toHaveFocus();
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });

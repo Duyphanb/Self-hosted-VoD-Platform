@@ -47,7 +47,8 @@ export function PlayerMenu({ label, text, disabled, options, select, hint }: Pro
           if (!disabled) show(!open);
         }}
         onKeyDown={event => {
-          if (event.nativeEvent.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+          if (event.defaultPrevented || event.nativeEvent.isComposing || event.shiftKey
+            || event.altKey || event.ctrlKey || event.metaKey) return;
           if (disabled || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
           event.preventDefault();
           last.current = event.key === 'ArrowUp';
@@ -60,6 +61,8 @@ export function PlayerMenu({ label, text, disabled, options, select, hint }: Pro
             if (!event.currentTarget.contains(event.relatedTarget)) show(false);
           }}
           onKeyDown={event => {
+            if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey
+              || event.metaKey || (event.shiftKey && event.key !== 'Tab')) return;
             if (event.key === 'Escape' || event.key === 'Tab') {
               if (event.key === 'Escape') event.preventDefault();
               close();
