@@ -45,6 +45,10 @@ import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -65,6 +69,7 @@ class WorkerPipelineProcessorTests {
     private final RawObject raw = new RawObject("vod-raw", "fixture.mp4");
     private final MediaMetadata metadata = new MediaMetadata(Duration.ofSeconds(1), 640, 360, 0, false, "h264", null);
 
+    private final MediaSlot slot = new MediaSlot();
     private final WorkerDiskAdmission admission = mock(WorkerDiskAdmission.class);
     private final WorkerDiskAdmission.Reservation reservation = mock(WorkerDiskAdmission.Reservation.class);
 
@@ -399,7 +404,7 @@ class WorkerPipelineProcessorTests {
                     upload, cleanup, "vod-raw", admission, () -> {
                         assertThat(persisted).isTrue();
                         halted.set(true);
-                    });
+                    }, slot);
             assertThatThrownBy(() -> processor.process(message)).isSameAs(failure);
         }
 
@@ -411,8 +416,35 @@ class WorkerPipelineProcessorTests {
         }
     }
 
+    @Test
+    void sandboxCannotOvertakeAnEncodeWaitingForSpace() throws Exception {
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        var waiting = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
+        when(reservation.admit(anyLong(), anyBoolean())).thenAnswer(call -> {
+            waiting.countDown();
+            if (!resume.await(5, TimeUnit.SECONDS)) throw new AssertionError("Wait never released");
+            return true;
+        });
+        when(status.claim(attempt)).thenReturn(new Claim(ClaimOutcome.STALE, null));
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE);
+             var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var encode = executor.submit(() -> processor(workspace, disk).process(message));
+            try {
+                assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+                var queued = executor.submit(() -> slot.sandbox(() -> true));
+                assertThatThrownBy(() -> queued.get(100, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                resume.countDown();
+                assertThat(queued.get(2, TimeUnit.SECONDS)).isTrue();
+                encode.get(2, TimeUnit.SECONDS);
+            } finally {
+                resume.countDown();
+            }
+        }
+    }
+
     private WorkerPipelineProcessor processor(JobWorkspace workspace, WorkerDiskBudget disk) {
         return new WorkerPipelineProcessor(status, workspace, disk, storage, probe, transcode, upload, cleanup,
-                raw.bucket(), admission);
+                raw.bucket(), admission, slot);
     }
 }

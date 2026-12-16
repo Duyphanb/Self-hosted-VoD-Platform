@@ -6,9 +6,9 @@ as an existing administrator whose address and password come from NEWMAN_ADMIN_E
 NEWMAN_ADMIN_PASSWORD; neither is printed.
 
 1. Runtime configuration: the worker container runs as a non-root user, with a read-only root filesystem,
-   every capability dropped, no-new-privileges, a positive pids limit, a 30 s stop timeout and no tmpfs.
-   Its only writable path is a named, disk-backed volume on /tmp that holds WORKER_TEMP_DIR and the JVM's
-   java.io.tmpdir. Writes to the image paths fail, and writes to both temp paths succeed.
+   every capability dropped, no-new-privileges, a positive pids limit and a 30 s stop timeout.
+   A disk-backed volume on /tmp holds WORKER_TEMP_DIR and java.io.tmpdir. The optional D8 volume must be
+   a separate tmpfs. Writes to image paths fail, and writes to both temp paths succeed.
 2. End to end: a 4 s H.264/AAC clip, generated with the worker image's own ffmpeg, is uploaded through
    Nginx. The worker claims, probes, encodes and uploads it, and the asset/job pair becomes READY with the
    attempt's master key. The master playlist and at least one segment exist under the attempt prefix, the
@@ -76,9 +76,19 @@ def hardening_failures(inspected, image_user):
     if len(temp) != 1 or temp[0].get("Type") != "volume" or temp[0].get("RW") is not True:
         failures.append("/tmp is not one writable named volume")
     writable = {mount.get("Destination") for mount in inspected.get("Mounts") or [] if mount.get("RW")}
-    if writable - {"/tmp"}:
-        failures.append("writable mounts other than /tmp: " + ", ".join(sorted(writable - {"/tmp"})))
     environment = dict(item.split("=", 1) for item in config.get("Env") or [] if "=" in item)
+    allowed = {"/tmp"}
+    exchange = environment.get("MEDIA_SANDBOX_DIR")
+    if exchange:
+        project = (config.get("Labels") or {}).get("com.docker.compose.project")
+        matches = [m for m in inspected.get("Mounts") or [] if m.get("Destination") == exchange]
+        if (project and len(matches) == 1 and matches[0].get("Name") == project + "_media_sandbox"
+                and matches[0].get("Type") == "volume" and matches[0].get("RW") and exchange != "/tmp"):
+            allowed.add(exchange)
+        else:
+            failures.append("sandbox exchange is not the project's writable named volume")
+    if writable - allowed:
+        failures.append("writable mounts other than /tmp: " + ", ".join(sorted(writable - allowed)))
     temp_dir = environment.get("WORKER_TEMP_DIR", "")
     if not temp_dir.startswith("/tmp/") or temp_dir.rstrip("/") == "/tmp" or ".." in temp_dir.split("/"):
         failures.append("WORKER_TEMP_DIR is not below the /tmp volume")
@@ -225,6 +235,8 @@ def verify_runtime(stack):
         '[ -d "$WORKER_TEMP_DIR" ] && [ ! -L "$WORKER_TEMP_DIR" ] && [ "$(stat -c %u "$WORKER_TEMP_DIR")" = "$(id -u)" ]; '
         'q="$WORKER_TEMP_DIR/.vod-smoke-$$"; : > "$q"; rm "$q"')
     stack.exec(stack.worker, writable, "temp volume probe")
+    stack.exec(stack.worker, 'test -z "${MEDIA_SANDBOX_DIR:-}" || test "$(stat -f -c %T "$MEDIA_SANDBOX_DIR")" = tmpfs',
+               "sandbox volume type")
     print(f"PASS worker runs as uid {uid} with a read-only root, no capabilities, no-new-privileges, "
           f"pids limit {inspected['HostConfig']['PidsLimit']} and a disk-backed /tmp volume", flush=True)
     return inspected["Image"], inspected["HostConfig"]["PidsLimit"]
