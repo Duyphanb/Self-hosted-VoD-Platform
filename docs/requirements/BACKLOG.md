@@ -1660,6 +1660,7 @@ Images served by an authenticated GET to a Blob URL with `no-store`, following t
 
 **Acceptance Criteria:**
 - DRAFT or hidden image 404, signed-out 401; no Blob URL survives sign-out or an identity switch
+- Test [ADR-020 D3](../architecture/adr/ADR-020.md#d3-planned-reads-and-display-authority) with late Silo completions after timeout and disconnect. Count physical reads including retries, assert at most 16 live reads, discard late results and recover each permit only after the call and reader stop.
 - Exercise grant expiry without stacked session TTLs, bounded reader and pinned cache limits, negative IAM, edge errors, legacy decoding and page-size independent query counts
 
 **Dependencies:** ADR-020 merged (#199), Issue 7.2
@@ -2485,6 +2486,7 @@ A Home row "Đánh giá cao" of visible, playable titles ranked by the external 
 
 ### Metadata and Upload Definition of Done
 
+- [ ] If provider images are in scope, document terms, licensing and provenance before reuse under [ADR-020 D1](../architecture/adr/ADR-020.md#d1-ownership-and-delivery-order). Test outbound secret protection and SSRF rejection, and prove images failing sandbox validation cannot publish.
 - [ ] TMDB movies and TV and AniList titles import with review before apply, provenance and withdrawal
 - [ ] The admin's own text is never overwritten automatically
 - [ ] Resumable upload works at the current size limit in real Chrome
