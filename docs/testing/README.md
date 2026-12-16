@@ -201,6 +201,59 @@ saves only into its own cache scope. Artifacts the
 POMs no longer use stay in the carried copies. The Dockerfiles do not depend on any of this: a local
 build without a saved copy resolves from Maven Central.
 
+## Media sandbox (#302, P08)
+
+[ADR-016 D8](../architecture/adr/ADR-016.md#d8-the-media-sandbox-interface) uses one worker slot. The
+base stack leaves the sandbox off. Add `-f deploy/docker-compose.sandbox.yml` after the base Compose file
+to opt in. Build the project's worker **before** starting the sandbox. Its local image tag is
+`${COMPOSE_PROJECT_NAME}-worker`. Keep both services on the same image and stop the old supervisor before
+recreating it. Keep one replica of each. The worker holds the exchange while the sandbox restarts.
+Stopping both discards the tmpfs. There is no durable image job or redispatch in P08.
+
+The shared `MEDIA_SANDBOX_DIR` defaults to `/media-sandbox`. Use a dedicated path separate from `/tmp`.
+`MEDIA_SANDBOX_EXCHANGE_MB` defaults to 256 MiB. Docker retains named volume options, so test another size
+with a fresh project. The worker checks the tmpfs type and size. The supervisor runs as uid 10002, gid 10001
+on a sticky mount owned by uid 10001. The all-zero UUID denotes its locked generation file. All other UUIDs
+identify jobs. An empty request or status reserves the destination exclusively until the final rename.
+Only a nonempty message is published. Linux O_RDWR and positional reads prevent a substituted FIFO from blocking collection.
+Cleanup never traverses a planted directory. Nonempty ones remain under a random all-zero UUID control name
+on the same bounded tmpfs until both containers unmount it.
+The worker reserves a 36-byte fence (uid 10001, mode 0640) before publishing each request. It overwrites the same page
+through the open handle on timeout, even when the tmpfs has no free blocks or inodes. Normal settlement
+removes the marker last. After a worker crash, an unfinished marker conservatively requires a new supervisor
+generation even if a terminal result has since appeared. A fence lowers worker health and blocks only
+sandbox dispatch. Keep the worker running and restart the sandbox. The worker waits for a new generation
+and terminal results before admitting more sandbox jobs. Before launching the decoder the supervisor
+takes a shared lock on the pending marker. It retains that lock past a late terminal until the worker
+retires the marker and another dispatch starts, or the supervisor exits. The marker inode distinguishes
+successive uses of the same job UUID. A changed generation string alone cannot release this lock.
+The worker requires a successful exclusive lock probe before cleaning a fenced job.
+
+Docker init reaps orphaned descendants. The supervisor waits for the leader and drains its process group
+before deciding the terminal result. A cancel visible at the final check takes precedence over timeout.
+Failure to confirm group exit stops the supervisor without publishing. This rule covers the setsid group.
+D8 still treats all exchange contents as untrusted.
+
+Run on Linux with cgroup v2 and a local Docker engine, from the repository root.
+
+```sh
+mvn -B -ntp -f worker/pom.xml verify
+python3 deploy/tests/test_worker_hardening.py
+docker build -t vod-p08-worker worker
+python3 deploy/tests/media-sandbox-smoke.py vod-p08-worker
+```
+
+The smoke creates its own Compose project, exercises cgroup rejection (including a deliberate OOM in a
+disposable copy), fills only the capped exchange, and uses the worker test classes from the Maven build.
+It stops a real FFmpeg process for cancellation and crash recovery, then reconstructs the second crash state.
+A disposable Compose copy substitutes a test executable that leaves a child in the group. Separate worker
+JVMs exercise a late status and forged generation after inode and block exhaustion while that supervisor
+is stopped by SIGSTOP. Only a real sandbox restart allows recovery. The same copy covers leader exit,
+cancel, deadline and both events pending together. The normal service and worker image keep the D25 executable.
+`CHECK_FRAME` converts a fixed-size RGB test card to BMP to exercise both sides without a public API, storage
+writes or image ingestion. The 0.5 CPU, 512 MiB, 64 PID limits need A1 qualification in #137. Image operations,
+their fenced SANDBOX_JOB ledger integration and static WebP checks belong to #303.
+
 ## Worker media tests (#123)
 
 Test media is generated at test time; no media file is committed. `worker/test-support`

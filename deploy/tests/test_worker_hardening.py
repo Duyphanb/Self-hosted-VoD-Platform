@@ -58,6 +58,16 @@ class HardeningChecks(unittest.TestCase):
             with self.subTest(expected):
                 self.assertIn(expected, " ".join(SMOKE.hardening_failures(inspected, user)))
 
+    def test_only_the_opted_in_project_exchange_can_be_a_second_volume(self):
+        container = hardened()
+        container["Config"]["Labels"] = {"com.docker.compose.project": "p"}
+        container["Config"]["Env"].append("MEDIA_SANDBOX_DIR=/exchange")
+        mount = {"Type": "volume", "Name": "p_media_sandbox", "Destination": "/exchange", "RW": True}
+        container["Mounts"].append(mount)
+        self.assertEqual(SMOKE.hardening_failures(container, "10001"), [])
+        mount["Name"] = "other_media_sandbox"
+        self.assertTrue(SMOKE.hardening_failures(container, "10001"))
+
     def test_an_explicit_root_user_overrides_the_image_user(self):
         failures = SMOKE.hardening_failures(hardened(**{"Config.User": "0:0"}), "10001:10001")
         self.assertIn("the container user is root", failures)
@@ -160,6 +170,25 @@ class ComposeHardening(unittest.TestCase):
 
     def test_the_base_file_hardens_the_worker(self):
         self.assert_hardened(self.render("docker-compose.yml"))
+
+    def test_sandbox_opt_in_reuses_project_worker_image_and_only_the_exchange(self):
+        self.assertNotIn("media-sandbox", self.render("docker-compose.yml")["services"])
+        for overlays in ([], ["docker-compose.prod.yml"]):
+            config = self.render("docker-compose.yml", *overlays, "docker-compose.sandbox.yml")
+            worker = config["services"]["worker"]
+            sandbox = config["services"]["media-sandbox"]
+            self.assertEqual(sandbox["image"], config["name"] + "-worker")
+            self.assertEqual(sandbox["pull_policy"], "never")
+            self.assertEqual(sandbox["network_mode"], "none")
+            self.assertEqual(sandbox["ipc"], "none")
+            self.assertIs(sandbox["init"], True)
+            self.assertEqual(set(sandbox["environment"]), {"MEDIA_SANDBOX_DIR"})
+            self.assertEqual(sandbox["environment"]["MEDIA_SANDBOX_DIR"], worker["environment"]["MEDIA_SANDBOX_DIR"])
+            self.assertEqual(len(sandbox["volumes"]), 1)
+            self.assertIn(sandbox["volumes"][0], worker["volumes"])
+            self.assertEqual(sandbox["volumes"][0]["source"], "media_sandbox")
+            self.assertTrue(sandbox["volumes"][0]["volume"]["nocopy"])
+            self.assertEqual(config["volumes"]["media_sandbox"]["driver_opts"]["type"], "tmpfs")
 
     def test_the_production_overlay_keeps_the_hardening(self):
         self.assert_hardened(self.render("docker-compose.yml", "docker-compose.prod.yml"))

@@ -17,6 +17,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -24,6 +25,13 @@ import org.springframework.util.PlaceholderResolutionException;
 
 @Configuration(proxyBeanMethods = false)
 public class WorkerPipelineConfiguration {
+    @Bean
+    @ConditionalOnProperty(name = "MEDIA_SANDBOX_DIR")
+    MediaSandbox mediaSandbox(MediaSlot slot, Environment environment) throws IOException {
+        return MediaSandbox.initialize(slot, Path.of(required(environment, "MEDIA_SANDBOX_DIR")),
+                positive(environment, "MEDIA_SANDBOX_EXCHANGE_MB"));
+    }
+
     @Bean
     FfprobeService workerProbe(Environment environment) {
         return new FfprobeService(ProbeSettings.from(name -> setting(environment, name)), new MediaProcessRunner());
@@ -83,9 +91,9 @@ public class WorkerPipelineConfiguration {
     WorkerPipelineProcessor encodingJobProcessor(WorkerJobStatus status, JobWorkspace workspace,
             WorkerDiskBudget disk, WorkerObjectStorage storage, FfprobeService probe, FfmpegHlsService transcode,
             HlsUploadService upload, AttemptPrefixCleanup cleanup, Environment environment,
-            WorkerDiskAdmission admission) {
+            WorkerDiskAdmission admission, MediaSlot slot) {
         return new WorkerPipelineProcessor(status, workspace, disk, storage, probe, transcode, upload, cleanup,
-                required(environment, "MINIO_BUCKET_RAW"), admission);
+                required(environment, "MINIO_BUCKET_RAW"), admission, slot);
     }
 
     private static int positive(Environment environment, String name) {

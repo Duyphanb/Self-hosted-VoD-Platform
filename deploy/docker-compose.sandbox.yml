@@ -1,0 +1,56 @@
+# Opt in with -f docker-compose.yml -f docker-compose.sandbox.yml. Build worker first.
+# Both services use the very same local worker tag. Stop the old supervisor before recreating it.
+services:
+  worker:
+    environment:
+      MEDIA_SANDBOX_DIR: ${MEDIA_SANDBOX_DIR:-/media-sandbox}
+      MEDIA_SANDBOX_EXCHANGE_MB: ${MEDIA_SANDBOX_EXCHANGE_MB:-256}
+    volumes:
+      - &exchange
+        type: volume
+        source: media_sandbox
+        target: ${MEDIA_SANDBOX_DIR:-/media-sandbox}
+        volume:
+          nocopy: true
+
+  media-sandbox:
+    image: ${COMPOSE_PROJECT_NAME}-worker
+    pull_policy: never
+    scale: 1
+    # Reap orphaned descendants so a group can disappear after its leader exits.
+    init: true
+    restart: unless-stopped
+    user: "10002:10001"
+    network_mode: none
+    ipc: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      disable: true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+          pids: 64
+    memswap_limit: 512M
+    environment:
+      MEDIA_SANDBOX_DIR: ${MEDIA_SANDBOX_DIR:-/media-sandbox}
+    volumes:
+      - *exchange
+    # Group-writable outputs allow the worker to open with O_RDWR (nonblocking even for a swapped FIFO).
+    command:
+      - /bin/bash
+      - -c
+      - >-
+        umask 0007 && exec java -XX:-UsePerfData -Xmx64m -XX:+ExitOnOutOfMemoryError
+        -jar /opt/worker/worker.jar --media-sandbox
+
+volumes:
+  media_sandbox:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=${MEDIA_SANDBOX_EXCHANGE_MB:-256}m,nr_inodes=1024,uid=10001,gid=10001,mode=1770,nodev,noexec,nosuid"

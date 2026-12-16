@@ -59,19 +59,22 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
     private final String rawBucket;
     private final WorkerDiskAdmission admission;
     private final Runnable haltWorker;
+    private final MediaSlot slot;
     private volatile boolean stopping;
 
     WorkerPipelineProcessor(WorkerJobStatus status, JobWorkspace workspace, WorkerDiskBudget disk,
             WorkerObjectStorage storage, FfprobeService probe, FfmpegHlsService transcode,
-            HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket, WorkerDiskAdmission admission) {
+            HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket, WorkerDiskAdmission admission,
+            MediaSlot slot) {
         this(status, workspace, disk, storage, probe, transcode, upload, cleanup, rawBucket, admission,
-                () -> Runtime.getRuntime().halt(1));
+                () -> Runtime.getRuntime().halt(1), slot);
     }
 
     WorkerPipelineProcessor(WorkerJobStatus status, JobWorkspace workspace, WorkerDiskBudget disk,
             WorkerObjectStorage storage, FfprobeService probe, FfmpegHlsService transcode,
             HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket, WorkerDiskAdmission admission,
-            Runnable haltWorker) {
+            Runnable haltWorker, MediaSlot slot) {
+        this.slot = slot;
         this.admission = admission;
         this.haltWorker = haltWorker;
         this.status = status;
@@ -87,6 +90,10 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
 
     @Override
     public void process(EncodingJobMessage message) {
+        slot.encode(() -> processInSlot(message));
+    }
+
+    private void processInSlot(EncodingJobMessage message) {
         var attempt = new Attempt(message.encodingJobId(), message.videoAssetId(), message.attempt());
         RawObject raw = claim(attempt, true);
         if (raw == null) return;
