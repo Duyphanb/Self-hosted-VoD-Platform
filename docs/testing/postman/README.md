@@ -168,6 +168,13 @@ an alias. The collection checks that search and suggestions return only the publ
 that search counts exclude the hidden matches. It covers the ADR-015 D6 query rules, missing bodies, and viewer
 403 responses on the admin endpoints.
 
+The RC-1 requests exercise [similar titles](../../architecture/adr/ADR-015.md#d12-similar-titles-rc-1-backlog-issue-813)
+through the same edge. They check authentication, the size ceiling, a hidden subject for an administrator and an empty
+list after archiving the franchise. At that point the other published movie shares the genre but has no playable
+asset, so visible-franchise exclusion cannot mask a playability regression. PostgreSQL tests in
+[SimilarTitlesApiIntegrationTests](../../../backend/common/src/test/java/com/vodplatform/search/SimilarTitlesApiIntegrationTests.java)
+cover populated responses, ranking, franchise visibility, the statement count and concurrent changes.
+
 Run the entire collection against a disposable Compose project with a loopback edge listed in
 `CORS_ALLOWED_ORIGINS`. The collection creates its own catalog fixtures through the admin API, and registers a
 fresh viewer on every run. The admin franchise check reads the first 100 entries sorted by name. If a reused

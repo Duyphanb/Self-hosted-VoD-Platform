@@ -4243,7 +4243,7 @@
       ]
     },
     {
-      "name": "Archive the franchise and sign out",
+      "name": "Archive the franchise",
       "item": [
         {
           "name": "Archive the franchise",
@@ -4377,7 +4377,110 @@
           "protocolProfileBehavior": {
             "disableCookies": true
           }
+        }
+      ]
+    },
+    {
+      "name": "Similar titles on viewer routes",
+      "item": [
+        {
+          "name": "Require sign-in for similar titles",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Error is UNAUTHORIZED', () => pm.expect(pm.response.json().code).to.equal('UNAUTHORIZED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/titles/{{visibleTitleId}}/similar"
+          },
+          "protocolProfileBehavior": { "disableCookies": true }
         },
+        {
+          "name": "Omit unplayable matches for a viewer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('No playable matches', () => pm.expect(pm.response.json()).to.deep.equal({items: []}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{viewerToken}}", "type": "string" }]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/titles/{{visibleTitleId}}/similar?size=20"
+          },
+          "protocolProfileBehavior": { "disableCookies": true }
+        },
+        {
+          "name": "Reject oversized similar title requests",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Error is VALIDATION_ERROR', () => pm.expect(pm.response.json().code).to.equal('VALIDATION_ERROR'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{viewerToken}}", "type": "string" }]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/titles/{{visibleTitleId}}/similar?size=21"
+          },
+          "protocolProfileBehavior": { "disableCookies": true }
+        },
+        {
+          "name": "Hide similar titles of a draft even from admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Error is TITLE_NOT_FOUND', () => pm.expect(pm.response.json().code).to.equal('TITLE_NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/titles/{{draftTitleId}}/similar"
+          },
+          "protocolProfileBehavior": { "disableCookies": true }
+        }
+      ]
+    },
+    {
+      "name": "Sign out",
+      "item": [
         {
           "name": "Sign out the viewer",
           "event": [

@@ -67,7 +67,17 @@ public interface MovieRepository extends JpaRepository<Movie, UUID>, JpaSpecific
     Page<Movie> findByStatus(MovieStatus status, Pageable pageable);
 
     /** Batch read that rechecks visibility in SQL, including after another module's selection. */
-    List<Movie> findByIdInAndStatusIn(Collection<UUID> ids, Collection<MovieStatus> statuses);
+    @Query("""
+            select m as movie, f as franchise from Movie m
+            left join Franchise f on f.id = m.franchiseId and f.status in :statuses
+            where m.id in :ids and m.status in :statuses
+            """)
+    List<SummaryRow> findSummaryRows(Collection<UUID> ids, Collection<MovieStatus> statuses);
+
+    interface SummaryRow {
+        Movie getMovie();
+        Franchise getFranchise();
+    }
 
     /**
      * The genre assignments of the given movies, read with one query, so a page of movies is mapped

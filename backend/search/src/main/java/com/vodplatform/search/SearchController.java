@@ -4,6 +4,10 @@ import com.vodplatform.catalog.service.CatalogPaging;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -12,9 +16,21 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class SearchController {
     private final TitleSearchService search;
+    private final SimilarTitlesService similarTitles;
 
-    public SearchController(TitleSearchService search) {
+    public SearchController(TitleSearchService search, SimilarTitlesService similarTitles) {
         this.search = search;
+        this.similarTitles = similarTitles;
+    }
+
+    @GetMapping("/api/v1/titles/{titleId}/similar")
+    public SimilarTitlesResponse similar(
+            @PathVariable UUID titleId,
+            @RequestParam(name = "size", required = false)
+            @Pattern(regexp = "0*([1-9]|1[0-9]|20)", message = "Size must be between 1 and 20") String size
+    ) {
+        // Spring's defaultValue would also accept an explicitly empty size.
+        return similarTitles.find(titleId, size == null ? 12 : Integer.parseInt(size));
     }
 
     @PostMapping("/api/v1/search/suggestions")
