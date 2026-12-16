@@ -148,7 +148,7 @@ Out of scope:
 Moved into scope (owner, 2026-11-24 to 2026-11-26):
 
 - **series, seasons, OVAs and films** with episodes and an optional franchise ([ADR-013](../architecture/adr/ADR-013.md), #244)
-- **rule-based recommendations without scores:** "Tương tự" (similar titles) on the title page, the next part of a franchise, and one Home row "Vì bạn đã xem X"; with no eligible seed there is no personal row and Home shows "Mới thêm" beside any other eligible row; reasons are shown as text (ADR-015, planned)
+- **rule-based recommendations without scores:** "Tương tự" (similar titles) on the title page, the next part of a franchise, and one Home row "Vì bạn đã xem X"; with no eligible seed there is no personal row and Home shows "Mới thêm" beside any other eligible row; reasons are shown as text (ADR-015, RC-1 backend delivered in #359, title-page shelf pending S4 and UX-3, RC-2 planned)
 - **collections:** editorial and smart collections built from the owner's own data, a Collections page and up to three pinned Home rows, one by default (ADR-021, planned; the default comes from the owner's forwarded review of 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327))
 - **studio and creator pages (conditional):** once enough titles carry that data
 - **personal named lists:** conditional until the owner asked for them; superseded 2026-12-09 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)): they moved into scope as personal custom lists, below
