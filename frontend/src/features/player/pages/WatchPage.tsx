@@ -1,3 +1,4 @@
+import { PlayerFrame } from '../PlayerFrame';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import {
   Component,
@@ -12,7 +13,7 @@ import {
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { secondaryButtonClass } from '../../../components/buttonStyles';
-import { ErrorState, LoadingState } from '../../../components/StateViews';
+import { ErrorState } from '../../../components/StateViews';
 import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
 import { isCanonicalUuid } from '../../../lib/uuid';
 import { NotFoundPage } from '../../../pages/NotFoundPage';
@@ -131,15 +132,12 @@ export function WatchPage() {
   } else if (state.kind === 'loading') {
     content = (
       <>
-        <BackLink to="/titles">{strings.catalog.backToTitles}</BackLink>
         <h1 className="text-3xl font-semibold text-white">{strings.layout.watch}</h1>
-        <LoadingState label={strings.catalog.loadingTitle} />
       </>
     );
   } else if (state.kind === 'error') {
     content = (
       <>
-        <BackLink to="/titles">{strings.catalog.backToTitles}</BackLink>
         <ErrorState
           error={state.error}
           headingLevel={1}
@@ -152,26 +150,21 @@ export function WatchPage() {
   } else if (state.kind === 'notReady') {
     content = (
       <>
-        <BackLink to={`/titles/${state.movie.id}`}>{strings.catalog.backToDetails}</BackLink>
-        <MovieTitle movie={state.movie} />
         {/* Only a playback request started by the page or the viewer disables the button, never a reconnect. */}
         <UnavailableNotice
           checking={playback.isFetching}
           label={state.label}
           onCheckAgain={checkAgain}
         />
-        <MovieDescription movie={state.movie} />
       </>
     );
   } else {
     content = (
       <>
-        <BackLink to={`/titles/${state.movie.id}`}>{strings.catalog.backToDetails}</BackLink>
-        <MovieTitle movie={state.movie} />
         <PlayerLoadBoundary>
-          <Suspense fallback={<LoadingState label={strings.player.loadingPlayer} />}>
+          <Suspense fallback={<p>{strings.player.loadingPlayer}</p>}>
             <HlsPlayer
-              key={`${episodeId}:${identityKey}`}
+              key={episodeId}
               episodeId={episodeId}
               playbackInfo={state.playbackInfo}
               reloadPlaybackInfo={reloadPlaybackInfo}
@@ -179,7 +172,6 @@ export function WatchPage() {
             />
           </Suspense>
         </PlayerLoadBoundary>
-        <MovieDescription movie={state.movie} />
       </>
     );
   }
@@ -192,9 +184,25 @@ export function WatchPage() {
       role="region"
       tabIndex={-1}
     >
-      {/* Present from the first render, so an availability result is announced when it arrives. */}
-      <p className="sr-only" role="status">{announcement}</p>
-      {content}
+      <PlayerFrame
+        key={identityKey}
+        title={'movie' in state ? state.movie.title : strings.player.watchTitle}
+        userId={currentIdentity?.userId ?? ''}
+        announcement={announcement}
+        loadingLabel={state.kind === 'loading' ? strings.catalog.loadingTitle : undefined}
+        focusOnReady
+      >
+        {content}
+      </PlayerFrame>
+      {'movie' in state ? (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <MovieTitle movie={state.movie} />
+            <BackLink to={`/titles/${state.movie.id}`}>{strings.catalog.backToDetails}</BackLink>
+          </div>
+          <MovieDescription movie={state.movie} />
+        </>
+      ) : state.kind !== 'notFound' && <BackLink to="/titles">{strings.catalog.backToTitles}</BackLink>}
     </div>
   );
 }
@@ -262,7 +270,15 @@ function unavailableLabel(movie: MovieSummary): string {
 }
 
 function MovieTitle({ movie }: { movie: MovieSummary }) {
-  return <h1 className="break-words text-3xl font-semibold text-white [overflow-wrap:anywhere]">{movie.title}</h1>;
+  const type = movie.contentType === 'UNKNOWN' ? strings.common.unknown : strings.contentTypes[movie.contentType];
+  return (
+    <div className="min-w-0">
+      <h1 className="break-words text-2xl font-semibold text-text [overflow-wrap:anywhere]">
+        <Link to={`/titles/${movie.id}`}>{movie.title}</Link>
+      </h1>
+      <p className="mt-1 text-text-muted">{[type, movie.releaseYear].filter(Boolean).join(' · ')}</p>
+    </div>
+  );
 }
 
 function MovieDescription({ movie }: { movie: MovieSummary }) {

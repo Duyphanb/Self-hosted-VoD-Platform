@@ -1,0 +1,145 @@
+.vod-frame {
+  position: relative;
+  container-type: inline-size;
+  background: black;
+  color: white;
+  --video-limit: max(10rem, 100dvh - var(--shell-header-height, 5rem) - 5rem);
+  border-radius: 1rem;
+  isolation: isolate;
+  min-width: 0;
+  width: 100%;
+  align-self: start;
+}
+.vod-frame.vod-wide {
+  width: calc(100vw - 2rem);
+  justify-self: center;
+}
+.vod-frame video { width: 100%; aspect-ratio: 16 / 9; max-height: var(--video-limit); object-fit: contain; border-radius: inherit; }
+.vod-frame:fullscreen { width: 100%; height: 100%; border-radius: 0; overflow: auto; }
+.vod-frame:fullscreen video { height: 100%; max-height: none; }
+.vod-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0 .75rem .5rem;
+  gap: .25rem;
+  position: relative;
+  background: rgb(11 11 16 / 94%);
+  font: 600 .875rem/1.5 system-ui, sans-serif;
+  color: white;
+  transition: opacity .2s;
+  border-radius: 0 0 1rem 1rem;
+}
+.vod-frame:fullscreen .vod-bar { position: absolute; bottom: 0; width: 100%; }
+.vod-bar button {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  min-height: 40px;
+  padding: .4rem;
+  border-radius: .45rem;
+}
+.vod-bar button:hover, .vod-bar button[aria-expanded=true], .vod-bar button[aria-pressed=true] {
+  background: #3a1428;
+}
+.vod-frame:focus-visible, .vod-frame :focus-visible { outline: 2px solid #f472b6; outline-offset: 2px; box-shadow: 0 0 0 2px #0b0b10; }
+.vod-bar [aria-disabled=true] { color: #94a3b8; cursor: not-allowed; }
+.vod-bar input { width: 5rem; height: 40px; accent-color: #ec4899; }
+.vod-clock { order: 1; font-variant-numeric: tabular-nums; margin: 0 auto 0 .35rem; }
+.vod-bar input ~ * { order: 2; }
+.vod-seek { width: 100%; padding: 14px 0; position: relative; touch-action: none; cursor: pointer; }
+.vod-track { display: block; height: 5px; background: #36363c; position: relative; }
+.vod-track i, .vod-track b { position: absolute; height: 100%; background: #cbd5e1; }
+.vod-track b { background: #ec4899; left: 0; }
+.vod-track b::after {
+  position: absolute;
+  content: '';
+  background: white;
+  right: -6px;
+  top: -4px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+}
+.vod-seek [role=tooltip] {
+  position: absolute;
+  transform: translateX(-50%);
+  bottom: 100%;
+  background: #20202a;
+  border-radius: .35rem;
+  padding: .25rem .5rem;
+}
+.vod-bar .vod-panel {
+  order: 3;
+  width: 100%;
+  padding: .65rem;
+  background: #20202a;
+  border: 1px solid #36363c;
+  border-radius: .6rem;
+}
+.vod-panel button { width: 100%; }
+.vod-panel [aria-checked=true] { background: #3a1428; box-shadow: inset 0 0 0 2px #ec4899; }
+.vod-panel p { padding: .4rem; }
+.vod-frame:fullscreen .vod-panel {
+  position: absolute;
+  bottom: 100%;
+  right: 0;
+  max-height: max(4rem, 100dvh - 100%);
+  overflow: auto;
+}
+@container (min-width: 600px) {
+  .vod-media .vod-bar {
+    position: absolute;
+    width: 100%;
+    bottom: 0;
+  }
+  .vod-frame video:not([hidden]) ~ .vod-bar .vod-panel {
+    position: absolute;
+    bottom: 100%;
+    right: .5rem;
+    width: 20rem;
+    max-height: max(4rem, min(56cqw, var(--video-limit)) - 8rem);
+    overflow: auto;
+  }
+}
+.vod-idle .vod-bar:not(:focus-within):not(:hover) { opacity: 0; pointer-events: none; }
+.vod-idle video { cursor: none; }
+@media (prefers-reduced-motion: reduce) {
+  .vod-bar { transition: none; }
+}
+
+.vod-loading {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  background: #17171f;
+  padding: .5rem 1rem;
+  border-radius: .75rem;
+}
+
+.vod-panel button + button { margin-top: .25rem; }
+.vod-frame.vod-notice { background: #17171f; }
+.vod-notice > [role=alert], .vod-notice > section {
+  padding: clamp(1rem, 4cqw, 3rem);
+  border-radius: 1rem 1rem 0 0;
+  background: #17171f;
+}
+.vod-frame:fullscreen { --video-limit: 100dvh; }
+.vod-frame:fullscreen .vod-bar { border-radius: 0; }
+.vod-frame:fullscreen .vod-bar .vod-panel { max-height: max(3rem, 100dvh - 100% - .5rem); }
+.vod-frame:fullscreen.vod-notice .vod-bar { position: relative; }
+.vod-frame:fullscreen.vod-notice .vod-panel { position: static; max-height: none; }
+@container (width < 600px) {
+  .vod-frame:not(:fullscreen) video { border-radius: 1rem 1rem 0 0; }
+}
+@media (max-height: 500px) {
+  .vod-bar { gap: 2px; padding-bottom: .25rem; }
+  .vod-bar button, .vod-bar input { min-height: 32px; height: 32px; }
+  .vod-seek { padding-block: 10px; }
+}
+
+@media (max-width: 1023px) and (min-width: 640px) {
+  .vod-frame { --video-limit: max(10rem, 100dvh - 12rem); }
+}
