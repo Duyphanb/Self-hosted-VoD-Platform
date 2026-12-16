@@ -205,7 +205,7 @@ class WorkerOrchestrationIntegrationTests {
         Path outside = Files.createDirectory(sandbox.resolve("outside"));
         Path sentinel = Files.writeString(outside.resolve("preserve"), "keep");
         Path gate = sandbox.resolve("probe-reached");
-        Path stallingProbe = script("stall-ffprobe", "printf reached > " + quote(gate) + "\nexec /bin/sleep 60\n");
+        Path stallingProbe = script("stall-ffprobe", "/usr/bin/mkdir " + quote(gate) + "\nexec /bin/sleep 60\n");
         int initialDlq = ready(QUEUE + ".dlq");
 
         // A cold JVM cannot always finish its first SCRAM login within the 1 s budget of the outage tests.
@@ -301,6 +301,41 @@ class WorkerOrchestrationIntegrationTests {
         assertNothingRequeuedAfterClosingWorker();
     }
 
+    @Test
+    void realSplitPublishesPrivatePgsAndReportsFailedAudioWithoutLeakingTheHold() throws Exception {
+        Job rich = seed(media.withPgs(H264_AAC_MP4, sandbox.resolve("rich.mkv")), 1);
+        Job bad = seed(media.withPgs(com.vodplatform.worker.testsupport.MediaFixture.MP2_AUDIO_MKV,
+                sandbox.resolve("bad.mkv")), 1);
+        try (var worker = startWorker(settings("ffprobe", reserve()), null)) {
+            publish(rich);
+            publish(bad);
+            await("both reports persisted", () -> state(rich).ready() && state(bad).failed("UNSUPPORTED_MEDIA"));
+            assertThat(calls()).isEqualTo(2); // one split, one HLS encode
+            assertThat(readHls(rich.prefix() + "sidecars/pgs-2.sup")).startsWith((byte) 'P', (byte) 'G');
+            assertThat(readHls(rich.prefix() + "master.m3u8")).isNotEmpty();
+            assertRawRetained(rich);
+            try (var db = database.getConnection();
+                    var statement = db.prepareStatement("""
+                            SELECT good.source_streams -> 2 ->> 'outcome', bad.source_streams -> 1 ->> 'reason',
+                                   bad.source_streams -> 2 ->> 'reason', bad.source_streams -> 2 ->> 'outcome'
+                            FROM video_assets good, video_assets bad WHERE good.id = ? AND bad.id = ?
+                            """)) {
+                statement.setObject(1, rich.asset());
+                statement.setObject(2, bad.asset());
+                try (var rows = statement.executeQuery()) {
+                    assertThat(rows.next()).isTrue();
+                    assertThat(rows.getString(1)).isEqualTo("PRESERVED");
+                    assertThat(rows.getString(2)).isEqualTo("UNSUPPORTED_CODEC");
+                    assertThat(rows.getString(3)).isEqualTo("PGS_NOT_PRESERVED");
+                    assertThat(rows.getString(4)).isEqualTo("DROPPED");
+                }
+            }
+            await("reservation tails end", () -> !reservationExists(rich) && !reservationExists(bad));
+            assertNoJobDirectories();
+        }
+        assertNothingRequeuedAfterClosingWorker();
+    }
+
     private void declareQueue() throws IOException {
         String dlx = QUEUE + ".dlx";
         String dlq = QUEUE + ".dlq";
@@ -336,7 +371,7 @@ class WorkerOrchestrationIntegrationTests {
         UUID movie = UUID.randomUUID();
         UUID episode = UUID.randomUUID();
         UUID asset = UUID.randomUUID();
-        String rawKey = "s5w7/" + asset + ".mp4";
+        String rawKey = "s5w7/" + asset + (fixture.toString().endsWith(".mkv") ? ".mkv" : ".mp4");
         try (var stream = Files.newInputStream(fixture)) {
             backendStorage.putObject(PutObjectArgs.builder().bucket(RAW).object(rawKey)
                     .stream(stream, Files.size(fixture), -1L).contentType("video/mp4").build());
@@ -501,6 +536,7 @@ class WorkerOrchestrationIntegrationTests {
                 Map.entry("WORKER_FFMPEG_TIMEOUT_MIN_SECONDS", "30"),
                 Map.entry("WORKER_FFMPEG_TIMEOUT_FACTOR", "10"),
                 Map.entry("WORKER_MAX_DURATION_SECONDS", "10800"), Map.entry("WORKER_MAX_WIDTH", "1920"),
+                Map.entry("WORKER_MAX_INPUT_STREAMS", "32"), Map.entry("WORKER_MAX_AUDIO_TRACKS", "4"),
                 Map.entry("WORKER_MAX_HEIGHT", "1080"), Map.entry("WORKER_MAX_STREAMS", "8"),
                 Map.entry("HLS_SEGMENT_SECONDS", "6"), Map.entry("HLS_TARGET_HEIGHT", "720"),
                 Map.entry("HLS_VIDEO_MAXRATE_KBPS", "4000"), Map.entry("WORKER_FFMPEG_THREADS", "1"),

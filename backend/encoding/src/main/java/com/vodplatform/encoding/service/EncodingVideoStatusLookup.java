@@ -6,17 +6,20 @@ import com.vodplatform.encoding.persistence.VideoAssetRepository;
 import com.vodplatform.encoding.persistence.VideoAssetStatus;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Resolves catalog availability in one set-based statement, without a catalog-to-encoding edge. */
 @Service
 @Transactional(readOnly = true)
 public class EncodingVideoStatusLookup implements VideoStatusLookup {
 
+    private static final JsonMapper JSON = JsonMapper.builder().build();
     private final VideoAssetRepository assets;
 
     public EncodingVideoStatusLookup(VideoAssetRepository assets) {
@@ -33,8 +36,15 @@ public class EncodingVideoStatusLookup implements VideoStatusLookup {
     }
 
     @Override
-    public Map<UUID, String> episodeVideoStatuses(Collection<UUID> episodeIds) {
-        return episodeIds.isEmpty() ? Map.of() : toStatuses(assets.findEpisodeVideoRows(episodeIds));
+    public Map<UUID, AdminVideo> adminEpisodeVideos(Collection<UUID> episodeIds) {
+        if (episodeIds.isEmpty()) return Map.of();
+        var videos = new HashMap<UUID, AdminVideo>();
+        for (Object[] row : assets.findAdminEpisodeVideoRows(episodeIds)) {
+            List<SourceStream> streams = row[2] == null ? null
+                    : List.of(JSON.readValue(row[2].toString(), SourceStream[].class));
+            videos.put(UUID.fromString(row[0].toString()), new AdminVideo((String) row[1], streams));
+        }
+        return Map.copyOf(videos);
     }
 
     private static Map<UUID, String> toStatuses(Collection<Object[]> rows) {

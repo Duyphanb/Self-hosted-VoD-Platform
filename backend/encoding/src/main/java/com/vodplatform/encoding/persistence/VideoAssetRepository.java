@@ -71,12 +71,13 @@ public interface VideoAssetRepository extends JpaRepository<VideoAsset, UUID> {
     @Query(value = """
             SELECT CAST(episode.id AS varchar(36)),
             """ + EPISODE_VIDEO_STATUS + """
-            , current_asset.duration_seconds
+            , (SELECT CAST(asset.source_streams AS text) FROM video_assets asset
+               WHERE asset.episode_id = episode.id ORDER BY asset.created_at DESC, asset.id DESC LIMIT 1)
             FROM episodes episode
             LEFT JOIN current_episode_assets current_asset ON current_asset.episode_id = episode.id
             WHERE episode.id IN (:episodeIds)
             """, nativeQuery = true)
-    List<Object[]> findEpisodeVideoRows(Collection<UUID> episodeIds);
+    List<Object[]> findAdminEpisodeVideoRows(Collection<UUID> episodeIds);
 
     @Query(value = """
             SELECT CAST(rows.title_id AS varchar(36)), count(*),

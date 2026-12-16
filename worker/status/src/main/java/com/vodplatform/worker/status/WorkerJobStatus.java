@@ -1,6 +1,7 @@
 package com.vodplatform.worker.status;
 
 import com.vodplatform.worker.probe.MediaMetadata;
+import com.vodplatform.worker.probe.StreamSelection.SourceStream;
 import com.vodplatform.worker.probe.WorkerFailureCode;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -10,9 +11,11 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import javax.sql.DataSource;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Short, paired JDBC transactions for D19/D20. The caller owns delivery retries and media work. */
 public final class WorkerJobStatus {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
     private final DataSource dataSource;
 
     public WorkerJobStatus(DataSource dataSource) {
@@ -43,16 +46,26 @@ public final class WorkerJobStatus {
         }
     }
 
-    public sealed interface Completion permits Ready, Failed {}
+    public sealed interface Completion permits Ready, Failed {
+        List<SourceStream> streams();
+    }
 
-    public record Ready(HlsObject hls, MediaMetadata metadata) implements Completion {
+    public record Ready(HlsObject hls, MediaMetadata metadata, List<SourceStream> streams) implements Completion {
+        public Ready(HlsObject hls, MediaMetadata metadata) {
+            this(hls, metadata, null);
+        }
+
         public Ready {
             Objects.requireNonNull(hls, "hls");
             Objects.requireNonNull(metadata, "metadata");
         }
     }
 
-    public record Failed(WorkerFailureCode code) implements Completion {
+    public record Failed(WorkerFailureCode code, List<SourceStream> streams) implements Completion {
+        public Failed(WorkerFailureCode code) {
+            this(code, null);
+        }
+
         public Failed {
             Objects.requireNonNull(code, "code");
         }
@@ -113,7 +126,7 @@ public final class WorkerJobStatus {
             if (observed.outcome() != ClaimOutcome.RETRY) return new WorkResult<>(observed.outcome(), false);
             requireOne(update(connection, """
                     UPDATE video_assets SET status = 'FAILED', failure_reason = 'INSUFFICIENT_DISK',
-                           updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'QUEUED'
+                           source_streams = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'QUEUED'
                     """, attempt.assetId()));
             requireOne(update(connection, """
                     UPDATE encoding_jobs SET status = 'FAILED', error_message = 'INSUFFICIENT_DISK',
@@ -131,7 +144,7 @@ public final class WorkerJobStatus {
             if (observed.outcome() != ClaimOutcome.RETRY) return new WorkResult<>(observed, false);
 
             requireOne(update(connection, """
-                    UPDATE video_assets SET status = 'PROCESSING', updated_at = CURRENT_TIMESTAMP
+                    UPDATE video_assets SET status = 'PROCESSING', source_streams = NULL, updated_at = CURRENT_TIMESTAMP
                     WHERE id = ? AND status = 'QUEUED'
                     """, attempt.assetId()));
             requireOne(update(connection, """
@@ -157,6 +170,7 @@ public final class WorkerJobStatus {
             String status;
             String error = null;
             HlsObject hls = pair.asset().hls();
+            String streams = completion.streams() == null ? null : JSON.writeValueAsString(completion.streams());
             switch (completion) {
                 case Ready ready -> {
                     status = "READY";
@@ -166,18 +180,19 @@ public final class WorkerJobStatus {
                             UPDATE video_assets
                             SET status = 'READY', hls_bucket = ?, hls_master_object_key = ?,
                                 duration_seconds = ?, width = ?, height = ?, codec = ?, bitrate = ?,
-                                failure_reason = NULL, updated_at = CURRENT_TIMESTAMP
+                                failure_reason = NULL, source_streams = ?::jsonb, updated_at = CURRENT_TIMESTAMP
                             WHERE id = ? AND status = 'PROCESSING'
                             """, hls.bucket(), hls.masterKey(), media.durationSeconds(), media.width(),
-                            media.height(), media.codec(), media.bitrate(), attempt.assetId()));
+                            media.height(), media.codec(), media.bitrate(), streams, attempt.assetId()));
                 }
                 case Failed failed -> {
                     status = "FAILED";
                     error = failed.code().name();
                     requireOne(update(connection, """
-                            UPDATE video_assets SET status = 'FAILED', failure_reason = ?, updated_at = CURRENT_TIMESTAMP
+                            UPDATE video_assets SET status = 'FAILED', failure_reason = ?, source_streams = ?::jsonb,
+                                updated_at = CURRENT_TIMESTAMP
                             WHERE id = ? AND status = 'PROCESSING'
-                            """, error, attempt.assetId()));
+                            """, error, streams, attempt.assetId()));
                 }
             }
             requireOne(update(connection, """

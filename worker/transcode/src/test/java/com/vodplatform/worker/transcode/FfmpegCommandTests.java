@@ -17,7 +17,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 class FfmpegCommandTests {
     /** The ADR-010 D27/D28 policy values; the two deadline values are only test values (#124 measures them). */
     static final TranscodeSettings POLICY = new TranscodeSettings("ffmpeg", 60, new BigDecimal("3"), 6, 720, 4000, 1, 8);
-    private static final String WHITELIST = "h264,hevc,vp8,vp9,libdav1d,mpeg4,aac,mp3float,opus,vorbis,ac3,eac3,flac,alac,"
+    private static final String WHITELIST = "h264,hevc,vp8,vp9,libdav1d,mpeg4,aac,mp3float,opus,vorbis,ac3,eac3,dca,truehd,flac,alac,"
             + "pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,mov_text,srt,ssa,webvtt";
     @TempDir
     Path directory;
@@ -36,7 +36,7 @@ class FfmpegCommandTests {
                 "-max_streams", "8",
                 "-f", "mov",
                 "-i", "file:" + input,
-                "-map", "0:V:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1",
+                "-map", "0:0", "-map_metadata", "-1", "-map_chapters", "-1",
                 "-vf", "scale=w=min(1280\\,iw):h=min(720\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2,"
                         + "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709",
                 "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-preset", "medium", "-crf", "23",
@@ -69,7 +69,7 @@ class FfmpegCommandTests {
                 "-display_rotation:V:0", "270",
                 "-f", "matroska",
                 "-i", "file:" + input,
-                "-map", "0:V:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1",
+                "-map", "0:0", "-map_metadata", "-1", "-map_chapters", "-1",
                 "-vf", "scale=w=min(480\\,iw):h=min(852\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2,"
                         + "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709",
                 "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-preset", "medium", "-crf", "23",

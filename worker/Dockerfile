@@ -1,3 +1,8 @@
+FROM maven:3.9.9-eclipse-temurin-21 AS inventory
+COPY inventory.s /
+RUN as --defsym "$(uname -m)=1" -o /inventory.o /inventory.s \
+    && ld -shared -z noexecstack -z relro -z now -o /inventory.so /inventory.o
+
 FROM maven:3.9.9-eclipse-temurin-21 AS build
 
 WORKDIR /workspace
@@ -27,18 +32,20 @@ RUN mvn -B -ntp -pl queue -am package -DskipTests
 
 # ADR-010 D25: Debian trixie ffmpeg and OpenJDK 21 from trixie and trixie-security. The base is
 # pinned by its multi-arch index digest; apt versions are deliberately not pinned (see D25).
-FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4 AS runtime-base
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime-base
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg openjdk-21-jre-headless ca-certificates \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=inventory /inventory.so /opt/worker/inventory.so
 
 ENV FFMPEG_PATH=ffmpeg
 ENV FFPROBE_PATH=ffprobe
 
 # Issue 5.8: the recorded ffmpeg version floor. Raise it when a Debian advisory requires it. Every build,
 # the arm64 one included, fails below it; deploy/tests/worker-image-check.sh asserts it again in CI.
-ARG FFMPEG_MIN_VERSION=7:7.1.5-0+deb13u1
+ARG FFMPEG_MIN_VERSION=7:7.1.6-0+deb13u1
 
 RUN ffmpeg -version >/dev/null \
     && ffprobe -version >/dev/null \

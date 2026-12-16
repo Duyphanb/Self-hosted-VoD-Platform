@@ -15,8 +15,8 @@ import java.util.List;
  *   <li>Input: {@code -nostdin}, the file-only protocol whitelist, the D26 decoder whitelist and stream cap,
  *       the trusted demuxer and an absolute {@code file:} input.</li>
  *   <li>Orientation: FFmpeg's autorotation applies the native Display Matrix, including reflections. FFmpeg 7.1
- *       ignores the legacy {@code rotate} tag during autorotation, so only a tag-derived rotation is supplied
- *       through {@code -display_rotation}.</li>
+ *       ignores the legacy rotate tag. Supply it explicitly, and replace a selected copy's matrix with
+ *       the original transform, including its reflection.</li>
  *   <li>Geometry: scaled into the box of {@code HLS_TARGET_HEIGHT} (short side) by 16/9 of it (long side) in
  *       the display orientation, never upscaled ({@code min(box, input)}), aspect kept and both sides rounded
  *       down to even.</li>
@@ -68,14 +68,19 @@ final class FfmpegCommand {
                 "-protocol_whitelist", "file",
                 "-codec_whitelist", AllowedDecoder.codecWhitelist(),
                 "-max_streams", String.valueOf(settings.maxStreams())));
-        if (metadata.rotationFromLegacyTag()) {
+        if (metadata.replaceMatrix() || metadata.rotationFromLegacyTag()) {
             arguments.add("-display_rotation:V:0");
             arguments.add(String.valueOf(metadata.rotation()));
         }
-        arguments.addAll(List.of(
-                "-f", demuxer.ffmpegName(),
-                "-i", "file:" + input,
-                "-map", "0:V:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1",
+        if (metadata.reflected()) {
+            // Preserve the reported angle: flip the axis perpendicular to its first row.
+            boolean quarterTurn = metadata.rotation() % 180 != 0;
+            arguments.add(quarterTurn ? "-display_hflip:V:0" : "-display_vflip:V:0");
+        }
+        arguments.addAll(List.of("-f", demuxer.ffmpegName(), "-i", "file:" + input,
+                "-map", "0:" + metadata.videoIndex()));
+        if (metadata.audioIndex() != null) arguments.addAll(List.of("-map", "0:" + metadata.audioIndex()));
+        arguments.addAll(List.of("-map_metadata", "-1", "-map_chapters", "-1",
                 "-vf", videoFilter(settings, metadata),
                 "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-preset", "medium", "-crf", "23",
                 "-maxrate:v", settings.videoMaxrateKbps() + "k", "-bufsize:v", 2 * settings.videoMaxrateKbps() + "k",

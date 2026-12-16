@@ -33,6 +33,25 @@ function renderPage(path: string) {
 describe('Franchise and episode administration', () => {
   beforeEach(() => request.mockReset());
 
+  it('shows newest upload decisions and translated drop reasons in the admin episode list', async () => {
+    const sourceStreams = [
+      { index: 0, type: 'VIDEO', codec: 'h264', language: null, outcome: 'ENCODED', reason: null },
+      { index: 1, type: 'AUDIO', codec: 'dts', language: 'eng', outcome: 'DROPPED', reason: 'AUDIO_TRACK_CAP' },
+      { index: 2, type: 'SUBTITLE', codec: 'hdmv_pgs_subtitle', language: 'vie', outcome: 'DROPPED',
+        reason: 'PGS_NOT_PRESERVED' }
+    ];
+    const item = { id: episodeId, ordinal: 1, status: 'PUBLISHED', videoStatus: 'READY', sourceStreams };
+    request.mockResolvedValueOnce({ items: [item], page });
+    renderPage(`/admin/titles/${titleId}/episodes`);
+    fireEvent.click(await screen.findByText(strings.admin.streams.summary));
+    expect(screen.getByText(/#1 .*dts/)).toHaveTextContent(strings.admin.streams.reasons.AUDIO_TRACK_CAP);
+    expect(screen.getByText(/#2 .*hdmv_pgs_subtitle/)).toHaveTextContent(strings.admin.streams.reasons.PGS_NOT_PRESERVED);
+    expect(screen.getByText(/#2 .*hdmv_pgs_subtitle/)).not.toHaveTextContent(
+      strings.admin.streams.reasons.UNSUPPORTED_CODEC
+    );
+    expect(screen.getByText(/#0 .*h264/)).toHaveTextContent(strings.admin.streams.outcomes.ENCODED);
+  });
+
   it.each(['network', 'conflict'])('requires reconciliation after a %s failure without replaying', async kind => {
     const path = `/admin/titles/${titleId}/episodes`;
     const committed = { id: episodeId, ordinal: 1, displayLabel: '1', status: 'ARCHIVED', videoStatus: null };

@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.vodplatform.worker.probe.MediaMetadata;
+import com.vodplatform.worker.probe.StreamSelection.SourceStream;
 import com.vodplatform.worker.probe.WorkerFailureCode;
 import com.vodplatform.worker.status.WorkerJobStatus.Attempt;
 import com.vodplatform.worker.status.WorkerJobStatus.ClaimOutcome;
@@ -74,6 +75,56 @@ class WorkerJdbcPostgresTest {
                 try (var rows = statement.executeQuery("SELECT 1")) {
                     assertTrue(rows.next(), "statement timeout must leave the connection usable");
                 }
+            }
+        }
+    }
+
+    @Test
+    void bothTerminalOutcomesStoreTheirReportAndALostFinishCannotOverwriteIt() throws SQLException {
+        for (boolean success : List.of(true, false)) {
+            try (var fixture = fixture("PROCESSING", "PROCESSING")) {
+                var service = new WorkerJobStatus(fixture.worker());
+                var report = List.of(new SourceStream(0, "AUDIO", "mp2", null, "DROPPED", "UNSUPPORTED_CODEC"));
+                var ready = new Ready(fixture.ready().hls(), fixture.ready().metadata(), report);
+                var failed = new WorkerJobStatus.Failed(WorkerFailureCode.UNSUPPORTED_MEDIA, report);
+                var attempt = fixture.attempt();
+                assertEquals(FinishOutcome.COMPLETED, service.finish(attempt, success ? ready : failed).outcome());
+                var late = new WorkerJobStatus.Failed(WorkerFailureCode.ENCODE_FAILED);
+                assertEquals(FinishOutcome.LOST, service.finish(attempt, late).outcome());
+                try (var connection = fixture.worker().getConnection();
+                        var query = connection.prepareStatement("""
+                                SELECT source_streams -> 0 ->> 'reason', jsonb_array_length(source_streams)
+                                FROM video_assets WHERE id = ?
+                                """)) {
+                    query.setObject(1, attempt.assetId());
+                    try (var rows = query.executeQuery()) {
+                        assertTrue(rows.next());
+                        assertEquals("UNSUPPORTED_CODEC", rows.getString(1));
+                        assertEquals(1, rows.getInt(2));
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void claimAndCapacityRefusalBothDiscardPreviousReports() throws SQLException {
+        for (boolean claim : List.of(true, false)) {
+            try (var fixture = fixture("QUEUED", "QUEUED");
+                    var connection = fixture.worker().getConnection()) {
+                var service = new WorkerJobStatus(fixture.worker());
+                var attempt = fixture.attempt();
+                update(connection, "UPDATE video_assets SET source_streams = '[]' WHERE id = ?", attempt.assetId());
+                if (claim) assertEquals(ClaimOutcome.ACQUIRED, service.claim(attempt).outcome());
+                else assertEquals(ClaimOutcome.STALE, service.failQueued(attempt));
+                try (var query = connection.prepareStatement("SELECT source_streams FROM video_assets WHERE id = ?")) {
+                    query.setObject(1, attempt.assetId());
+                    try (var rows = query.executeQuery()) {
+                        assertTrue(rows.next());
+                        assertNull(rows.getString(1));
+                    }
+                }
+                assertEquals(claim ? "PROCESSING" : "FAILED", fixture.snapshot().assetState());
             }
         }
     }

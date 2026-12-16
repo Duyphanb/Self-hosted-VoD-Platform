@@ -53,7 +53,7 @@ public class EpisodeAdminService {
         }
         var selected = episodes.findByTitleIdOrderByOrdinal(titleId,
                 CatalogPaging.pageRequest(page, size, Sort.unsorted()));
-        var statuses = videos.episodeVideoStatuses(selected.map(Episode::getId).getContent());
+        var statuses = videos.adminEpisodeVideos(selected.map(Episode::getId).getContent());
         return new EpisodePage(selected.map(episode -> EpisodeData.of(episode, statuses.get(episode.getId())))
                 .getContent(), PageMeta.of(selected));
     }
@@ -166,7 +166,7 @@ public class EpisodeAdminService {
     }
 
     private EpisodeData withVideo(Episode episode) {
-        return EpisodeData.of(episode, videos.episodeVideoStatuses(List.of(episode.getId())).get(episode.getId()));
+        return EpisodeData.of(episode, videos.adminEpisodeVideos(List.of(episode.getId())).get(episode.getId()));
     }
 
     private static ApiException filmConflict() {
@@ -200,11 +200,13 @@ public class EpisodeAdminService {
     }
 
     public record EpisodeData(UUID id, UUID titleId, int ordinal, String displayLabel, String name, String synopsis,
-                              String videoStatus, MovieStatus status) {
-        static EpisodeData of(Episode episode, String videoStatus) {
+                              String videoStatus, MovieStatus status,
+                              List<VideoStatusLookup.SourceStream> sourceStreams) {
+        static EpisodeData of(Episode episode, VideoStatusLookup.AdminVideo video) {
             return new EpisodeData(episode.getId(), episode.getTitle().getId(), episode.getOrdinal(),
-                    episode.getStoredDisplayLabel(), episode.getName(), episode.getSynopsis(), videoStatus,
-                    episode.getStatus());
+                    episode.getStoredDisplayLabel(), episode.getName(), episode.getSynopsis(),
+                    video == null ? null : video.status(), episode.getStatus(),
+                    video == null ? null : video.sourceStreams());
         }
     }
 

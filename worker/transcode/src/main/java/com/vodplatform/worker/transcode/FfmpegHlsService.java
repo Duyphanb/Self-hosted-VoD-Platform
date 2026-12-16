@@ -5,6 +5,7 @@ import static com.vodplatform.worker.probe.WorkerFailureCode.ENCODE_TIMEOUT;
 import static com.vodplatform.worker.probe.WorkerFailureCode.INTERNAL_ERROR;
 import static com.vodplatform.worker.probe.WorkerFailureCode.WORKER_INTERRUPTED;
 
+import com.vodplatform.worker.probe.AllowedDecoder;
 import com.vodplatform.worker.probe.MediaMetadata;
 import com.vodplatform.worker.probe.TrustedDemuxer;
 import com.vodplatform.worker.probe.WorkerFailureException;
@@ -125,6 +126,11 @@ public final class FfmpegHlsService {
         try {
             Files.createDirectory(hls);
             Files.createDirectory(hls.resolve(FfmpegCommand.SEGMENTS));
+            // The strict probe verifies the actual stream at this index. Reject unsupported metadata
+            // from direct callers as well, before starting an encode with an absolute map.
+            if (!AllowedDecoder.allows("video", metadata.codec())) {
+                throw new WorkerFailureException(ENCODE_FAILED, "Unsupported selected video codec");
+            }
             sink = new HlsEncodeSink(hls, budget.totalBytes(metadata.duration()), fileLimit, allocated);
         } catch (IOException e) {
             throw new WorkerFailureException(INTERNAL_ERROR, "HLS output sink could not be started", e);

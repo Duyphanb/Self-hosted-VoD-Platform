@@ -128,6 +128,39 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
     }
 
     @Test
+    void onlyAdminSeesNewestStreamReportEvenWhenAnOlderAssetIsCurrent() throws Exception {
+        UUID title = createTitle(titleInput("Report fixture", ContentType.TV_SEASON, MovieStatus.DRAFT, null, null));
+        UUID episode = episode(title, "Tracks", "PUBLISHED");
+        jdbc.update("""
+                INSERT INTO video_assets(id,episode_id,raw_bucket,raw_object_key,hls_bucket,hls_master_object_key,
+                                         status,created_at,updated_at,source_streams)
+                VALUES (gen_random_uuid(),?,'raw','old.mp4','hls','old/master.m3u8','READY',now()-interval '1 day',
+                        now(), '[]'),
+                       (gen_random_uuid(),?,'raw','new.mkv',null,null,'FAILED',now(),now(),
+                        '[{"index":0,"type":"AUDIO","codec":"mp2","language":null,
+                           "outcome":"DROPPED","reason":"UNSUPPORTED_CODEC"},
+                          {"index":1,"type":"SUBTITLE","codec":"hdmv_pgs_subtitle","language":null,
+                           "outcome":"DROPPED","reason":"PGS_NOT_PRESERVED"}]')
+                """, episode, episode);
+        mvc.perform(get(TITLES + SERIES, title).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].videoStatus").value("READY"))
+                .andExpect(jsonPath("$.items[0].sourceStreams[0].reason").value("UNSUPPORTED_CODEC"))
+                .andExpect(jsonPath("$.items[0].sourceStreams[1].reason").value("PGS_NOT_PRESERVED"));
+        mvc.perform(get(EPISODES + "/{id}", episode).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sourceStreams[0].codec").value("mp2"))
+                .andExpect(jsonPath("$.sourceStreams[1].reason").value("PGS_NOT_PRESERVED"));
+        mvc.perform(get(EPISODES + "/{id}", episode).header("Authorization", viewer))
+                .andExpect(status().isForbidden());
+        jdbc.update("UPDATE titles SET status = 'PUBLISHED' WHERE id = ?", title);
+        mvc.perform(get("/api/v1/titles/{id}/episodes", title).header("Authorization", viewer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(episode.toString()))
+                .andExpect(jsonPath("$.items[0].sourceStreams").doesNotHaveJsonPath());
+        jdbc.update("UPDATE video_assets SET source_streams = NULL WHERE episode_id = ? AND status = 'FAILED'",
+                episode);
+        assertThat(episodeService.get(episode).sourceStreams()).isNull();
+    }
+
+    @Test
     void draftSeriesCanPrepareEpisodesAndPublishingTheTitleIsGuardedUntilS4() throws Exception {
         var input = titleInput("Serial fixture", ContentType.TV_SEASON, MovieStatus.DRAFT, null, null);
         UUID title = createTitle(input);

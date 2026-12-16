@@ -153,6 +153,12 @@ CREATE TABLE public.video_assets (
     failure_reason text,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
+    source_streams jsonb,
+    CONSTRAINT ck_video_assets_source_streams CHECK (((source_streams IS NULL) OR
+CASE
+    WHEN (jsonb_typeof(source_streams) = 'array'::text) THEN (jsonb_array_length(source_streams) <= 32)
+    ELSE false
+END)),
     CONSTRAINT video_assets_status_check CHECK (((status)::text = ANY ((ARRAY['UPLOADED'::character varying, 'QUEUED'::character varying, 'PROCESSING'::character varying, 'READY'::character varying, 'FAILED'::character varying])::text[])))
 );
 

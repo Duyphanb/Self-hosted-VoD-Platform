@@ -78,6 +78,27 @@ class WorkerDiskAdmissionTests {
     }
 
     @Test
+    void splitPollsReportOnlyRawUntilTheClosedOutputHandoff() throws Exception {
+        try (var admission = admission()) {
+            var reservation = admission.begin(job, () -> {});
+            reservation.report(30);
+            reservation.splitting();
+            for (int tick = 1; tick <= 3; tick++) {
+                now.addAndGet(SECONDS.toNanos(5));
+                admission.maintain();
+                verify(ledger, times(tick + 1)).report(any(), eq(30L));
+            }
+            reservation.report(12);
+            admission.maintain();
+            verify(ledger, times(4)).report(any(), eq(30L));
+            verify(ledger).report(any(), eq(12L));
+            reservation.beforeWorkspaceRemoval();
+            admission.maintain();
+            verify(ledger).report(any(), eq(0L));
+        }
+    }
+
+    @Test
     void onlyStableFilesCountAndRetryingOldTailsNeverClearsANewerJobsHold(@TempDir Path directory) throws Exception {
         when(ledger.reserve(any(), eq(job), eq(100L), eq(true))).thenReturn(GRANTED);
         doThrow(new SQLException("fixture")).doNothing().when(ledger).release(any(), eq(false));

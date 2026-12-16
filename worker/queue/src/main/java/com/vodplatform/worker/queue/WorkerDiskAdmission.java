@@ -114,6 +114,13 @@ final class WorkerDiskAdmission implements AutoCloseable {
             }
         }
 
+        // D2: during a split the raw file is the only closed, verified input. FFmpeg can seek
+        // in the MKV and the SUP readers hold their FIFOs until it exits. Refresh R on each poll.
+        // The synchronized report after every writer closes replaces R with S + G before raw deletion.
+        synchronized void splitting() {
+            reporting = true;
+        }
+
         // Only closed immutable segments are eligible. The sink may replace the playlist until it stops.
         synchronized void encoding(Path directory) {
             segments = directory;

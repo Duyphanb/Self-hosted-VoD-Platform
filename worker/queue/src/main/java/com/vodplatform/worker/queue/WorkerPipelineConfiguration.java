@@ -3,8 +3,8 @@ package com.vodplatform.worker.queue;
 import com.vodplatform.worker.cleanup.AttemptPrefixCleanup;
 import com.vodplatform.worker.cleanup.JobWorkspace;
 import com.vodplatform.worker.cleanup.WorkerStartupRecovery;
-import com.vodplatform.worker.probe.FfprobeService;
 import com.vodplatform.worker.probe.ProbeSettings;
+import com.vodplatform.worker.probe.StreamSelector;
 import com.vodplatform.worker.probe.process.MediaProcessRunner;
 import com.vodplatform.worker.status.WorkerJobStatus;
 import com.vodplatform.worker.storage.HlsUploadService;
@@ -33,8 +33,10 @@ public class WorkerPipelineConfiguration {
     }
 
     @Bean
-    FfprobeService workerProbe(Environment environment) {
-        return new FfprobeService(ProbeSettings.from(name -> setting(environment, name)), new MediaProcessRunner());
+    StreamSelector workerProbe(Environment environment) {
+        return new StreamSelector(ProbeSettings.from(name -> setting(environment, name)),
+                positive(environment, "WORKER_MAX_INPUT_STREAMS"), positive(environment, "WORKER_MAX_AUDIO_TRACKS"),
+                required(environment, "FFMPEG_PATH"), positive(environment, "WORKER_FFMPEG_TIMEOUT_MIN_SECONDS"));
     }
 
     @Bean
@@ -89,7 +91,7 @@ public class WorkerPipelineConfiguration {
 
     @Bean
     WorkerPipelineProcessor encodingJobProcessor(WorkerJobStatus status, JobWorkspace workspace,
-            WorkerDiskBudget disk, WorkerObjectStorage storage, FfprobeService probe, FfmpegHlsService transcode,
+            WorkerDiskBudget disk, WorkerObjectStorage storage, StreamSelector probe, FfmpegHlsService transcode,
             HlsUploadService upload, AttemptPrefixCleanup cleanup, Environment environment,
             WorkerDiskAdmission admission, MediaSlot slot) {
         return new WorkerPipelineProcessor(status, workspace, disk, storage, probe, transcode, upload, cleanup,

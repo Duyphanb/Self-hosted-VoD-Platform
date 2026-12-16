@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 
@@ -51,7 +52,15 @@ public final class FfprobeService {
     }
 
     public MediaMetadata probe(Path input, String keyExtension, BooleanSupplier cancelled) {
-        TrustedDemuxer demuxer = TrustedDemuxer.forKeyExtension(keyExtension);
+        return probe(input, keyExtension, cancelled, null);
+    }
+
+    public MediaMetadata probe(Path input, String keyExtension, BooleanSupplier cancelled, StreamSelection selection) {
+        var command = FfprobeCommand.arguments(settings, TrustedDemuxer.forKeyExtension(keyExtension), input);
+        return FfprobeOutput.metadata(read(input, command, cancelled), settings, selection);
+    }
+
+    byte[] read(Path input, List<String> command, BooleanSupplier cancelled) {
         if (input == null || !input.isAbsolute() || !Files.isRegularFile(input, LinkOption.NOFOLLOW_LINKS)) {
             throw new IllegalArgumentException("FFprobe input must be an absolute path to a regular file");
         }
@@ -59,7 +68,7 @@ public final class FfprobeService {
         ProbeDiagnostics diagnostics = new ProbeDiagnostics();
         MediaProcessRunner.Result result;
         try {
-            result = runner.run(FfprobeCommand.arguments(settings, demuxer, input), settings.timeout(), json,
+            result = runner.run(command, settings.timeout(), json,
                     new LineOutput(MAX_LOG_LINE_BYTES, diagnostics), cancelled);
         } catch (IOException e) {
             throw new WorkerFailureException(INTERNAL_ERROR, "FFprobe could not be started", e);
@@ -67,23 +76,27 @@ public final class FfprobeService {
             Thread.currentThread().interrupt();
             throw new WorkerFailureException(WORKER_INTERRUPTED, "FFprobe was interrupted", e);
         }
-        return interpret(result, json, diagnostics, settings);
+        return checked(result, json, diagnostics);
     }
 
     /** Maps a finished run to metadata or a D28 failure: the deadline first, then FFprobe's own reports. */
     static MediaMetadata interpret(MediaProcessRunner.Result result, CappedOutput json, ProbeDiagnostics diagnostics,
                                    ProbeSettings settings) {
+        return FfprobeOutput.metadata(checked(result, json, diagnostics), settings);
+    }
+
+    private static byte[] checked(MediaProcessRunner.Result result, CappedOutput json, ProbeDiagnostics diagnostics) {
         if (result.timedOut()) throw new WorkerFailureException(PROBE_TIMEOUT, "FFprobe exceeded its deadline");
         // FFmpeg 7.1 reports these two only as text; a nine-track Matroska file even exits 0 after dropping a
         // track, so the probed stream count alone cannot see the cap violation (#194).
         if (diagnostics.streamCapExceeded()) {
-            throw new WorkerFailureException(MEDIA_LIMIT_EXCEEDED, "Media has more streams than WORKER_MAX_STREAMS");
+            throw new WorkerFailureException(MEDIA_LIMIT_EXCEEDED, "Media exceeds the stream limit");
         }
         if (diagnostics.decoderNotAllowed()) {
             throw new WorkerFailureException(UNSUPPORTED_MEDIA, "Media needs a decoder outside the allowlist");
         }
         if (result.exitCode() != 0) throw new WorkerFailureException(PROBE_FAILED, "FFprobe could not read the media");
         if (json.overflowed()) throw new WorkerFailureException(PROBE_FAILED, "FFprobe output exceeded its bound");
-        return FfprobeOutput.metadata(json.bytes(), settings);
+        return json.bytes();
     }
 }

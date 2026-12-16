@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rehearse populated V7 through V16 upgrades as the restricted Flyway owner."""
+"""Rehearse populated V7 through V17 upgrades as the restricted Flyway owner."""
 from pathlib import Path
 import subprocess
 import time
@@ -542,6 +542,54 @@ def verify_part_roles(container, sql, migrate):
         """)
     assert sql("SELECT franchise_role FROM titles WHERE franchise_order = 7;") == "SIDE_STORY"
     print("V15 restore, V16 rollback, populated row and index parity, role checks and grants passed", flush=True)
+
+    # V17 must roll back the nullable column too if its constraint cannot be installed.
+    previous = """
+        SELECT NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'video_assets'
+                           AND column_name = 'source_streams')
+           AND NOT EXISTS (SELECT FROM flyway_schema_history WHERE version = '17')
+           AND EXISTS (SELECT FROM flyway_schema_history WHERE version = '16' AND success);
+        """
+    assets = "SELECT md5(string_agg((to_jsonb(a) - 'source_streams')::text, ',' ORDER BY id)) FROM video_assets a;"
+    original = sql(assets)
+    backup = docker("exec", container, "pg_dump", "-U", "fixture", "-d", "fixture", "--encoding=UTF8").stdout
+    sql("ALTER TABLE video_assets ADD CONSTRAINT ck_video_assets_source_streams CHECK (true);")
+    failure = migrate(17, check=False)
+    assert failure.returncode and "ck_video_assets_source_streams" in failure.stdout + failure.stderr
+    assert sql(previous) == "t" and sql(assets) == original
+    sql("ALTER TABLE video_assets DROP CONSTRAINT ck_video_assets_source_streams;")
+    migrate(17)
+    assert sql(assets) == original and original
+    assert sql("""
+        SELECT EXISTS (SELECT FROM flyway_schema_history WHERE version = '17' AND success
+                       AND installed_by = 'fixture_owner')
+           AND NOT EXISTS (SELECT FROM video_assets WHERE source_streams IS NOT NULL)
+           AND has_column_privilege('fixture_backend', 'video_assets', 'source_streams', 'SELECT')
+           AND has_column_privilege('fixture_worker', 'video_assets', 'source_streams', 'UPDATE');
+        """) == "t"
+    sql("""
+        SET ROLE fixture_worker;
+        UPDATE video_assets SET source_streams = (SELECT jsonb_agg(i) FROM generate_series(1,32) i);
+        DO $$ BEGIN
+            BEGIN
+                UPDATE video_assets SET source_streams = source_streams || '[33]'::jsonb;
+                RAISE EXCEPTION '33 streams accepted';
+            EXCEPTION WHEN check_violation THEN NULL;
+            END;
+            BEGIN
+                UPDATE video_assets SET source_streams = '{}'::jsonb;
+                RAISE EXCEPTION 'non-array report accepted';
+            EXCEPTION WHEN check_violation THEN NULL;
+            END;
+        END $$;
+        """)
+    sql("CREATE DATABASE restore_v16;")
+    docker("exec", "-i", container, "psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-U", "fixture",
+           "-d", "restore_v16", data=backup)
+    check = docker("exec", "-i", container, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "fixture",
+                   "-d", "restore_v16", data=previous + assets)
+    assert check.stdout.splitlines() == ["t", original]
+    print("V16 restore, V17 rollback, populated upgrade, grants and stream cap passed", flush=True)
 
 
 def compare_rows(sql, name):

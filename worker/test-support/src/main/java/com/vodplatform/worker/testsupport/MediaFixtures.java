@@ -166,6 +166,19 @@ public final class MediaFixtures {
                 List.of("-map", "0", "-c", "copy"));
     }
 
+    /** Generated empty presentation + END display set. No third-party media or subtitle decoder is needed. */
+    public static byte[] displaySet() {
+        return java.util.HexFormat.of().parseHex(
+                "5047000000000000000016000b014000f01000008000000050470000000000000000800000");
+    }
+
+    public Path withPgs(MediaFixture source, Path output) throws IOException {
+        Path sup = Files.write(output.resolveSibling("display.sup"), displaySet());
+        encode(output, List.of("-i", "file:" + path(source), "-f", "sup", "-i", "file:" + sup),
+                List.of("-map", "0", "-map", "1", "-c", "copy"));
+        return output;
+    }
+
     private static String shortVideo(String size, String rate) {
         return "testsrc2=size=" + size + ":rate=" + rate + ":duration=" + (int) SHORT_SOURCE_SECONDS;
     }

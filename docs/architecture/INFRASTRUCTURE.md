@@ -19,7 +19,7 @@ Nginx is the only public edge in both local Compose and VPS runtime.
 | `postgres` | PostgreSQL | Source-of-truth database | Internal only |
 | `rabbitmq` | RabbitMQ 4.4 (Docker official alpine image, digest pinned; see Broker runtime image) | Encoding job queue | Internal only |
 | `minio` | PGSTY Silo (MinIO-compatible, digest pinned) | Private object storage | Internal only; console disabled |
-| `media-sandbox` (planned, [ADR-016 D8](adr/ADR-016.md#d8-the-media-sandbox-interface)) | The worker image with the sandbox command | Decodes untrusted admin images; no network, IPC or credentials | No network at all |
+| `media-sandbox` (opt-in, [ADR-016 D8](adr/ADR-016.md#d8-the-media-sandbox-interface)) | The worker image with the sandbox command | Isolated media jobs with no network, IPC or credentials. Image operations remain planned | No network at all |
 
 ## Public Routing
 
@@ -85,13 +85,13 @@ Required named volumes:
 - `rabbitmq_data`
 - `minio_data`
 - `worker_temp` (Issue 5.8)
-- `media_sandbox` (planned, [ADR-016 D8](adr/ADR-016.md#d8-the-media-sandbox-interface)): the exchange volume shared
+- `media_sandbox` (opt-in, [ADR-016 D8](adr/ADR-016.md#d8-the-media-sandbox-interface)): the exchange volume shared
   by the worker and the sandbox, holding only per-job directories; a tmpfs of fixed size, so sandbox writes never reach
   the disk
 
 Redis is absent from both Compose stacks (#234). Playback progress is committed directly to PostgreSQL, and search uses PostgreSQL only. See [ADR-011 D9](adr/ADR-011.md#playback-progress-d9-d14) for the conditions for reintroducing a cache and the [upgrade note](../deployment/README.md#redis-removal-upgrade-234) for legacy volumes.
 
-`worker_temp` is the worker's only configured writable volume under its read-only root (Issue 5.8). Compose mounts this named, disk-backed volume (never tmpfs) on `/tmp`, so it holds `WORKER_TEMP_DIR` (`/tmp/vod-worker`, owned by the worker's uid 10001) and the JVM's `java.io.tmpdir` (`/tmp`, where embedded Tomcat keeps its base directory). A new volume copies the image's `/tmp` on first use. Keeping `WORKER_TEMP_DIR` below `/tmp` is an operator requirement. Most other paths are on the read-only root, where the worker refuses to start, but Docker keeps its implicit writable `/dev/shm` tmpfs even with `read_only: true`, and the worker does not reject a path there; that path would put job files in memory instead of on disk. `worker-stack-smoke.py` asserts the deployed value is below `/tmp`. The volume shares the Docker data root's filesystem, so the disk ledger and D27 watchdog measure the real free space, and the reserve also protects the co-located PostgreSQL and Silo data. The volume needs no backup: it holds only owned `job-*` working copies, which the startup sweep removes, plus JVM scratch files. Backend `TEMP_UPLOAD_DIR` is separate and stays in the backend container layer.
+In the base stack, `worker_temp` is the worker's only configured writable volume under its read-only root (Issue 5.8). Compose mounts this named, disk-backed volume (never tmpfs) on `/tmp`, so it holds `WORKER_TEMP_DIR` (`/tmp/vod-worker`, owned by the worker's uid 10001) and the JVM's `java.io.tmpdir` (`/tmp`, where embedded Tomcat keeps its base directory). A new volume copies the image's `/tmp` on first use. Keeping `WORKER_TEMP_DIR` below `/tmp` is an operator requirement. Most other paths are on the read-only root, where the worker refuses to start, but Docker keeps its implicit writable `/dev/shm` tmpfs even with `read_only: true`, and the worker does not reject a path there; that path would put job files in memory instead of on disk. `worker-stack-smoke.py` asserts the deployed value is below `/tmp`. The volume shares the Docker data root's filesystem, so the disk ledger and D27 watchdog measure the real free space, and the reserve also protects the co-located PostgreSQL and Silo data. The volume needs no backup: it holds only owned `job-*` working copies, which the startup sweep removes, plus JVM scratch files. Backend `TEMP_UPLOAD_DIR` is separate and stays in the backend container layer.
 
 All of these share one capacity domain, the Docker data root. Under [ADR-016](adr/ADR-016.md) D1-D7 (#190), the
 backend and the worker reserve disk in a PostgreSQL ledger before they write (upload spool and raw PUT, worker download,
@@ -231,7 +231,9 @@ These are the approved settings to wire into `.env.example`, application configu
 | `WORKER_FFMPEG_THREADS` | 1; integer 1-16; FFmpeg `-threads` and `-filter_threads`; revisit from #124 |
 | `WORKER_OUTPUT_BUDGET_KBPS`, `DISK_HEADROOM_MB`, `WORKER_DISK_WAIT_SECONDS` | 5000, 5120 and 1800. Both roles use the same headroom. See [disk maintenance](../deployment/README.md#disk-admission-and-maintenance) and #137 for A1 calibration. |
 | `MINIO_API_REQUESTS_MAX` | Fixed at 96 on Silo. Immediate 429 at capacity. Both roles retain a 15-second tail and budget 480 MiB in headroom ([ADR-016 D4](adr/ADR-016.md#d4-holders-fencing-and-reclaim)). |
-| `WORKER_MAX_INPUT_STREAMS`, `WORKER_MAX_AUDIO_TRACKS`, `WORKER_POST_ENCODE_TIMEOUT_SECONDS`, `MEDIA_SANDBOX_DIR` | Planned ([ADR-016 D12](adr/ADR-016.md#d12-settings)) 32 and 4, a positive stage timeout, and the sandbox exchange directory. `MEDIA_SANDBOX_EXCHANGE_MB` (256 to start) sizes the exchange tmpfs. |
+| `WORKER_MAX_INPUT_STREAMS`, `WORKER_MAX_AUDIO_TRACKS` | 32 input streams and 4 usable audio tracks ([ADR-016 D12](adr/ADR-016.md#d12-settings), #357). |
+| `MEDIA_SANDBOX_DIR`, `MEDIA_SANDBOX_EXCHANGE_MB` | Opt-in sandbox overlay only (#355). The exchange directory defaults to `/media-sandbox` and the tmpfs to 256 MiB. |
+| `WORKER_POST_ENCODE_TIMEOUT_SECONDS` | Planned positive stage timeout (#303). |
 
 Media settings have no application defaults: the worker fails startup when one is missing or invalid. The first PR that makes a setting required writes its value into `.env.example` and both Compose files, because CI starts the stack with `--env-file /dev/null`; tests inject explicit test values. The timeouts come from #124, which runs the Issue 5.5 command line in the worker image on arm64 at the product caps with a high-entropy source (ADR-010 D28). Document bounded storage/JDBC waits per operation in Issue 5.7. DB outage at claim/finish holds delivery and retries in-process with capped backoff delays, never FAILED or DLQ; it has no retry-exhaustion shutdown path. Worker `stop_grace_period` is 30s. Before the listener starts: sweep owned temp dirs, conditionally fail orphaned PROCESSING job/asset pairs, delete their attempt prefixes, then start consumption. No backend PROCESSING reconciler or QUEUED age timeout. Recovery assumes one backend relay and one non-overlapping worker.
 
@@ -257,7 +259,7 @@ Update procedure:
 Issue 5.8 hardening:
 
 - **User:** the deployed stage runs as `USER 10001:10001` (`vodworker`, `/usr/sbin/nologin`, no home). The `ffmpeg-test` stage keeps its own callers' user.
-- **Version floor:** `ARG FFMPEG_MIN_VERSION` in `worker/Dockerfile` is the recorded ffmpeg floor, `7:7.1.5-0+deb13u1` (the trixie-security build installed on 2026-11-03 and again on 2026-11-12, with openjdk-21-jre-headless `21.0.13+9-1~deb13u2`). Any build, amd64 or arm64, fails below it.
+- **Version floor:** `ARG FFMPEG_MIN_VERSION` in `worker/Dockerfile` records the ffmpeg floor of `7:7.1.6-0+deb13u1` for [DSA-6684-1](https://security-tracker.debian.org/tracker/DSA-6684-1). Any build, amd64 or arm64, fails below it. The [stream selection tests](../testing/STREAM-SELECTION.md) record the installed packages on amd64.
 - **Image check:** `deploy/tests/worker-image-check.sh <image>` asserts a non-root `id -u`/`id -g` and the floor with `dpkg --compare-versions`, then logs `dpkg-query -W` and the ffmpeg/ffprobe versions. It runs in the CI Skeleton job, the #124 arm64 workflow and the weekly rebuild.
 - **Compose:** `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true` and `deploy.resources.limits.pids: 256`. The pids limit sits under `deploy` because the production overlay extends those limits with CPU and memory, and Compose rejects a service-level `pids_limit` next to them. The only configured writable volume is `worker_temp` on `/tmp` ([Persistent Volumes](#persistent-volumes)). `deploy/tests/test_worker_hardening.py` renders both files and asserts each setting.
 - **Running stack:** `deploy/tests/worker-stack-smoke.py`, in the CI full-stack step, inspects the running container. It checks the controls, that writes to image paths fail and writes to both temp paths succeed, and that `/tmp` is not tmpfs. It then uploads a generated clip through Nginx and requires READY HLS in `vod-hls`.

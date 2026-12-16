@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.vodplatform.worker.testsupport.FakeMediaTool;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -18,6 +20,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -97,6 +100,95 @@ class MediaProcessRunnerTests {
         assertThat(out.bytes()).hasSize(1024);
         assertThat(err.bytes()).hasSize(512);
         assertThat(out.overflowed()).isTrue();
+    }
+
+    @Test
+    void aFileWriterStillAliveAfterKillOverridesTimeoutAndCancellation() {
+        for (boolean cancel : List.of(false, true)) {
+            var process = new SimulatedWriter(false);
+            long deadline = System.nanoTime() + (cancel ? GENEROUS.toNanos() : 0);
+            assertThatThrownBy(() -> MediaProcessRunner.runStarted(process, deadline, new CappedOutput(1),
+                    new CappedOutput(1), () -> cancel, true))
+                    .isInstanceOf(MediaProcessRunner.ProcessDidNotStop.class);
+            assertThat(process.killRequested).isTrue();
+            assertThat(process.isAlive()).isTrue();
+        }
+    }
+
+    @Test
+    void confirmedFileWriterExitLeavesTheTimeoutResultIntact() throws Exception {
+        var process = new SimulatedWriter(true);
+        var result = MediaProcessRunner.runStarted(process, System.nanoTime(), new CappedOutput(1),
+                new CappedOutput(1), () -> false, true);
+        assertThat(process.killRequested).isTrue();
+        assertThat(process.isAlive()).isFalse();
+        assertThat(result.timedOut()).isTrue();
+    }
+
+    /** Simulate a kernel write that outlives the kill wait without touching an actual process. */
+    private static final class SimulatedWriter extends Process {
+        private final boolean exitsOnKill;
+        private boolean killRequested;
+
+        SimulatedWriter(boolean exitsOnKill) {
+            this.exitsOnKill = exitsOnKill;
+        }
+
+        @Override
+        public Process destroyForcibly() {
+            killRequested = true;
+            return this;
+        }
+
+        @Override
+        public boolean waitFor(long timeout, TimeUnit unit) {
+            return !isAlive();
+        }
+
+        @Override
+        public boolean isAlive() {
+            return !(killRequested && exitsOnKill);
+        }
+
+        @Override
+        public Stream<ProcessHandle> descendants() {
+            return Stream.empty();
+        }
+
+        @Override
+        public long pid() {
+            return 1;
+        }
+
+        @Override
+        public OutputStream getOutputStream() {
+            return OutputStream.nullOutputStream();
+        }
+
+        @Override
+        public InputStream getInputStream() {
+            return InputStream.nullInputStream();
+        }
+
+        @Override
+        public InputStream getErrorStream() {
+            return InputStream.nullInputStream();
+        }
+
+        @Override
+        public int waitFor() {
+            throw new AssertionError("Unbounded wait");
+        }
+
+        @Override
+        public int exitValue() {
+            throw new IllegalThreadStateException();
+        }
+
+        @Override
+        public void destroy() {
+            throw new AssertionError("Expected a forced kill");
+        }
     }
 
     @Test

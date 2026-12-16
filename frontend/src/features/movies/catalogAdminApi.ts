@@ -15,11 +15,21 @@ export type EpisodeInput = {
   synopsis: string | null;
   status: MovieStatus;
 };
+export type SourceStream = {
+  index: number;
+  type: 'VIDEO' | 'AUDIO' | 'SUBTITLE' | 'ATTACHMENT' | 'DATA';
+  codec: string | null;
+  language: string | null;
+  outcome: 'ENCODED' | 'PRESERVED' | 'DROPPED';
+  reason: 'ATTACHED_PICTURE' | 'ATTACHMENT' | 'TEXT_SUBTITLE' | 'DATA_STREAM' |
+    'UNSUPPORTED_CODEC' | 'PGS_NOT_PRESERVED' | 'AUDIO_NOT_PACKAGED' | 'AUDIO_TRACK_CAP' | null;
+};
 export type AdminEpisode = EpisodeInput & {
   id: string;
   titleId: string;
   ordinal: number;
   videoStatus: string | null;
+  sourceStreams?: SourceStream[] | null;
 };
 export const partRoles = ['MAIN', 'SIDE_STORY', 'SPIN_OFF', 'SPECIAL', 'RECAP', 'ALTERNATIVE'] as const;
 export type PartRole = typeof partRoles[number];
