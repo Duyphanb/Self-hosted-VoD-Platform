@@ -1,15 +1,19 @@
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { type ReactNode, useRef } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { secondaryButtonClass } from '../../../components/buttonStyles';
 import { ErrorState, LoadingState } from '../../../components/StateViews';
 import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
 import { isCanonicalUuid } from '../../../lib/uuid';
 import { NotFoundPage } from '../../../pages/NotFoundPage';
+import { withList } from '../../library/listApi';
 import { MovieDetails } from '../components/MovieDetails';
 import { useMovieDetail } from '../movieQueries';
 
 export function MovieDetailPage() {
+  const [params] = useSearchParams();
+  const context = withList(new URLSearchParams(), params.get('list')).toString();
+  const browse = context ? '/titles?' + context : '/titles';
   const movieId = (useParams().movieId ?? '').toLowerCase();
   const { data, error, isError, isFetching, refetch } = useMovieDetail(movieId);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -28,14 +32,14 @@ export function MovieDetailPage() {
     content = (
       <NotFoundPage
         description={strings.catalog.titleMissingDescription}
-        link={{ to: '/titles', label: strings.catalog.backToTitles }}
+        link={{ to: browse, label: strings.catalog.backToTitles }}
         title={strings.catalog.titleMissing}
       />
     );
   } else {
     content = (
       <>
-        <Link className={`${secondaryButtonClass} justify-self-start`} to="/titles">{strings.catalog.backToTitles}</Link>
+        <Link className={`${secondaryButtonClass} justify-self-start`} to={browse}>{strings.catalog.backToTitles}</Link>
         {failed ? (
           <ErrorState
             error={error}

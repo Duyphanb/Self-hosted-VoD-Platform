@@ -1,3 +1,5 @@
+import { ListReturn } from '../../library/CustomLists';
+import { withList } from '../../library/listApi';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
@@ -29,6 +31,7 @@ type FiltersRejectedNotice = { entryKey: string | null } | null;
 /** Published movies. The URL holds genre, year, sort and the 1-based page, so reload keeps them. */
 export function MovieListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const browseParams = (value: MovieListParams) => withList(movieListSearchParams(value), searchParams.get('list'));
   const location = useLocation();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const params = useMemo(() => parseMovieListParams(searchParams), [searchParams]);
@@ -60,18 +63,18 @@ export function MovieListPage() {
 
   // A filter change starts again at page 1 and replaces the history entry.
   const changeFilters = (filters: MovieListFilters) => {
-    setSearchParams(movieListSearchParams({ ...filters, page: 1 }), { replace: true });
+    setSearchParams(browseParams({ ...filters, page: 1 }), { replace: true });
   };
 
   // A page change adds a history entry and brings the list heading into view.
   const changePage = (page: number) => {
-    setSearchParams(movieListSearchParams({ ...params, page }));
+    setSearchParams(browseParams({ ...params, page }));
     focusListHeading();
   };
 
   // Replaces the entry instead of adding one: Back should not return to a page that does not exist.
   const goToLastPage = (lastPage: number) => {
-    setSearchParams(movieListSearchParams({ ...params, page: lastPage }), { replace: true });
+    setSearchParams(browseParams({ ...params, page: lastPage }), { replace: true });
     focusListHeading();
   };
 
@@ -91,7 +94,7 @@ export function MovieListPage() {
 
   let content: ReactNode;
   if (paramsAfterRejection) {
-    content = <Navigate replace to={{ search: `?${movieListSearchParams(paramsAfterRejection).toString()}` }} />;
+    content = <Navigate replace to={{ search: `?${browseParams(paramsAfterRejection).toString()}` }} />;
   } else if (failed) {
     content = (
       <ErrorState
@@ -145,6 +148,7 @@ export function MovieListPage() {
   return (
     <section aria-labelledby="movie-list-heading" className="grid gap-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <ListReturn />
         <h1
           className="text-3xl font-semibold text-white"
           id="movie-list-heading"

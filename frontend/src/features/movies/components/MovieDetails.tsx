@@ -1,3 +1,4 @@
+import { ListPicker } from '../../library/CustomLists';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -58,6 +59,7 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
             <Tracking id={movie.id} status={movie.libraryStatus} />
             {movie.contentType === 'MOVIE' && movie.episode?.videoStatus === 'READY'
               && movie.playbackProgress?.finished && <span>{strings.library.available}</span>}
+            <ListPicker title={movie.title} titleId={movie.id} />
             <Rating title={movie.title} id={movie.id} score={movie.userRating} />
             {movie.episode && <Mark episode={movie.episode} completed={!!movie.playbackProgress?.finished} />}
             {movie.playbackProgress && <ResetProgress id={movie.id} title={movie.title} />}

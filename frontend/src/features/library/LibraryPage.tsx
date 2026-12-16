@@ -1,3 +1,5 @@
+import { CustomLists } from './CustomLists';
+import { More } from './More';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
@@ -45,9 +47,12 @@ export function LibraryPage() {
           to={key === 'library' ? '/library' : '?tab=' + key}>{label}</Link>
       ))}
     </nav>
-    <h2 ref={heading} tabIndex={-1} className="sr-only">{t.tabs[current]}</h2>
+    <h2 ref={heading} tabIndex={-1}
+      className={current === 'lists' && !params.get('list') ? 'mt-3 text-2xl font-semibold' : 'sr-only'}>
+      {t.tabs[current]}
+    </h2>
     <TabFeedback key={current}>
-      {current === 'lists' ? <EmptyState title={t.listsPending} />
+      {current === 'lists' ? <CustomLists />
         : current === 'resume' ? <Resume />
           : current === 'stats' ? <Stats /> : <Paged section={current} />}
     </TabFeedback>
@@ -213,38 +218,6 @@ function Row({ row, pagePath }: { row: ReturnType<typeof decodePage>['rows'][num
       {row.section === 'library' && row.watched > 0 && <More label={title}><ResetProgress id={id} title={title} /></More>}
     </>}
   </article>;
-}
-
-function More({ children, label }: { children: ReactNode; label: string }) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const container = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    function dismiss(event: Event) {
-      const root = container.current;
-      if (root && event.target instanceof Node && !root.contains(event.target)
-        && !root.querySelector('[role=dialog]')) setOpen(false);
-    }
-    document.addEventListener('pointerdown', dismiss);
-    document.addEventListener('focusin', dismiss);
-    return () => {
-      document.removeEventListener('pointerdown', dismiss);
-      document.removeEventListener('focusin', dismiss);
-    };
-  }, [open]);
-  return <div ref={container} className="library-more relative justify-self-end" onKeyDown={event => {
-    if (event.key === 'Escape' && !container.current?.querySelector('[role=dialog]')) {
-      setOpen(false);
-      trigger.current?.focus();
-    }
-  }}>
-    <Button ref={trigger} variant="ghost" size="compact" aria-label={t.more + ' · ' + label} aria-expanded={open}
-      onClick={() => setOpen(!open)}>•••</Button>
-    {open && <div className="library-actions">
-      {children}
-    </div>}
-  </div>;
 }
 
 function Stats() {

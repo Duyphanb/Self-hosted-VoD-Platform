@@ -1,11 +1,11 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../../app/AppRoutes';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { installCookieSession } from '../../test/cookieSession';
 import { renderWithMemoryRouter } from '../../test/queryClient';
 import { AuthProvider } from '../auth/AuthContext';
-import { createAuthSession } from '../auth/authStorage';
+import { AUTH_GENERATION_STORAGE_KEY, createAuthSession } from '../auth/authStorage';
 
 const t = strings.library;
 const id = '6f1c0f55-2d4a-4b64-9a43-1d0f3c7b8e21';
@@ -28,7 +28,7 @@ function open(tab: string) {
   vi.stubGlobal('fetch', request);
   installCookieSession(createAuthSession({ accessToken: 'fixture', expiresInSeconds: 900,
     user: { id, displayName: 'Viewer', email: 'viewer@example.test', roles: ['ROLE_USER'] } }), localStorage);
-  renderWithMemoryRouter(<AuthProvider redirectToLogin={vi.fn()}><AppRoutes /></AuthProvider>,
+  return renderWithMemoryRouter(<AuthProvider redirectToLogin={vi.fn()}><AppRoutes /></AuthProvider>,
     { initialEntries: ['/library?tab=' + tab] });
 }
 
@@ -40,6 +40,7 @@ afterEach(() => {
 
 describe('library routes', () => {
   it.each([
+    ['lists', [], strings.lists.empty],
     ['library', page([]), t.empty], ['resume', [], t.noResume], ['history', page([]), t.noHistory],
     ['ratings', page([]), t.noRatings], ['stats', stats, t.noStats]
   ] as const)('%s loads, fails, retries and shows its empty state', async (tab, data, label) => {
@@ -69,11 +70,194 @@ describe('library routes', () => {
     expect(screen.getByRole('heading', { name: t.tabs.library })).toHaveFocus();
   });
 
-  it('declares six destinations without calling a missing list service', async () => {
+  it('loads the private list tab alongside the other destinations', async () => {
+    request.mockResolvedValueOnce(Response.json([]));
     open('lists');
-    expect(await screen.findByText(t.listsPending)).toBeInTheDocument();
+    expect(await screen.findByText(strings.lists.empty)).toBeInTheDocument();
     for (const name of Object.values(t.tabs)) expect(screen.getByRole('link', { name })).toBeInTheDocument();
-    expect(request).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  const list = { id, name: 'Cuối tuần', containsTitle: null, itemCount: 0 };
+  const labels = strings.lists;
+  function failure(code: string, status = 409) {
+    return Response.json({ code, status, message: 'Fixture', timestamp: '2026-01-01T00:00:00Z' }, { status });
+  }
+
+  it.each([
+    ['LIST_NAME_TAKEN', labels.duplicate], ['LIST_LIMIT_REACHED', labels.limit]
+  ])('keeps %s at the create input and refreshes the lists', async (code, message) => {
+    request.mockResolvedValueOnce(Response.json([])).mockResolvedValueOnce(failure(code))
+      .mockResolvedValueOnce(Response.json([list]));
+    open('lists');
+    fireEvent.click(await screen.findByText(labels.create));
+    const dialog = within(screen.getByRole('dialog'));
+    const input = dialog.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'x'.repeat(101) } });
+    fireEvent.click(dialog.getByText(labels.create, { selector: 'button' }));
+    expect(dialog.getByRole('alert')).toHaveTextContent(labels.invalid);
+    expect(request).toHaveBeenCalledTimes(1);
+    fireEvent.change(input, { target: { value: list.name.normalize('NFD') } });
+    fireEvent.click(dialog.getByText(labels.create, { selector: 'button' }));
+    expect(await dialog.findByText(message)).toBeVisible();
+    expect(request.mock.calls[1][1]?.body).toBe(JSON.stringify({ name: list.name }));
+    expect(request.mock.calls[2][0]).toBe('/api/v1/me/lists');
+  });
+
+  it('retains a duplicate error and typed value if the subsequent read fails', async () => {
+    request.mockResolvedValueOnce(Response.json([])).mockResolvedValueOnce(failure('LIST_NAME_TAKEN'))
+      .mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValueOnce(Response.json([list]));
+    open('lists');
+    fireEvent.click(await screen.findByText(labels.create));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByRole('textbox'), { target: { value: list.name } });
+    fireEvent.click(dialog.getByRole('button', { name: labels.create }));
+    await dialog.findByText(labels.duplicate);
+    fireEvent.click(dialog.getByRole('button', { name: strings.common.retry }));
+    await waitFor(() => expect(dialog.queryByText(t.failed)).not.toBeInTheDocument());
+    expect(dialog.getByRole('textbox')).toHaveValue(list.name);
+    expect(dialog.getByText(labels.duplicate)).toBeVisible();
+  });
+
+  it('requires a successful read before resending an uncertain create', async () => {
+    request.mockResolvedValueOnce(Response.json([])).mockRejectedValueOnce(new TypeError('network'))
+      .mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValueOnce(Response.json([list]));
+    open('lists');
+    fireEvent.click(await screen.findByText(labels.create));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByRole('textbox'), { target: { value: list.name } });
+    const create = dialog.getByRole('button', { name: labels.create });
+    fireEvent.click(create);
+    await dialog.findByText(labels.unknown);
+    expect(create).toBeDisabled();
+    fireEvent.submit(create.closest('form')!);
+    fireEvent.click(dialog.getByRole('button', { name: strings.common.retry }));
+    expect(await dialog.findByRole('link')).toHaveTextContent(list.name);
+    expect(request.mock.calls.map(call => call[1]?.method ?? 'GET')).toEqual(['GET', 'POST', 'GET', 'GET']);
+  });
+
+  it.each([list.name, '\uFEFF', '\uFEFFPhim hay'])('recovers lost create without another POST (%#)', async name => {
+    request.mockResolvedValueOnce(Response.json([])).mockRejectedValueOnce(new TypeError('network'))
+      .mockResolvedValueOnce(Response.json([{ ...list, name }]));
+    open('lists');
+    fireEvent.click(await screen.findByText(labels.create));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByRole('textbox'), { target: { value: ' ' + name.replace(' ', '\u00a0  ') + ' ' } });
+    fireEvent.click(dialog.getByRole('button', { name: labels.create }));
+    expect(await dialog.findByRole('link')).toHaveAttribute('href', '/library?tab=lists&list=' + id);
+    expect(dialog.getByRole('button', { name: labels.create })).toBeDisabled();
+    expect(request.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1);
+  });
+
+  it.each(['LIST_LIMIT_REACHED', 'LIST_NAME_TAKEN'])('reconciles %s on retry after a lost response', async code => {
+    request.mockResolvedValueOnce(Response.json([])).mockRejectedValueOnce(new TypeError('network'))
+      .mockResolvedValueOnce(Response.json([])).mockResolvedValueOnce(failure(code))
+      .mockResolvedValueOnce(Response.json([list]));
+    open('lists');
+    fireEvent.click(await screen.findByText(labels.create));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByRole('textbox'), { target: { value: list.name } });
+    const create = dialog.getByRole('button', { name: labels.create });
+    fireEvent.click(create);
+    await dialog.findByText(labels.unknown);
+    fireEvent.click(create);
+    expect(await dialog.findByRole('link')).toHaveAttribute('href', '/library?tab=lists&list=' + id);
+    expect(create).toBeDisabled();
+  });
+
+  it('confirms deletion and treats a repeated DELETE as done', async () => {
+    request.mockResolvedValueOnce(Response.json([list])).mockResolvedValueOnce(failure('LIST_NOT_FOUND', 404))
+      .mockResolvedValueOnce(Response.json([]));
+    open('lists');
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(t.more) }));
+    fireEvent.click(screen.getByText(labels.delete));
+    expect(request).toHaveBeenCalledTimes(1);
+    const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: labels.delete });
+    confirm.focus();
+    fireEvent.click(confirm);
+    expect(await screen.findByText(labels.empty)).toBeVisible();
+    expect(request.mock.calls[1][1]?.method).toBe('DELETE');
+    expect(await screen.findByText(labels.updated)).toBeVisible();
+    expect(screen.getByRole('heading', { name: t.title, level: 1 })).toHaveFocus();
+  });
+
+  it('keeps the rejection visible when a title archived during removal disappears on refresh', async () => {
+    const items = (visible: boolean) => Response.json({
+      list: { ...list, itemCount: Number(visible) },
+      items: visible ? [{ title }] : [],
+      page: { page: 0, size: 24, totalElements: Number(visible), totalPages: Number(visible) }
+    });
+    request.mockResolvedValueOnce(items(true)).mockResolvedValueOnce(failure('TITLE_NOT_FOUND', 404))
+      .mockResolvedValueOnce(items(false));
+    open('lists&list=' + id);
+    fireEvent.click(await screen.findByRole('button', { name: /Fixture/ }));
+    const remove = screen.getByRole('button', { name: labels.remove });
+    remove.focus();
+    fireEvent.click(remove);
+    await screen.findByText(labels.noFilms);
+    expect(screen.queryByText(labels.updated)).not.toBeInTheDocument();
+    expect(await screen.findByText(labels.gone)).toBeVisible();
+    expect(screen.getByRole('heading', { name: t.title, level: 1 })).toHaveFocus();
+  });
+
+  it('returns to the previous 24 item page after removing the last visible row', async () => {
+    const items = (total: number, page: number) => Response.json({
+      list: { ...list, itemCount: total },
+      items: Array.from({ length: total - page * 24 }, (_, i) => ({
+        title: { ...title, id: id.slice(0, -2) + String(i).padStart(2, '0') }
+      })),
+      page: { page, size: 24, totalElements: total, totalPages: Math.ceil(total / 24) }
+    });
+    request.mockResolvedValueOnce(items(25, 1)).mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(items(24, 1)).mockResolvedValueOnce(items(24, 0));
+    open('lists&list=' + id + '&page=1');
+    fireEvent.click(await screen.findByRole('button', { name: /Fixture/ }));
+    fireEvent.click(screen.getByText(labels.remove));
+    expect(await screen.findByText(labels.range(1, 24, 24))).toBeVisible();
+    expect(request.mock.calls[3][0]).toBe('/api/v1/me/lists/' + id + '/items?page=0&size=24');
+  });
+
+  it('clears private pages and ignores an in-flight create after another tab signs out', async () => {
+    let release!: (response: Response) => void;
+    request.mockResolvedValueOnce(Response.json([list])).mockReturnValueOnce(new Promise(resolve => {
+      release = resolve;
+    }));
+    const { queryClient } = open('lists');
+    fireEvent.click(await screen.findByText(labels.create));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByRole('textbox'), { target: { value: 'New' } });
+    fireEvent.click(dialog.getByRole('button', { name: labels.create }));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    const key = AUTH_GENERATION_STORAGE_KEY;
+    const marker = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({ ...marker, userId: null, generation: marker.generation + 1 }));
+    fireEvent(window, new StorageEvent('storage', { key }));
+    await waitFor(() => expect(screen.queryByText(list.name)).not.toBeInTheDocument());
+    release(Response.json(list, { status: 201 }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(queryClient.getQueriesData({ queryKey: ['/me/lists'] })).toEqual([]);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('discards an older read that completes after a rename', async () => {
+    let release!: (response: Response) => void;
+    request.mockResolvedValueOnce(Response.json([list])).mockReturnValueOnce(new Promise(resolve => {
+      release = resolve;
+    })).mockResolvedValueOnce(Response.json({ ...list, name: 'New' }))
+      .mockResolvedValueOnce(Response.json([{ ...list, name: 'New' }]));
+    const { queryClient } = open('lists');
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(t.more) }));
+    const old = queryClient.refetchQueries({ queryKey: ['/me/lists'] });
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByText(labels.rename));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByRole('textbox'), { target: { value: 'New' } });
+    fireEvent.click(dialog.getByRole('button', { name: labels.rename }));
+    await screen.findByText('New');
+    expect(request.mock.calls[1][1]?.signal?.aborted).toBe(true);
+    release(Response.json([list]));
+    await old;
+    expect(screen.queryByText(list.name)).not.toBeInTheDocument();
   });
 
   it('retries a failed rating removal then moves back from the emptied last page', async () => {
