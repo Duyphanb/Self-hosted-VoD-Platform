@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom';
+import { withList } from '../../library/listApi';
+import { Link, useSearchParams } from 'react-router-dom';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import type { MovieSummary } from '../moviesApi';
 import { PosterArt } from './PosterArt';
@@ -14,10 +15,22 @@ export const movieCardClass = 'flex h-full flex-col overflow-hidden rounded-lg b
  * One link to the movie's detail page holding the poster, title, release year (left out when null)
  * and up to two genres, all as plain text with nothing interactive inside.
  */
-export function MovieCard({ movie }: { movie: MovieSummary }) {
+export function MovieCard({ movie, listTile }: { movie: MovieSummary; listTile?: boolean }) {
+  const [params] = useSearchParams();
+  const search = withList(new URLSearchParams(), params.get('list')).toString();
   const genres = movie.genres.slice(0, MAX_CARD_GENRES);
+  const to = { pathname: movieDetailPath(movie.id), search };
+  if (listTile) return (
+    <Link className="grid grid-cols-1 gap-2 hover:underline" to={to}>
+      <PosterArt movie={movie} showTitle={false} className="rounded-lg border border-line" />
+      <strong className="line-clamp-2 leading-5">{movie.title}</strong>
+      <span className="line-clamp-2 text-sm text-text-muted">
+        {[...genres, movie.releaseYear].filter(Boolean).join(' · ')}
+      </span>
+    </Link>
+  );
   return (
-    <Link className={movieCardClass} to={movieDetailPath(movie.id)}>
+    <Link className={movieCardClass} to={to}>
       <PosterArt movie={movie} showTitle={false} />
       <div className="grid gap-1 p-3">
         <h2 className="line-clamp-2 break-words text-sm font-semibold leading-5 text-white">

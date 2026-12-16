@@ -6,11 +6,28 @@ const clockPart = new Intl.NumberFormat('vi-VN', { useGrouping: false, minimumIn
 
 /** App-authored Vietnamese copy and accessible names. */
 export const vietnameseStrings = {
+  lists: {
+    nameHint: 'Tối đa 100 ký tự.',
+    changed: 'cập nhật', many: 'Bạn có thể lưu một phim vào nhiều danh sách.',
+    quick: 'Tạo danh sách mới', saving: 'Đang lưu…',
+    create: 'Tạo danh sách', rename: 'Đổi tên', delete: 'Xóa danh sách', name: 'Tên danh sách',
+    confirm: 'Xóa danh sách này? Phim, tiến độ và đánh giá của bạn vẫn được giữ lại.',
+    add: 'Thêm phim vào danh sách riêng', pick: 'Thêm vào danh sách', remove: 'Bỏ khỏi danh sách',
+    back: 'Trở về danh sách', private: 'Chỉ bạn có thể xem', done: 'Xong',
+    hint: 'Bạn có thể lưu một phim vào nhiều danh sách. Tạo xong, hãy đánh dấu danh sách muốn lưu.',
+    empty: 'Bạn chưa có danh sách riêng', noFilms: 'Chưa có phim trong danh sách',
+    quota: (n: number) => n + ' / 50 danh sách', limit: 'Đã đạt giới hạn 50 danh sách.',
+    full: 'Đã đủ 1.000 phim, kể cả phim đang ẩn. Hãy bỏ một phim trước khi thêm.',
+    duplicate: 'Tên danh sách đã được sử dụng.', invalid: 'Nhập tên từ 1 đến 100 ký tự, không có ký tự điều khiển.',
+    gone: 'Danh sách hoặc phim không còn khả dụng.',
+    unknown: 'Chưa xác nhận được thay đổi. Kiểm tra danh sách trước khi thử lại.',
+    found: 'Đã tìm thấy danh sách này sau khi tải lại.', updated: 'Đã cập nhật danh sách.',
+    range: (from: number, to: number, count: number) => `${from}–${to} trong ${count} phim`
+  },
   library: {
     nav: 'Thư viện', title: 'Thư viện của tôi',
     tabs: { library: 'Phim của tôi', resume: 'Tiếp tục xem', lists: 'Danh sách riêng',
       history: 'Lịch sử', ratings: 'Đã đánh giá', stats: 'Thống kê' },
-    listsPending: 'Danh sách riêng chưa khả dụng.',
     loading: 'Đang tải thư viện…', failed: 'Không tải được dữ liệu thư viện',
     empty: 'Chưa có phim', noStats: 'Chưa có số liệu', noHistory: 'Chưa có lịch sử xem',
     noRatings: 'Bạn chưa chấm điểm phim nào', noResume: 'Chưa có phim để xem tiếp',

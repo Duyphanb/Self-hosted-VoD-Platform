@@ -884,3 +884,140 @@ async function assertReflow(page: Page) {
     expect(size?.height ?? 0).toBeGreaterThanOrEqual(24);
   }
 }
+
+test('P-CL2 private lists, keyboard, Browse context, multiple memberships and axe', async ({ page }) => {
+  test.setTimeout(180_000);
+  await signIn(page);
+  const t = strings.lists;
+  const longName = 'W'.repeat(100);
+  const lists = [
+    { id: franchiseId, name: longName, itemCount: 0 },
+    { id: episodeId, name: 'Gia đình', itemCount: 0 }
+  ];
+  let full = true;
+  await page.route('**/api/v1/me/lists**', async route => {
+    const url = new URL(route.request().url());
+    if (route.request().method() === 'POST') {
+      const { name } = route.request().postDataJSON();
+      expect(name).toBe('M'.repeat(100));
+      lists.push({ id: titleId, name, itemCount: 0 });
+      return route.fulfill({ status: 201, json: { ...lists[2], containsTitle: null } });
+    }
+    if (url.pathname.endsWith('/lists')) return route.fulfill({ json: lists.map(list => ({
+      ...list, containsTitle: url.searchParams.get('titleId') === titleId ? !!list.itemCount : null
+    })) });
+    const row = lists.find(list => url.pathname.includes(list.id));
+    if (!row) return route.abort();
+    if (url.pathname.endsWith('/items')) {
+      expect(url.search).toBe('?page=0&size=24');
+      return route.fulfill({ json: { list: { ...row, containsTitle: null }, items: row.itemCount ? [{ title }] : [],
+        page: { page: 0, size: 24, totalElements: row.itemCount, totalPages: row.itemCount } } });
+    }
+    expect(url.pathname.endsWith('/items/' + titleId)).toBe(true);
+    if (full) {
+      full = false;
+      return route.fulfill({ status: 409, json: {
+        code: 'LIST_LIMIT_REACHED', timestamp: '2026-01-01T00:00:00Z', message: 'Full', status: 409
+      } });
+    }
+    row.itemCount = route.request().method() === 'PUT' ? 1 : 0;
+    return route.fulfill({ status: 204 });
+  });
+  async function checkWidth() {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    for (const dialog of await page.getByRole('dialog').all()) {
+      expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    }
+    const name = page.getByText(longName).filter({ visible: true }).last();
+    await expect(name).toBeVisible();
+    expect(await name.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth && element.scrollWidth <= element.clientWidth;
+    })).toBe(true);
+  }
+  async function layouts(grid?: 'lists' | 'movies') {
+    // 640 × 400 is the CSS viewport at 200% on 1280 × 800.
+    for (const [width, height] of [[1920, 1080], [1440, 900], [1280, 800], [1024, 768],
+      [640, 400], [390, 844], [320, 800]]) {
+      await page.setViewportSize({ width, height });
+      await checkWidth();
+      if (grid) {
+        const columns = await page.locator('main ul:has(.library-more)').evaluate(element =>
+          getComputedStyle(element).gridTemplateColumns.split(' ').length);
+        const expected = width < 640 ? 1 : width <= 950 ? 2 : 3;
+        expect(columns).toBe(grid === 'movies' ? expected * 2 : expected);
+      }
+      await scan(page);
+    }
+    const zoom = await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await checkWidth();
+    }
+    await zoom.evaluate(node => node.parentNode?.removeChild(node));
+  }
+  await page.goto('/library?tab=lists');
+  const first = page.getByRole('link', { name: new RegExp(longName) });
+  await expect(first).toBeVisible();
+  await layouts('lists');
+  await page.getByRole('button', { name: new RegExp(longName) }).press('Enter');
+  await page.getByRole('button', { name: t.rename }).press('Enter');
+  await expect(page.getByRole('textbox', { name: t.name })).toHaveValue(longName);
+  await checkWidth();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: t.delete }).press('Enter');
+  await checkWidth();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await first.press('Enter');
+  await expect(page.getByText(t.noFilms)).toBeVisible();
+  await page.getByRole('link', { name: new RegExp(t.add) }).press('Enter');
+  const movie = page.getByRole('link', { name: /The Night Train/ }).first();
+  await expect(movie).toHaveAttribute('href', '/titles/' + titleId + '?list=' + franchiseId);
+  await movie.press('Enter');
+  const browse = page.getByRole('link', { name: strings.catalog.backToTitles });
+  await expect(browse).toHaveAttribute('href', '/titles?list=' + franchiseId);
+  await browse.press('Enter');
+  await expect(movie).toHaveAttribute('href', '/titles/' + titleId + '?list=' + franchiseId);
+  await movie.press('Enter');
+  const picker = page.getByRole('button', { name: t.pick });
+  await picker.press('Enter');
+  const boxes = page.getByRole('checkbox');
+  await expect(boxes).toHaveCount(2);
+  await layouts();
+  await page.keyboard.press('Tab');
+  await expect(boxes.first()).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('alert')).toHaveText(t.full);
+  await expect(boxes.first()).not.toBeChecked();
+  for (const box of await boxes.all()) {
+    await box.press('Space');
+    await expect(box).toBeChecked();
+  }
+  await boxes.last().press('Space');
+  await expect(boxes.last()).not.toBeChecked();
+  await expect(boxes.first()).toBeChecked();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: t.quick }).press('Enter');
+  await dialog.getByRole('textbox').fill('M'.repeat(100));
+  await checkWidth();
+  await dialog.getByRole('button', { name: t.create, exact: true }).press('Enter');
+  await expect(boxes).toHaveCount(3);
+  await checkWidth();
+  await expect(boxes.last()).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeFocused();
+  await page.getByRole('link', { name: new RegExp(t.back) }).press('Enter');
+  await expect(page.getByText(t.range(1, 1, 1))).toBeVisible();
+  await layouts('movies');
+  await page.getByRole('button', { name: /Thao tác khác.*Night Train/ }).press('Enter');
+  await scan(page);
+  const bounds = await page.getByRole('button', { name: t.remove }).boundingBox();
+  expect(bounds?.x).toBeGreaterThanOrEqual(0);
+  expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(320);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await scan(page);
+  await page.getByRole('button', { name: t.remove }).press('Enter');
+  await expect(page.getByText(t.noFilms)).toBeVisible();
+  await expect(page.getByRole('heading', { name: strings.library.title, level: 1 })).toBeFocused();
+});
