@@ -299,7 +299,7 @@ Sprint 5 must enforce the following before passing uploaded bytes to FFprobe/FFm
 
 Residual MVP risk accepted in ADR-010: a decoder exploit still shares the worker's network and can reach service credentials/process data. Since #106 those are only the worker's own [scoped identities](#service-identities-and-network-isolation), and the worker's network has no egress. MIME/signature/protocol checks do not isolate a decoder RCE. Stronger per-invocation namespace/network isolation (for example nsjail/bubblewrap/gVisor) is post-MVP; known decoder fixes are applied as soon as the selected source ships them. CVEs that Debian postpones between advisories are assessed per ADR-010 D25 (reachability, monthly review, 90-day expiry, switch to an artifact with the fix), and the D26 decoder allowlist reduces the reachable decoders.
 
-Planned ([ADR-016](adr/ADR-016.md), Sprint 8):
+Stream selection ([ADR-016 D9](adr/ADR-016.md#d9-two-stage-probe-and-stream-selection), #357)
 
 - Inventory and split use `WORKER_MAX_INPUT_STREAMS` (32). Inventory opens no decoder. Only this child receives
   the fixed `LD_PRELOAD=/opt/worker/inventory.so` after environment clearing, with `-codec_whitelist none`.
@@ -307,6 +307,9 @@ Planned ([ADR-016](adr/ADR-016.md), Sprint 8):
   encode use `WORKER_MAX_STREAMS` (8) and the D26/D13 whitelist. The copy contains only selected video and
   audio. A compatible raw input may also contain other allowed tracks. Encode maps only the selected indices.
   Titles and other free-text stream tags are never stored.
+
+Planned image operations and post-encode checks (#303)
+
 - Untrusted admin images are decoded only in the media sandbox (D8): the worker image without network
   (`network_mode: none`), IPC namespace or `/dev/shm`, with a read-only root, no capabilities, CPU, memory and PID
   limits, no credentials and one writable exchange volume, a fixed-size tmpfs that keeps its writes off the disk.

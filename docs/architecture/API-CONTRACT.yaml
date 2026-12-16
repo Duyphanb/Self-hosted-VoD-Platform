@@ -2923,8 +2923,8 @@ components:
           nullable: true
           maxItems: 32
           description: >
-            Planned (ADR-016 D9, Issue 8.18): the stream report of the episode's newest
-            asset, in input stream order; null when that asset has no report yet (no asset,
+            The stream report of the episode's newest asset in input stream order
+            (ADR-016 D9, Issue 8.18). Null when that asset has no report yet (no asset,
             not yet probed, or processed before the report existed). Admin only.
           items:
             $ref: "#/components/schemas/SourceStream"
