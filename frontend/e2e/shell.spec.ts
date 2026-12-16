@@ -100,7 +100,8 @@ test('P05 library rating, keyboard, scopes, axe and reflow', async ({ page }) =>
     if (deleted) return route.fulfill({ json: {
       items: [], page: { page: 0, size: 20, totalElements: 0, totalPages: 0 }
     } });
-    const row = { title, status: 'PLANNING', userRating: rating, watchedEpisodeCount: 0,
+    const untracked = new URL(route.request().url()).searchParams.get('view') === 'UNTRACKED';
+    const row = { title, status: untracked ? null : 'PLANNING', userRating: rating, watchedEpisodeCount: 0,
       activityAt: '2026-01-01T00:00:00Z' };
     const history = { title: { ...title, contentType: 'TV_SEASON' }, episode,
       lastWatchedAt: '2026-01-01T00:00:00Z', completedAt: null };
@@ -138,8 +139,10 @@ test('P05 library rating, keyboard, scopes, axe and reflow', async ({ page }) =>
   await chip.focus();
   await chip.press('Enter');
   await expect(chip).toHaveAttribute('aria-pressed', 'true');
-  await filter.getByRole('button', { name: t.all, exact: true }).click();
   const tracking = page.getByRole('button', { name: new RegExp(t.status) });
+  await expect(tracking).toContainText(t.unset);
+  await filter.getByRole('button', { name: t.all, exact: true }).click();
+  await expect(tracking).toContainText(t.statuses.PLANNING);
   await tracking.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitemradio', { name: t.statuses.WATCHING })).toBeFocused();

@@ -204,8 +204,11 @@ export function Tracking({ id, status, pagePath }: {
           const count = options.length;
           const next = { ArrowDown: (index + 1) % count, ArrowUp: (index + count - 1) % count,
             Home: 0, End: count - 1 }[event.key];
-          if (event.key === 'Escape') close();
-          else if (next !== undefined) {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+          } else if (next !== undefined) {
             event.preventDefault();
             menu.current?.querySelectorAll('button')[next].focus();
           }
