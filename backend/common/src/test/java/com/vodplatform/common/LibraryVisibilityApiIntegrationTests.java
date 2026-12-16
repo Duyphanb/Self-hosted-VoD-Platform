@@ -1,7 +1,9 @@
 package com.vodplatform.common;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -133,6 +135,83 @@ class LibraryVisibilityApiIntegrationTests implements PostgresTestDatabase {
         mvc.perform(get("/api/v1/me/history").param("size", "1").param("page", "1").header("Authorization", auth))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty())
                 .andExpect(jsonPath("$.page.totalElements").value(1));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ROLE_USER", "ROLE_ADMIN"})
+    void untrackedPartitionsVisibleHistoryByCallerBeforeCountingAndPaging(String role) throws Exception {
+        String auth = authenticate(role);
+        UUID other = UUID.randomUUID();
+        DatabaseFixtures.insertUser(jdbc, other, other + "@example.test", "unused", "Other viewer", null);
+        try {
+            UUID planning = title("PUBLISHED");
+            episode(planning, 1, "PUBLISHED");
+            UUID watching = title("PUBLISHED");
+            seedTitleState(watching, episode(watching, 1, "PUBLISHED"));
+            UUID first = title("PUBLISHED");
+            UUID second = title("PUBLISHED");
+            seedEpisodeState(episode(first, 1, "PUBLISHED"));
+            seedEpisodeState(episode(first, 2, "PUBLISHED"));
+            seedEpisodeState(episode(second, 1, "PUBLISHED"));
+            jdbc.update("update titles set title = 'Alpha' where id = ?", first);
+            jdbc.update("update titles set title = 'Zulu' where id = ?", second);
+            // Another viewer's entry cannot hide the caller's history, nor can their history add a title.
+            jdbc.update("""
+                    insert into library_entries (user_id, title_id, status, created_at, updated_at)
+                    values (?, ?, 'PLANNING', now(), now()), (?, ?, 'WATCHING', now(), now())
+                    """, user, planning, other, first);
+            UUID foreignEpisode = episode(title("PUBLISHED"), 1, "PUBLISHED");
+            jdbc.update("""
+                    insert into watch_history (id, user_id, episode_id, started_at, last_watched_at)
+                    values (?, ?, ?, now(), now())
+                    """, UUID.randomUUID(), other, foreignEpisode);
+            UUID ratedOnly = title("PUBLISHED");
+            episode(ratedOnly, 1, "PUBLISHED");
+            jdbc.update("""
+                    insert into ratings (id, user_id, title_id, rating, created_at, updated_at)
+                    values (?, ?, ?, 9.1, now(), now()), (?, ?, ?, 8.7, now(), now())
+                    """, UUID.randomUUID(), user, ratedOnly, UUID.randomUUID(), other, first);
+            for (String hidden : List.of("DRAFT", "ARCHIVED")) {
+                seedEpisodeState(episode(title(hidden), 1, "PUBLISHED"));
+                UUID hiddenActivity = title("PUBLISHED");
+                episode(hiddenActivity, 1, "PUBLISHED");
+                seedEpisodeState(episode(hiddenActivity, 2, hidden));
+            }
+
+            assertView(auth, "ALL", planning, watching, first, second);
+            assertView(auth, "TRACKED", planning, watching);
+            assertView(auth, "UNTRACKED", first, second);
+            for (int page = 0; page <= 2; page++) {
+                var result = mvc.perform(get("/api/v1/me/library").header("Authorization", auth)
+                                .param("view", "UNTRACKED").param("sort", "title")
+                                .param("size", "1").param("page", Integer.toString(page)))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(2))
+                        .andExpect(jsonPath("$.page.totalPages").value(2))
+                        .andExpect(jsonPath("$.page.page").value(page));
+                if (page == 2) {
+                    result.andExpect(jsonPath("$.items").isEmpty());
+                } else {
+                    result.andExpect(jsonPath("$.items.length()").value(1))
+                            .andExpect(jsonPath("$.items[0].title.id").value((page == 0 ? first : second).toString()))
+                            .andExpect(jsonPath("$.items[0].status").value(nullValue()))
+                            .andExpect(jsonPath("$.items[0].userRating").value(nullValue()));
+                }
+            }
+            mvc.perform(get("/api/v1/me/library").header("Authorization", auth)
+                            .param("view", "UNTRACKED").param("status", "PLANNING"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(1))
+                    .andExpect(jsonPath("$.items[0].title.id").value(planning.toString()));
+        } finally {
+            DatabaseFixtures.removeUser(jdbc, other);
+        }
+    }
+
+    private void assertView(String auth, String view, UUID... expected) throws Exception {
+        String[] ids = java.util.Arrays.stream(expected).map(UUID::toString).toArray(String[]::new);
+        mvc.perform(get("/api/v1/me/library").header("Authorization", auth).param("view", view))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(jsonPath("$.page.totalElements").value(expected.length))
+                .andExpect(jsonPath("$.items[*].title.id", containsInAnyOrder(ids)));
     }
 
     private void assertEpisodeActionsNotFound(UUID episode, String auth, List<List<Map<String, Object>>> before)

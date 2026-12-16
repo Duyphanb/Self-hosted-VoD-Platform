@@ -8,7 +8,10 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.networknt.schema.SchemaException;
+import com.networknt.schema.serialization.YamlMapperFactory;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -55,6 +58,19 @@ class ApiContractTests {
             """;
 
     private final ApiContract contract = ApiContract.get();
+
+    @Test
+    void libraryViewQueryDeclaresTheThreeServerViews() throws IOException {
+        var document = YamlMapperFactory.getInstance().readTree(Files.readString(ApiContract.locateContract()));
+        var parameters = document.path("paths").path("/api/v1/me/library").path("get").path("parameters");
+        var view = parameters.valueStream().filter(p -> "view".equals(p.path("name").asString())).findFirst()
+                .orElseThrow();
+        assertThat(view.path("in").asString()).isEqualTo("query");
+        var schema = view.path("schema");
+        assertThat(schema.path("default").asString()).isEqualTo("ALL");
+        assertThat(schema.path("enum").valueStream().map(node -> node.asString()).toList())
+                .containsExactlyInAnyOrder("ALL", "TRACKED", "UNTRACKED");
+    }
 
     @Test
     void personalRatingsUseTenths() {

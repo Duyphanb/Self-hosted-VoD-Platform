@@ -148,7 +148,9 @@ describe('AppRoutes guard wiring', () => {
     await waitFor(() => expect(screen.getByTestId('current-location'))
       .toHaveTextContent(`/watch/${EPISODE_ID}?from=bookmark#top`));
     expect(router.state.historyAction).toBe('REPLACE');
-    expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain(`/api/v1/episodes/${EPISODE_ID}/playback`);
+    // The route commits before the watch page starts its playback query.
+    await waitFor(() => expect(fetchMock.mock.calls.map(([url]) => String(url)))
+      .toContain(`/api/v1/episodes/${EPISODE_ID}/playback`));
     expect(fetchMock.mock.calls.every(([url]) => !String(url).includes('/movies'))).toBe(true);
   });
 

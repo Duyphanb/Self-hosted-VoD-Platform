@@ -35,7 +35,7 @@ describe('AppLayout auth navigation', () => {
     expect(await screen.findByRole('link', { name: strings.auth.signIn })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: strings.auth.register })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: strings.layout.browse })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: strings.progress.continueWatching })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: strings.library.nav })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: strings.common.account })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: strings.layout.admin })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: strings.auth.signOut })).not.toBeInTheDocument();
@@ -48,7 +48,7 @@ describe('AppLayout auth navigation', () => {
     fireEvent.click(await screen.findByRole('button', { name: strings.layout.accountMenu }));
     expect(screen.getByRole('menuitem', { name: strings.common.account })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: strings.layout.browse })).toHaveAttribute('href', '/titles');
-    expect(screen.getByRole('link', { name: strings.progress.continueWatching })).toHaveAttribute('href', '/continue-watching');
+    expect(screen.getByRole('link', { name: strings.library.nav })).toHaveAttribute('href', '/library');
     expect(screen.queryByRole('menuitem', { name: strings.layout.admin })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: strings.auth.signIn })).not.toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: strings.auth.signOut })).toBeEnabled();

@@ -47,7 +47,7 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sea
           {!initializing && (authenticated ? (
             <>
               <NavLink className={link} end to="/titles">{strings.layout.browse}</NavLink>
-              <NavLink className={link} to="/continue-watching">{strings.progress.continueWatching}</NavLink>
+              <NavLink className={link} to="/library">{strings.library.nav}</NavLink>
             </>
           ) : !pending && (
             <>

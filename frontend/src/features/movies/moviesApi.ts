@@ -69,7 +69,7 @@ export interface EpisodeSummary {
   progress: PlaybackProgress | null;
 }
 
-const LIBRARY_STATUSES = ['PLANNING', 'WATCHING', 'COMPLETED', 'PAUSED', 'DROPPED', 'REWATCHING'] as const;
+export const LIBRARY_STATUSES = ['PLANNING', 'WATCHING', 'COMPLETED', 'PAUSED', 'DROPPED', 'REWATCHING'] as const;
 
 export interface MovieDetail extends MovieSummary {
   episode: EpisodeSummary | null;

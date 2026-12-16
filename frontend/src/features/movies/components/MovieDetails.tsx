@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { primaryButtonClass, secondaryButtonClass } from '../../../components/buttonStyles';
 import { useAuth } from '../../auth/AuthContext';
+import { Mark, Rating, ResetProgress, Tracking } from '../../library/Controls';
 import { videoAvailability } from '../movieAvailability';
 import type { MaturityRating, MovieCredit, MovieDetail } from '../moviesApi';
 import { MovieStatusBadge, VideoStatusBadge } from './MovieStatusBadges';
@@ -16,7 +17,7 @@ const MATURITY_DESCRIPTIONS: Record<MaturityRating, string> = {
   T18: strings.catalog.age18
 };
 
-/** Read-only metadata. Editing, ratings, watchlist changes and playback belong to later issues. */
+/** Published titles expose the caller's private library controls. */
 export function MovieDetails({ movie }: { movie: MovieDetail }) {
   const { user } = useAuth();
   const isAdmin = user?.roles.includes('ROLE_ADMIN') ?? false;
@@ -31,7 +32,7 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
       <div className="w-3/5 max-w-sm md:w-full">
         <PosterArt className="rounded-lg" movie={movie} />
       </div>
-      <div className="grid min-w-0 content-start gap-6 break-words md:col-span-2">
+      <div className="grid min-w-0 grid-cols-1 content-start gap-6 [overflow-wrap:anywhere] md:col-span-2">
         <h1 className="text-3xl font-semibold text-white" id="movie-title">{movie.title}</h1>
         <dl className="grid gap-3 text-sm">
           <MetadataField label={strings.catalog.releaseYear}>
@@ -52,6 +53,16 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
             </div>
           </MetadataField>
         </dl>
+        {movie.status === 'PUBLISHED' && (
+          <div className="flex flex-wrap items-end gap-3" key={movie.id}>
+            <Tracking id={movie.id} status={movie.libraryStatus} />
+            {movie.contentType === 'MOVIE' && movie.episode?.videoStatus === 'READY'
+              && movie.playbackProgress?.finished && <span>{strings.library.available}</span>}
+            <Rating title={movie.title} id={movie.id} score={movie.userRating} />
+            {movie.episode && <Mark episode={movie.episode} completed={!!movie.playbackProgress?.finished} />}
+            {movie.playbackProgress && <ResetProgress id={movie.id} title={movie.title} />}
+          </div>
+        )}
         <section aria-labelledby="movie-description-heading">
           <h2 className="text-lg font-semibold text-white" id="movie-description-heading">{strings.catalog.description}</h2>
           <p className="mt-2 whitespace-pre-line text-slate-300">{movie.description}</p>
@@ -59,13 +70,6 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
         <Credits credits={directors} heading={strings.catalog.directors} id="movie-directors-heading" />
         <Credits credits={cast} heading={strings.catalog.cast} id="movie-cast-heading" />
         {otherCredits.length ? <Credits credits={otherCredits} heading={strings.catalog.otherCredits} id="movie-other-credits-heading" /> : null}
-        {movie.userRating !== null ? (
-          <dl className="grid gap-3 text-sm">
-            <MetadataField label={strings.catalog.yourRating}>
-              {strings.catalog.rating(movie.userRating)}
-            </MetadataField>
-          </dl>
-        ) : null}
         {movie.playbackProgress ? <PlaybackProgress movie={movie} /> : null}
         {isAdmin ? <MovieAdministration movie={movie} /> : null}
       </div>

@@ -6,6 +6,60 @@ const clockPart = new Intl.NumberFormat('vi-VN', { useGrouping: false, minimumIn
 
 /** App-authored Vietnamese copy and accessible names. */
 export const vietnameseStrings = {
+  library: {
+    nav: 'Thư viện', title: 'Thư viện của tôi',
+    tabs: { library: 'Phim của tôi', resume: 'Tiếp tục xem', lists: 'Danh sách riêng',
+      history: 'Lịch sử', ratings: 'Đã đánh giá', stats: 'Thống kê' },
+    listsPending: 'Danh sách riêng chưa khả dụng.',
+    loading: 'Đang tải thư viện…', failed: 'Không tải được dữ liệu thư viện',
+    empty: 'Chưa có phim', noStats: 'Chưa có số liệu', noHistory: 'Chưa có lịch sử xem',
+    noRatings: 'Bạn chưa chấm điểm phim nào', noResume: 'Chưa có phim để xem tiếp',
+    previous: 'Trang trước', next: 'Trang sau', filter: 'Lọc theo trạng thái', sort: 'Sắp xếp',
+    recent: 'Gần đây', byTitle: 'Tên phim', high: 'Điểm cao trước', low: 'Điểm thấp trước',
+    all: 'Tất cả', tracked: 'Đã đặt trạng thái', unset: 'Chưa đặt trạng thái',
+    progress: 'Tiến độ', film: 'Phim', more: 'Thao tác khác', noGenres: 'Chưa có dữ liệu thể loại',
+    buckets: 'Cột 8 gồm các điểm từ 8,0 đến 8,9. Cột 10 chỉ gồm điểm 10,0.',
+    genreHint: 'Mỗi phim có tập đã xem xong được tính một lần trong từng thể loại của phim.',
+    durationHint: 'Mỗi tập chỉ tính một lần. Đây không phải thời gian thực tế bạn đã xem.',
+    historyHint: 'Mỗi dòng là một tập hoặc phim lẻ, sắp theo lần xem gần nhất.',
+    countFilms: (count: number) => `${number.format(count)} phim`,
+    status: 'Trạng thái xem', statuses: { PLANNING: 'Dự định xem', WATCHING: 'Đang xem',
+      COMPLETED: 'Hoàn thành', PAUSED: 'Tạm dừng', DROPPED: 'Đã bỏ', REWATCHING: 'Xem lại' },
+    score: 'Điểm của tôi', unrated: 'Chưa chấm', quick: 'Chấm nhanh',
+    edit: 'Điểm từ 1,0 đến 10,0', hint: '8,5 hay 9,3? Nhập điểm theo ý bạn nhé!',
+    private: 'Riêng tư, chỉ mình bạn biết.', save: 'Lưu điểm', remove: 'Xóa điểm',
+    scoreFailed: (previous: number | null) => previous === null ? 'Chưa lưu được điểm. Bạn có thể thử lại.'
+      : `Chưa cập nhật được. Điểm đã lưu gần nhất là ${decimal.format(previous)}.`,
+    invalid: 'Nhập từ 1,0 đến 10,0 theo bước 0,1. Dùng dấu phẩy hoặc dấu chấm.',
+    format: (n: number) => decimal.format(n),
+    comment: (n: number | null) => n === null ? 'Bạn chấm phim này bao nhiêu điểm?'
+      : n === 10 ? 'Tuyệt phẩm trong lòng bạn! ♡' : n >= 9 ? 'Một bộ phim đáng nhớ!'
+        : n >= 8 ? 'Hay quá, đáng xem lại nhỉ?' : n >= 7 ? 'Khá thích bộ này nhỉ?'
+          : n >= 5 ? 'Cũng ổn áp!' : 'Có vẻ không hợp gu rồi...',
+    saved: 'Đã cập nhật', saving: 'Đang cập nhật…', writeFailed: 'Không thể cập nhật. Vui lòng thử lại.',
+    incomplete: 'Chưa xem xong', removed: 'Đã xóa điểm', hidden: 'Đã ẩn khỏi Tiếp tục xem',
+    scoreSaved: (value: number) => `Đã lưu điểm ${decimal.format(value)}`,
+    episodeRemoved: 'Đã xóa lịch sử tập', titleRemoved: 'Đã xóa lịch sử phim',
+    historyRemoved: 'Đã xóa toàn bộ lịch sử',
+    reset: 'Đặt lại tiến độ', hide: 'Ẩn khỏi Tiếp tục xem', watched: 'Đánh dấu đã xem',
+    unwatched: 'Đánh dấu chưa xem', clear: 'Xóa toàn bộ lịch sử', clearTitle: 'Xóa lịch sử phim',
+    clearEpisode: 'Xóa lịch sử tập', confirm: 'Xác nhận',
+    resetInfo: 'Xóa tiến độ mọi tập của phim. Vẫn giữ lịch sử từng xem, điểm, trạng thái và danh sách. Phim sẽ không tự phát.',
+    clearInfo: 'Xóa lịch sử và tiến độ của tập này.',
+    titleInfo: 'Xóa lịch sử và tiến độ mọi tập của phim, kể cả tập bị ẩn.',
+    allInfo: 'Xóa lịch sử và tiến độ toàn bộ phim và tập của tài khoản này, kể cả nội dung bị ẩn.',
+    retained: 'Giữ nguyên điểm, trạng thái và danh sách. Không thể hoàn tác.',
+    table: 'Xem dạng bảng', range: 'Khoảng điểm', films: 'Số phim',
+    activity: 'Hoạt động', ratedAt: 'Ngày chấm', episode: (label: string) => `Tập ${label}`,
+    episodes: (done: number, total: number) => `${done}/${total} tập`,
+    finishedTitles: 'Phim đã xem hết các tập hiện có', available: 'Đã xem hết tập hiện có', completed: 'Tập đã xem xong', genres: 'Thể loại xem nhiều',
+    rated: 'Phim đã chấm', mean: 'Điểm trung bình của tôi', distribution: 'Phân bố điểm của tôi',
+    duration: 'Tổng thời lượng (ước tính theo bản video hiện tại) các tập đã xem xong',
+    estimate: (seconds: number, unknown: number) =>
+      `${Math.floor(seconds / 3600)} giờ ${Math.floor(seconds % 3600 / 60)} phút ${seconds % 60} giây`
+      + (unknown ? ` · ${unknown} tập chưa rõ thời lượng` : ''),
+    day: (date: string) => new Date(date).toLocaleDateString('vi-VN')
+  },
   common: {
     page: (page: number) => `Trang ${number.format(page)}`,
     pageOf: (page: number, total: number) => `Trang ${number.format(page)} / ${number.format(total)}`,
@@ -424,7 +478,7 @@ export const vietnameseStrings = {
   },
   contentTypes: {
     MOVIE: 'Phim lẻ',
-    TV_SEASON: 'Mùa phim bộ',
+    TV_SEASON: 'Phim bộ',
     OVA: 'OVA',
     ONA: 'ONA',
     SPECIAL: 'Tập đặc biệt'

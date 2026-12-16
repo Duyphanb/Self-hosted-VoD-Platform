@@ -78,6 +78,158 @@ async function signIn(page: Page) {
   await expect(page.getByRole('heading', { name: strings.catalog.titles, level: 1 })).toBeFocused();
 }
 
+test('P05 library rating, keyboard, scopes, axe and reflow', async ({ page }) => {
+  test.setTimeout(120_000);
+  await signIn(page);
+  const t = strings.library;
+  const writes: string[] = [];
+  let rating: number | null = null;
+  let deleted = false;
+  await page.route('**/api/v1/me/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === 'PUT' && path === '/api/v1/me/library/' + titleId) {
+      const { status } = route.request().postDataJSON();
+      writes.push(status);
+      return route.fulfill({ json: { titleId, status } });
+    }
+    if (route.request().method() !== 'GET') {
+      writes.push(path);
+      deleted = true;
+      return route.fulfill({ status: 204 });
+    }
+    if (deleted) return route.fulfill({ json: {
+      items: [], page: { page: 0, size: 20, totalElements: 0, totalPages: 0 }
+    } });
+    const row = { title, status: 'PLANNING', userRating: rating, watchedEpisodeCount: 0,
+      activityAt: '2026-01-01T00:00:00Z' };
+    const history = { title: { ...title, contentType: 'TV_SEASON' }, episode,
+      lastWatchedAt: '2026-01-01T00:00:00Z', completedAt: null };
+    return route.fulfill({ json: { ...listing, items: [path.endsWith('/history') ? history : row] } });
+  });
+  await page.route('**/api/v1/titles/*/rating', async route => {
+    rating = route.request().postDataJSON().rating;
+    writes.push('rating');
+    return route.fulfill({ json: { titleId, rating, ratedAt: '2026-01-01T00:00:00Z' } });
+  });
+  await page.getByRole('link', { name: t.nav, exact: true }).click();
+  const trigger = page.getByRole('button', { name: new RegExp(t.score) });
+  await expect(trigger).toBeVisible();
+  const reflow = async () => {
+    for (const width of [320, 390, 899, 900, 1024, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      if (width >= 1280) await scan(page);
+    }
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '';
+    });
+  };
+  await reflow();
+  await scan(page);
+  const filter = page.getByRole('group', { name: t.filter });
+  const chip = filter.getByRole('button', { name: t.unset });
+  await chip.focus();
+  await chip.press('Enter');
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  await filter.getByRole('button', { name: t.all, exact: true }).click();
+  const tracking = page.getByRole('button', { name: new RegExp(t.status) });
+  await tracking.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitemradio', { name: t.statuses.WATCHING })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(tracking).toBeFocused();
+  await tracking.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(tracking).toBeFocused();
+  expect(writes).toEqual([]);
+  await trigger.press('Enter');
+  const input = page.getByRole('textbox', { name: t.edit });
+  await expect(input).toBeFocused();
+  await page.getByRole('button', { name: '9', exact: true }).click();
+  await expect(input).toHaveValue('9,0');
+  await expect(page.getByText(t.comment(9))).toBeVisible();
+  await reflow();
+  await scan(page);
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Enter');
+  await input.fill('8.55');
+  await input.press('Enter');
+  await expect(page.getByText(t.invalid)).toBeVisible();
+  expect(writes).toEqual([]);
+  await input.fill('8,70');
+  await input.press('Enter');
+  await expect(trigger).toContainText('8,7');
+  await expect(trigger).toBeFocused();
+  expect(writes).toEqual(['rating']);
+  await trigger.press('Enter');
+  expect(await input.evaluate(node => node instanceof HTMLInputElement
+    && node.selectionStart === 0 && node.selectionEnd === node.value.length)).toBe(true);
+  await page.keyboard.press('Escape');
+  await tracking.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(tracking).toContainText(t.statuses.COMPLETED);
+  await expect(tracking).toBeFocused();
+  expect(writes).toEqual(['rating', 'COMPLETED']);
+  await page.getByRole('link', { name: t.tabs.history }).click();
+  await expect(page.getByRole('heading', { level: 2, name: t.tabs.history })).toBeFocused();
+  await page.getByRole('button', { name: new RegExp(t.more) }).click();
+  await page.getByRole('button', { name: t.clearEpisode }).click();
+  await expect(page.getByRole('dialog')).toContainText(t.clearInfo);
+  await expect(page.getByRole('button', { name: strings.common.cancel })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: t.clearEpisode })).toBeFocused();
+  await page.getByRole('button', { name: t.clearTitle }).click();
+  await expect(page.getByRole('dialog')).toContainText(t.titleInfo);
+  await page.getByRole('button', { name: t.confirm }).click();
+  await expect.poll(() => writes[writes.length - 1]).toBe('/api/v1/me/history/titles/' + titleId);
+  await expect(page.getByText(t.noHistory)).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: t.title })).toBeFocused();
+  await page.getByRole('button', { name: t.clear, exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText(t.allInfo);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: t.clear, exact: true })).toBeFocused();
+});
+
+test('P05 hiding the last resume card preserves keyboard focus and announces success', async ({ page }) => {
+  await signIn(page);
+  const t = strings.library;
+  let hidden = false;
+  await page.route('**/api/v1/me/**', async route => {
+    if (route.request().method() === 'PUT') {
+      expect(new URL(route.request().url()).pathname).toBe('/api/v1/me/continue-watching/' + titleId + '/hidden');
+      hidden = true;
+      return route.fulfill({ status: 204 });
+    }
+    const progress = { episodeId, currentSeconds: 32, durationSeconds: 300, finished: false };
+    const item = { title: { ...title, playableEpisodeCount: 1, availability: 'PLAYABLE' },
+      episode: { ...episode, videoStatus: 'READY', progress }, progress, kind: 'RESUME' };
+    return route.fulfill({ json: hidden ? [] : [item] });
+  });
+  await page.getByRole('link', { name: t.nav, exact: true }).click();
+  await page.getByRole('link', { name: t.tabs.resume }).click();
+  const card = page.locator('main a[href^="/watch/"]');
+  await expect(card).toHaveAttribute('href', '/watch/' + episodeId);
+  await expect(page.locator('main a[href^="/titles/"]')).toHaveCount(0);
+  await page.getByRole('button', { name: t.reset }).click();
+  await expect(page.getByRole('dialog')).toContainText(t.resetInfo);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: t.reset })).toBeFocused();
+  await page.getByRole('button', { name: t.hide }).press('Enter');
+  await expect(page.getByText(t.noResume)).toBeVisible();
+  await expect(page.getByText(t.hidden)).toBeVisible();
+  await expect(page.getByRole('heading', { name: t.title, level: 1 })).toBeFocused();
+});
+
 async function scan(page: Page) {
   await page.addScriptTag({ content: axe.source });
   const issues = await page.evaluate(async () => {
@@ -319,7 +471,7 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   const trigger = page.getByRole('button', { name: strings.layout.accountMenu });
   await page.getByRole('link', { name: strings.layout.browse, exact: true }).focus();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: strings.progress.continueWatching, exact: true })).toBeFocused();
+  await expect(page.getByRole('link', { name: strings.library.nav, exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('combobox', { name: strings.search.query })).toBeFocused();
   await page.keyboard.press('Tab');
