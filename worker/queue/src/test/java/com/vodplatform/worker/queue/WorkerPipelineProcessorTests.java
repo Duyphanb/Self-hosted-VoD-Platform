@@ -14,6 +14,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -22,9 +23,11 @@ import static org.mockito.Mockito.when;
 import com.vodplatform.worker.cleanup.AttemptPrefixCleanup;
 import com.vodplatform.worker.cleanup.JobWorkspace;
 import com.vodplatform.worker.probe.MediaMetadata;
+import com.vodplatform.worker.probe.ProbeSettings;
 import com.vodplatform.worker.probe.StreamSelection;
 import com.vodplatform.worker.probe.StreamSelector;
 import com.vodplatform.worker.probe.WorkerFailureException;
+import com.vodplatform.worker.probe.process.MediaProcessRunner;
 import com.vodplatform.worker.queue.messaging.EncodingJobMessage;
 import com.vodplatform.worker.status.WorkerJobStatus;
 import com.vodplatform.worker.status.WorkerJobStatus.Attempt;
@@ -488,6 +491,23 @@ class WorkerPipelineProcessorTests {
         order.verify(status).finish(attempt, failed);
         order.verify(reservation).release();
         assertWorkspaceEmpty(workspace);
+    }
+
+    @Test
+    void aSurvivingMatroskaWriterIsFatalEvenWithoutSubtitlePipes() throws Exception {
+        var settings = new ProbeSettings("ffprobe", 15, 10800, 1920, 1080, 8);
+        Path input = Files.write(temp.resolve("source.mp4"), new byte[3]);
+        when(selection.pgs()).thenReturn(List.of());
+        var stuck = new MediaProcessRunner.ProcessDidNotStop();
+        try (var runners = mockConstruction(MediaProcessRunner.class, (runner, context) ->
+                when(runner.runFileWriter(any(), any(), any())).thenThrow(stuck))) {
+            var selector = new StreamSelector(settings, 32, 4, "ffmpeg", 60);
+            assertThatThrownBy(() -> selector.split(input, "mp4", selection, () -> false))
+                    .isInstanceOf(StreamSelector.WriterDidNotStop.class)
+                    .hasCause(stuck);
+            assertThat(runners.constructed()).hasSize(1);
+            assertThat(temp.resolve("selected.mkv")).exists();
+        }
     }
 
     @Test

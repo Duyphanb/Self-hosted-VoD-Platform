@@ -25,8 +25,8 @@ import org.slf4j.LoggerFactory;
  * a failure and must not depend on specific values, which differ between FFmpeg releases.
  *
  * <p>While the tool runs, its descendants are listed every {@link #TREE_POLL}. A descendant that outlives the
- * tool is re-parented away from it, but is still killed when the run ends, so no process of the tree is left
- * behind whatever the outcome. Only a descendant that is started and orphaned between two listings cannot be
+ * tool is re-parented away from it, but is still targeted when the run ends. File writers require confirmed
+ * exit before their reservation can be released. A child started and orphaned between two listings cannot be
  * found; FFprobe and FFmpeg start no processes, so this bound concerns a misbehaving or compromised tool.
  */
 public final class MediaProcessRunner {
@@ -70,6 +70,23 @@ public final class MediaProcessRunner {
     /** The cancellation signal is checked while waiting. The same tree cleanup runs on cancellation. */
     public Result run(List<String> command, Duration timeout, OutputSink stdout, OutputSink stderr,
                       BooleanSupplier cancelled) throws IOException, InterruptedException {
+        return run(command, timeout, stdout, stderr, cancelled, false);
+    }
+
+    /** A direct file writer must stop before the caller can discard its workspace or shrink its reservation. */
+    public Result runFileWriter(List<String> command, Duration timeout, BooleanSupplier cancelled)
+            throws IOException, InterruptedException {
+        return run(command, timeout, (b, n) -> {}, (b, n) -> {}, cancelled, true);
+    }
+
+    public static final class ProcessDidNotStop extends RuntimeException {
+        public ProcessDidNotStop() {
+            super("Media writer exit could not be confirmed");
+        }
+    }
+
+    private Result run(List<String> command, Duration timeout, OutputSink stdout, OutputSink stderr,
+                       BooleanSupplier cancelled, boolean writesFiles) throws IOException, InterruptedException {
         List<String> arguments = checked(command);
         if (timeout == null || timeout.isNegative() || timeout.isZero()) {
             throw new IllegalArgumentException("Timeout must be positive");
@@ -82,7 +99,11 @@ public final class MediaProcessRunner {
         builder.environment().clear();
         builder.environment().putAll(environment);
         long deadline = System.nanoTime() + timeout.toNanos();
-        Process process = builder.start();
+        return runStarted(builder.start(), deadline, stdout, stderr, cancelled, writesFiles);
+    }
+
+    static Result runStarted(Process process, long deadline, OutputSink stdout, OutputSink stderr,
+                             BooleanSupplier cancelled, boolean writesFiles) throws InterruptedException {
         ProcessTree tree = new ProcessTree(process);
         try {
             closeStdin(process);
@@ -107,7 +128,12 @@ public final class MediaProcessRunner {
             err.rethrowSinkFailure();
             return new Result(false, process.exitValue());
         } finally {
-            tree.kill();
+            // A timeout can already have attempted the kill. Cancellation and interruption come here directly.
+            try {
+                tree.kill();
+            } finally {
+                if (writesFiles && !tree.stopped) throw new ProcessDidNotStop();
+            }
         }
     }
 
@@ -176,6 +202,7 @@ public final class MediaProcessRunner {
         private final Process process;
         private final SequencedSet<ProcessHandle> remembered = new LinkedHashSet<>();
         private boolean killed;
+        private boolean stopped;
 
         ProcessTree(Process process) {
             this.process = process;
@@ -224,10 +251,17 @@ public final class MediaProcessRunner {
                 }
                 if (process.isAlive()) {
                     process.destroyForcibly();
-                    if (waiting && !awaitExit(process.toHandle(), deadline)) interrupted = true;
+                    if (waiting) {
+                        try {
+                            process.waitFor(until(deadline).toNanos(), TimeUnit.NANOSECONDS);
+                        } catch (InterruptedException e) {
+                            interrupted = true;
+                        }
+                    }
                 }
                 long survivors = remembered.stream().filter(ProcessHandle::isAlive).count() + (process.isAlive() ? 1 : 0);
-                if (survivors > 0) {
+                stopped = survivors == 0;
+                if (!stopped) {
                     log.warn("{} media process(es) of tree {} still alive after a forced kill", survivors, process.pid());
                 }
             } finally {

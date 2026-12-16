@@ -63,7 +63,11 @@ public final class StreamSelector {
     /** Keep the reservation and scratch for startup recovery if an output is still open. */
     public static final class WriterDidNotStop extends RuntimeException {
         public WriterDidNotStop() {
-            super("Subtitle writer did not stop");
+            super("Split writer did not stop");
+        }
+
+        private WriterDidNotStop(MediaProcessRunner.ProcessDidNotStop cause) {
+            super("Split process did not stop", cause);
         }
     }
 
@@ -99,12 +103,18 @@ public final class StreamSelector {
         try {
             try {
                 writers.start(runner, raw, selection.pgs(), pgsLimit, cancelled);
-                result = runner.run(args, splitTimeout, (b, n) -> {}, (b, n) -> {},
-                        () -> cancelled.getAsBoolean() || writers.failed());
-            } finally {
-                // A fatal writer timeout must take precedence even if the runner threw on cancellation.
+                result = runner.runFileWriter(args, splitTimeout, () -> cancelled.getAsBoolean() || writers.failed());
+            } catch (MediaProcessRunner.ProcessDidNotStop stuck) {
+                // A reader error during close must never mask a surviving direct MKV writer.
+                try (writers) {
+                    throw new WriterDidNotStop(stuck);
+                }
+            } catch (IOException | InterruptedException | RuntimeException | Error failure) {
+                // An unjoined SUP writer takes priority over an ordinary failure or cancellation.
                 writers.close();
+                throw failure;
             }
+            writers.close();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new WorkerFailureException(WORKER_INTERRUPTED, "Split interrupted", e);

@@ -80,7 +80,7 @@ final class PgsWriters implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
-        // The runner has reaped the process tree. Drop every writer before joining the readers.
+        // Drop our FIFO anchors before joining. A surviving FFmpeg may still own another writer.
         IOException error = null;
         for (var anchor : anchors) {
             try {

@@ -68,7 +68,12 @@ five-second maintenance poll through the split. The MKV can still be rewritten a
 keep their endpoints open until the child exits. After the join and size checks, the worker reports
 S + G before deleting the raw copy, then shrinks the reservation. The handoff and polls are synchronized.
 A cancelled split closes the anchors and joins the readers. A join timeout retains the reservation
-and scratch for startup recovery. Tests cover cancellation with a pipe open, early child exit,
+and scratch for startup recovery. The same rule applies to FFmpeg writing the MKV directly, even
+when there are no PGS pipes. A forced kill is only a request. If the tool or a tracked descendant
+has not exited after the bounded wait, the worker stops before shrinking the reservation or deleting
+the workspace. A simulated process survives a forced kill on timeout and cancellation in the runner
+tests. A separate test covers a confirmed exit. No real kernel I/O hang is required.
+Tests also cover cancellation with a pipe open, early child exit,
 the fatal path, three maintenance ticks and the transition out of split.
 
 A file reaching its logical cap fails with `MEDIA_LIMIT_EXCEEDED`. Physical allocation above the
