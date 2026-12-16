@@ -57,6 +57,7 @@ describe('HlsPlayer', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -127,9 +128,30 @@ describe('HlsPlayer', () => {
     it('renders a native video with controls and playsinline, labelled with the movie title', async () => {
       const { video } = await renderPlayer();
 
-      expect(screen.getByLabelText(TITLE)).toBe(video);
+      expect(video).toHaveAttribute('aria-label', TITLE);
       expect(video).toHaveAttribute('controls');
       expect(video).toHaveAttribute('playsinline');
+    });
+
+    it('keeps one HLS run through custom controls and removes them on identity loss', async () => {
+      vi.stubEnv('VITE_PLAYER_CONTROLS', 'custom');
+      const { video } = await renderPlayer();
+      expect(video).not.toHaveAttribute('controls');
+      const frame = screen.getByRole('group', { name: TITLE });
+      const run = FakeHls.latest();
+      fireEvent.canPlay(video);
+      frame.focus();
+      fireEvent.keyDown(frame, { key: 't' });
+      fireEvent.click(screen.getByRole('button', { name: /Tốc độ phát/ }));
+      fireEvent.click(screen.getByRole('menuitemradio', { name: '1,25x' }));
+      expect(video.playbackRate).toBe(1.25);
+      expect(FakeHls.instances).toEqual([run]);
+      expect(run.destroyed).toBe(false);
+      vi.spyOn(authApi, 'login').mockResolvedValue(authResponse(BOB, 'bob-token'));
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in Bob' }));
+      await waitFor(() => expect(run.destroyed).toBe(true));
+      expect(screen.queryByRole('slider')).toBeNull();
+      expect(FakeHls.instances).toHaveLength(1);
     });
 
     it('announces the initial load in a status region until the video can play', async () => {
@@ -636,7 +658,7 @@ describe('HlsPlayer', () => {
       expect(FakeHls.latest().loadedSources).toEqual([NEW_MANIFEST_URL]);
       expect(FakeHls.latest().config.startPosition).toBe(70.4);
 
-      const newVideo = screen.getByLabelText(TITLE) as HTMLVideoElement;
+      const newVideo = document.querySelector('video') as HTMLVideoElement;
       setPlayback(newVideo, { time: 75, paused: true });
       fireEvent(newVideo, new Event('seeked'));
       await settle();
@@ -727,7 +749,7 @@ describe('HlsPlayer', () => {
       emitError(fatalNetworkError(SEGMENT_URL, 500));
       fireEvent.click(await screen.findByRole('button', { name: strings.common.retry }));
       await waitFor(() => expect(FakeHls.instances).toHaveLength(2));
-      startPlaying(screen.getByLabelText(TITLE) as HTMLVideoElement, 30);
+      startPlaying(document.querySelector('video') as HTMLVideoElement, 30);
       await settle();
       expect(progressSaves()).toEqual([save(15), { ...save(30), progressGeneration: 2 }]);
       expect(reloadPlaybackInfo).toHaveBeenCalledTimes(2);
@@ -748,7 +770,7 @@ describe('HlsPlayer', () => {
 
       seekTo(video, 25);
       await waitFor(() => expect(FakeHls.instances).toHaveLength(2));
-      const newVideo = screen.getByLabelText(TITLE) as HTMLVideoElement;
+      const newVideo = document.querySelector('video') as HTMLVideoElement;
       startPlaying(newVideo, 30);
       setPlayback(newVideo, { time: 40, paused: true });
       fireEvent(newVideo, new Event('pause'));
@@ -821,7 +843,7 @@ describe('HlsPlayer', () => {
       setPlayback(video, { time: 596, paused: true, ended: true });
       fireEvent(video, new Event('ended'));
       await waitFor(() => expect(FakeHls.instances).toHaveLength(2));
-      seekTo(screen.getByLabelText(TITLE) as HTMLVideoElement, 596);
+      seekTo(document.querySelector('video') as HTMLVideoElement, 596);
       await settle();
 
       expect(progressSaves().at(-1)).toEqual({ ...save(596), videoAssetId: NEW_ASSET_ID });
@@ -917,7 +939,7 @@ describe('HlsPlayer', () => {
 
       fireEvent.click(within(playerAlert()!).getByRole('button', { name: strings.common.retry }));
       await waitFor(() => expect(FakeHls.instances).toHaveLength(2));
-      seekTo(screen.getByLabelText(TITLE) as HTMLVideoElement, 50);
+      seekTo(document.querySelector('video') as HTMLVideoElement, 50);
       await settle();
       expect(progressSaves()).toEqual([save(40)]);
 
@@ -984,7 +1006,8 @@ async function renderPlayer({
       </AuthProvider>
     </QueryClientProvider>
   );
-  const video = (await screen.findByLabelText(TITLE)) as HTMLVideoElement;
+  await waitFor(() => expect(document.querySelector('video')).toBeInTheDocument());
+  const video = document.querySelector('video')!;
   if (expectHls) {
     await waitFor(() => expect(FakeHls.instances).toHaveLength(1));
   }
@@ -1020,7 +1043,7 @@ function SessionControls() {
 
 function playerAlert(): HTMLElement | null {
   const alerts = screen.queryAllByRole('alert');
-  return alerts.find((alert) => alert.closest('div.relative')) ?? null;
+  return alerts.find((alert) => alert.closest('[role=group]')) ?? null;
 }
 
 async function findPlayerAlert(): Promise<HTMLElement> {

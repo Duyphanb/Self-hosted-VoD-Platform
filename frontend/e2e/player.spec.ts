@@ -1,3 +1,5 @@
+import axe from 'axe-core';
+import { controls } from '../src/strings/playerControls';
 import { vietnameseStrings as strings } from '../src/strings/vi';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 
@@ -51,7 +53,7 @@ async function signIn(page: Page, user = 'Alice') {
 
 async function openPlayer(page: Page) {
   await page.getByRole('button', { name: 'Open player', exact: true }).click();
-  await expect(page.getByLabel('Fixture movie')).toBeAttached();
+  await expect(page.locator('video')).toBeAttached();
 }
 
 /** The answered requests for `path`, as "token label -> status" pairs. */
@@ -98,7 +100,7 @@ test('every HLS request carries the bearer token, with no cookie and no token in
   expect(requests.every(entry => entry.label === 'alice-1')).toBe(true);
   expect(requests.some(entry => entry.hasCookie || entry.hasQuery)).toBe(false);
 
-  const video = page.getByLabel('Fixture movie');
+  const video = page.locator('video');
   expect(await video.evaluate((element: HTMLVideoElement) => element.paused)).toBe(true);
   expect(await video.evaluate((element: HTMLVideoElement) => element.src.startsWith('blob:'))).toBe(true);
   await expect(page.getByRole('status')).toHaveText(strings.player.loadingVideo);
@@ -242,4 +244,44 @@ test('another account signing in destroys the player and sends no request with i
   await control(request, { releaseSegments: true });
   const requests = await hlsRequests(request);
   expect(requests.some(entry => entry.label.startsWith('bob'))).toBe(false);
+});
+
+test('player mode, keyboard theater and narrow reflow do not open a second stream', async ({ page, request }) => {
+  await signIn(page);
+  await openPlayer(page);
+  await expect.poll(() => attempts(request, MANIFEST_A)).toEqual(['alice-1 -> 200']);
+  const video = page.locator('video');
+  const bar = page.locator('.vod-bar');
+  if (process.env.VITE_PLAYER_CONTROLS !== 'custom') {
+    await expect(video).toHaveAttribute('controls', '');
+    await expect(bar).toHaveCount(0);
+    return;
+  }
+  await expect(video).not.toHaveAttribute('controls');
+  await expect(page.getByRole('button', { name: 'Phím tắt' })).toHaveCount(0);
+  await page.getByRole('button', { name: controls.theater }).focus();
+  await page.keyboard.press('t');
+  await expect(page.getByRole('button', { name: controls.theater })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('f');
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.classList.contains('vod-frame')))
+    .toBe(true);
+  await expect(page.getByRole('button', { name: controls.exitFull })).toBeVisible();
+  await page.keyboard.press('f');
+  await expect.poll(() => page.evaluate(() => !document.fullscreenElement)).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('slider', { name: controls.volume })).toBeVisible();
+  await page.addScriptTag({ content: axe.source });
+  const issues = await page.evaluate(async () => {
+    const scanner = (window as Window & { axe?: typeof axe }).axe;
+    if (!scanner) throw new Error('axe was not loaded');
+    const result = await scanner.run('.vod-frame');
+    return result.violations.map(item => item.id);
+  });
+  expect(issues).toEqual([]);
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  expect(await bar.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect(await attempts(request, MANIFEST_A)).toEqual(['alice-1 -> 200']);
+  expect(await video.evaluate((element: HTMLVideoElement) => element.paused)).toBe(true);
 });

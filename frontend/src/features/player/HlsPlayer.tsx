@@ -1,7 +1,9 @@
+import { PlayerFrame } from './PlayerFrame';
+import { FrameContext } from './frameContext';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { useQueryClient } from '@tanstack/react-query';
 import Hls from 'hls.js';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useContext, useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react';
 import { AuthenticationSupersededError, type AuthenticationSnapshot } from '../../lib/api/client';
 import { useApiClient, useAuth } from '../auth/AuthContext';
 import { refreshContinueWatching } from '../progress/continueWatchingQueries';
@@ -12,7 +14,7 @@ import { ProgressSaver } from './progressSaver';
 
 export interface HlsPlayerProps {
   episodeId: string;
-  /** The movie title; it labels the video element for assistive technology. */
+  /** The movie title labels the player frame or native video. */
   title: string;
   /** Read once at mount; mount a new player (for example with `key`) for another movie. */
   playbackInfo: PlaybackInfo;
@@ -44,12 +46,21 @@ const FATAL_MESSAGES: Partial<Record<PlayerStatus | 'signedOut', FatalMessage>> 
   accountChanged: { text: strings.player.accountChanged, canRetry: false }
 };
 
-/**
- * The authenticated hls.js player (ADR-011 D1-D8, D13): a native `<video controls playsinline>` that
- * loads paused at the resume position, never starts playback on its own, sends the bearer token on every
- * HLS request, and saves progress. It stops for good when the signed-in identity changes.
- */
-export function HlsPlayer({ episodeId, title, playbackInfo, reloadPlaybackInfo }: HlsPlayerProps) {
+export function HlsPlayer(props: HlsPlayerProps) {
+  const frame = useContext(FrameContext);
+  const client = useApiClient();
+  if (!frame) {
+    return (
+      <PlayerFrame title={props.title} userId={client.getAuthenticationSnapshot()?.userId ?? ''}>
+        <PlaybackSession {...props} />
+      </PlayerFrame>
+    );
+  }
+  return <PlaybackSession {...props} />;
+}
+
+function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo }: HlsPlayerProps) {
+  const { videoRef, prepareMedia, setPhase } = useContext(FrameContext)!;
   // Subscribing to the session re-renders the player when the signed-in identity changes.
   useAuth();
   const client = useApiClient();
@@ -66,7 +77,6 @@ export function HlsPlayer({ episodeId, title, playbackInfo, reloadPlaybackInfo }
     progressGeneration: playbackInfo.progressGeneration,
     attempt: 0
   }));
-  const videoRef = useRef<HTMLVideoElement>(null);
   const memory = useRef<PlayerMemory>({
     hasPlayed: false,
     lastPosition: playbackInfo.resumeSeconds,
@@ -131,6 +141,7 @@ export function HlsPlayer({ episodeId, title, playbackInfo, reloadPlaybackInfo }
     if (!video || !supported || !playerIdentity || identityLost) {
       return;
     }
+    prepareMedia(video);
     return startPlaybackRun({
       video,
       client,
@@ -146,7 +157,7 @@ export function HlsPlayer({ episodeId, title, playbackInfo, reloadPlaybackInfo }
       reloadPlaybackInfo: () => reloadPlaybackInfoRef.current()
     });
   }, [assetNotCurrentHandler, client, identityLost, playerIdentity, progressSupersededHandler,
-    reload, saver, source, supported]);
+    reload, saver, source, supported, videoRef, prepareMedia]);
 
   // Declared after the playback run, so on unmount it runs after the run queued its last save. A new visit
   // of this movie waits for these saves before it reads the resume position.
@@ -160,17 +171,13 @@ export function HlsPlayer({ episodeId, title, playbackInfo, reloadPlaybackInfo }
   const fatalMessage = FATAL_MESSAGES[shownStatus];
   const retry = () => reload(memory.current.lastPosition);
 
+  useLayoutEffect(() => {
+    setPhase(shownStatus);
+    return () => setPhase(null);
+  }, [setPhase, shownStatus]);
+
   return (
-    <div className="relative overflow-hidden rounded-lg bg-black">
-      <video
-        ref={videoRef}
-        className="aspect-video w-full bg-black"
-        controls
-        playsInline
-        preload="auto"
-        aria-label={title}
-        hidden={!supported}
-      />
+    <>
       {buffering && shownStatus === 'ready' && (
         <span
           aria-hidden="true"
@@ -179,9 +186,6 @@ export function HlsPlayer({ episodeId, title, playbackInfo, reloadPlaybackInfo }
             animate-spin rounded-full border-4 border-white/30 border-t-white"
         />
       )}
-      <p role="status" className="sr-only">
-        {shownStatus === 'loading' ? strings.player.loadingVideo : ''}
-      </p>
       {fatalMessage && (
         <div role="alert" className="space-y-3 bg-slate-900 p-4 text-sm text-white">
           <p>{fatalMessage.text}</p>
@@ -197,7 +201,7 @@ export function HlsPlayer({ episodeId, title, playbackInfo, reloadPlaybackInfo }
           )}
         </div>
       )}
-    </div>
+    </>
   );
 }
 

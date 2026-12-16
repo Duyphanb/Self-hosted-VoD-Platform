@@ -99,6 +99,7 @@ describe('WatchPage through AppRoutes', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -298,6 +299,7 @@ describe('WatchPage through AppRoutes', () => {
       ['QUEUED', strings.catalog.processing, strings.player.stillProcessing],
       ['FAILED', strings.catalog.unavailable, strings.player.cannotWatch]
     ] as const)('shows "%s" movies as %s, without the failure code or message', async (videoStatus, label, message) => {
+      vi.stubEnv('VITE_PLAYER_CONTROLS', 'custom');
       answers.movie = () => jsonResponse(movieDetail({ videoStatus }));
       let releasePlayback: (response: Response) => void = () => undefined;
       answers.playback = () => new Promise<Response>((resolve) => {
@@ -306,14 +308,21 @@ describe('WatchPage through AppRoutes', () => {
 
       renderWatchPage();
       await screen.findByRole('heading', { level: 1, name: strings.layout.watch }, LOAD_TIMEOUT);
-      const liveRegion = screen.getByRole('region', { name: strings.player.watchTitle }).querySelector('p.sr-only[role="status"]');
-      expect(liveRegion).toHaveTextContent('');
+      const frame = screen.getByRole('group', { name: strings.player.watchTitle });
+      const liveRegion = within(frame).getByRole('status');
+      expect(liveRegion).toHaveTextContent(strings.catalog.loadingTitle);
       await act(async () => {
         releasePlayback(apiError(409, 'VIDEO_NOT_READY', 'Video is not ready for playback'));
       });
 
       expect(await screen.findByRole('heading', { level: 2, name: label }, LOAD_TIMEOUT)).toBeInTheDocument();
       expect(liveRegion).toHaveTextContent(label);
+      expect(frame).not.toHaveFocus();
+      expect(within(frame).getByRole('slider', { name: 'Âm lượng' })).toHaveAttribute('aria-disabled', 'true');
+      expect(within(frame).queryByRole('button', { name: 'Phím tắt' })).toBeNull();
+      const theater = within(frame).getByRole('button', { name: 'Chế độ rạp' });
+      fireEvent.click(theater);
+      expect(theater).toHaveAttribute('aria-pressed', 'true');
       const notice = await screen.findByRole('heading', { level: 2, name: label }, LOAD_TIMEOUT);
       expect(notice.parentElement).toHaveTextContent(message);
       expect(screen.getByRole('heading', { level: 1, name: 'The Long Night' })).toBeInTheDocument();

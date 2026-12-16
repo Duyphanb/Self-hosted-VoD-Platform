@@ -127,10 +127,18 @@ test('Chrome plays the uploaded asset and recovers expired HLS playback', async 
     return token;
   });
 
-  const alignment = await checkpoint('User starts native playback', async () => {
+  const alignment = await checkpoint('User starts playback', async () => {
     const { issued, expires } = tokenTimes(originalToken);
     const expectedExpiration = Math.min(expires, issued + accessTtl) + clockSkew;
     // Aim the native start near a useful phase; actual traffic shaping uses the observed playing event.
+    if (await video.getAttribute('controls') === null) {
+      await expect(page.locator('.vod-frame')).toBeFocused();
+      await page.keyboard.press('f');
+      await expect.poll(() => page.evaluate(() => document.fullscreenElement?.classList.contains('vod-frame')))
+        .toBe(true);
+      await page.keyboard.press('f');
+      await expect.poll(() => page.evaluate(() => !document.fullscreenElement)).toBe(true);
+    }
     await video.focus();
     await shapeTraffic(cdp, [segments, [origin + refreshRoute, refreshLatency]]);
     const phase = expectedExpiration + expiryMargin - Date.now();
@@ -289,9 +297,16 @@ test('Chrome plays the uploaded asset and recovers expired HLS playback', async 
     return { target, completedAt: Date.now() };
   });
 
-  await checkpoint('Pause and resume native playback', async () => {
+  await checkpoint('Pause and resume playback', async () => {
     await video.press('Space');
     await expect.poll(async () => (await media(video)).paused).toBe(true);
+    if (await video.getAttribute('controls') === null) {
+      const before = (await media(video)).seconds;
+      await video.press('j');
+      await expect.poll(async () => Math.abs((await media(video)).seconds - before + 10)).toBeLessThan(1);
+      await video.press('l');
+      await expect.poll(async () => Math.abs((await media(video)).seconds - before)).toBeLessThan(1);
+    }
     const pausedAt = (await media(video)).seconds;
     await playing(video);
     await expect.poll(async () => (await media(video)).seconds).toBeGreaterThan(pausedAt + 2);

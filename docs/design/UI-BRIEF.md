@@ -179,6 +179,8 @@ its backdrop in sRGB and rounded to 8-bit channels, as a browser renders it.
 - **Watch page** (`/watch/:episodeId` from ADR-013 S2; the title page is `/titles/:id`): a 16:9 video area; for a
   title with several episodes the episode list sits in a 280-320 px panel beside the player from 1280 px wide, and
   below the player on narrower windows. A film fills the content width with no list, Auto Next or end card.
+  For a film, show the title and metadata below the frame. Keep the bar in view on entry at 1440×900
+  and limit the video height on short screens. Show shortcut help only in Settings M11 (#131).
   The player and controls follow [ADR-018 D2](../architecture/adr/ADR-018.md#d2-the-control-bar).
 - **Admin:** density B, with server-paged semantic tables; no hero.
 
