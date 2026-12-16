@@ -31,7 +31,7 @@ VIEWER_TITLES = "/api/v1/titles"
 ADMIN_TITLES = "/api/v1/admin/titles"
 SUMMARY_KEYS = {"id", "title", "slug", "description", "releaseYear", "posterUrl", "genres",
                 "status", "contentType", "partLabel", "episodeCount", "playableEpisodeCount", "availability"}
-DETAIL_KEYS = SUMMARY_KEYS | {"maturityRating", "people", "userRating", "libraryStatus", "episode"}
+ADMIN_DETAIL_KEYS = SUMMARY_KEYS | {"maturityRating", "people", "userRating", "libraryStatus", "episode", "franchiseRole"}
 CONTROL = "must not contain control characters"
 SLUG_PATTERN = 'must match "^[a-z0-9]+(-[a-z0-9]+)*$"'
 AMBIGUOUS_NAME = "is required because more than one person has this name"
@@ -107,7 +107,8 @@ def main():
 
     def create(body, token):
         status, created = call(ADMIN_TITLES, body, token)
-        assert status == 201 and set(created) == DETAIL_KEYS, "Create did not return a TitleDetail"
+        assert status == 201 and set(created) == ADMIN_DETAIL_KEYS, "Create did not return an AdminTitleDetail"
+        assert created["franchiseRole"] is None, "A standalone movie must have a null franchise role"
         assert created["libraryStatus"] is None, "Create exposed a viewer tracking status"
         return created
 
@@ -184,7 +185,7 @@ def main():
     draft = create(movie("smoke-draft", status="DRAFT"), admin)
     draft_id = str(uuid.UUID(draft["id"]))
     assert sql(f"SELECT status FROM titles WHERE id = '{published_id}';") == "PUBLISHED"
-    print("PASS admin creates movies with genres and credits (201 TitleDetail)")
+    print("PASS admin creates movies with genres and credits (201 AdminTitleDetail)")
 
     # ---- NUL and other control characters ----
     for field, body, message in [
@@ -227,10 +228,12 @@ def main():
         return [item["id"] for item in page["items"]], {item["status"] for item in page["items"]}
 
     def as_viewer_sees(admin_detail):
-        """The admin detail without the episode status, which only admin responses carry (ADR-013 D11)."""
+        """Remove the two admin-only fields from this standalone movie detail (ADR-013 D11)."""
         episode = dict(admin_detail["episode"])
         assert episode.pop("status") == "PUBLISHED", "The admin detail must carry the film episode's status"
-        return dict(admin_detail, episode=episode)
+        detail = dict(admin_detail, episode=episode)
+        assert detail.pop("franchiseRole") is None, "Unexpected franchise role on a standalone movie"
+        return detail
 
     assert call(f"{VIEWER_TITLES}/{published_id}", token=viewer) == (200, as_viewer_sees(published))
     assert all(hidden_like_missing(draft_id, token) for token in (viewer, admin))
