@@ -69,7 +69,8 @@ final class MovieMapper {
                 movie.getPartLabel(),
                 episode == null ? null : EpisodeSummary.forAdmin(episode, videoStatus),
                 availability,
-                franchise
+                franchise,
+                movie.effectiveFranchiseRole()
         );
     }
 

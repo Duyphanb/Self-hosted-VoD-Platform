@@ -1,14 +1,16 @@
+import { onlineManager } from '@tanstack/react-query';
 import { renderWithQueryClient } from '../../../test/queryClient';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { vietnameseStrings as strings } from '../../../strings/vi';
+import { ApiRequestError } from '../../../lib/api/client';
 import { AdminEpisodesPage, AdminFranchisePage } from './AdminContentPages';
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../../auth/AuthContext', () => ({ useApiClient: () => ({ request }) }));
 vi.mock('../adminMovieQueries', () => ({
-  useAdminMovieDetail: () => ({ data: { title: 'Mùa phim mẫu', contentType: 'TV_SEASON' } })
+  useAdminMovieDetail: () => ({ refetch: async () => ({}), data: { title: 'Mùa phim mẫu', contentType: 'TV_SEASON' } })
 }));
 
 const franchiseId = '72e16f10-b677-4ce4-a1a0-bcfb1d255f82';
@@ -30,6 +32,81 @@ function renderPage(path: string) {
 
 describe('Franchise and episode administration', () => {
   beforeEach(() => request.mockReset());
+
+  it.each(['network', 'conflict'])('requires reconciliation after a %s failure without replaying', async kind => {
+    const path = `/admin/titles/${titleId}/episodes`;
+    const committed = { id: episodeId, ordinal: 1, displayLabel: '1', status: 'ARCHIVED', videoStatus: null };
+    const error = kind === 'network' ? new TypeError('lost') : new ApiRequestError(409, {
+      code: 'EPISODE_LABEL_CONFLICT', status: 409, timestamp: '2026-01-01T00:00:00Z',
+      message: 'taken', fieldErrors: [{ field: 'episodes[0].displayLabel', message: 'taken' }]
+    });
+    request.mockResolvedValueOnce({ items: [], page }).mockRejectedValueOnce(error)
+      .mockResolvedValueOnce({ items: [committed], page });
+    renderPage(path);
+    const text = strings.bulk;
+    fireEvent.click(await screen.findByRole('button', { name: text.open }));
+    fireEvent.change(screen.getByLabelText(text.to), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: text.create(1) + '…' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: text.create(1) }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(kind === 'network' ? text.unknown : text.conflict);
+    expect(screen.getByRole('button', { name: text.create(1) + '…' })).toBeDisabled();
+    expect(request).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: text.refresh }));
+    expect(await screen.findByText(text.refreshed)).toBeVisible();
+    expect(screen.getByRole('button', { name: text.create(1) + '…' })).toBeDisabled();
+    expect(request).toHaveBeenCalledTimes(3);
+    fireEvent.change(screen.getByLabelText(text.to), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText(text.from), { target: { value: '2' } });
+    expect(screen.getByRole('button', { name: text.create(1) + '…' })).toBeEnabled();
+  });
+
+  it('refreshes even on cancel after a lost response and blocks reopening on stale data', async () => {
+    let finish!: () => void;
+    const empty = { items: [], page };
+    request.mockResolvedValueOnce(empty).mockRejectedValueOnce(new TypeError('lost'))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(empty); }));
+    renderPage(`/admin/titles/${titleId}/episodes`);
+    const text = strings.bulk;
+    const open = await screen.findByRole('button', { name: text.open });
+    fireEvent.click(open);
+    fireEvent.change(screen.getByLabelText(text.to), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: text.create(1) + '…' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: text.create(1) }));
+    await screen.findByText(text.unknown);
+    onlineManager.setOnline(false);
+    try {
+      fireEvent.click(screen.getByRole('button', { name: strings.common.cancel }));
+      expect(await screen.findByText(text.reconciling)).toBeVisible();
+      expect(open).toBeDisabled();
+      expect(request).toHaveBeenCalledTimes(2);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(open).toBeDisabled());
+    finish();
+    await waitFor(() => expect(open).toBeEnabled());
+  });
+
+  it('keeps a stale preview blocked if reloading after a type conflict fails', async () => {
+    const text = strings.bulk;
+    request.mockResolvedValueOnce({ items: [], page }).mockRejectedValueOnce(new ApiRequestError(409, {
+      code: 'TITLE_CONTENT_TYPE_CONFLICT', status: 409, timestamp: '2026-01-01T00:00:00Z', message: 'changed'
+    })).mockRejectedValueOnce(new TypeError('offline'));
+    renderPage(`/admin/titles/${titleId}/episodes`);
+    fireEvent.click(await screen.findByRole('button', { name: text.open }));
+    fireEvent.change(screen.getByLabelText(text.to), { target: { value: '1' } });
+    const open = screen.getByRole('button', { name: text.create(1) + '…' });
+    fireEvent.click(open);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: text.create(1) }));
+    expect(await screen.findByText(text.changed)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: text.refresh }));
+    expect(await screen.findByText(strings.admin.loadError)).toBeVisible();
+    expect(screen.getByText(text.changed)).toBeVisible();
+    expect(open).toBeDisabled();
+    expect(screen.getByLabelText(text.to)).toHaveValue('1');
+    expect(request).toHaveBeenCalledTimes(3);
+  });
 
   it('reorders a complete franchise, including a draft title', async () => {
     const franchise = { id: franchiseId, name: 'Loạt mẫu', slug: 'loat-mau', status: 'PUBLISHED' };

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rehearse populated V7 through V15 upgrades as the restricted Flyway owner."""
+"""Rehearse populated V7 through V16 upgrades as the restricted Flyway owner."""
 from pathlib import Path
 import subprocess
 import time
@@ -183,6 +183,7 @@ def main():
         verify_ratings_upgrade(sql, migrate)
         verify_custom_lists(sql, migrate)
         verify_ledger(sql, migrate)
+        verify_part_roles(container, sql, migrate)
     finally:
         docker("rm", "-f", "-v", container)
         assert docker("inspect", container, check=False).returncode != 0
@@ -461,6 +462,86 @@ def verify_custom_lists(sql, migrate):
     """) == "t"
     print("V14 preserved all migrated V13 ratings, including keys and timestamps", flush=True)
     print("V14 rolled back on collision and enforced case-insensitive per-viewer uniqueness", flush=True)
+
+
+def verify_part_roles(container, sql, migrate):
+    sql("""
+        INSERT INTO franchises (id, name, slug, status, created_at, updated_at)
+        VALUES (gen_random_uuid(), 'Legacy', 'legacy', 'ARCHIVED', now(), now());
+        UPDATE titles SET franchise_id = (SELECT id FROM franchises WHERE slug = 'legacy'), franchise_order = 7
+        WHERE slug = 'title';
+        """)
+    tables = sql("""SELECT tablename FROM pg_tables WHERE schemaname = 'public'
+                    AND tablename <> 'flyway_schema_history' ORDER BY 1;""").splitlines()
+    rows = " UNION ALL ".join(
+        f"SELECT '{table}', to_jsonb(t) - 'franchise_role' FROM public.{table} t" for table in tables
+    ) + " ORDER BY 1, 2;"
+    indexes = "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1;"
+    before = sql(rows)
+    old_indexes = sql(indexes)
+    assert sql("SELECT count(*) FROM titles WHERE franchise_order = 7;") == "1"
+    dump = docker("exec", container, "pg_dump", "-U", "fixture", "-d", "fixture", "--encoding=UTF8").stdout
+    sql("CREATE DATABASE restore_v15;")
+    docker("exec", "-i", container, "psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-U", "fixture",
+           "-d", "restore_v15", data=dump)
+
+    def restored(statement):
+        return docker("exec", "-i", container, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "fixture",
+                      "-d", "restore_v15", data=statement).stdout.strip()
+
+    previous = """
+        SELECT (SELECT max(version::int) FROM flyway_schema_history WHERE success AND version IS NOT NULL) = 15
+           AND NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'titles'
+                           AND column_name = 'franchise_role');
+        """
+    assert restored(previous) == "t", "V15 version or column mismatch after restore"
+    restored_rows = restored(rows)
+    assert restored_rows == before, {row.split("|")[0] for row in
+                                     set(restored_rows.splitlines()) ^ set(before.splitlines())}
+    # pg_dump can move the text[] cast of the in-flight predicate onto each varchar element.
+    # Accept only those two representations of exactly the same three statuses on restore.
+    statuses = ("UPLOADED", "QUEUED", "PROCESSING")
+    array_cast = "(ARRAY[" + ", ".join(f"'{s}'::character varying" for s in statuses) + "])::text[]"
+    item_cast = "ARRAY[" + ", ".join(f"('{s}'::character varying)::text" for s in statuses) + "]"
+    assert restored(indexes).replace(item_cast, array_cast) == old_indexes.replace(item_cast, array_cast)
+    sql("ALTER TABLE titles ADD CONSTRAINT ck_titles_franchise_role CHECK (true);")
+    failure = migrate(16, check=False)
+    assert failure.returncode and "ck_titles_franchise_role" in failure.stdout + failure.stderr
+    assert sql(previous) == "t" and sql(rows) == before
+    sql("ALTER TABLE titles DROP CONSTRAINT ck_titles_franchise_role;")
+    migrate(16)
+    assert sql(rows) == before and sql(indexes) == old_indexes
+    assert sql("""
+        SELECT EXISTS (SELECT FROM flyway_schema_history WHERE version = '16' AND success
+                       AND installed_by = 'fixture_owner')
+           AND NOT EXISTS (SELECT FROM titles WHERE franchise_role IS NOT NULL)
+           AND EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'titles'
+                       AND column_name = 'franchise_role' AND character_maximum_length = 16
+                       AND is_nullable = 'YES' AND column_default IS NULL)
+           AND EXISTS (SELECT FROM pg_constraint WHERE conname = 'ck_titles_franchise_role' AND convalidated)
+           AND has_column_privilege('fixture_backend', 'titles', 'franchise_role', 'UPDATE')
+           AND NOT has_column_privilege('fixture_worker', 'titles', 'franchise_role', 'UPDATE')
+           AND NOT has_column_privilege('fixture_worker', 'titles', 'franchise_role', 'SELECT');
+        """) == "t"
+    sql("""
+        SET ROLE fixture_backend;
+        DO $$
+        BEGIN
+            BEGIN
+                UPDATE titles SET franchise_role = 'MAIN' WHERE franchise_id IS NULL;
+                RAISE EXCEPTION 'role without membership accepted';
+            EXCEPTION WHEN check_violation THEN NULL;
+            END;
+            BEGIN
+                UPDATE titles SET franchise_role = 'OTHER' WHERE franchise_order = 7;
+                RAISE EXCEPTION 'unsupported role accepted';
+            EXCEPTION WHEN check_violation THEN NULL;
+            END;
+            UPDATE titles SET franchise_role = 'SIDE_STORY' WHERE franchise_order = 7;
+        END $$;
+        """)
+    assert sql("SELECT franchise_role FROM titles WHERE franchise_order = 7;") == "SIDE_STORY"
+    print("V15 restore, V16 rollback, populated row and index parity, role checks and grants passed", flush=True)
 
 
 def compare_rows(sql, name):

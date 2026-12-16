@@ -21,7 +21,9 @@ export type AdminEpisode = EpisodeInput & {
   ordinal: number;
   videoStatus: string | null;
 };
-export type FranchisePart = { id: string; title: string; status: MovieStatus };
+export const partRoles = ['MAIN', 'SIDE_STORY', 'SPIN_OFF', 'SPECIAL', 'RECAP', 'ALTERNATIVE'] as const;
+export type PartRole = typeof partRoles[number];
+export type FranchisePart = { id: string; title: string; status: MovieStatus; franchiseRole: PartRole };
 type Page<T> = { items: T[]; page: PageMeta };
 type FranchiseDetail = Page<FranchisePart> & { franchise: Franchise };
 

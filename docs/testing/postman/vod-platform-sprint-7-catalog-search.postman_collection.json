@@ -447,7 +447,8 @@
                 "exec": [
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));",
                   "pm.test('Title is PUBLISHED', () => pm.expect(pm.response.json().status).to.equal('PUBLISHED'));",
-                  "pm.variables.set('visibleTitleId', pm.response.json().id);"
+                  "pm.variables.set('visibleTitleId', pm.response.json().id);",
+                  "pm.test('Admin title includes role', () => pm.expect(pm.response.json().franchiseRole).to.equal('SPIN_OFF'));"
                 ]
               }
             }
@@ -484,7 +485,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"S7 visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genres\": [\n    \"Newman S7 {{sprint7Suffix}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\",\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 1\n}",
+              "raw": "{\n  \"title\": \"S7 visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genres\": [\n    \"Newman S7 {{sprint7Suffix}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\",\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 1,\n  \"franchiseRole\": \"SPIN_OFF\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1362,6 +1363,317 @@
           }
         },
         {
+          "name": "Viewer cannot bulk create episodes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{viewerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/titles/{{seriesId}}/episodes/bulk",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "titles",
+                "{{seriesId}}",
+                "episodes",
+                "bulk"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"episodes\": [\n    {\n      \"displayLabel\": \"3\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Refuse a batch on a movie",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Film conflict', () => pm.expect(pm.response.json().code).to.equal('TITLE_CONTENT_TYPE_CONFLICT'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/titles/{{visibleTitleId}}/episodes/bulk",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "titles",
+                "{{visibleTitleId}}",
+                "episodes",
+                "bulk"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"episodes\": [\n    {\n      \"displayLabel\": \"3\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Reject a batch containing an archived label",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Archived conflict on second row', () => {",
+                  "  pm.expect(pm.response.json().code).to.equal('EPISODE_LABEL_CONFLICT');",
+                  "  pm.expect(pm.response.json().fieldErrors[0].field).to.equal('episodes[1].displayLabel');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/titles/{{seriesId}}/episodes/bulk",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "titles",
+                "{{seriesId}}",
+                "episodes",
+                "bulk"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"episodes\": [\n    {\n      \"displayLabel\": \"3\"\n    },\n    {\n      \"displayLabel\": \" Special \"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Append a complete draft batch",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Ordered drafts follow the archived episode', () => {",
+                  "  pm.expect(pm.response.headers.has('Location')).to.equal(false);",
+                  "  pm.expect(pm.response.json().items.map(item => [item.ordinal, item.displayLabel, item.status]))",
+                  "    .to.deep.equal([[3, '3', 'DRAFT'], [4, '4', 'DRAFT']]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/titles/{{seriesId}}/episodes/bulk",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "titles",
+                "{{seriesId}}",
+                "episodes",
+                "bulk"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"episodes\": [\n    {\n      \"displayLabel\": \"3\"\n    },\n    {\n      \"displayLabel\": \"4\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Reject a replay with both labels retained",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 409', () => pm.response.to.have.status(409));",
+                  "pm.test('All collisions reported', () => pm.expect(pm.response.json().fieldErrors).to.have.length(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/titles/{{seriesId}}/episodes/bulk",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "titles",
+                "{{seriesId}}",
+                "episodes",
+                "bulk"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"episodes\": [\n    {\n      \"displayLabel\": \"3\"\n    },\n    {\n      \"displayLabel\": \"4\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
           "name": "Archive the series title",
           "event": [
             {
@@ -1487,6 +1799,9 @@
                   "pm.test('Admin franchise includes draft and archived members', () => {",
                   "  pm.expect(result.items.map(item => item.status))",
                   "    .to.deep.equal(['ARCHIVED', 'PUBLISHED', 'PUBLISHED', 'DRAFT']);",
+                  "});",
+                  "pm.test('Effective roles follow membership and visibility', () => {",
+                  "  pm.expect(pm.response.json().items.map(item => item.franchiseRole)).to.deep.equal(['MAIN', 'MAIN', 'SPIN_OFF', 'MAIN']);",
                   "});"
                 ]
               }
@@ -1539,7 +1854,10 @@
                   "    pm.variables.get('visibleTitleId')",
                   "  ]);",
                   "});",
-                  "pm.test('Viewer franchise totals exclude hidden members', () => pm.expect(result.page.totalElements).to.equal(2));"
+                  "pm.test('Viewer franchise totals exclude hidden members', () => pm.expect(result.page.totalElements).to.equal(2));",
+                  "pm.test('Effective roles follow membership and visibility', () => {",
+                  "  pm.expect(pm.response.json().items.map(item => item.franchiseRole)).to.deep.equal(['MAIN', 'SPIN_OFF']);",
+                  "});"
                 ]
               }
             }
@@ -1590,7 +1908,10 @@
                   "    pm.variables.get('visibleTitleId')",
                   "  ]);",
                   "});",
-                  "pm.test('Viewer franchise totals exclude hidden members', () => pm.expect(result.page.totalElements).to.equal(2));"
+                  "pm.test('Viewer franchise totals exclude hidden members', () => pm.expect(result.page.totalElements).to.equal(2));",
+                  "pm.test('Effective roles follow membership and visibility', () => {",
+                  "  pm.expect(pm.response.json().items.map(item => item.franchiseRole)).to.deep.equal(['MAIN', 'SPIN_OFF']);",
+                  "});"
                 ]
               }
             }

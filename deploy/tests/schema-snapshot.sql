@@ -393,8 +393,10 @@ CREATE TABLE public.titles (
     part_label character varying(100),
     franchise_id uuid,
     franchise_order integer,
+    franchise_role character varying(16),
     CONSTRAINT ck_titles_content_type CHECK (((content_type)::text = ANY ((ARRAY['MOVIE'::character varying, 'TV_SEASON'::character varying, 'OVA'::character varying, 'ONA'::character varying, 'SPECIAL'::character varying])::text[]))),
     CONSTRAINT ck_titles_franchise_membership CHECK ((((franchise_id IS NULL) AND (franchise_order IS NULL)) OR ((franchise_id IS NOT NULL) AND (franchise_order IS NOT NULL) AND (franchise_order > 0)))),
+    CONSTRAINT ck_titles_franchise_role CHECK (((franchise_role IS NULL) OR ((franchise_id IS NOT NULL) AND ((franchise_role)::text = ANY ((ARRAY['MAIN'::character varying, 'SIDE_STORY'::character varying, 'SPIN_OFF'::character varying, 'SPECIAL'::character varying, 'RECAP'::character varying, 'ALTERNATIVE'::character varying])::text[]))))),
     CONSTRAINT titles_status_check CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'PUBLISHED'::character varying, 'ARCHIVED'::character varying])::text[])))
 );
 

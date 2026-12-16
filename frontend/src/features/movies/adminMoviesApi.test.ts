@@ -61,6 +61,7 @@ describe('admin movie API', () => {
       : await updateMovie(client(), movieId.toUpperCase(), payload);
     expect(result).toEqual({
       ...movie,
+      franchiseRole: null,
       episode: {
         id: filmEpisodeId(movieId), titleId: movieId, ordinal: 1, displayLabel: '1', name: null, videoStatus: null,
         progress: null

@@ -1,8 +1,10 @@
 package com.vodplatform.catalog.web;
 
+import com.vodplatform.catalog.dto.BulkEpisodeCreateRequest;
 import com.vodplatform.catalog.dto.CatalogOrderRequest;
 import com.vodplatform.catalog.service.CatalogPaging;
 import com.vodplatform.catalog.service.EpisodeAdminService;
+import com.vodplatform.catalog.service.EpisodeAdminService.BulkEpisodeCreateResponse;
 import com.vodplatform.catalog.service.EpisodeAdminService.EpisodeData;
 import com.vodplatform.catalog.service.EpisodeAdminService.EpisodePage;
 import com.vodplatform.catalog.service.EpisodeAdminService.Upsert;
@@ -48,6 +50,13 @@ public class EpisodeAdminController {
     public ResponseEntity<EpisodeData> create(@PathVariable UUID titleId, @RequestBody Upsert request) {
         var episode = episodes.create(titleId, request);
         return ResponseEntity.created(URI.create("/api/v1/admin/episodes/" + episode.id())).body(episode);
+    }
+
+    @PostMapping(COLLECTION + "/bulk")
+    @ResponseStatus(HttpStatus.CREATED)
+    public BulkEpisodeCreateResponse bulkCreate(
+            @PathVariable UUID titleId, @RequestBody BulkEpisodeCreateRequest request) {
+        return episodes.bulkCreate(titleId, request);
     }
 
     @GetMapping(ITEM)

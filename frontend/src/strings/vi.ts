@@ -444,7 +444,55 @@ export const vietnameseStrings = {
     minutesLeft: (minutes: number) => `Còn ${number.format(minutes)} phút`,
     hoursLeft: (hours: number, minutes: number) => `Còn ${number.format(hours)} giờ ${number.format(minutes)} phút`
   },
+  bulk: {
+    open: 'Thêm nhiều tập', mode: 'Cách nhập', range: 'Theo khoảng số', paste: 'Dán danh sách tên',
+    help: 'Tập mới nối sau tập cuối, kể cả tập đã lưu trữ. Tối đa 200 tập bản nháp mỗi lần. Không tải video ở đây.',
+    suggested: (start: string) => `Gợi ý bắt đầu từ ${start} theo nhãn số lớn nhất.`,
+    createDrafts: 'Tạo tập bản nháp',
+    from: 'Từ số', start: 'Bắt đầu từ số', to: 'Đến số', preset: 'Mẫu nhãn', pattern: 'Nhãn sẽ là',
+    number: 'Số', special: 'Đặc biệt', custom: 'Tùy chỉnh…', patternHint: 'Mỗi {n} sẽ được thay bằng số tập.',
+    names: 'Tên tập (không bắt buộc)', list: 'Danh sách tên',
+    hint: 'Mỗi dòng một tập. Giữ dòng trống ở giữa cho tập không tên. Bỏ qua dòng trống cuối.',
+    positive: 'Nhập số nguyên dương.', reversed: 'Số cuối phải lớn hơn hoặc bằng số đầu.',
+    limit: (n: string) => `Khoảng này có ${n} tập. Tối đa 200 tập mỗi lần.`,
+    missing: 'Mẫu nhãn phải chứa {n}.', empty: 'Dán ít nhất một tên tập.',
+    excess: (n: number, count: number) => `Có ${n} dòng nhưng chỉ ${count} tập. Bớt dòng hoặc mở rộng khoảng.`,
+    invalidLabel: 'Nhãn phải có 1–50 ký tự hợp lệ.', invalidName: 'Tên tập phải có 1–255 ký tự hợp lệ.',
+    duplicate: 'Trùng nhãn trong danh sách.', taken: 'Trùng với tập đã có, kể cả tập lưu trữ.',
+    overflow: 'Không đủ vị trí để thêm toàn bộ danh sách.',
+    row: (ordinal: number, label: string) => `Thứ tự ${ordinal}, nhãn “${label}”`,
+    preview: (count: number, errors: number) => `Xem trước · ${count} tập · ${errors ? errors + ' lỗi' : 'Tất cả hợp lệ'}`,
+    errors: (n: number) => `Cần sửa ${n} lỗi`, order: 'Thứ tự', label: 'Nhãn', name: 'Tên',
+    check: 'Kiểm tra', valid: 'Hợp lệ', unnamed: '(không tên)', collapse: 'Thu gọn',
+    expand: (n: number) => `Xem đầy đủ ${n} tập (còn ${n - 6} tập ẩn)`,
+    create: (n: number) => `Tạo ${n} tập`, confirm: (n: number) => `Tạo ${n} tập bản nháp?`,
+    summary: (name: string, labels: string) => `“${name}” · nhãn ${labels}, nối sau tập cuối. Không tạo video. `
+      + 'Người xem chỉ thấy tập sau khi xuất bản. Tập chưa có video sẽ không phát được.',
+    pending: 'Đang tạo…', success: (n: number, labels: string) => `Đã tạo ${n} tập (${labels}) ở trạng thái Bản nháp.`,
+    conflict: 'Không tạo tập nào trong lần gửi này. Nhãn đã có, có thể lần gửi trước đã thành công.',
+    changed: 'Loại phim hoặc danh sách tập đã thay đổi. Chưa tạo tập nào.',
+    unknown: 'Chưa xác định được kết quả. Tải lại danh sách tập để kiểm tra trước khi thử lại.',
+    refresh: 'Tải lại và xem trước', rejected: 'Kiểm tra lại dữ liệu ở dòng này.',
+    reconciling: 'Đang tải lại danh sách tập. Cần kết nối mạng để kiểm tra kết quả trước khi tạo tiếp.',
+    refreshed: 'Đã tải lại danh sách. Kiểm tra các tập đã có trước khi xác nhận lại.',
+    current: (n: number, last: string) => `${n} tập · nhãn cuối ${last}`
+  },
+  partRoles: {
+    MAIN: 'Chính truyện', SIDE_STORY: 'Ngoại truyện', SPIN_OFF: 'Spin-off',
+    SPECIAL: 'Tập/phần đặc biệt', RECAP: 'Tóm tắt', ALTERNATIVE: 'Phiên bản khác'
+  },
+  partDescriptions: {
+    MAIN: 'Thuộc tuyến truyện chính.',
+    SIDE_STORY: 'Câu chuyện bổ sung cho tác phẩm chính.',
+    SPIN_OFF: 'Phát triển riêng từ nhân vật hoặc thế giới gốc.',
+    SPECIAL: 'Nội dung đặc biệt, bổ sung hoặc phát hành riêng.',
+    RECAP: 'Tổng hợp nội dung đã phát hành.',
+    ALTERNATIVE: 'Kể lại, chuyển thể khác hoặc tuyến truyện thay thế.'
+  },
   admin: {
+    partRole: 'Vai trò phần phim',
+    partRoleHelp: 'Mặc định “Chính truyện”. Sắp lại thứ tự xem ở trang loạt phim.',
+    resetRole: 'Đặt lại vai trò mặc định',
     franchises: 'Loạt phim',
     newFranchise: 'Thêm loạt phim',
     editFranchise: 'Sửa loạt phim',
@@ -464,7 +512,7 @@ export const vietnameseStrings = {
     episodeLabel: 'Nhãn tập',
     titleType: 'Loại nội dung',
     partLabel: 'Nhãn phần',
-    partOrder: 'Thứ tự trong loạt phim',
+    partOrder: 'Thứ tự xem',
     parts: 'Các phần',
     publishGuard: 'Bạn có thể chuẩn bị và xuất bản từng tập. Tựa phim sẽ mở xuất bản khi có trang xem tập.',
     status: 'Trạng thái',
@@ -562,6 +610,7 @@ export const vietnameseStrings = {
       genres: 'thể loại', genre: 'thể loại', people: 'thành viên', 'people.name': 'tên thành viên',
       'people.personId': 'người được chọn', 'people.role': 'vai trò', name: 'tên', status: 'trạng thái',
       contentType: 'loại nội dung', partLabel: 'nhãn phần', franchiseId: 'loạt phim', franchiseOrder: 'thứ tự phần',
+      franchiseRole: 'vai trò phần phim',
       displayLabel: 'nhãn tập', synopsis: 'tóm tắt', q: 'cụm từ tìm kiếm', aliases: 'tên khác',
       'aliases.name': 'tên khác', 'aliases.locale': 'mã ngôn ngữ'
     }

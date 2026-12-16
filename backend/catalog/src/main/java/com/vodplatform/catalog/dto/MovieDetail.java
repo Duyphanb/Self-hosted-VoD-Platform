@@ -1,6 +1,7 @@
 package com.vodplatform.catalog.dto;
 
 import com.vodplatform.catalog.persistence.ContentType;
+import com.vodplatform.catalog.persistence.FranchiseRole;
 import com.vodplatform.catalog.persistence.MaturityRating;
 import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.service.VideoStatusLookup.Availability;
@@ -31,7 +32,8 @@ public record MovieDetail(
         String partLabel,
         EpisodeSummary episode,
         Availability availability,
-        FranchiseReference franchise
+        FranchiseReference franchise,
+        FranchiseRole franchiseRole
 ) {
 
     public MovieDetail {
@@ -43,6 +45,6 @@ public record MovieDetail(
                        MaturityRating maturityRating, List<String> genres, List<CreditedPerson> people,
                        MovieStatus status, String videoStatus) {
         this(id, title, slug, description, releaseYear, maturityRating, genres, people, status, videoStatus,
-                ContentType.MOVIE, null, null, Availability.singleEpisode(videoStatus), null);
+                ContentType.MOVIE, null, null, Availability.singleEpisode(videoStatus), null, null);
     }
 }

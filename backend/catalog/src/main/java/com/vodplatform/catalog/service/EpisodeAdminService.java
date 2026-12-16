@@ -1,5 +1,6 @@
 package com.vodplatform.catalog.service;
 
+import com.vodplatform.catalog.dto.BulkEpisodeCreateRequest;
 import com.vodplatform.catalog.dto.PageMeta;
 import com.vodplatform.catalog.exception.CatalogValidationException;
 import com.vodplatform.catalog.exception.EpisodeNotFoundException;
@@ -13,8 +14,10 @@ import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.text.TextNormalizer;
 import com.vodplatform.shared.error.ApiException;
 import com.vodplatform.shared.error.ApiFieldError;
+import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Sort;
@@ -31,9 +34,11 @@ public class EpisodeAdminService {
     private final VideoStatusLookup videos;
     private final JdbcClient jdbc;
     private final Clock clock;
+    private final EntityManager entities;
 
     EpisodeAdminService(EpisodeRepository episodes, MovieRepository titles, VideoStatusLookup videos,
-                        JdbcClient jdbc, Clock clock) {
+                        JdbcClient jdbc, Clock clock, EntityManager entities) {
+        this.entities = entities;
         this.episodes = episodes;
         this.titles = titles;
         this.videos = videos;
@@ -72,6 +77,46 @@ public class EpisodeAdminService {
         var episode = new Episode(title, highest + 1, input.displayLabel(), input.name(), input.synopsis(),
                 input.status(), clock.instant());
         return EpisodeData.of(episodes.save(episode), null);
+    }
+
+    @Transactional
+    public BulkEpisodeCreateResponse bulkCreate(UUID titleId, BulkEpisodeCreateRequest request) {
+        var batch = BulkEpisodeInput.validate(request);
+        Movie title = lockTitle(titleId);
+        if (title.getContentType() == ContentType.MOVIE) {
+            throw filmConflict();
+        }
+        // A separate statement after the lock sees commits by the preceding writer, including archives.
+        var labels = new HashSet<String>();
+        int highest = 0;
+        var current = jdbc.sql("SELECT ordinal, display_label FROM episodes WHERE title_id = ?")
+                .param(titleId).query(ExistingLabel.class).list();
+        for (var existing : current) {
+            String label = existing.displayLabel();
+            labels.add(label == null ? Integer.toString(existing.ordinal())
+                    : TextNormalizer.normalizeSingleLine(label));
+            highest = Math.max(highest, existing.ordinal());
+        }
+        BulkEpisodeInput.checkConflicts(batch, labels);
+        if ((long) highest + batch.size() > Integer.MAX_VALUE) {
+            throw new ApiException(HttpStatus.CONFLICT, "EPISODE_ORDER_CONFLICT",
+                    "Not enough ordinal space to append this batch.");
+        }
+        var now = clock.instant();
+        var created = new ArrayList<EpisodeData>();
+        for (var input : batch) {
+            var draft = new Episode(title, ++highest, input.displayLabel(), input.name(), null, MovieStatus.DRAFT, now);
+            // Assigned UUIDs are new. Persist directly to avoid a merge lookup per draft.
+            entities.persist(draft);
+            created.add(EpisodeData.of(draft, null));
+        }
+        return new BulkEpisodeCreateResponse(created);
+    }
+
+    private record ExistingLabel(int ordinal, String displayLabel) {
+    }
+
+    public record BulkEpisodeCreateResponse(List<EpisodeData> items) {
     }
 
     @Transactional

@@ -2,12 +2,14 @@ package com.vodplatform.catalog.service;
 
 import static com.vodplatform.catalog.persistence.ConstraintViolations.isViolationOf;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.vodplatform.catalog.dto.MovieSummaryResponse;
 import com.vodplatform.catalog.dto.PageMeta;
 import com.vodplatform.catalog.exception.CatalogValidationException;
 import com.vodplatform.catalog.persistence.CatalogConstraints;
 import com.vodplatform.catalog.persistence.Franchise;
 import com.vodplatform.catalog.persistence.FranchiseRepository;
+import com.vodplatform.catalog.persistence.FranchiseRole;
 import com.vodplatform.catalog.persistence.Movie;
 import com.vodplatform.catalog.persistence.MovieRepository;
 import com.vodplatform.catalog.persistence.MovieStatus;
@@ -21,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -94,8 +97,10 @@ public class FranchiseService {
         var selected = titles.findFranchiseTitles(id, visibility.statuses(),
                 CatalogPaging.pageRequest(page, size, Sort.unsorted()));
         var summaries = movies.toSummaries(selected, visibility);
-        return new FranchiseDetail(FranchiseData.of(franchise),
-                summaries.map(MovieSummaryResponse::of).getContent(), PageMeta.of(summaries));
+        var roles = selected.stream().collect(Collectors.toMap(Movie::getId, Movie::effectiveFranchiseRole));
+        var parts = summaries.map(summary -> new FranchisePartSummary(
+                MovieSummaryResponse.of(summary), roles.get(summary.id())));
+        return new FranchiseDetail(FranchiseData.of(franchise), parts.getContent(), PageMeta.of(parts));
     }
 
     @Transactional
@@ -170,6 +175,9 @@ public class FranchiseService {
     public record FranchisePage(List<FranchiseData> items, PageMeta page) {
     }
 
-    public record FranchiseDetail(FranchiseData franchise, List<MovieSummaryResponse> items, PageMeta page) {
+    public record FranchisePartSummary(@JsonUnwrapped MovieSummaryResponse title, FranchiseRole franchiseRole) {
+    }
+
+    public record FranchiseDetail(FranchiseData franchise, List<FranchisePartSummary> items, PageMeta page) {
     }
 }

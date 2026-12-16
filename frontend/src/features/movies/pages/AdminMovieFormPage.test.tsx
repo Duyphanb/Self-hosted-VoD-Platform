@@ -527,7 +527,8 @@ describe('AdminMovieFormPage through the data router', () => {
     serve((url, init) => {
       if (init?.method === 'PUT') return apiError(404, 'FRANCHISE_NOT_FOUND', undefined, 'stale-franchise');
       if (url.pathname === `/api/v1/admin/titles/${movieId}`) {
-        return json(movieDetail({ franchise: { id: franchiseId, name: 'Old franchise', order: 1 } }));
+        return json({ ...movieDetail({ franchise: { id: franchiseId, name: 'Old franchise', order: 1 } }),
+          franchiseRole: 'MAIN' });
       }
       if (url.pathname === '/api/v1/admin/franchises') {
         return json({ items: [], page: { page: 0, size: 100, totalElements: 0, totalPages: 0 } });
@@ -544,6 +545,7 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(summary).toHaveTextContent(strings.common.requestIdText('stale-franchise'));
     const franchise = screen.getByLabelText(strings.admin.franchises);
     expect(franchise).toHaveValue(franchiseId);
+    expect(screen.getByLabelText(strings.admin.partRole)).toHaveValue('MAIN');
     expect(franchise).toHaveAttribute('aria-invalid', 'true');
     fireEvent.click(within(summary).getByRole('link', { name: strings.admin.missingFranchiseSelection }));
     expect(franchise).toHaveFocus();
