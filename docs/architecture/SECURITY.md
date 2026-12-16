@@ -461,3 +461,18 @@ Minimum security evidence:
 - auth failures do not reveal whether email or password was wrong
 - each service identity can perform only its own data-store operations, and Nginx cannot reach an internal service (#106)
 - `.env.example` contains no real secret values
+
+## Planned protected artwork (#303)
+
+[ADR-020 D3](adr/ADR-020.md#d3-planned-reads-and-display-authority) extends catalog checks to all image reads
+and grant batches. Require fresh session and role state even on viewer grants. Keep no-store through edge errors.
+Check current tuple before storage and again before delivery. Admin reads include current DRAFT and ARCHIVED
+title derivatives only on admin paths. Source bytes, EXIF and staging stay private. Never log request keys,
+filenames, raw storage paths or bodies. Scope Blob lifetimes by identity and permission, including bfcache.
+
+Use [separate prefixes](INFRASTRUCTURE.md#planned-image-storage). For frame insertion and title publication
+grant the worker execution only on narrow functions owned by a fixed non-login role with schema-qualified
+objects, a trusted search_path, PUBLIC revoked and no general catalog UPDATE. Validate claim, incarnation,
+attempt, ownership, dimensions, complete manifest and allowed transitions inside the boundary. Preserve READY
+and first-availability fences. Test cross-job writes, retired candidates and stale operations. Enforce D5
+admission before multipart resolution and sandbox every future decode of a retained original.

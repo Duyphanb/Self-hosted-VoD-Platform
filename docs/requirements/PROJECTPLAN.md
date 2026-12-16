@@ -38,7 +38,7 @@ See `BACKLOG.md` for detailed sprint backlog with issues, acceptance criteria, d
 ## Implementation Principles
 
 - Build local end-to-end before deployment polish.
-- Keep one active video encode (worker concurrency and prefetch 1, one non-overlapping replica); a separately budgeted admin-image job runs beside it only after its measured gate (ADR-020, planned).
+- Keep one active video encode (worker concurrency and prefetch 1, one non-overlapping replica); a separately budgeted admin-image job runs beside it only after its measured gate ([ADR-020](../architecture/adr/ADR-020.md)).
 - Freeze ERD and API contract before broad feature implementation.
 - Add tests with behavior changes.
 - Update docs when behavior, configuration, or contracts change.

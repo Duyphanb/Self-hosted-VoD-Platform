@@ -15,7 +15,7 @@ Out of scope:
 - managed AWS production stack such as ECS, RDS, ALB, or full S3-first architecture
 - service mesh
 - multi-region deployment
-- more than one active video encode: several encode workers, encode concurrency above one, or overlapping worker replicas. A separately budgeted admin-image job, when it is enabled after measurement, is not a second video encoder (ADR-020, planned under #199)
+- more than one active video encode: several encode workers, encode concurrency above one, or overlapping worker replicas. A separately budgeted admin-image job, when it is enabled after measurement, is not a second video encoder ([ADR-020](../architecture/adr/ADR-020.md))
 - paid hosting, a paid storage service, or a CDN for video (Cloudflare's free CDN terms exclude video; a private Cloudflare One route or a direct HTTPS origin is compared in #250)
 - search-engine indexing (SEO), at any stage
 - a large simultaneous-viewer target: the platform serves a handful of private viewers (#233 measures the reference load)

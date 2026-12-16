@@ -1325,11 +1325,11 @@ Verified against `main` at `09662df` on 2026-12-12; see the [Sprint 7 closeout e
 
 **Batch A** ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md)). The watch page focuses the player once on entry. Its shortcuts work only while it has focus (Issue 8.8), and Settings lists them as help (Issue 8.40). Issue 8.35 is deferred until after the MVP. Home keeps the event of Issue 8.26. Personal Smart Lists remain a high-priority research candidate for Sprint 9/10.
 
-**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (merged with #267) for the title and episode level of Issues 8.1-8.7 (watchlist and rating per title, history per episode; their paths follow the contract as ADR-013 amends it); the following are written in this sprint before the items that need them (ADR-022 merged in #311, ADR-018 in #313 and ADR-016 in #316 with its amendment in #320; the others planned): ADR-022 (library and tracking, [#130](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/130)), ADR-016 (its Sprint 8 part: the disk ledger with a reservation kind for resumable upload sessions and the encode's byte ceiling, the sandbox interface, the two-stage probe and stream selection, the post-encode stage with the HLS integrity decode; designed under [#190](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/190)), ADR-020 (images, [#199](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/199)), ADR-018 (player controls and Auto Next, [#249](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249); it amends ADR-011 D6 and D8 and ADR-013 D4), ADR-019 (subtitles and timed metadata, [#247](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/247)), ADR-021 (collections and the hero), the R4 ADR-015 amendment (caller-specific recommendations, effective MAIN next part, the Home order and first-availability tabs) with ADR-013 D5–D7 and the PostgreSQL privilege contract for recording first availability and an ADR-013 amendment (the Browse filters of Issue 8.37, the expected episode count, bulk episode creation and franchise part roles, with the UI brief phase 2 of [#304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304)). Since #327 also: an ADR-022 amendment (the personal rating, custom lists and statistics) and the ADR-018 amendment of #327 itself (the 3-second countdown and the Settings page).
+**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (merged with #267) for the title and episode level of Issues 8.1-8.7 (watchlist and rating per title, history per episode; their paths follow the contract as ADR-013 amends it); the following are written in this sprint before the items that need them (ADR-022 merged in #311, ADR-018 in #313 and ADR-016 in #316 with its amendment in #320, ADR-020 approved for #199; the others planned): ADR-022 (library and tracking, [#130](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/130)), ADR-016 (its Sprint 8 part: the disk ledger with a reservation kind for resumable upload sessions and the encode's byte ceiling, the sandbox interface, the two-stage probe and stream selection, the post-encode stage with the HLS integrity decode; designed under [#190](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/190)), [ADR-020](../architecture/adr/ADR-020.md) (images, [#199](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/199)), ADR-018 (player controls and Auto Next, [#249](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249); it amends ADR-011 D6 and D8 and ADR-013 D4), ADR-019 (subtitles and timed metadata, [#247](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/247)), ADR-021 (collections and the hero), the R4 ADR-015 amendment (caller-specific recommendations, effective MAIN next part, the Home order and first-availability tabs) with ADR-013 D5–D7 and the PostgreSQL privilege contract for recording first availability and an ADR-013 amendment (the Browse filters of Issue 8.37, the expected episode count, bulk episode creation and franchise part roles, with the UI brief phase 2 of [#304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304)). Since #327 also: an ADR-022 amendment (the personal rating, custom lists and statistics) and the ADR-018 amendment of #327 itself (the 3-second countdown and the Settings page).
 
 **GitHub issues:** [#299](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/299) (this scope record), [#130](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/130) (ADR-022 and the `/me/library` contract), [#300](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/300) (library backend: Issues 8.1-8.3 and 8.21-8.23), [#301](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/301) (library page: Issues 8.5-8.7 and 8.24), [#131](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/131) (profile edit UI), [#190](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/190) (ADR-016 and Issue 8.16), [#302](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/302) (Issues 8.17-8.18), [#199](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/199) (ADR-020), [#303](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/303) (Issues 8.19-8.20 and 8.31-8.32), [#249](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249) (ADR-018, Issues 8.8 and 8.29), [#247](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/247) (ADR-019, Issues 8.9-8.10 and 8.30), [#304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304) (UI brief phase 2 and the ADR-013 amendment, Issues 8.11-8.12 and 8.28), [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305) (ADR-015 amendment, Issues 8.13-8.14 and 8.26), [#306](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/306) (ADR-021, Issues 8.15 and 8.27) and [#307](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/307) (Issue 8.33 and the closeout). [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327) records the decisions of 2026-12-09 and 2026-12-12; the GitHub issues of Issues 8.34 and 8.36-8.40 are created or rewritten after it, and #300 and #305 no longer carry the superseded Issues 8.4 and 8.25.
 
-The criteria of Issues 8.8-8.34 and 8.36-8.40 summarize the approved plan; exact acceptance wording and sequencing are settled by the owning ADR, ADR-013, ADR-016, ADR-018 and ADR-022 merged and the others planned: ADR-022 for Issues 8.1-8.7 and 8.21-8.24 where it replaces their contract wording, and its amendment for the personal rating of Issues 8.3 and 8.7 and for Issues 8.34 and 8.36; ADR-018 for Issues 8.8, 8.10, 8.28 and 8.29 and the player preferences of Issue 8.40; the ADR-013 amendment for Issues 8.37-8.39; ADR-019 for Issues 8.9 and 8.30, ADR-013 and the UI brief for Issues 8.11-8.12, with an ADR-013 amendment for their contract and schema additions (the Browse `type` filter and the expected episode count, as ADR-013 D11 rows), written in the UI brief phase 2 pull request of #304 before any code, the ADR-015 amendment for Issues 8.13-8.14 and 8.26, ADR-021 for Issues 8.15 and 8.27, ADR-016 for Issues 8.16-8.18 and 8.20, ADR-020 for Issues 8.19 and 8.31-8.32. Until a design merges, the frozen ADRs govern.
+The criteria of Issues 8.8-8.34 and 8.36-8.40 summarize the approved plan; exact acceptance wording and sequencing are settled by the owning ADR, ADR-013, ADR-016, ADR-018 and ADR-022 merged, ADR-020 approved and the others planned: ADR-022 for Issues 8.1-8.7 and 8.21-8.24 where it replaces their contract wording, and its amendment for the personal rating of Issues 8.3 and 8.7 and for Issues 8.34 and 8.36; ADR-018 for Issues 8.8, 8.10, 8.28 and 8.29 and the player preferences of Issue 8.40; the ADR-013 amendment for Issues 8.37-8.39; ADR-019 for Issues 8.9 and 8.30, ADR-013 and the UI brief for Issues 8.11-8.12, with an ADR-013 amendment for their contract and schema additions (the Browse `type` filter and the expected episode count, as ADR-013 D11 rows), written in the UI brief phase 2 pull request of #304 before any code, the ADR-015 amendment for Issues 8.13-8.14 and 8.26, ADR-021 for Issues 8.15 and 8.27, ADR-016 for Issues 8.16-8.18 and 8.20, ADR-020 for Issues 8.19-8.20 and 8.31-8.32. Until a design merges, the frozen ADRs govern.
 
 ### Issue 8.1: Backend Watchlist Service and API
 
@@ -1652,11 +1652,16 @@ A two-stage probe (header inventory, then the unchanged strict probe on a verifi
 
 ### Issue 8.19: Protected Image Serving
 
+[#303](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/303) PR1 delivers this slice.
+[ADR-020 D1](../architecture/adr/ADR-020.md#d1-ownership-and-delivery-order) maps all three PRs.
+
 **Description:**  
 Images served by an authenticated GET to a Blob URL with `no-store`, following the catalog visibility rule, with the generated text poster as the 2:3 fallback. Builds the bounded authenticated body reader that subtitles reuse.
 
 **Acceptance Criteria:**
 - DRAFT or hidden image 404, signed-out 401; no Blob URL survives sign-out or an identity switch
+- Test [ADR-020 D3](../architecture/adr/ADR-020.md#d3-planned-reads-and-display-authority) with late Silo completions after timeout and disconnect. Count physical reads including retries, assert at most 16 live reads, discard late results and recover each permit only after the call and reader stop.
+- Exercise grant expiry without stacked session TTLs, bounded reader and pinned cache limits, negative IAM, edge errors, legacy decoding and page-size independent query counts
 
 **Dependencies:** ADR-020 merged (#199), Issue 7.2
 
@@ -1669,6 +1674,7 @@ A post-encode stage with its own timeout, inside the encode's disk reservation, 
 
 **Acceptance Criteria:**
 - Generated fixtures incl. black first frames; a stage failure keeps READY; cost per media hour measured; backups include the frames
+- #303 PR2 delivers 8.20 and 8.32 together. Verify ADR-016 P12 integrity, timeline offsets, D4 ranking comparison, atomic READY manifests and restore
 
 **Dependencies:** Issue 8.19, Issue 8.16
 
@@ -1853,6 +1859,7 @@ Admin poster and backdrop uploads, staged and decoded only in the media sandbox 
 
 **Acceptance Criteria:**
 - Fake, oversized and malformed images rejected; DRAFT images never leak; encode speed unchanged with the switch off
+- #303 PR3 proves preview parity, pre-parser caps, D5 ledger and original isolation, crash recovery and restore of accepted queued sources. Enabling the lane requires #232 instrumentation and #233 A1 qualification
 
 **Dependencies:** Issue 8.19, Issue 8.20, Issue 8.17, Issue 8.16, UI overhaul phase 1 (#200)
 
@@ -1868,8 +1875,9 @@ WebP variants of each poster (2:3) and backdrop or frame (16:9), sized from the 
 **Acceptance Criteria:**
 - Byte and pixel budgets per variant recorded in ADR-020 and checked by tests; no image is shared across visibility levels
 - No layout shift from images; parallel image requests stay within the bound
+- Verify D2 minimum sizes, optional omissions, color, hero fallback, first-view budgets and D6 browser measurements. Coordinate episode duration with #304
 
-**Dependencies:** ADR-020 merged (#199), Issue 8.19, Issue 8.20
+**Dependencies:** ADR-020 merged (#199), Issue 8.19, Issue 8.20 in the same PR
 
 ---
 
@@ -2038,11 +2046,11 @@ ADR-017 is not part of this Definition of Done: it moved to the start of the Met
 **Related Stories:** US-008, US-010, US-016
 **Related NFRs:** NFR-004, NFR-007, NFR-009, NFR-011, NFR-016
 
-**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (merged: assets per episode, `active`/`candidate`, activation) and [ADR-016](../architecture/adr/ADR-016.md) (merged in #316, amended in #320), and, planned, ADR-019, ADR-020 and ADR-021. Issues 9.1-9.5 work per episode as ADR-013 amends ADR-010; their paths follow the amended contract. GitHub issues for Issues 9.6-9.18 are created at the sprint start; the metadata design (ADR-014, [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245)/[#246](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/246)) is written in this sprint.
+**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (merged: assets per episode, `active`/`candidate`, activation) and [ADR-016](../architecture/adr/ADR-016.md) (merged in #316, amended in #320), [ADR-020](../architecture/adr/ADR-020.md) (approved), and planned ADR-019 and ADR-021. Issues 9.1-9.5 work per episode as ADR-013 amends ADR-010; their paths follow the amended contract. GitHub issues for Issues 9.6-9.18 are created at the sprint start except 9.16, opened early with owner approval; the metadata design (ADR-014, [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245)/[#246](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/246)) is written in this sprint.
 
 **ADR-016 amendment at the sprint start (2026-12-08, #299):** Sprint 8 writes only the part of ADR-016 its own items need (the disk ledger, the sandbox interface, the probe and stream selection, the post-encode stage). An amendment at the start of this sprint, before Issues 9.9 and 9.12-9.14, adds multi-audio packaging, backups, source-file tracking and remux.
 
-The criteria of Issues 9.6-9.18 summarize the approved plan; exact acceptance wording and sequencing are settled by the owning ADR: ADR-013 (merged) for Issue 9.6, and planned: ADR-019 for Issues 9.7-9.8 and 9.11, ADR-016 and its amendment for Issues 9.9, 9.12-9.14 and 9.18, ADR-018 for Issue 9.10, ADR-020 for Issue 9.16, ADR-021 for Issue 9.17. Issue 9.15 moved to Sprint 8.
+The criteria of Issues 9.6-9.18 summarize the approved plan; exact acceptance wording and sequencing are settled by the owning ADR: ADR-013 (merged) for Issue 9.6, ADR-020 for Issue 9.16, and planned: ADR-019 for Issues 9.7-9.8 and 9.11, ADR-016 and its amendment for Issues 9.9, 9.12-9.14 and 9.18, ADR-018 for Issue 9.10, ADR-021 for Issue 9.17. Issue 9.15 moved to Sprint 8.
 
 ### Issue 9.1: Backend Video Asset List API for Admin
 
@@ -2272,7 +2280,7 @@ This issue is now Issue 8.31, by owner decision of 2026-12-07 (#299), with its d
 ### Issue 9.16: "Chụp khung này" Crop Tool
 
 **Description:**  
-In Admin Preview the admin captures a frame and crops it to a poster or backdrop, saved through the Issue 8.31 pipeline.
+[#350](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/350) adds interactive cropping for uploads and capture. In Admin Preview the admin captures a frame and crops it to a poster or backdrop, saved through the Issue 8.31 pipeline.
 
 **Acceptance Criteria:**
 - Card-size preview, explicit save, variant warning; no decode in the API process
@@ -2478,6 +2486,7 @@ A Home row "Đánh giá cao" of visible, playable titles ranked by the external 
 
 ### Metadata and Upload Definition of Done
 
+- [ ] If provider images are in scope, document terms, licensing and provenance before reuse under [ADR-020 D1](../architecture/adr/ADR-020.md#d1-ownership-and-delivery-order). Test outbound secret protection and SSRF rejection, and prove images failing sandbox validation cannot publish.
 - [ ] TMDB movies and TV and AniList titles import with review before apply, provenance and withdrawal
 - [ ] The admin's own text is never overwritten automatically
 - [ ] Resumable upload works at the current size limit in real Chrome
