@@ -12,6 +12,15 @@ const personId = '3fcf25c2-f096-4462-ae63-4ba4702a9078';
 const movieId = '6f1c0f55-2d4a-4b64-9a43-1d0f3c7b8e21';
 
 describe('movie form model', () => {
+  it('sends only intentional role changes, including a reset, and discards them on unlink', () => {
+    const member = valid({ franchiseId: movieId, franchiseOrder: '1', franchiseRole: 'SPECIAL' });
+    expect(toMoviePayload(member)).not.toHaveProperty('franchiseRole');
+    const changed = { ...member, roleChanged: true };
+    expect(toMoviePayload(changed).franchiseRole).toBe('SPECIAL');
+    expect(toMoviePayload({ ...changed, franchiseRole: null }).franchiseRole).toBeNull();
+    expect(toMoviePayload({ ...changed, franchiseId: '' })).not.toHaveProperty('franchiseRole');
+  });
+
   it('starts a create form as Draft with explicit empty collections', () => {
     expect(createEmptyMovieForm()).toEqual({
       title: '', slug: '', description: '', releaseYear: '', maturityRating: '', genres: [], people: [], status: 'DRAFT',

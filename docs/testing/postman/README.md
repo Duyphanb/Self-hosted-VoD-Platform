@@ -162,7 +162,8 @@ to remove the two users, their progress, and the media and catalog fixtures.
 
 [VoD Platform - Sprint 7 Catalog and Search](vod-platform-sprint-7-catalog-search.postman_collection.json)
 covers search and suggestions, alias replacement and reads, franchise CRUD and member order, admin episode CRUD
-and order, and the viewer episode list and detail. A published movie, a draft movie, and an archived series share
+and order, and the viewer episode list and detail. P-B1 also checks effective part roles, admin-only bulk creation,
+film and archived-label conflicts, ordered drafts and replay rejection. A published movie, a draft movie, and an archived series share
 an alias. The collection checks that search and suggestions return only the published match for both roles, and
 that search counts exclude the hidden matches. It covers the ADR-015 D6 query rules, missing bodies, and viewer
 403 responses on the admin endpoints.

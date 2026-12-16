@@ -144,6 +144,7 @@ public class MovieService {
         );
         candidate.setPartLabel(input.partLabel());
         candidate.setFranchise(input.franchiseId(), input.franchiseOrder());
+        candidate.setFranchiseRole(input.franchiseRole());
         Movie movie = flushTitle(() -> movieRepository.saveAndFlush(candidate));
         assignGenresAndCredits(movie, input, credits);
         index.titleChanged(movie.getId());
@@ -153,7 +154,7 @@ public class MovieService {
     }
 
     /**
-     * Fully replaces a movie in any status: omitted optional fields become null, and genres and
+     * Fully replaces a movie in any status: omitted roles survive unchanged membership. Genres and
      * credits replace the existing assignments. Setting {@code DRAFT} or {@code PUBLISHED}
      * restores an archived movie.
      *
@@ -200,6 +201,9 @@ public class MovieService {
         movie.setPartLabel(input.partLabel());
         movie.changeContentType(input.contentType());
         movie.setFranchise(input.franchiseId(), input.franchiseOrder());
+        if (input.roleSupplied()) {
+            movie.setFranchiseRole(input.franchiseRole());
+        }
         // Write the movie row before any new genre or person is inserted (see the class comment);
         // genres and people are resolved only after this flush, so their queries find nothing left
         // to auto-flush.

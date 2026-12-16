@@ -5,6 +5,7 @@ import com.vodplatform.catalog.persistence.MaturityRating;
 import com.vodplatform.catalog.persistence.MovieStatus;
 import java.util.List;
 import java.util.UUID;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Admin movie payload ({@code UpsertMovieRequest} in the API contract) for create and full
@@ -26,8 +27,18 @@ public record UpsertMovieRequest(
         ContentType contentType,
         String partLabel,
         UUID franchiseId,
-        Integer franchiseOrder
+        Integer franchiseOrder,
+        // Jackson binds omission to Java null and an explicit reset to NullNode.
+        JsonNode franchiseRole
 ) {
+    public UpsertMovieRequest(String title, String slug, String description, Integer releaseYear,
+                              MaturityRating maturityRating, List<String> genres, List<MovieCreditInput> people,
+                              MovieStatus status, ContentType contentType, String partLabel,
+                              UUID franchiseId, Integer franchiseOrder) {
+        this(title, slug, description, releaseYear, maturityRating, genres, people, status, contentType, partLabel,
+                franchiseId, franchiseOrder, null);
+    }
+
     public UpsertMovieRequest(String title, String slug, String description, Integer releaseYear,
                               MaturityRating maturityRating, List<String> genres, List<MovieCreditInput> people,
                               MovieStatus status, ContentType contentType, String partLabel) {

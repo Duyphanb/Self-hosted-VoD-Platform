@@ -45,11 +45,12 @@ async function fixtures(page: Page) {
       '/api/v1/admin/titles': listing,
       '/api/v1/admin/genres': [],
       [`/api/v1/titles/${titleId}`]: detail,
-      [`/api/v1/admin/titles/${titleId}`]: detail,
+      [`/api/v1/admin/titles/${titleId}`]: { ...detail, franchiseRole: null },
       [`/api/v1/episodes/${episodeId}`]: { title, episode, synopsis: null },
       '/api/v1/admin/franchises': { items: [franchise], page: onePage },
       [`/api/v1/admin/franchises/${franchiseId}`]: {
-        franchise, items: [{ id: titleId, title: title.title, status: 'PUBLISHED' }], page: onePage
+        franchise, items: [{ id: titleId, title: title.title, status: 'PUBLISHED', franchiseRole: 'MAIN' }],
+        page: onePage
       },
       [`/api/v1/admin/titles/${titleId}/episodes`]: { items: [adminEpisode], page: onePage }
     };
@@ -1020,4 +1021,96 @@ test('P-CL2 private lists, keyboard, Browse context, multiple memberships and ax
   await page.getByRole('button', { name: t.remove }).press('Enter');
   await expect(page.getByText(t.noFilms)).toBeVisible();
   await expect(page.getByRole('heading', { name: strings.library.title, level: 1 })).toBeFocused();
+});
+
+test('M13 bulk preview, focus, draft confirmation, keyboard and reflow', async ({ page }) => {
+  test.setTimeout(120_000);
+  const text = strings.bulk;
+  await signIn(page);
+  const path = `/admin/titles/${titleId}`;
+  await page.goto(path + '/episodes');
+  await expect(page.getByRole('button', { name: strings.admin.edit })).toBeVisible();
+  await expect(page.getByRole('button', { name: text.open })).toHaveCount(0);
+  let submissions = 0;
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const items = [{ ...adminEpisode, displayLabel: '8', status: 'ARCHIVED' }];
+  await page.route('**/api/v1' + path + '**', async route => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    if (pathname.endsWith('/bulk')) {
+      submissions++;
+      const { episodes } = request.postDataJSON();
+      await wait;
+      const created = episodes.map((row: { displayLabel: string; name: string | null }, i: number) =>
+        ({ ...adminEpisode, ...row, id: 'draft-' + i, ordinal: 2 + i, status: 'DRAFT' }));
+      items.push(...created);
+      return route.fulfill({ status: 201, json: { items: created } });
+    }
+    if (pathname.endsWith('/episodes')) return route.fulfill({ json: { items, page: onePage } });
+    return route.fulfill({ json: {
+      ...detail, episode: undefined, contentType: 'TV_SEASON', status: 'DRAFT',
+      franchise: { id: franchiseId, name: franchise.name, order: 1 }, franchiseRole: 'SIDE_STORY'
+    } });
+  });
+  await page.goto(path + '/edit');
+  const role = page.getByLabel(strings.admin.partRole, { exact: true });
+  await expect(role).toHaveValue('SIDE_STORY');
+  await role.selectOption('SPECIAL');
+  await page.getByRole('button', { name: strings.admin.resetRole }).click();
+  await expect(role).toHaveValue('MAIN');
+  await scan(page);
+  await page.getByLabel(strings.admin.franchises, { exact: true }).selectOption('');
+  await expect(role).toHaveCount(0);
+  await page.goto(path + '/episodes');
+  await page.getByRole('button', { name: text.open }).press('Enter');
+  await expect(page.getByRole('radio', { name: text.range })).toBeFocused();
+  const from = page.getByLabel(text.from, { exact: true });
+  const to = page.getByLabel(text.to, { exact: true });
+  await expect(from).toHaveValue('9');
+  await from.fill('1');
+  await to.fill('12');
+  await to.press('Enter');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('row')).toHaveCount(7);
+  await expect(page.getByRole('button', { name: text.create(12) + '…' })).toBeDisabled();
+  await page.getByRole('link', { name: /Thứ tự 9/ }).press('Enter');
+  await expect(page.locator('#bulk-row-7')).toBeFocused();
+  await expect(page.getByRole('row')).toHaveCount(13);
+  await page.getByRole('button', { name: text.collapse }).click();
+  await from.fill('9');
+  await to.fill('24');
+  await page.getByLabel(text.preset).selectOption('OVA{n}');
+  for (const width of [320, 390, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await assertReflow(page);
+    if (width === 320 || width === 1440) await scan(page);
+  }
+  await page.getByRole('radio', { name: text.paste }).check();
+  await page.getByLabel(text.list, { exact: true }).fill('Gió đầu đông\n\nThư cũ\n');
+  const open = page.getByRole('button', { name: text.create(3) + '…' });
+  await open.press('Enter');
+  const modal = page.getByRole('dialog');
+  await expect(modal.getByRole('button', { name: strings.common.cancel })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+  await open.press('Enter');
+  await scan(page);
+  const post = page.waitForRequest(request => request.url().endsWith('/episodes/bulk'));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  expect((await post).postDataJSON()).toEqual({ episodes: [
+    { displayLabel: 'OVA9', name: 'Gió đầu đông' }, { displayLabel: 'OVA10', name: null },
+    { displayLabel: 'OVA11', name: 'Thư cũ' }
+  ] });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
+  await expect(modal).toBeVisible();
+  expect(submissions).toBe(1);
+  release();
+  await expect(page.getByText(text.success(3, 'OVA9–OVA11'))).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  await expect(page.getByText('Thư cũ')).toBeVisible();
 });

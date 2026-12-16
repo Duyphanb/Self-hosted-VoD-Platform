@@ -16,7 +16,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.vodplatform.catalog.dto.MovieCreditInput;
-import com.vodplatform.catalog.dto.MovieDetailResponse;
 import com.vodplatform.catalog.dto.UpsertMovieRequest;
 import com.vodplatform.catalog.persistence.CreditRole;
 import com.vodplatform.catalog.persistence.Genre;
@@ -55,7 +54,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -220,10 +218,10 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
 
         var admin = new TestingAuthenticationToken(UUID.randomUUID().toString(), null, "ROLE_ADMIN");
         SecurityContextHolder.getContext().setAuthentication(admin);
-        ResponseEntity<MovieDetailResponse> created = movieController.create(create);
+        var created = movieController.create(create);
         assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-        assertThat(created.getBody().slug()).isEqualTo("mat-biec");
-        assertThat(movieController.update(EXISTING_MOVIE, update, admin).title()).isEqualTo("Mắt Biếc");
+        assertThat(created.getBody().detail().slug()).isEqualTo("mat-biec");
+        assertThat(movieController.update(EXISTING_MOVIE, update, admin).detail().title()).isEqualTo("Mắt Biếc");
         movieController.archive(EXISTING_MOVIE);
         assertThat(movieRepository.findById(EXISTING_MOVIE).orElseThrow().getStatus()).isEqualTo(MovieStatus.ARCHIVED);
     }
@@ -269,7 +267,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                     {"personId": "%s", "name": "Trúc Anh", "role": "ACTOR"},
                     {"personId": "%s", "name": "Victor Vũ", "role": "ACTOR"}
                   ],
-                  "userRating": null, "libraryStatus": null
+                  "userRating": null, "libraryStatus": null, "franchiseRole": null
                 }
                 """.formatted(movieId, episodeId(movieId), movieId, DIRECTOR, newPerson, DIRECTOR);
         JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch(expected, created);
@@ -278,8 +276,9 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         perform(get(MOVIES + "/" + movieId), admin)
                 .andExpect(status().isOk())
                 .andExpect(content().json(expected, JsonCompareMode.STRICT));
-        // The viewer detail is the same, except that the episode's status is admin-only (ADR-013 D11).
-        String viewerExpected = expected.replace("\"progress\": null, \"status\": \"PUBLISHED\"", "\"progress\": null");
+        // Episode status and the admin detail's role are absent on the viewer route (ADR-013 D11).
+        String viewerExpected = expected.replace(", \"franchiseRole\": null", "")
+                .replace("\"progress\": null, \"status\": \"PUBLISHED\"", "\"progress\": null");
         perform(get(VIEWER_TITLES + "/" + movieId), bearerToken("ROLE_USER"))
                 .andExpect(status().isOk())
                 .andExpect(content().json(viewerExpected, JsonCompareMode.STRICT));
@@ -312,7 +311,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                     "id": "%s", "titleId": "%s", "ordinal": 1, "displayLabel": "1",
                     "name": null, "videoStatus": null, "progress": null, "status": "PUBLISHED"
                   },
-                  "userRating": null, "libraryStatus": null
+                  "userRating": null, "libraryStatus": null, "franchiseRole": null
                 }
                 """.formatted(movieId, episodeId(movieId), movieId), created);
     }
@@ -395,7 +394,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                     {"personId": "%s", "name": "Trúc Anh", "role": "DIRECTOR"},
                     {"personId": "%s", "name": "Victor Vũ", "role": "ACTOR"}
                   ],
-                  "userRating": null, "libraryStatus": null
+                  "userRating": null, "libraryStatus": null, "franchiseRole": null
                 }
                 """.formatted(movieId, episodeId(movieId), movieId, trucAnh, DIRECTOR);
         JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch(expected, updated);

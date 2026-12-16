@@ -7,6 +7,9 @@ import {
   type CONTENT_TYPES, type CreditRole, type MaturityRating, type MovieDetail, type MoviePage, type MovieSort,
   type MovieStatus, type UnknownEnumValue, type VideoAssetStatus
 } from './moviesApi';
+import { partRoles, type PartRole } from './catalogAdminApi';
+
+export type AdminTitleDetail = MovieDetail & { franchiseRole: PartRole | null };
 
 export interface AdminMovieListQuery {
   page: number;
@@ -34,6 +37,7 @@ export interface UpsertMovieRequest {
   contentType: typeof CONTENT_TYPES[number];
   franchiseId: string | null;
   franchiseOrder: number | null;
+  franchiseRole?: PartRole | null;
 }
 
 export interface VideoAssetStatusResponse {
@@ -83,19 +87,21 @@ export async function listAdminMovies(
 
 export async function createMovie(
   client: ApiClient, payload: UpsertMovieRequest, signal?: AbortSignal
-): Promise<MovieDetail> {
+): Promise<AdminTitleDetail> {
   return requireMovie(await client.request<unknown>('/admin/titles', {
     authenticated: true, method: 'POST', json: payload, signal
   }));
 }
 
-export async function getAdminMovie(client: ApiClient, movieId: string, signal?: AbortSignal): Promise<MovieDetail> {
+export async function getAdminMovie(
+  client: ApiClient, movieId: string, signal?: AbortSignal
+): Promise<AdminTitleDetail> {
   return requireMovie(await client.request<unknown>(moviePath(movieId), { authenticated: true, signal }));
 }
 
 export async function updateMovie(
   client: ApiClient, movieId: string, payload: UpsertMovieRequest, signal?: AbortSignal
-): Promise<MovieDetail> {
+): Promise<AdminTitleDetail> {
   return requireMovie(await client.request<unknown>(moviePath(movieId), { authenticated: true, method: 'PUT', json: payload, signal }));
 }
 
@@ -129,10 +135,13 @@ function moviePath(movieId: string): string {
   return `/admin/titles/${canonicalId}`;
 }
 
-function requireMovie(value: unknown): MovieDetail {
+function requireMovie(value: unknown): AdminTitleDetail {
   const movie = decodeMovieDetail(value);
   if (!movie) throw new InvalidMovieResponseError('Server returned an invalid movie');
-  return movie;
+  const role = isRecord(value) ? value.franchiseRole : null;
+  const franchiseRole = partRoles.find(candidate => candidate === role) ?? null;
+  if (movie.franchise && !franchiseRole) throw new InvalidMovieResponseError('Invalid franchise role');
+  return { ...movie, franchiseRole };
 }
 
 function requireCatalogEntry(value: unknown): CatalogEntry {

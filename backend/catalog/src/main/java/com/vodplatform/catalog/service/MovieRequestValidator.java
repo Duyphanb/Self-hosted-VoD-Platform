@@ -4,10 +4,12 @@ import com.vodplatform.catalog.dto.MovieCreditInput;
 import com.vodplatform.catalog.dto.UpsertMovieRequest;
 import com.vodplatform.catalog.exception.CatalogValidationException;
 import com.vodplatform.catalog.persistence.ContentType;
+import com.vodplatform.catalog.persistence.FranchiseRole;
 import com.vodplatform.catalog.service.ValidatedMovie.CreditInput;
 import com.vodplatform.catalog.service.ValidatedMovie.GenreInput;
 import com.vodplatform.catalog.text.SlugNormalizer;
 import com.vodplatform.catalog.text.TextNormalizer;
+import com.vodplatform.shared.error.ApiException;
 import com.vodplatform.shared.error.ApiFieldError;
 import com.vodplatform.shared.validation.UnicodeText;
 import java.util.ArrayList;
@@ -16,6 +18,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.UnaryOperator;
+import org.springframework.http.HttpStatus;
 
 /**
  * Validates an {@link UpsertMovieRequest} against the API contract limits and text rules, without
@@ -92,6 +95,23 @@ final class MovieRequestValidator {
         if (request.franchiseOrder() != null && request.franchiseOrder() < 1) {
             errors.add(new ApiFieldError("franchiseOrder", "must be positive"));
         }
+        FranchiseRole role = null;
+        if (request.franchiseRole() != null && !request.franchiseRole().isNull()) {
+            // JsonNode preserves PUT presence but bypasses the shared strict String binder.
+            if (!request.franchiseRole().isString()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST",
+                        "Request body is missing or malformed");
+            }
+            if (request.franchiseId() == null) {
+                errors.add(new ApiFieldError("franchiseRole", "requires franchise membership"));
+            } else {
+                try {
+                    role = FranchiseRole.valueOf(request.franchiseRole().asString());
+                } catch (IllegalArgumentException invalid) {
+                    errors.add(new ApiFieldError("franchiseRole", "must be a valid franchise role"));
+                }
+            }
+        }
         String partLabel = request.partLabel() == null ? null : text(errors, "partLabel", request.partLabel(),
                 100, TextNormalizer::normalizeSingleLine);
         List<GenreInput> genres = genres(errors, request.genres());
@@ -103,7 +123,7 @@ final class MovieRequestValidator {
         return new ValidatedMovie(
                 title, slug, description, releaseYear, request.maturityRating(), request.status(), genres, people,
                 partLabel, Objects.requireNonNullElse(request.contentType(), ContentType.MOVIE),
-                request.franchiseId(), request.franchiseOrder());
+                request.franchiseId(), request.franchiseOrder(), request.franchiseRole() != null, role);
     }
 
     private static String slug(List<ApiFieldError> errors, String slug) {

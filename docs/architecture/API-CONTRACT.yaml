@@ -25,7 +25,8 @@ info:
     /api/v1/admin/titles and episode upload under
     /api/v1/admin/episodes/{episodeId}/video. Continue Watching returns at
     most one RESUME or NEXT_EPISODE item per title.
-    Slice S3 serves franchises and episode administration. Slice S5 adds asset
+    Slice S3 serves franchises and episode administration. P-B1 adds franchise part roles
+    and bulk creation of draft episodes. Slice S5 adds asset
     activation, timelineId and activationGeneration in PlaybackInfo,
     activationGeneration in ProgressRequest, and the admin-only Admin Preview routes
     /api/v1/admin/video-assets/{videoAssetId}/preview and
@@ -390,7 +391,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TitleDetail"
+                $ref: "#/components/schemas/AdminTitleDetail"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -424,7 +425,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TitleDetail"
+                $ref: "#/components/schemas/AdminTitleDetail"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -439,7 +440,7 @@ paths:
       tags: [Movies, Admin]
       summary: Update movie metadata
       description: >
-        Requires ROLE_ADMIN. Full replacement: omitted optional fields become null,
+        Requires ROLE_ADMIN. Full replacement except for franchiseRole on unchanged membership (see UpsertTitleRequest),
         and genres and people replace the existing assignments. Any MovieStatus is
         accepted; an archived movie is restored by setting DRAFT or PUBLISHED.
         contentType is required (ADR-013 D13, S3).
@@ -455,7 +456,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TitleDetail"
+                $ref: "#/components/schemas/AdminTitleDetail"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -983,6 +984,44 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AdminEpisode" }
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+  /api/v1/admin/titles/{titleId}/episodes/bulk:
+    parameters:
+      - $ref: "#/components/parameters/TitleId"
+    post:
+      tags: [Admin]
+      operationId: bulkCreateEpisodes
+      summary: Append 1 to 200 DRAFT episodes atomically in request order
+      description: >
+        Requires ROLE_ADMIN. Includes archived episodes in the maximum ordinal and label checks.
+        Compare trimmed labels exactly, using the current ordinal for a null stored label.
+        Invalid fields and repeated input labels return VALIDATION_ERROR with zero-based paths
+        (episodes[0].displayLabel). Incompatible JSON returns MALFORMED_REQUEST.
+        Conflicts return TITLE_CONTENT_TYPE_CONFLICT (MOVIE), EPISODE_ORDER_CONFLICT (overflow)
+        or EPISODE_LABEL_CONFLICT with every conflicting input path in fieldErrors.
+        No automatic retry after an unknown result. Refresh the list before resubmitting.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BulkEpisodeCreateRequest" }
+      responses:
+        "201":
+          description: All drafts committed in request order
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BulkEpisodeCreateResponse" }
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -2793,6 +2832,27 @@ components:
           type: array
           items: { $ref: "#/components/schemas/FranchiseData" }
         page: { $ref: "#/components/schemas/PageMeta" }
+    FranchisePartSummary:
+      allOf:
+        - $ref: "#/components/schemas/TitleSummary"
+        - type: object
+          required: [franchiseRole]
+          properties:
+            franchiseRole:
+              type: string
+              enum: [MAIN, SIDE_STORY, SPIN_OFF, SPECIAL, RECAP, ALTERNATIVE]
+              description: Effective role of this visible part or admin item. Defaults to MAIN.
+    AdminTitleDetail:
+      allOf:
+        - $ref: "#/components/schemas/TitleDetail"
+        - type: object
+          required: [franchiseRole]
+          properties:
+            franchiseRole:
+              type: string
+              nullable: true
+              enum: [MAIN, SIDE_STORY, SPIN_OFF, SPECIAL, RECAP, ALTERNATIVE, null]
+              description: Effective role (MAIN by default) or null without a franchise.
     FranchiseDetail:
       type: object
       required: [franchise, items, page]
@@ -2800,7 +2860,7 @@ components:
         franchise: { $ref: "#/components/schemas/FranchiseData" }
         items:
           type: array
-          items: { $ref: "#/components/schemas/TitleSummary" }
+          items: { $ref: "#/components/schemas/FranchisePartSummary" }
         page: { $ref: "#/components/schemas/PageMeta" }
     CatalogOrderRequest:
       type: object
@@ -2809,6 +2869,32 @@ components:
         ids:
           type: array
           items: { type: string, format: uuid }
+    BulkEpisodeCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [episodes]
+      properties:
+        episodes:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            type: object
+            additionalProperties: false
+            required: [displayLabel]
+            description: Nonblank single lines without controls. Lengths are checked before trimming.
+            properties:
+              displayLabel: { type: string, minLength: 1, maxLength: 50 }
+              name: { type: string, minLength: 1, maxLength: 255, nullable: true }
+    BulkEpisodeCreateResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: { $ref: "#/components/schemas/AdminEpisode" }
     UpsertEpisodeRequest:
       type: object
       required: [status]
@@ -3074,7 +3160,7 @@ components:
 
     UpsertTitleRequest:
       description: >
-        Admin movie metadata payload. PUT is a full replacement: omitted optional
+        Admin movie metadata payload. PUT is a full replacement except for franchiseRole: omitted optional
         fields become null, and genres and people replace existing assignments.
         All strings are trimmed; blank values and NUL or other control characters
         (except line breaks and tabs in description) return 400 VALIDATION_ERROR.
@@ -3100,6 +3186,14 @@ components:
           type: string
           format: uuid
           nullable: true
+        franchiseRole:
+          description: >
+            Set only for an intentional role change. Explicit null clears the stored role.
+            Omission preserves it only on PUT with unchanged membership. A new or moved
+            membership defaults to MAIN. Unlink clears the role. A non-null role requires membership.
+          type: string
+          nullable: true
+          enum: [MAIN, SIDE_STORY, SPIN_OFF, SPECIAL, RECAP, ALTERNATIVE, null]
         franchiseOrder:
           type: integer
           minimum: 1

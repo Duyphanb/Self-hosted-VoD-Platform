@@ -114,6 +114,10 @@ public class Movie {
     @Column(name = "franchise_order")
     private Integer franchiseOrder;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "franchise_role", length = 16)
+    private FranchiseRole franchiseRole;
+
     protected Movie() {
     }
 
@@ -305,8 +309,19 @@ public class Movie {
     }
 
     public void setFranchise(UUID franchiseId, Integer franchiseOrder) {
+        if (!Objects.equals(this.franchiseId, franchiseId)) {
+            franchiseRole = null;
+        }
         this.franchiseId = franchiseId;
         this.franchiseOrder = franchiseOrder;
+    }
+
+    public void setFranchiseRole(FranchiseRole role) {
+        this.franchiseRole = role;
+    }
+
+    public FranchiseRole effectiveFranchiseRole() {
+        return franchiseId == null ? null : Objects.requireNonNullElse(franchiseRole, FranchiseRole.MAIN);
     }
 
     public UUID getFranchiseId() {

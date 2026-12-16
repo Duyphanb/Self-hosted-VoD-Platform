@@ -1,6 +1,7 @@
 package com.vodplatform.common;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -8,11 +9,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.vodplatform.catalog.dto.BulkEpisodeCreateRequest;
 import com.vodplatform.catalog.dto.UpsertMovieRequest;
 import com.vodplatform.catalog.persistence.ContentType;
 import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.service.EpisodeAdminService;
 import com.vodplatform.catalog.service.FranchiseService;
+import com.vodplatform.catalog.service.MovieService;
 import com.vodplatform.catalog.service.MovieVisibility;
 import com.vodplatform.common.support.BearerSessionFixture;
 import com.vodplatform.common.support.EpisodeFixtures;
@@ -27,6 +30,8 @@ import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +44,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -54,7 +61,9 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
     @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager transactions;
     @Autowired FranchiseService franchiseService;
+    @Autowired MovieService movieService;
     @Autowired EpisodeAdminService episodeService;
     @Autowired EntityManagerFactory entities;
     @Autowired TitleSearchReconciler reconciler;
@@ -248,7 +257,7 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
         }
 
         var parts = franchiseService.get(franchise, 0, 20, MovieVisibility.ANY_STATUS).items();
-        var reversed = parts.reversed().stream().map(item -> item.id()).toList();
+        var reversed = parts.reversed().stream().map(item -> item.title().id()).toList();
         franchiseService.reorder(franchise, reversed);
         assertThat(searchIds("Part")).containsExactly(alpha, zulu);
         assertThat(searchIds(renamed)).isEmpty();
@@ -317,7 +326,7 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
                 () -> franchiseService.reorder(franchise, franchiseB));
         race(() -> episodeService.reorder(title, episodesA), () -> episodeService.reorder(title, episodesB));
         assertThat(franchiseService.get(franchise, 0, 20, MovieVisibility.ANY_STATUS).items()
-                .stream().map(item -> item.id()).toList()).isIn(franchiseA, franchiseB);
+                .stream().map(item -> item.title().id()).toList()).isIn(franchiseA, franchiseB);
         assertThat(episodeService.list(title, 0, 20).items().stream().map(item -> item.id()).toList())
                 .isIn(episodesA, episodesB);
         var duplicated = json(Map.of("ids", List.of(title, title, thirdTitle)));
@@ -362,6 +371,255 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
         } finally {
             statistics.setStatisticsEnabled(previous);
         }
+    }
+
+    @Test
+    void wrongRoleJsonTypesAreMalformedOnBothAdminWrites() throws Exception {
+        UUID franchise = franchise("Role types", "DRAFT");
+        var input = titleInput("Role input", ContentType.OVA, MovieStatus.DRAFT, franchise, 1);
+        UUID title = createTitle(input);
+        var payload = mapper.valueToTree(input).asObject();
+        for (String wrongType : List.of("1", "true", "[]", "{}")) {
+            payload.set("franchiseRole", mapper.readTree(wrongType));
+            mvc.perform(post(TITLES).header("Authorization", admin)
+                            .contentType("application/json").content(json(payload)))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+            putMember(title, payload).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        }
+        putMember(title, payload.put("franchiseRole", "OTHER")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("franchiseRole"));
+        assertThat(rawRole(title)).isNull();
+    }
+
+    @Test
+    void roleIsPresenceAwareAndVisibleOnlyOnPartAndAdminDetail() throws Exception {
+        UUID franchise = franchise("Role series", "PUBLISHED");
+        var input = titleInput("Member", ContentType.MOVIE, MovieStatus.PUBLISHED, franchise, 1);
+        UUID member = createTitle(input);
+        UUID hidden = createTitle(titleInput("Hidden", ContentType.OVA, MovieStatus.ARCHIVED, franchise, 2));
+        var payload = mapper.valueToTree(input).asObject();
+        payload.remove("franchiseRole");
+        putMember(member, payload).andExpect(status().isOk()).andExpect(jsonPath("$.franchiseRole").value("MAIN"));
+        assertThat(rawRole(member)).isNull();
+        for (String role : List.of("MAIN", "SIDE_STORY", "SPIN_OFF", "SPECIAL", "RECAP", "ALTERNATIVE")) {
+            payload.put("franchiseRole", role);
+            putMember(member, payload).andExpect(status().isOk()).andExpect(jsonPath("$.franchiseRole").value(role));
+            payload.remove("franchiseRole");
+            putMember(member, payload).andExpect(status().isOk()).andExpect(jsonPath("$.franchiseRole").value(role));
+            assertThat(rawRole(member)).isEqualTo(role);
+        }
+        var roleUpdate = mapper.treeToValue(payload.put("franchiseRole", "ALTERNATIVE"), UpsertMovieRequest.class);
+        race(() -> franchiseService.reorder(franchise, List.of(hidden, member)), () -> {
+            try {
+                movieService.update(member, roleUpdate);
+            } catch (com.vodplatform.shared.error.ApiException conflict) {
+                assertThat(conflict.getCode()).isEqualTo("FRANCHISE_ORDER_CONFLICT");
+            }
+        });
+        assertThat(rawRole(member)).isEqualTo("ALTERNATIVE");
+        payload.put("franchiseOrder", 2);
+        for (String bearer : List.of(admin, viewer)) {
+            mvc.perform(get("/api/v1/franchises/{id}", franchise).header("Authorization", bearer))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(1))
+                    .andExpect(jsonPath("$.items[0].franchiseRole").value("ALTERNATIVE"))
+                    .andExpect(jsonPath("$.items[0].franchise.order").value(2));
+            mvc.perform(get("/api/v1/titles/{id}", member).header("Authorization", bearer))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.franchiseRole").doesNotHaveJsonPath())
+                    .andExpect(jsonPath("$.franchise.franchiseRole").doesNotHaveJsonPath());
+        }
+        mvc.perform(delete(FRANCHISES + "/{id}", franchise).header("Authorization", admin))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(FRANCHISES + "/{id}", franchise).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(2))
+                .andExpect(jsonPath("$.items[0].franchiseRole").value("MAIN"))
+                .andExpect(jsonPath("$.items[1].franchiseRole").value("ALTERNATIVE"));
+        mvc.perform(get(TITLES + "/{id}", member).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.franchiseRole").value("ALTERNATIVE"));
+        mvc.perform(get("/api/v1/titles/{id}", member).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.franchise").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.franchiseRole").doesNotHaveJsonPath());
+        payload.putNull("franchiseRole");
+        putMember(member, payload).andExpect(status().isOk()).andExpect(jsonPath("$.franchiseRole").value("MAIN"));
+        assertThat(rawRole(member)).isNull();
+        putMember(member, payload.put("franchiseRole", "SPECIAL")).andExpect(status().isOk());
+        payload.put("franchiseId", franchise("New", "DRAFT").toString());
+        payload.remove("franchiseRole");
+        putMember(member, payload).andExpect(status().isOk()).andExpect(jsonPath("$.franchiseRole").value("MAIN"));
+        assertThat(rawRole(member)).isNull();
+        putMember(member, payload.put("franchiseRole", "RECAP")).andExpect(status().isOk());
+        payload.putNull("franchiseId").putNull("franchiseOrder");
+        putMember(member, payload).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("franchiseRole"));
+        assertThat(rawRole(member)).isEqualTo("RECAP");
+        payload.remove("franchiseRole");
+        putMember(member, payload).andExpect(status().isOk()).andExpect(jsonPath("$.franchiseRole").isEmpty());
+        assertThat(rawRole(member)).isNull();
+    }
+
+    private ResultActions putMember(UUID id, JsonNode payload) throws Exception {
+        return mvc.perform(put(TITLES + "/{id}", id).header("Authorization", admin)
+                .contentType("application/json").content(json(payload)));
+    }
+
+    private String rawRole(UUID id) {
+        return jdbc.queryForObject("SELECT franchise_role FROM titles WHERE id = ?", String.class, id);
+    }
+
+    @Test
+    void bulkAuthorizesBeforeParsingAndValidatesTheWholeRequest() throws Exception {
+        UUID series = createTitle(titleInput("Bulk", ContentType.ONA, MovieStatus.DRAFT, null, null));
+        mvc.perform(post(TITLES + SERIES + "/bulk", series).contentType("application/json").content("{"))
+                .andExpect(status().isUnauthorized());
+        bulk(series, viewer, "{").andExpect(status().isForbidden());
+        bulk(UUID.randomUUID(), admin, batch(1)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("TITLE_NOT_FOUND"));
+        UUID movie = createTitle(titleInput("Film", ContentType.MOVIE, MovieStatus.DRAFT, null, null));
+        bulk(movie, admin, batch(1)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("TITLE_CONTENT_TYPE_CONFLICT"));
+        for (String invalid : List.of("{", "[]", "{\"episodes\":1}", "{\"episodes\":[true]}",
+                "{\"episodes\":[{\"displayLabel\":1}]}", "{\"episodes\":[{\"name\":false}]}")) {
+            bulk(series, admin, invalid).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        }
+        for (String invalid : List.of("{}", batch(0), batch(201), "{\"episodes\":[null]}",
+                "{\"episodes\":[{\"displayLabel\":\"a\",\"ordinal\":1}]}",
+                "{\"status\":null,\"episodes\":[{\"displayLabel\":\"a\"}]}",
+                labels("a", "a"), labels("a", " a　"), labels(" "), labels("x\t"), labels(" " + "🎬".repeat(50)),
+                json(Map.of("episodes", List.of(Map.of("displayLabel", "ok", "name", " ")))))) {
+            bulk(series, admin, invalid).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+        bulk(series, admin, labels("good", " ")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("episodes[1].displayLabel"));
+        assertThat(count(series)).isZero();
+    }
+
+    @Test
+    void appendsTwoHundredDraftsAfterArchiveAndRejectsReplayAndOverflow() throws Exception {
+        UUID series = createTitle(titleInput("Bulk", ContentType.TV_SEASON, MovieStatus.ARCHIVED, null, null));
+        episode(series, "Fallback", "ARCHIVED");
+        var result = bulk(series, admin, batch(200)).andExpect(status().isCreated());
+        assertThat(result.andReturn().getResponse().getHeader("Location")).isNull();
+        var drafts = body(result).path("items");
+        assertThat(drafts.size()).isEqualTo(200);
+        for (int i = 0; i < 200; i++) {
+            var draft = drafts.get(i);
+            assertThat(draft.path("ordinal").asInt()).isEqualTo(i + 2);
+            assertThat(draft.path("displayLabel").asString()).isEqualTo("SP" + i);
+            assertThat(draft.path("status").asString()).isEqualTo("DRAFT");
+            assertThat(draft.path("videoStatus").isNull()).isTrue();
+        }
+        episodeService.archive(id(drafts.get(0)));
+        bulk(series, admin, batch(200)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.fieldErrors.length()").value(200));
+        bulk(series, admin, labels(" 1", "new", "SP0 ")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EPISODE_LABEL_CONFLICT"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("episodes[0].displayLabel"))
+                .andExpect(jsonPath("$.fieldErrors[1].field").value("episodes[2].displayLabel"));
+        assertThat(count(series)).isEqualTo(201);
+        bulk(series, admin, labels(" sp0 ", "S P0", "S  P0", "🎬".repeat(50))).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.items[0].displayLabel").value("sp0"));
+        jdbc.update("UPDATE episodes SET ordinal = 2147483646 WHERE id = ?", id(drafts.get(0)));
+        bulk(series, admin, labels("second", "overflow")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EPISODE_ORDER_CONFLICT"));
+        assertThat(count(series)).isEqualTo(205);
+    }
+
+    @Test
+    void databaseFailureOnSecondInsertRollsBackAndAllowsManualRetry() throws Exception {
+        UUID series = createTitle(titleInput("Rollback", ContentType.SPECIAL, MovieStatus.DRAFT, null, null));
+        var request = mapper.readValue(batch(3), BulkEpisodeCreateRequest.class);
+        jdbc.execute("ALTER TABLE episodes ADD CONSTRAINT test_abort_second CHECK (title_id <> '"
+                + series + "' OR ordinal <> 2)");
+        try {
+            assertThatThrownBy(() -> episodeService.bulkCreate(series, request))
+                    .hasStackTraceContaining("test_abort_second");
+            assertThat(count(series)).isZero();
+        } finally {
+            jdbc.execute("ALTER TABLE episodes DROP CONSTRAINT test_abort_second");
+        }
+        bulk(series, admin, batch(3)).andExpect(status().isCreated());
+        assertThat(count(series)).isEqualTo(3);
+    }
+
+    @Test
+    void waitingBulkSeesTheCommittedBulkAndEveryKindOfSingleEpisodeWrite() throws Exception {
+        UUID series = createTitle(titleInput("Waiting", ContentType.OVA, MovieStatus.DRAFT, null, null));
+        var request = mapper.readValue(batch(2), BulkEpisodeCreateRequest.class);
+        afterWriter(series, () -> episodeService.bulkCreate(series, request), batch(2))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.fieldErrors.length()").value(2));
+        assertThat(count(series)).isEqualTo(2);
+        var first = episodeService.list(series, 0, 2).items().getFirst();
+        var single = new EpisodeAdminService.Upsert(null, null, null, MovieStatus.DRAFT);
+        afterWriter(series, () -> episodeService.create(series, single), labels("3"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EPISODE_LABEL_CONFLICT"));
+        afterWriter(series, () -> episodeService.update(first.id(),
+                new EpisodeAdminService.Upsert("edited", null, null, MovieStatus.DRAFT)), labels("edited"))
+                .andExpect(status().isConflict());
+        afterWriter(series, () -> episodeService.archive(first.id()), labels("SP0"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.items[0].ordinal").value(4));
+        var ids = episodeService.list(series, 0, 4).items().reversed().stream().map(item -> item.id()).toList();
+        afterWriter(series, () -> episodeService.reorder(series, ids), labels("2"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EPISODE_LABEL_CONFLICT"));
+        assertThat(count(series)).isEqualTo(4);
+        // A single edit keeps its original rules, even when that creates a duplicate.
+        episodeService.update(first.id(), new EpisodeAdminService.Upsert("SP0", null, null, MovieStatus.ARCHIVED));
+        assertThat(count(series)).isEqualTo(4);
+    }
+
+    @Test
+    void waitingBulkRechecksTheTypeAfterACommittedChangeToMovie() throws Exception {
+        var input = titleInput("Switch", ContentType.OVA, MovieStatus.DRAFT, null, null);
+        UUID title = createTitle(input);
+        episode(title, "Only", "PUBLISHED");
+        var film = new UpsertMovieRequest(input.title(), input.slug(), input.description(), input.releaseYear(),
+                null, input.genres(), input.people(), input.status(), ContentType.MOVIE, null);
+        afterWriter(title, () -> movieService.update(title, film), batch(1))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TITLE_CONTENT_TYPE_CONFLICT"));
+        assertThat(count(title)).isOne();
+    }
+
+    // Keep the writer open until PostgreSQL itself reports the competing transaction waiting on it.
+    private ResultActions afterWriter(UUID title, Runnable writer, String payload) throws Exception {
+        try (var tasks = Executors.newVirtualThreadPerTaskExecutor()) {
+            var pending = new AtomicReference<java.util.concurrent.Future<ResultActions>>();
+            new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
+                writer.run();
+                pending.set(tasks.submit(() -> bulk(title, admin, payload)));
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                do {
+                    if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                            SELECT EXISTS (SELECT FROM pg_locks
+                                WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))
+                            """, Boolean.class))) {
+                        return;
+                    }
+                    java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+                } while (!pending.get().isDone() && System.nanoTime() < deadline);
+                throw new AssertionError("The competing bulk request did not wait on the writer");
+            });
+            return pending.get().get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    private int count(UUID id) {
+        return jdbc.queryForObject("SELECT count(*) FROM episodes WHERE title_id = ?", Integer.class, id);
+    }
+
+    private String batch(int size) {
+        return labels(IntStream.range(0, size).mapToObj(i -> "SP" + i).toArray(String[]::new));
+    }
+
+    private String labels(String... labels) {
+        return json(Map.of("episodes", java.util.Arrays.stream(labels)
+                .map(label -> Map.of("displayLabel", label)).toList()));
+    }
+
+    private ResultActions bulk(UUID id, String bearer, String payload) throws Exception {
+        return mvc.perform(post(TITLES + SERIES + "/bulk", id).header("Authorization", bearer)
+                .contentType("application/json").content(payload));
     }
 
     private UUID franchise(String name, String state) throws Exception {

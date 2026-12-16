@@ -3,6 +3,7 @@ import { apiFieldMessage, errorDetails } from '../../lib/api/errorDetails';
 import { ApiRequestError } from '../../lib/api/client';
 import { slugify } from '../../lib/slug';
 import { isCanonicalUuid } from '../../lib/uuid';
+import type { PartRole } from './catalogAdminApi';
 import type { UpsertMovieRequest } from './adminMoviesApi';
 import {
   CONTENT_TYPES, CREDIT_ROLES, MATURITY_RATINGS, MOVIE_STATUSES,
@@ -23,6 +24,8 @@ export interface MovieFormValues {
   contentType?: string;
   franchiseId?: string;
   franchiseOrder?: string;
+  franchiseRole?: PartRole | null;
+  roleChanged?: boolean;
 }
 export type MovieFormErrors = Record<string, string>;
 export interface MovieFormFailure { fields: MovieFormErrors; general: string[] }
@@ -32,7 +35,7 @@ export function createEmptyMovieForm(): MovieFormValues {
     partLabel: null };
 }
 
-export function movieDetailToForm(movie: MovieDetail): MovieFormValues {
+export function movieDetailToForm(movie: MovieDetail & { franchiseRole?: PartRole | null }): MovieFormValues {
   return {
     title: movie.title, slug: movie.slug, description: movie.description,
     releaseYear: movie.releaseYear === null ? '' : String(movie.releaseYear),
@@ -40,6 +43,7 @@ export function movieDetailToForm(movie: MovieDetail): MovieFormValues {
     partLabel: movie.partLabel,
     contentType: movie.contentType,
     franchiseId: movie.franchise?.id,
+    franchiseRole: movie.franchiseRole,
     franchiseOrder: movie.franchise ? String(movie.franchise.order) : undefined,
     people: movie.people.map((credit, index) => ({ ...credit, key: `${credit.personId}-${credit.role}-${index}` }))
   };
@@ -61,6 +65,7 @@ export function toMoviePayload(values: MovieFormValues): UpsertMovieRequest {
     // The server requires the type on PUT, and a payload that names it also states the membership (ADR-013 D13).
     contentType: (values.contentType || 'MOVIE') as typeof CONTENT_TYPES[number],
     franchiseId: values.franchiseId || null,
+    ...(values.franchiseId && values.roleChanged ? { franchiseRole: values.franchiseRole } : {}),
     franchiseOrder: values.franchiseId ? Number(values.franchiseOrder) : null
   };
 }
@@ -162,7 +167,7 @@ export function mapMovieFormError(error: unknown, values?: Pick<MovieFormValues,
 
 function knownField(field: string, values?: Pick<MovieFormValues, 'genres' | 'people'>): boolean {
   if (['title', 'slug', 'description', 'releaseYear', 'maturityRating', 'genres', 'people', 'status',
-    'contentType', 'partLabel', 'franchiseId', 'franchiseOrder'].includes(field)) return true;
+    'contentType', 'partLabel', 'franchiseId', 'franchiseOrder', 'franchiseRole'].includes(field)) return true;
   const genre = /^genres\[(0|[1-9]\d*)\]$/.exec(field);
   if (genre) return Number(genre[1]) < (values?.genres.length ?? 10);
   const person = /^people\[(0|[1-9]\d*)\](?:\.(?:personId|name|role))?$/.exec(field);

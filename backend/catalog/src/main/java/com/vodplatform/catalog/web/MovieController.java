@@ -1,18 +1,20 @@
 package com.vodplatform.catalog.web;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.vodplatform.catalog.dto.MovieDetail;
 import com.vodplatform.catalog.dto.MovieDetailResponse;
 import com.vodplatform.catalog.dto.MoviePageResponse;
 import com.vodplatform.catalog.dto.UpsertMovieRequest;
 import com.vodplatform.catalog.exception.EpisodeNotFoundException;
 import com.vodplatform.catalog.exception.MovieNotFoundException;
+import com.vodplatform.catalog.persistence.FranchiseRole;
 import com.vodplatform.catalog.persistence.MovieSort;
 import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.service.CatalogPaging;
 import com.vodplatform.catalog.service.EpisodeProgressLookup;
-import com.vodplatform.catalog.service.TitleLibraryState;
 import com.vodplatform.catalog.service.MovieService;
 import com.vodplatform.catalog.service.MovieVisibility;
+import com.vodplatform.catalog.service.TitleLibraryState;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.util.UUID;
@@ -97,22 +99,28 @@ public class MovieController {
 
     @GetMapping("/api/v1/admin/titles/{titleId}")
     @PreAuthorize("hasRole('ADMIN')")
-    public MovieDetailResponse adminGet(@PathVariable UUID titleId, Authentication authentication) {
+    public AdminTitleDetail adminGet(@PathVariable UUID titleId, Authentication authentication) {
         return adminDetail(movieService.getMovie(titleId, MovieVisibility.ANY_STATUS), authentication);
     }
 
-    private MovieDetailResponse adminDetail(MovieDetail detail, Authentication authentication) {
+    public record AdminTitleDetail(@JsonUnwrapped MovieDetailResponse detail, FranchiseRole franchiseRole) {
+    }
+
+    private AdminTitleDetail adminDetail(MovieDetail detail, Authentication authentication) {
         if (detail.status() != MovieStatus.PUBLISHED) {
-            return MovieDetailResponse.of(detail);
+            return new AdminTitleDetail(MovieDetailResponse.of(detail), detail.franchiseRole());
         }
         UUID viewer = UUID.fromString(authentication.getName());
-        return MovieDetailResponse.forAdmin(detail, library.find(viewer, detail.id()));
+        var response = MovieDetailResponse.forAdmin(detail, library.find(viewer, detail.id()));
+        return new AdminTitleDetail(response, detail.franchiseRole());
     }
 
     @PostMapping("/api/v1/admin/titles")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<MovieDetailResponse> create(@RequestBody UpsertMovieRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(MovieDetailResponse.of(movieService.create(request)));
+    public ResponseEntity<AdminTitleDetail> create(@RequestBody UpsertMovieRequest request) {
+        var detail = movieService.create(request);
+        var response = new AdminTitleDetail(MovieDetailResponse.of(detail), detail.franchiseRole());
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     /**
@@ -121,8 +129,8 @@ public class MovieController {
      */
     @PutMapping("/api/v1/admin/titles/{titleId}")
     @PreAuthorize("hasRole('ADMIN')")
-    public MovieDetailResponse update(@PathVariable UUID titleId, @RequestBody UpsertMovieRequest request,
-                                      Authentication authentication) {
+    public AdminTitleDetail update(@PathVariable UUID titleId, @RequestBody UpsertMovieRequest request,
+                                   Authentication authentication) {
         return adminDetail(movieService.update(titleId, request), authentication);
     }
 

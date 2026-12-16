@@ -19,7 +19,7 @@ import { UnsavedMovieChanges } from '../components/UnsavedMovieChanges';
 import { createEmptyMovieForm, mapMovieFormError, movieDetailToForm, toMoviePayload, trimCatalogText, validateMovieForm,
   type MovieFormErrors, type MovieFormValues } from '../movieFormModel';
 import { CONTENT_TYPES, MATURITY_RATINGS, movieKeys, type MovieDetail } from '../moviesApi';
-import { franchiseKey, listFranchises } from '../catalogAdminApi';
+import { franchiseKey, listFranchises, partRoles } from '../catalogAdminApi';
 import { useAdminMovieDetail } from '../adminMovieQueries';
 
 
@@ -267,7 +267,12 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
           </Field>
           <Field id="movie-franchiseId" label={strings.admin.franchises} error={errors.franchiseId}>{props =>
             <Select {...props} value={values.franchiseId ?? ''} onFocus={() => setLoadFranchises(true)}
-              onChange={event => update({ franchiseId: event.target.value, franchiseOrder: '' })}>
+              onChange={event => {
+                const franchiseId = event.target.value;
+                const same = franchiseId === initialValues.franchiseId;
+                update({ franchiseId, franchiseOrder: same ? initialValues.franchiseOrder : '',
+                  franchiseRole: same ? initialValues.franchiseRole : null, roleChanged: undefined });
+              }}>
               <option value="">{strings.admin.noFranchise}</option>
               {initialValues.franchiseId && !franchises.data?.items.some(item => item.id === initialValues.franchiseId)
                 && <option value={initialValues.franchiseId}>{initialFranchise}</option>}
@@ -281,6 +286,24 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
             error={errors.franchiseOrder}>{props => <TextInput {...props} inputMode="numeric"
               value={values.franchiseOrder ?? ''} onChange={event => update({ franchiseOrder: event.target.value })} />}
           </Field>}
+          {values.franchiseId && <div className="grid gap-3">
+            <Field id="movie-franchiseRole" label={strings.admin.partRole} error={errors.franchiseRole}
+              help={strings.admin.partRoleHelp}>{props =>
+                <Select {...props} value={values.franchiseRole ?? 'MAIN'} onChange={event => {
+                  const role = partRoles.find(candidate => candidate === event.target.value);
+                  if (role) update({ franchiseRole: role, roleChanged: true });
+                }}>
+                  {partRoles.map(role => <option key={role} value={role}>{strings.partRoles[role]}</option>)}
+                </Select>}
+            </Field>
+            <div><Button variant="secondary" onClick={() => update({ franchiseRole: null, roleChanged: true })}>
+              {strings.admin.resetRole}
+            </Button></div>
+            <ul className="grid gap-1 text-metadata text-text-muted md:grid-cols-2">
+              {partRoles.map(role => <li key={role}><strong>{strings.partRoles[role]}</strong>
+                {' · '}{strings.partDescriptions[role]}</li>)}
+            </ul>
+          </div>}
         </fieldset>
         <fieldset className="grid gap-6" disabled={pending}>
           <legend className="mb-4 text-xl font-semibold">{strings.catalog.formClassification}</legend>

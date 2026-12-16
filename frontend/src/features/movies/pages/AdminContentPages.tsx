@@ -1,5 +1,6 @@
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { useRef, useState, type FormEvent, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { Button, LinkButton } from '../../../components/Button';
@@ -15,6 +16,7 @@ import {
   episodeKey, episodePath, episodesPath, franchiseKey, franchisesPath, getFranchise, listFranchises, loadAll,
   movedOrder, writeCatalog, type AdminEpisode, type EpisodeInput, type FranchiseInput
 } from '../catalogAdminApi';
+import { BulkEpisodes } from '../components/BulkEpisodes';
 import { useAdminMovieDetail } from '../adminMovieQueries';
 import { movieKeys, UNKNOWN_ENUM_VALUE, VIDEO_ASSET_STATUSES, type MovieStatus } from '../moviesApi';
 
@@ -128,6 +130,7 @@ function FranchiseDetails({ id }: { id: string }) {
     <ul className="divide-y divide-line">
       {items.map((item, index) => <li key={item.id} className="flex flex-wrap items-center gap-3 py-3">
         <LinkButton variant="secondary" to={`/admin/titles/${item.id}/edit`}>{item.title}</LinkButton>
+        <StatusBadge>{strings.partRoles[item.franchiseRole]}</StatusBadge>
         <StatusBadge>{strings.catalogStatuses[item.status]}</StatusBadge>
         <OrderButtons index={index} count={items.length} label={item.title} pending={mutation.isPending || editing}
           move={offset => mutation.mutate(() => moveInCurrentOrder(
@@ -172,7 +175,10 @@ export function AdminEpisodesPage() {
 function Episodes({ titleId }: { titleId: string }) {
   const apiClient = useApiClient();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [selection, setEditing] = useState<string | null>(null);
+  const [created, setCreated] = useState('');
+  const [reconciling, setReconciling] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   const title = useAdminMovieDetail(titleId);
   const path = episodesPath(titleId);
   const query = useQuery({
@@ -191,7 +197,7 @@ function Episodes({ titleId }: { titleId: string }) {
     }
   };
   if (title.isPending || query.isPending) return <LoadingState label={strings.admin.loading} />;
-  if (title.isError || query.isError) {
+  if (!title.data || !query.data) {
     return <ErrorState error={title.error ?? query.error} title={strings.admin.loadError}
       onRetry={() => {
         void title.refetch();
@@ -199,15 +205,59 @@ function Episodes({ titleId }: { titleId: string }) {
       }} />;
   }
   const film = title.data.contentType === 'MOVIE';
+  const editing = film && selection === 'bulk' ? null : selection;
   const items = query.data.items;
   const cancel = () => {
     mutation.reset();
     setEditing(null);
   };
-  return <section className="grid gap-4">
+  const refresh = async () => {
+    const [current] = await Promise.all([
+      title.refetch({ throwOnError: true }), query.refetch({ throwOnError: true })
+    ]);
+    if (current.data?.contentType === 'MOVIE') cancel();
+  };
+  const last = items[items.length - 1];
+  return <section className="grid min-w-0 grid-cols-1 gap-4">
     <div><LinkButton variant="secondary" to={`/admin/titles/${titleId}/edit`}>{title.data.title}</LinkButton></div>
     <h1 className="text-page font-semibold" ref={heading} tabIndex={-1}>{strings.admin.episodes}</h1>
-    {!film && !editing && <div><Button onClick={() => setEditing('new')}>{strings.admin.newEpisode}</Button></div>}
+    {created && <p role="status" className="[overflow-wrap:anywhere]">{created}</p>}
+    {reconciling && <p role="status">{strings.bulk.reconciling}</p>}
+    {(title.isError || query.isError) && <ErrorState error={title.error ?? query.error} title={strings.admin.loadError}
+      onRetry={() => {
+        void title.refetch();
+        void query.refetch();
+      }} />}
+    {!film && (!editing || editing === 'bulk') && <div className="flex flex-wrap items-center gap-3">
+      {last && <span className="[overflow-wrap:anywhere]">
+        {strings.bulk.current(items.length, last.displayLabel ?? String(last.ordinal))}
+      </span>}
+      {!editing && <Button onClick={() => setEditing('new')}>{strings.admin.newEpisode}</Button>}
+      <Button ref={opener} variant="secondary" aria-expanded={editing === 'bulk'}
+        aria-controls={editing === 'bulk' ? 'bulk' : undefined}
+        disabled={!!editing || mutation.isPending || reconciling || query.isError || title.isError
+          || query.isFetching || title.isFetching || query.isPaused || title.isPaused} onClick={() => {
+          setCreated('');
+          setEditing('bulk');
+        }}>{strings.bulk.open}</Button>
+    </div>}
+    {!film && editing === 'bulk' && <BulkEpisodes titleId={titleId} title={title.data.title} items={items}
+      refresh={refresh}
+      close={(success, reconcile) => {
+        // Remove the dialog's inert siblings before restoring focus, including in Firefox.
+        flushSync(() => {
+          cancel();
+          // Offline queries can remain paused on the last successful snapshot without ever entering isFetching.
+          setReconciling(!!reconcile);
+          setCreated(success ?? '');
+        });
+        (success || reconcile ? heading : opener).current?.focus();
+        if (reconcile) {
+          void refresh()
+            .catch(() => { /* The query error keeps the opener disabled. */ })
+            .finally(() => setReconciling(false));
+        }
+      }} />}
     {editing === 'new' && <EpisodeEditor film={false} pending={mutation.isPending} save={save} cancel={cancel} />}
     {mutation.isError && <ErrorState error={mutation.error} title={strings.admin.saveError} />}
     {items.length === 0 && <p>{strings.admin.empty}</p>}
@@ -218,7 +268,10 @@ function Episodes({ titleId }: { titleId: string }) {
           : VIDEO_ASSET_STATUSES.find(candidate => candidate === item.videoStatus) ?? UNKNOWN_ENUM_VALUE;
         return <li className="grid gap-3 py-3" key={item.id}>
           <div className="flex flex-wrap items-center gap-3">
-            <span className="font-semibold">{label}</span>
+            <span className="font-semibold [overflow-wrap:anywhere]">{label}</span>
+            {item.name && <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {strings.admin.episodeLabel} · {item.displayLabel ?? String(item.ordinal)}
+            </span>}
             <StatusBadge>{strings.catalogStatuses[item.status]}</StatusBadge>
             <StatusBadge>
               {videoStatus === null ? strings.admin.noVideo : strings.videoStatuses[videoStatus]}
