@@ -150,7 +150,7 @@ describe('MovieDetailPage through AppRoutes', () => {
     expect(screen.queryByRole('heading', { name: strings.catalog.otherCredits })).not.toBeInTheDocument();
   });
 
-  it('shows personal rating and saved progress without rendering the tracking status', async () => {
+  it('shows personal rating and saved progress with editable tracking status', async () => {
     fetchMock.mockResolvedValue(jsonResponse(movieDetail({
       userRating: 8.7,
       libraryStatus: 'PLANNING',
@@ -165,7 +165,9 @@ describe('MovieDetailPage through AppRoutes', () => {
     renderDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
-    expect(fieldValue(strings.catalog.yourRating)).toHaveTextContent('8,7 / 10');
+    expect(screen.getByRole('button', { name: /8,7 \/ 10/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: new RegExp(strings.library.status) }))
+      .toHaveTextContent(strings.library.statuses.PLANNING);
     expect(screen.queryByText(strings.catalog.inWatchlist)).not.toBeInTheDocument();
     expect(screen.queryByText('PLANNING')).not.toBeInTheDocument();
     const progress = headingSection(strings.catalog.playbackProgress);

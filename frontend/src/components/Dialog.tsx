@@ -2,6 +2,7 @@ import type { PropsWithChildren, RefObject } from 'react';
 import { useModalFocus } from './useModalFocus';
 
 interface DialogProps extends PropsWithChildren {
+  wide?: boolean;
   labelledBy: string;
   describedBy: string;
   dialogRef: RefObject<HTMLDivElement>;
@@ -17,6 +18,7 @@ export function Dialog({
   initialFocusRef,
   onEscape,
   returnFocus,
+  wide,
   children
 }: DialogProps) {
   useModalFocus({ dialogRef, initialFocusRef, onEscape, returnFocus });
@@ -31,7 +33,7 @@ export function Dialog({
         aria-describedby={describedBy}
         aria-labelledby={labelledBy}
         aria-modal="true"
-        className="w-full max-w-lg rounded-panel border border-control-boundary bg-raised p-4 text-text sm:p-6"
+        className={`min-w-0 w-full rounded-panel border border-control-boundary bg-raised p-4 text-text sm:p-6 ${wide ? 'max-w-3xl' : 'max-w-lg'}`}
         ref={dialogRef}
         role="dialog"
         tabIndex={-1}

@@ -135,10 +135,11 @@ describe('ContinueWatchingPage through AppRoutes', () => {
       renderPage('/titles');
       const navigation = await screen.findByRole('navigation', { name: strings.layout.mainNav }, LOAD_TIMEOUT);
 
-      fireEvent.click(within(navigation).getByRole('link', { name: strings.progress.continueWatching }));
+      fireEvent.click(within(navigation).getByRole('link', { name: strings.library.nav }));
+      fireEvent.click(await screen.findByRole('link', { name: strings.library.tabs.resume }));
 
-      expect(await screen.findByRole('heading', { level: 1, name: strings.progress.continueWatching })).toBeInTheDocument();
-      expect(await findCards()).toHaveLength(2);
+      expect(await screen.findByRole('heading', { level: 1, name: strings.library.title })).toBeInTheDocument();
+      expect(await screen.findAllByRole('button', { name: strings.library.hide })).toHaveLength(2);
     });
   });
 

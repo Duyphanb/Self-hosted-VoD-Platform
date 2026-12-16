@@ -2,6 +2,87 @@
 @tailwind components;
 @tailwind utilities;
 
+.library-select {
+  @apply min-h-10 min-w-0 max-w-full rounded-control border border-control-boundary bg-bg px-2 text-text;
+}
+
+.library-row {
+  @apply grid grid-cols-1 items-center gap-3 border-b border-line px-2 py-3 text-sm;
+}
+
+.library-row time {
+  @apply text-text-muted;
+}
+
+.library-head {
+  @apply hidden py-2 text-text-muted;
+}
+
+.library-progress::-webkit-progress-value { background: rgb(var(--accent)); }
+.library-progress::-moz-progress-bar { background: rgb(var(--accent)); }
+
+@media (max-width: 899px) {
+  .library-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+
+  .library-row > :first-child, .library-row .library-tracking, .library-row time {
+    grid-column: 1 / -1;
+  }
+
+  .library-row:has(.library-more) > :first-child {
+    grid-row: 1;
+    padding-right: 2.75rem;
+  }
+
+  .library-row .library-more {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+  }
+}
+
+.library-actions {
+  @apply absolute right-0 z-20 grid w-56 max-w-[80vw] gap-1 rounded-control border border-line bg-raised p-2 shadow-xl;
+}
+
+.library-actions:has([role=dialog]) {
+  z-index: auto;
+}
+
+.library-actions > div > button {
+  @apply w-full justify-start border-transparent bg-transparent px-2 hover:bg-surface;
+}
+
+@media (min-width: 900px) {
+  .library-row.library {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 19% 15% 13% 13% 2.5rem;
+  }
+
+  .library-row.ratings {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 18% 20%;
+  }
+
+  .library-row.history {
+    grid-template-columns: minmax(0, 1fr) 24% 20% 2.5rem;
+  }
+}
+
+.library-tile {
+  @apply grid min-w-0 grid-cols-1 content-start gap-3 rounded-panel border border-line bg-surface p-4 text-sm text-text-muted tabular-nums;
+}
+
+.library-tile strong {
+  @apply block text-3xl text-text;
+}
+
+.library-tile h3 {
+  @apply text-xl font-bold text-text;
+}
+
 :root {
   --bg: 11 11 16;
   --surface: 23 23 31;

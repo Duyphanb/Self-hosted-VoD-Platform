@@ -35,7 +35,9 @@ public class LibraryPages {
                 LEFT JOIN library_entries entry ON entry.title_id = title.id AND entry.user_id = :user
                 LEFT JOIN history_by_title history ON history.title_id = title.id
                 WHERE title.status IN (:statuses)
-                  AND (entry.status IS NOT NULL OR (:allTitles AND history.title_id IS NOT NULL))
+                  AND (entry.status IS NOT NULL OR history.title_id IS NOT NULL)
+                  AND (:view <> 'TRACKED' OR entry.status IS NOT NULL)
+                  AND (:view <> 'UNTRACKED' OR entry.status IS NULL)
                   AND (CAST(:status AS varchar) IS NULL OR entry.status = :status)
             )
             """;
@@ -61,7 +63,7 @@ public class LibraryPages {
     }
 
     public enum LibraryView {
-        ALL, TRACKED
+        ALL, TRACKED, UNTRACKED
     }
 
     public enum LibrarySort {
@@ -107,7 +109,9 @@ public class LibraryPages {
     }
 
     private JdbcClient.StatementSpec query(String sql, UUID user, LibraryView view, LibraryStatus status) {
-        return jdbc.sql(sql).param("user", user).param("allTitles", view == LibraryView.ALL)
+        // ADR-022 D10: an explicit status takes precedence over every view, including UNTRACKED.
+        LibraryView effectiveView = status == null ? view : LibraryView.TRACKED;
+        return jdbc.sql(sql).param("user", user).param("view", effectiveView.name())
                 .param("status", status == null ? null : status.name())
                 .param("statuses", VISIBILITY.statuses().stream().map(Enum::name).toList());
     }

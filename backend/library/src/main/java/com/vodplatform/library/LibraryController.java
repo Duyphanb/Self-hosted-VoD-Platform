@@ -46,6 +46,7 @@ public class LibraryController {
         LibraryView libraryView = switch (view == null ? "ALL" : view) {
             case "ALL" -> LibraryView.ALL;
             case "TRACKED" -> LibraryView.TRACKED;
+            case "UNTRACKED" -> LibraryView.UNTRACKED;
             default -> throw LibraryStatus.invalid("view");
         };
         LibrarySort librarySort = switch (sort == null ? "recent" : sort) {

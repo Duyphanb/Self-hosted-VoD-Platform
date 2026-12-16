@@ -333,7 +333,7 @@ public final class ApiContract {
         return pointer.toString();
     }
 
-    private static Path locateContract() {
+    static Path locateContract() {
         for (Path directory = Path.of("").toAbsolutePath(); directory != null; directory = directory.getParent()) {
             Path candidate = directory.resolve(CONTRACT_PATH);
             if (Files.isRegularFile(candidate)) {

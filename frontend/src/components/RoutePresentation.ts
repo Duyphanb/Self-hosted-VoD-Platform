@@ -13,6 +13,7 @@ const titles = [
   ['/watch/:id', strings.layout.watch],
   ['/movies/:id/watch', strings.layout.watch],
   ['/account', strings.common.account],
+  ['/library', strings.library.title],
   ['/continue-watching', strings.progress.continueWatching],
   ['/admin/titles', strings.layout.adminTitles],
   ['/admin/titles/new', strings.catalog.newTitle],

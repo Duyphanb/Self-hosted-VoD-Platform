@@ -1660,17 +1660,17 @@ paths:
       description: >
         "Thư viện của tôi" (ADR-022 D1, D10). view=ALL (the default) lists every
         visible title with a library entry or with a history row on a visible
-        episode; view=TRACKED lists the titles with an entry ("Danh sách của tôi");
-        status lists only the entries with that status, whatever view says.
+        episode. view=TRACKED lists visible titles with an entry. view=UNTRACKED
+        ("Chưa đặt trạng thái") lists visible titles with history on a visible
+        episode and no entry for this caller. Without status these two views
+        partition ALL. A supplied status overrides view and lists only the
+        caller's entries with that status (ADR-022 D10, D12).
         Ownership and title and episode visibility apply before ordering, paging
         and counting. sort=recent orders by activityAt descending, then title ID
         descending; sort=title by lower-cased title ascending, then title ID
         ascending. A page past the last returns no items and the real totals. An
         invalid view, status, sort, page or size returns 400 VALIDATION_ERROR.
-        Planned (ADR-022 D10, D12, amended 2026-12-14): view=UNTRACKED ("Chưa đặt
-        trạng thái") lists the visible titles with a history row on a visible
-        episode and no entry, so without status TRACKED and UNTRACKED split ALL
-        (status still wins over view); #301 adds it to the view values. sort=rating_desc ("Điểm của tôi") orders by the caller's
+        sort=rating_desc ("Điểm của tôi") orders by the caller's
         rating descending with unrated titles last, then title ID descending. A title the caller
         only rated is in no view; GET /api/v1/me/ratings lists it.
       parameters:
@@ -1679,7 +1679,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [ALL, TRACKED]
+            enum: [ALL, TRACKED, UNTRACKED]
             default: ALL
         - name: status
           in: query
