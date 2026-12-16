@@ -599,3 +599,26 @@ adds the `video_assets` column. Each regenerates the snapshot. The tables have n
   ([ADR-016 D11](adr/ADR-016.md#d11-ledger-schema-and-grants) has the DDL).
 - New `video_assets.source_streams` jsonb null: at most 32 stream entries written in the finish transaction, as the
   `SourceStream` schema of the API contract ([ADR-016 D9](adr/ADR-016.md#d9-two-stage-probe-and-stream-selection)).
+
+## Planned image manifests (#303)
+
+[ADR-020](adr/ADR-020.md) adds the following relational model with the owning slices. Existing nullable
+poster_object_key columns stay untouched. Rows without a manifest use fallback. Never import unverified keys.
+
+- 8.19 adds title_image_sets (UUID version PK, title FK, poster/backdrop kind, current flag, publication and
+  supersession times, purge tombstone) with partial uniqueness on current (title_id, kind). A current set cannot
+  be retired. asset_frame_sets has a UUID version PK and unique composite FK (video_asset_id, attempt) to
+  encoding_jobs. Store D4 segment, PTS, requested and actual time and algorithm provenance with the set.
+- title_image_variants and asset_frame_variants each reference their own set. Primary key (version, variant),
+  unique immutable object key per table, SHA-256, positive length and exact dimensions checked against D2.
+  Enforce kind consistency with parent and require the minimum variant and complete selected set at publication.
+  Join frames through the READY master attempt. No mutable frame pointer on titles.
+- 8.31 adds a required one-to-one original for newly published title sets, with generated key, length, SHA-256,
+  detected type, dimensions, orientation and applied crop. Store source and derivatives in the same publication
+  transaction. Verify or quarantine any earlier fixture rows before enforcing completeness.
+- image_jobs binds unique request UUID to admin, title, kind, state, staged key and digest, upload reservation ID,
+  writer incarnation, monotonically increasing fence, dispatch marker, retry count and cleanup state. Unique active
+  (title_id, kind) across STAGING, QUEUED and PROCESSING. Index queued_at and ID for queued selection.
+  Persist attempt versions and expected keys before PUT, keep binding and outcome through purge. Validate job
+  transitions under D5, including ambiguous commits. Keep disk reservation IDs as audit references after release.
+  Use the new sandbox ledger operation in ADR-016. No Flyway number is reserved.

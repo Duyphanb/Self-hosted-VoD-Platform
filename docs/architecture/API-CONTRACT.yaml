@@ -5,6 +5,9 @@ info:
   version: 1.0.0-frozen
   description: >
     Frozen MVP public contract for the modular monolith plus worker architecture.
+    ADR-020 D3 and D5 specify planned image reads, display grants, projection
+    fields and admin upload for #303. These operations enter paths and schemas
+    only with their implementation slices. Existing posterUrl remains null.
     Browser traffic enters through Nginx. JSON APIs use /api/v1/*.
     String fields in JSON bodies, including list elements and nested properties, reject
     JSON numbers and booleans with 400 MALFORMED_REQUEST rather than coercing them to text.

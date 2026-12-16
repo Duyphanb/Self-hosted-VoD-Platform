@@ -367,3 +367,25 @@ Deferred until MVP is stable:
 - Prometheus/Grafana/Loki stack
 - autoscaling
 - multi-node deployment
+
+## Planned image storage
+
+[ADR-020 D3–D6](adr/ADR-020.md) uses private vod-thumbnails. Today's policies grant no thumbnail access.
+Each slice adds only the following object permissions. IDs and versions are canonical server UUIDs, n is the
+positive decimal attempt without padding, kind and variant are closed D2 enums. Derive keys from validated DB
+records. Use separate object patterns per kind and allowed filename, never bucket-wide read.
+
+| Object key | Backend | Worker |
+|---|---|---|
+| titles/{titleId}/{kind}/{version}/{variant}.webp | GetObject (PR1) | PutObject, DeleteObject (PR3) |
+| video-assets/{assetId}/attempt-{n}/frames/{version}/{variant}.webp | GetObject (PR1) | PutObject, DeleteObject (PR2) |
+| staging/title-images/{jobId}/source | PutObject, AbortMultipartUpload, DeleteObject (PR3) | GetObject, DeleteObject (PR3) |
+| sources/title-images/{titleId}/{kind}/{version}/source | none | PutObject, AbortMultipartUpload, GetObject for verification, DeleteObject for failed promotion only (PR3) |
+
+Use single PUT for derivatives. Bound original parts to 5 MiB and abort failed multipart on the exact key.
+No application listing, anonymous access or source under a readable derivative prefix. Policy patterns cannot
+enforce job ownership or DB publication state. Fence in the adapter and publication path, verify forbidden
+operations with real identities and sibling attempts, and check actual deletion through separate operator inventory.
+Use independent backup authority. The sandbox has no storage identity. Preserve existing self-service denies.
+PR3 tests the narrow Nginx image location and parser cap separately from video. Each implementing slice wires
+its environment settings, both Compose files, safe example and startup checks. Keep the extra lane off.
