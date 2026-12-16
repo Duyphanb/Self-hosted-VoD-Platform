@@ -40,7 +40,7 @@ info:
     and returns SearchHit items (a TitleSummary and matchedName) with an
     approximate flag. SR-3 serves POST /api/v1/search/suggestions ({q} body) returning at most five typed
     title suggestions.
-    RC-1 adds GET /api/v1/titles/{titleId}/similar and RC-2 adds
+    RC-1 serves GET /api/v1/titles/{titleId}/similar and RC-2 will add
     GET /api/v1/me/recommendations (Cache-Control no-store). Search,
     suggestions, similar titles and recommendations list only PUBLISHED
     titles, for every role; only the admin's own values and AniList-origin
@@ -343,6 +343,42 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/titles/{titleId}/similar:
+    parameters:
+      - $ref: "#/components/parameters/TitleId"
+    get:
+      tags: [Search]
+      summary: List similar playable titles
+      description: >
+        A missing or hidden subject returns TITLE_NOT_FOUND for every role.
+        Published, playable titles must share a local genre. Exclude the subject and its visible franchise.
+        Rank by shared genre count, genre Jaccard, distinct shared actor or director count and creation time
+        descending, then UUID ascending. Keep the first per visible franchise before limiting.
+        Hidden franchises and caller identity have no effect. Reasons name only shared local data (ADR-015 D12).
+      parameters:
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 12
+      responses:
+        "200":
+          description: Similar titles in rank order, empty when nothing qualifies
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimilarTitlesResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/TitleNotFound"
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
 
@@ -3505,6 +3541,38 @@ components:
           description: >
             Original text of the alias, or of the title's visible franchise name (tier 7), that gave the best
             match; null when the display title won or the match came from full text.
+
+    SimilarTitlesResponse:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [title, reasons]
+            properties:
+              title:
+                $ref: "#/components/schemas/TitleSummary"
+              reasons:
+                type: object
+                additionalProperties: false
+                required: [genres, people]
+                properties:
+                  genres:
+                    type: array
+                    minItems: 1
+                    maxItems: 2
+                    items:
+                      type: string
+                  people:
+                    type: array
+                    maxItems: 2
+                    items:
+                      type: string
 
     SearchResponse:
       type: object

@@ -23,6 +23,7 @@ import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.service.MovieAssignmentResolver.ResolvedCredit;
 import com.vodplatform.shared.error.ApiException;
 import java.time.Clock;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -296,10 +297,18 @@ public class MovieService {
         if (movieIds.isEmpty()) {
             return List.of();
         }
-        Map<UUID, Movie> visible = movieRepository.findByIdInAndStatusIn(movieIds, visibility.statuses())
-                .stream().collect(Collectors.toMap(Movie::getId, movie -> movie));
+        // Fetch visible franchises with the titles so batch cost stays constant even for mixed shelves.
+        Map<UUID, Movie> visible = new HashMap<>();
+        Map<UUID, Franchise> franchises = new HashMap<>();
+        for (var row : movieRepository.findSummaryRows(movieIds, visibility.statuses())) {
+            visible.put(row.getMovie().getId(), row.getMovie());
+            Franchise franchise = row.getFranchise();
+            if (franchise != null) {
+                franchises.put(franchise.getId(), franchise);
+            }
+        }
         List<Movie> ordered = movieIds.stream().map(visible::get).filter(Objects::nonNull).toList();
-        return toSummaries(new PageImpl<>(ordered), visibility).getContent();
+        return toSummaries(new PageImpl<>(ordered), visibility, franchises).getContent();
     }
 
     /**
@@ -347,6 +356,11 @@ public class MovieService {
      * list of {@link MovieSummary} goes through it. An empty page reads nothing more.
      */
     Page<MovieSummary> toSummaries(Page<Movie> movies, MovieVisibility visibility) {
+        return toSummaries(movies, visibility, franchises(movies.getContent(), visibility));
+    }
+
+    private Page<MovieSummary> toSummaries(Page<Movie> movies, MovieVisibility visibility,
+                                            Map<UUID, Franchise> franchises) {
         List<UUID> movieIds = movies.map(Movie::getId).getContent();
         Map<UUID, List<Genre>> genresByMovie = movies.isEmpty()
                 ? Map.of()
@@ -357,7 +371,6 @@ public class MovieService {
                         ));
         var availability = movies.isEmpty() ? Map.<UUID, VideoStatusLookup.Availability>of()
                 : videoStatusLookup.titleAvailability(movieIds, visibility.statuses());
-        var franchises = franchises(movies.getContent(), visibility);
         return movies.map(movie -> MovieMapper.toSummary(
                 movie, genresByMovie.getOrDefault(movie.getId(), List.of()),
                 availability.getOrDefault(movie.getId(), VideoStatusLookup.Availability.EMPTY),

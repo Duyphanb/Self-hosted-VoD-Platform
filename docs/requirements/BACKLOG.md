@@ -1563,8 +1563,14 @@ Franchise page with the part strip, title page with the episode grid and part sw
 
 ### Issue 8.13: Similar Titles
 
-**GitHub:** [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305); planned contract in
-[ADR-015 D12](../architecture/adr/ADR-015.md#d12-similar-titles-rc-1-backlog-issue-813).
+**GitHub:** [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305).
+[PR #359](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/359) delivers the
+[ADR-015 D12](../architecture/adr/ADR-015.md#d12-similar-titles-rc-1-backlog-issue-813) backend.
+The "Tương tự" title-page shelf awaits S4 and UX-3.
+
+[PostgreSQL and API tests](../../backend/common/src/test/java/com/vodplatform/search/SimilarTitlesApiIntegrationTests.java)
+cover the ranking and visibility rules below, text reasons, snapshot consistency and fixed statement counts.
+[Newman](../testing/postman/README.md) exercises the route through Nginx.
 
 **Description:**  
 "Tương tự" on the title page, from shared genres and people of the admin's own data (TMDB-imported genres or people only after ADR-014 records that use as allowed); reasons shown as text, no score.
