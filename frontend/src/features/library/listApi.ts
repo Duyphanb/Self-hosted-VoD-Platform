@@ -1,9 +1,11 @@
+import { useContext } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiRequestError, AuthenticationSupersededError } from '../../lib/api/client';
 import { isCanonicalUuid } from '../../lib/uuid';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { useApiClient } from '../auth/AuthContext';
 import { decodeMovieSummary } from '../movies/moviesApi';
+import { LibraryFeedback } from './libraryApi';
 
 const root = '/me/lists';
 const t = strings.lists;
@@ -82,9 +84,18 @@ export function listError(error: unknown, item = false) {
 export function useListEdit() {
   const api = useApiClient();
   const cache = useQueryClient();
+  const announce = useContext(LibraryFeedback);
   const { userId: owner, generation } = api.getAuthenticationSnapshot() ?? {};
   return useMutation({
     retry: false,
+    onMutate: () => announce?.(''),
+    // Refresh can unmount the row even when DELETE was rejected (e.g. an archived title).
+    // Hook callbacks survive that unmount. Only the write result can confirm removal.
+    onSettled: (_, error, change) => {
+      const now = api.getAuthenticationSnapshot();
+      if (change.method !== 'DELETE' || !now || now.userId !== owner || now.generation !== generation) return;
+      announce?.(error ? listError(error, !!change.titleId) : t.updated);
+    },
     mutationFn: async ({ method, id, titleId, name }: Edit) => {
       const identity = api.getAuthenticationSnapshot();
       if (!identity || identity.userId !== owner || identity.generation !== generation) {

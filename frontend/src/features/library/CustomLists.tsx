@@ -29,11 +29,9 @@ function unavailable(query: { error: Error | null }) {
 // A successful removal unmounts the mutation observer before its per-call callback can run.
 function useRemovalFocus() {
   const focused = useRef<HTMLElement | null>(null);
-  const feedback = useContext(LibraryFeedback);
   useLayoutEffect(() => {
     if (focused.current && !focused.current.isConnected) {
       focused.current = null;
-      feedback?.(t.updated);
       if (document.activeElement === document.body) {
         document.querySelector<HTMLElement>('main h1')?.focus();
       }
@@ -133,7 +131,6 @@ function NameForm({ list, close, source }: { list?: PersonalList; close?: () => 
 function Actions({ list, detail }: { list: PersonalList; detail?: boolean }) {
   const edit = useListEdit();
   const navigate = useNavigate();
-  const feedback = useContext(LibraryFeedback);
   return <More label={list.name} card={detail ? undefined : 'list'}>
     <Popup label={t.rename} hint={t.private}>{close => <NameForm list={list} close={close} />}</Popup>
     <Popup label={t.delete} hint={t.confirm}>{close => <>
@@ -143,12 +140,11 @@ function Actions({ list, detail }: { list: PersonalList; detail?: boolean }) {
         <Button variant="secondary" onClick={close}>{strings.common.cancel}</Button>
         <Button variant="danger" loading={edit.isPending}
           onClick={() => edit.mutate({ method: 'DELETE', id: list.id }, {
-          onSuccess: () => {
-            feedback?.(t.updated);
-            if (detail) void navigate(overview, { replace: true });
-            else close();
-          }
-        })}>{t.delete}</Button>
+            onSuccess: () => {
+              if (detail) void navigate(overview, { replace: true });
+              else close();
+            }
+          })}>{t.delete}</Button>
       </div>
     </>}</Popup>
   </More>;

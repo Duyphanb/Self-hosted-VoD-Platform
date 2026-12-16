@@ -177,6 +177,26 @@ describe('library routes', () => {
     fireEvent.click(confirm);
     expect(await screen.findByText(labels.empty)).toBeVisible();
     expect(request.mock.calls[1][1]?.method).toBe('DELETE');
+    expect(await screen.findByText(labels.updated)).toBeVisible();
+    expect(screen.getByRole('heading', { name: t.title, level: 1 })).toHaveFocus();
+  });
+
+  it('keeps the rejection visible when a title archived during removal disappears on refresh', async () => {
+    const items = (visible: boolean) => Response.json({
+      list: { ...list, itemCount: Number(visible) },
+      items: visible ? [{ title }] : [],
+      page: { page: 0, size: 24, totalElements: Number(visible), totalPages: Number(visible) }
+    });
+    request.mockResolvedValueOnce(items(true)).mockResolvedValueOnce(failure('TITLE_NOT_FOUND', 404))
+      .mockResolvedValueOnce(items(false));
+    open('lists&list=' + id);
+    fireEvent.click(await screen.findByRole('button', { name: /Fixture/ }));
+    const remove = screen.getByRole('button', { name: labels.remove });
+    remove.focus();
+    fireEvent.click(remove);
+    await screen.findByText(labels.noFilms);
+    expect(screen.queryByText(labels.updated)).not.toBeInTheDocument();
+    expect(await screen.findByText(labels.gone)).toBeVisible();
     expect(screen.getByRole('heading', { name: t.title, level: 1 })).toHaveFocus();
   });
 
