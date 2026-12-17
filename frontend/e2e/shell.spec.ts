@@ -879,9 +879,13 @@ async function assertReflow(page: Page) {
   const controls = page.locator('header a, header button, main a, main button, main input, main select, main textarea')
     .or(adminLinks).filter({ visible: true });
   for (const control of await controls.all()) {
-    const size = await control.boundingBox();
-    expect(size?.width ?? 0).toBeGreaterThanOrEqual(24);
-    expect(size?.height ?? 0).toBeGreaterThanOrEqual(24);
+    // Firefox can lose subpixel precision when Playwright reconstructs a box from viewport coordinates.
+    const size = await control.evaluate(element => {
+      const { width, height } = element.getBoundingClientRect();
+      return { width, height };
+    });
+    expect(size.width).toBeGreaterThanOrEqual(24);
+    expect(size.height).toBeGreaterThanOrEqual(24);
   }
 }
 
