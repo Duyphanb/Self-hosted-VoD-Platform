@@ -47,7 +47,7 @@ describe('AppLayout auth navigation', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: strings.layout.accountMenu }));
     expect(screen.getByRole('menuitem', { name: strings.common.account })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: strings.layout.browse })).toHaveAttribute('href', '/titles');
+    expect(screen.getByRole('link', { name: strings.layout.home })).toHaveAttribute('href', '/home');
     expect(screen.getByRole('link', { name: strings.library.nav })).toHaveAttribute('href', '/library');
     expect(screen.queryByRole('menuitem', { name: strings.layout.admin })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: strings.auth.signIn })).not.toBeInTheDocument();
@@ -60,7 +60,7 @@ describe('AppLayout auth navigation', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: strings.layout.accountMenu }));
     expect(screen.getByRole('menuitem', { name: strings.layout.admin })).toHaveAttribute('href', '/admin/titles');
-    expect(screen.getByRole('link', { name: strings.layout.browse })).toHaveAttribute('href', '/titles');
+    expect(screen.getByRole('link', { name: strings.layout.home })).toHaveAttribute('href', '/home');
   });
 
   it('sends one cookie logout and keeps a stable disabled control while logout is pending', async () => {

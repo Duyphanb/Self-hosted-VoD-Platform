@@ -195,3 +195,16 @@ body {
 @media (forced-colors: active) {
   .yuume-progress { color: Highlight; border-color: CanvasText; }
 }
+
+.viewer-filters {
+  @apply grid min-w-0 grid-cols-1 gap-4 rounded-panel border border-line bg-surface p-4 text-sm;
+}
+.viewer-filters summary {
+  @apply cursor-pointer rounded-control border border-control-boundary bg-bg px-3 py-3 font-semibold;
+}
+.viewer-filters details[open] > summary { @apply mb-3 text-accent; }
+.viewer-filters label, .viewer-filters fieldset { @apply min-w-0; }
+.viewer-filters input:not([type=checkbox]), .viewer-filters select {
+  @apply block min-h-10 w-full min-w-0 rounded-control border border-control-boundary bg-bg px-2 text-text;
+}
+.viewer-filters input[type=checkbox] { @apply h-6 w-6 shrink-0; }

@@ -1,6 +1,6 @@
 import { vietnameseStrings as strings } from '../strings/vi';
 import { useEffect, useRef, type PropsWithChildren, type RefObject } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { AccountMenu } from './AccountMenu';
 import { SearchBox } from '../features/search/SearchBox';
 
@@ -13,6 +13,9 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sea
   searchEnabled: boolean;
   signOut: () => void;
 }) {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const current = location.pathname !== '/titles' ? '' : params.has('anime') ? 'anime' : params.get('section');
   const header = useRef<HTMLElement>(null);
   useEffect(() => {
     const element = header.current;
@@ -39,15 +42,21 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sea
       <div className="shell-frame flex flex-wrap items-center gap-x-5 gap-y-2 py-3">
         <Link
           className="inline-flex min-h-9 items-center text-2xl font-extrabold tracking-[-0.03em]"
-          to={authenticated ? '/titles' : '/'}
+          to={authenticated ? '/home' : '/'}
         >
           Yuumé
         </Link>
         <nav aria-busy={initializing} aria-label={strings.layout.mainNav} className="flex flex-wrap gap-1 text-metadata">
           {!initializing && (authenticated ? (
             <>
-              <NavLink className={link} end to="/titles">{strings.layout.browse}</NavLink>
-              <NavLink className={link} to="/library">{strings.library.nav}</NavLink>
+              <NavLink className={link} to="/home">{strings.layout.home}</NavLink>
+              <Link className={link} aria-current={current === 'movies' ? 'page' : undefined}
+                to="/titles?section=movies&type=MOVIE">{strings.viewer.movies}</Link>
+              <Link className={link} aria-current={current === 'series' ? 'page' : undefined}
+                to="/titles?section=series&type=TV_SEASON&type=OVA&type=ONA&type=SPECIAL">{strings.viewer.series}</Link>
+              <Link className={link} aria-current={current === 'anime' ? 'page' : undefined}
+                to="/titles?anime=1">{strings.viewer.anime}</Link>
+              {!searchEnabled && <Link className={link} to="/titles">{strings.layout.browse}</Link>}
             </>
           ) : !pending && (
             <>
@@ -57,6 +66,7 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sea
           ))}
         </nav>
         {showSearch && <SearchBox />}
+        {!initializing && authenticated && <NavLink className={link} to="/library">{strings.library.nav}</NavLink>}
         {!initializing && (authenticated || pending) && (
           <div className={showSearch ? 'ml-auto text-metadata lg:ml-0' : 'ml-auto text-metadata'}>
             <AccountMenu isAdmin={isAdmin} pending={pending} signOut={signOut} />

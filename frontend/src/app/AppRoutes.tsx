@@ -15,6 +15,7 @@ import { ContinueWatchingPage } from '../features/progress/pages/ContinueWatchin
 import { LibraryPage } from '../features/library/LibraryPage';
 import { SearchPage } from '../features/search/SearchPage';
 import { AccountPage, ForbiddenPage } from '../pages/AccessPages';
+import { ViewerHome } from '../pages/ViewerHome';
 import { HomePage } from '../pages/HomePage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 
@@ -22,13 +23,14 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route element={<AppLayout />}>
-        <Route element={<GuestRoute signedInPath="/titles" />}>
+        <Route element={<GuestRoute signedInPath="/home" />}>
           <Route index element={<HomePage />} />
         </Route>
         <Route path="login" element={<LoginPage />} />
         <Route path="register" element={<RegisterPage />} />
         <Route path="forbidden" element={<ForbiddenPage />} />
         <Route element={<ProtectedRoute />}>
+          <Route path="home" element={<ViewerHome />} />
           <Route path="titles" element={<MovieListPage />} />
           <Route path="library" element={<LibraryPage />} />
           <Route path="search" element={<SearchPage />} />

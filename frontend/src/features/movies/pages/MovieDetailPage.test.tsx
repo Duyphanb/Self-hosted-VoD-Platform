@@ -150,6 +150,17 @@ describe('MovieDetailPage through AppRoutes', () => {
     expect(screen.queryByRole('heading', { name: strings.catalog.otherCredits })).not.toBeInTheDocument();
   });
 
+  it.each([[false, 'Xem tiếp từ 12:34'], [true, 'Xem lại']] as const)(
+    'uses the playable episode for the CTA when finished=%s', async (finished, label) => {
+      const episodeId = filmEpisodeId(movieId);
+      fetchMock.mockResolvedValue(jsonResponse(movieDetail({
+        videoStatus: 'READY', playbackProgress: {episodeId, currentSeconds:754, durationSeconds:5400,
+          lastPlayedAt:null, finished}
+      })));
+      renderDetail();
+      expect(await screen.findByRole('link', {name:label})).toHaveAttribute('href', '/watch/' + episodeId);
+    }
+  );
   it('shows personal rating and saved progress with editable tracking status', async () => {
     fetchMock.mockResolvedValue(jsonResponse(movieDetail({
       userRating: 8.7,

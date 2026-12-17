@@ -1,3 +1,4 @@
+import { formatPlaybackPosition } from '../../progress/playbackTime';
 import { ListPicker } from '../../library/CustomLists';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import type { ReactNode } from 'react';
@@ -29,13 +30,16 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
   const maturity = movie.maturityRating;
 
   return (
-    <article aria-labelledby="movie-title" className="grid min-w-0 gap-6 md:grid-cols-3">
-      <div className="w-3/5 max-w-sm md:w-full">
+    <article aria-labelledby="movie-title" className="grid min-w-0 gap-6 grid-cols-1 md:rounded-panel md:border md:border-line md:bg-surface md:p-5 md:grid-cols-[180px_minmax(0,1fr)]">
+      <div className="w-32 md:w-full">
         <PosterArt className="rounded-lg" movie={movie} />
       </div>
-      <div className="grid min-w-0 grid-cols-1 content-start gap-6 [overflow-wrap:anywhere] md:col-span-2">
-        <h1 className="text-3xl font-semibold text-white" id="movie-title">{movie.title}</h1>
-        <dl className="grid gap-3 text-sm">
+      <div className="grid min-w-0 grid-cols-1 content-start gap-6 [overflow-wrap:anywhere]">
+        <h1 className="text-3xl font-semibold text-text md:text-4xl" id="movie-title">{movie.title}</h1>
+        <dl className="grid grid-cols-1 gap-3 text-sm">
+          <MetadataField label={strings.viewer.type}>
+            {movie.contentType === 'UNKNOWN' ? strings.common.unknown : strings.contentTypes[movie.contentType]}
+          </MetadataField>
           <MetadataField label={strings.catalog.releaseYear}>
             {movie.releaseYear === null ? strings.common.unspecified : strings.common.formatYear(movie.releaseYear)}
           </MetadataField>
@@ -49,13 +53,17 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
             <div className="flex flex-wrap items-center gap-3">
               <VideoStatusBadge status={movie.videoStatus} />
               {availability.canWatch && movie.status === 'PUBLISHED' && movie.episode ? (
-                <Link className={primaryButtonClass} to={`/watch/${movie.episode.id}`}>{strings.layout.watch}</Link>
+                <Link className={primaryButtonClass} to={`/watch/${movie.episode.id}`}>
+                  {movie.playbackProgress?.finished ? strings.viewer.replay : movie.playbackProgress?.currentSeconds
+                    ? strings.progress.resumeAt(formatPlaybackPosition(movie.playbackProgress.currentSeconds))
+                    : strings.layout.watch}
+                </Link>
               ) : null}
             </div>
           </MetadataField>
         </dl>
         {movie.status === 'PUBLISHED' && (
-          <div className="flex flex-wrap items-end gap-3" key={movie.id}>
+          <div role="group" aria-label={strings.viewer.controls} className="flex flex-wrap items-end gap-3" key={movie.id}>
             <Tracking id={movie.id} status={movie.libraryStatus} />
             {movie.contentType === 'MOVIE' && movie.episode?.videoStatus === 'READY'
               && movie.playbackProgress?.finished && <span>{strings.library.available}</span>}
@@ -130,7 +138,7 @@ function MovieAdministration({ movie }: { movie: MovieDetail }) {
           {strings.catalog.hidden(strings.catalogStatuses[movie.status])}
         </p>
       ) : null}
-      <dl className="grid gap-3 text-sm">
+      <dl className="grid grid-cols-1 gap-3 text-sm">
         <MetadataField label={strings.catalog.movieStatus}><MovieStatusBadge status={movie.status} /></MetadataField>
         <MetadataField label={strings.admin.slug}>{movie.slug}</MetadataField>
         <MetadataField label={strings.catalog.videoStatus}>

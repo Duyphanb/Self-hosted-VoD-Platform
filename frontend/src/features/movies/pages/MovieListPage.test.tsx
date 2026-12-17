@@ -1,6 +1,6 @@
 import { renderWithMemoryRouter } from '../../../test/queryClient';
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { titleJsonResponse as jsonResponse } from '../../../test/titleWireFixture';
+import { titleFixture, titleJsonResponse as jsonResponse } from '../../../test/titleWireFixture';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +11,7 @@ import { createAuthSession} from '../../auth/authStorage';
 import { installCookieSession as writeAuthSession } from '../../../test/cookieSession';
 import { ProtectedRoute } from '../../auth/RouteGuards';
 import { movieKeys, type MovieSummary } from '../moviesApi';
+import { SearchPage } from '../../search/SearchPage';
 import { MovieListPage } from './MovieListPage';
 
 const regularUser: UserProfile = {
@@ -27,7 +28,6 @@ const otherUser: UserProfile = {
   roles: ['ROLE_USER']
 };
 
-const FILTERS_CLEARED = strings.catalog.filtersCleared;
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -78,53 +78,16 @@ describe('MovieListPage', () => {
         expect(links[0].querySelectorAll('a, button, input, select, textarea, [tabindex]')).toHaveLength(0);
       });
 
-      expect(apiQueries()).toEqual([{ page: '0', size: '20', sort: 'latest' }]);
+      expect(apiQueries()).toEqual([{ page: '0', size: '24', sort: 'added' }]);
       const [input, init] = fetchMock.mock.calls[0];
       expect(new URL(String(input), 'http://localhost').pathname).toBe('/api/v1/titles');
       expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token');
 
       expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
       expect(screen.getByRole('heading', { level: 1, name: strings.catalog.titles })).toBeInTheDocument();
-      expect(liveRegion()).toHaveTextContent(strings.catalog.resultPage(2, 1, 1));
-      expect(screen.getByRole('search', { name: strings.catalog.filters })).toBeInTheDocument();
-      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('');
-      expect(screen.getByLabelText(strings.catalog.year)).toHaveValue('');
-      expect(screen.getByLabelText(strings.catalog.sort)).toHaveValue('latest');
+      expect(screen.getByText(/1–2/)).toBeInTheDocument();
       expect(screen.queryByRole('navigation', { name: strings.common.pagination })).not.toBeInTheDocument();
     });
-
-    it('says "1 movie" for a single result', async () => {
-      serveMovies(() => moviePage([movieSummary(1)]));
-      renderMovieList();
-
-      await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      expect(liveRegion()).toHaveTextContent(strings.catalog.resultPage(1, 1, 1));
-    });
-
-    it('restores genre, year, sort and page from the URL', async () => {
-      serveMovies(() => moviePage([movieSummary(41)], { page: 2, totalElements: 81, totalPages: 5 }));
-      renderMovieList(['/titles?genre=Drama&year=2019&sort=title&page=3']);
-
-      await screen.findByRole('heading', { level: 2, name: 'Movie 41' });
-      expect(apiQueries()).toEqual([{ page: '2', size: '20', genre: 'Drama', year: '2019', sort: 'title' }]);
-      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('Drama');
-      expect(screen.getByLabelText(strings.catalog.year)).toHaveValue('2019');
-      expect(screen.getByLabelText(strings.catalog.sort)).toHaveValue('title');
-      const pagination = screen.getByRole('navigation', { name: strings.common.pagination });
-      expect(within(pagination).getByRole('button', { name: strings.common.page(3) })).toHaveAttribute('aria-current', 'page');
-      expect(within(pagination).getByText(strings.common.pageOf(3, 5))).toBeInTheDocument();
-      expect(liveRegion()).toHaveTextContent(strings.catalog.resultPage(81, 3, 5));
-    });
-
-    it('never sends a genre from the URL whose slug is empty', async () => {
-      serveMovies(() => moviePage([movieSummary(1)]));
-      renderMovieList(['/titles?genre=!!!&sort=title']);
-
-      await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      expect(apiQueries()).toEqual([{ page: '0', size: '20', sort: 'title' }]);
-      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('');
-    });
-
     it('renders HTML in movie metadata as literal text', async () => {
       const title = '<img src=x onerror="window.__xss = 1">';
       serveMovies(() => moviePage([movieSummary(1, {
@@ -143,475 +106,204 @@ describe('MovieListPage', () => {
     });
   });
 
-  describe('pages', () => {
-    it('sends the 0-based page to the API on Next, adds a history entry and focuses the heading', async () => {
-      serveMovies((query) => moviePage(
-        [movieSummary(Number(query.page) + 1)],
-        { page: Number(query.page), totalElements: 45, totalPages: 3 }
-      ));
-      renderMovieList();
-
-      await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      fireEvent.click(screen.getByRole('button', { name: strings.common.next }));
-
-      expect(await screen.findByRole('heading', { level: 2, name: 'Movie 2' })).toBeInTheDocument();
-      expect(lastApiQuery()).toEqual({ page: '1', size: '20', sort: 'latest' });
-      expect(currentLocation()).toBe('/titles?page=2');
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
-      expect(listHeading()).toHaveFocus();
-      expect(liveRegion()).toHaveTextContent(strings.catalog.resultPage(45, 2, 3));
-
-      fireEvent.click(screen.getByRole('button', { name: 'History back' }));
-      await waitFor(() => expect(currentLocation()).toBe('/titles'));
-      expect(await screen.findByRole('heading', { level: 2, name: 'Movie 1' })).toBeInTheDocument();
-    });
-
-    it('keeps the previous page visible while the next page of the same filters loads', async () => {
-      const held = holdResponses((query) => query.page !== '0');
-      serveMovies((query) => held.respond(query, moviePage([movieSummary(Number(query.page) + 1)], {
-        page: Number(query.page),
-        totalElements: 45,
-        totalPages: 3
-      })));
-      renderMovieList();
-
-      await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      fireEvent.click(screen.getByRole('button', { name: strings.common.page(2) }));
-
-      await waitFor(() => expect(held.count()).toBe(1));
-      const previousCard = screen.getByRole('heading', { level: 2, name: 'Movie 1' });
-      expect(previousCard.closest('ul')?.parentElement).toHaveAttribute('aria-busy', 'true');
-      expect(screen.queryByText(strings.catalog.loadingTitles)).not.toBeInTheDocument();
-      expect(liveRegion()).toBeEmptyDOMElement();
-
-      held.release();
-      const nextCard = await screen.findByRole('heading', { level: 2, name: 'Movie 2' });
-      expect(nextCard.closest('ul')?.parentElement).toHaveAttribute('aria-busy', 'false');
-      expect(liveRegion()).toHaveTextContent(strings.catalog.resultPage(45, 2, 3));
-    });
-
-    it('offers the last page when the URL page is beyond the result, replacing the history entry', async () => {
-      const held = holdResponses((query) => query.page === '2');
-      serveMovies((query) => (query.page === '2'
-        ? held.respond(query, moviePage([movieSummary(41)], { page: 2, totalElements: 41, totalPages: 3 }))
-        : moviePage([], { page: Number(query.page), totalElements: 41, totalPages: 3 })));
-      renderMovieList(['/elsewhere', '/titles?page=9']);
-
-      expect(await screen.findByRole('heading', { level: 2, name: strings.common.pageMissing })).toBeInTheDocument();
-      expect(screen.getByText(strings.common.pageEnded(3))).toBeInTheDocument();
-      expect(apiQueries()[0]).toEqual({ page: '8', size: '20', sort: 'latest' });
-      expect(liveRegion()).toBeEmptyDOMElement();
-      const goToLastPage = screen.getByRole('button', { name: strings.common.lastPage });
-      goToLastPage.focus();
-      fireEvent.click(goToLastPage);
-
-      await waitFor(() => expect(currentLocation()).toBe('/titles?page=3'));
-      expect(listHeading()).toHaveFocus();
-      // The empty result of page 9 is not kept on screen while page 3 loads.
-      await waitFor(() => expect(held.count()).toBe(1));
-      expect(screen.getByText(strings.catalog.loadingTitles)).toBeInTheDocument();
-      expect(screen.queryByRole('heading', { level: 2, name: strings.common.pageMissing })).not.toBeInTheDocument();
-
-      held.release();
-      expect(await screen.findByRole('heading', { level: 2, name: 'Movie 41' })).toBeInTheDocument();
-      expect(lastApiQuery()).toEqual({ page: '2', size: '20', sort: 'latest' });
-      expect(liveRegion()).toHaveTextContent(strings.catalog.resultPage(41, 3, 3));
-
-      // Back skips the page that does not exist.
-      fireEvent.click(screen.getByRole('button', { name: 'History back' }));
-      await waitFor(() => expect(currentLocation()).toBe('/elsewhere'));
-    });
+  it('applies drafts together, restores history, removes chips and keeps legacy order on reset', async () => {
+    serveMovies(() => moviePage([movieSummary(1)], {totalPages: 4, totalElements: 78}));
+    renderMovieList(['/titles?genre=Drama&year=2019&sort=title&page=2']);
+    await screen.findByText('Movie 1');
+    expect(lastApiQuery()).toEqual({ genre:'Drama', year:'2019', page:'1', size:'24', sort:'title' });
+    fireEvent.change(screen.getByLabelText('Chọn năm'), {target:{value:'range'}});
+    fireEvent.change(screen.getByLabelText('Từ năm'), {target:{value:'2020'}});
+    fireEvent.change(screen.getByLabelText('Điểm từ'), {target:{value:'8.7'}});
+    expect(apiQueries()).toHaveLength(1);
+    fireEvent.click(screen.getByText('Áp dụng'));
+    await waitFor(() => expect(lastApiQuery()).toEqual({
+      genre:'Drama', yearFrom:'2020', ratingMin:'8.7', sort:'title', page:'0', size:'24'
+    }));
+    expect(document.activeElement?.tagName).toBe('H2');
+    fireEvent.click(screen.getByText('History back'));
+    expect(screen.getByLabelText('Năm cụ thể', {selector:'input'})).toHaveValue(2019);
+    fireEvent.click(screen.getByText('History forward'));
+    expect(screen.getByLabelText('Từ năm')).toHaveValue(2020);
+    fireEvent.click(screen.getByLabelText('Bỏ Drama'));
+    expect(currentLocation()).not.toContain('genre=');
+    fireEvent.click(screen.getByText('Xóa bộ lọc'));
+    await waitFor(() => expect(lastApiQuery()).toEqual({page:'0',size:'24',sort:'title'}));
   });
 
-  describe('filters', () => {
-    it('goes back to page 1 and replaces the history entry when a filter changes', async () => {
-      serveMovies((query) => moviePage([movieSummary(1)], {
-        page: Number(query.page),
-        totalElements: 81,
-        totalPages: 5
-      }));
-      renderMovieList(['/elsewhere', '/titles?sort=title&page=3']);
-
-      await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      const genre = screen.getByLabelText(strings.catalog.genre);
-      fireEvent.change(genre, { target: { value: '  Drama ' } });
-      fireEvent.keyDown(genre, { key: 'Enter' });
-
-      await waitFor(() => expect(currentLocation()).toBe('/titles?genre=Drama&sort=title'));
-      await waitFor(() => expect(lastApiQuery()).toEqual({
-        page: '0',
-        size: '20',
-        genre: 'Drama',
-        sort: 'title'
-      }));
-      expect(genre).toHaveValue('  Drama ');
-
-      fireEvent.click(screen.getByRole('button', { name: 'History back' }));
-      await waitFor(() => expect(currentLocation()).toBe('/elsewhere'));
-    });
-
-    it('applies a typed genre with Apply, not while typing or when the field loses focus', async () => {
-      serveMovies(() => moviePage([movieSummary(1)]));
-      renderMovieList(['/titles?page=2']);
-
-      await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      const genre = screen.getByLabelText(strings.catalog.genre);
-      genre.focus();
-      fireEvent.change(genre, { target: { value: 'Dra' } });
-      fireEvent.change(genre, { target: { value: 'Drama' } });
-      const apply = screen.getByRole('button', { name: strings.catalog.apply });
-      apply.focus();
-      await settle();
-      expect(currentLocation()).toBe('/titles?page=2');
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-
-      fireEvent.click(apply);
-
-      await waitFor(() => expect(currentLocation()).toBe('/titles?genre=Drama'));
-      await waitFor(() => expect(lastApiQuery()).toEqual({ page: '0', size: '20', genre: 'Drama', sort: 'latest' }));
-      expect(apiQueries().some((query) => query.genre === 'Dra')).toBe(false);
-    });
-
-    it('opens a movie clicked while a genre is still being typed, without applying it', async () => {
-      serveMovies(() => moviePage([movieSummary(1), movieSummary(2)]));
-      renderMovieList();
-
-      await screen.findByRole('heading', { level: 2, name: 'Movie 2' });
-      const genre = screen.getByLabelText(strings.catalog.genre);
-      genre.focus();
-      fireEvent.change(genre, { target: { value: 'Noir' } });
-      // Pressing the mouse on the card moves focus there before the click lands.
-      const card = screen.getByRole('link', { name: /Movie 2/ });
-      card.focus();
-      await settle();
-      expect(card).toBeInTheDocument();
-
-      fireEvent.click(card);
-
-      await waitFor(() => expect(currentLocation()).toBe(`/titles/${movieSummary(2).id}`));
-      expect(apiQueries().some((query) => query.genre !== undefined)).toBe(false);
-    });
-
-    it('clears the filters from the empty result while another genre is still being typed', async () => {
-      serveMovies((query) => (query.genre ? moviePage([]) : moviePage([movieSummary(1)])));
-      renderMovieList(['/titles?genre=Western']);
-
-      const heading = await screen.findByRole('heading', { level: 2, name: strings.catalog.noFilterMatches });
-      const genre = screen.getByLabelText(strings.catalog.genre);
-      genre.focus();
-      fireEvent.change(genre, { target: { value: 'Westerns' } });
-      const clear = within(heading.parentElement as HTMLElement).getByRole('button', { name: strings.catalog.clearFilters });
-      clear.focus();
-      await settle();
-      expect(clear).toBeInTheDocument();
-
-      fireEvent.click(clear);
-
-      await waitFor(() => expect(currentLocation()).toBe('/titles'));
-      expect(await screen.findByRole('heading', { level: 2, name: 'Movie 1' })).toBeInTheDocument();
-      // The form is rebuilt by the clear, so the field is looked up again.
-      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('');
-      expect(apiQueries().map((query) => query.genre)).toEqual(['Western', undefined]);
-    });
-
-    it('drops a year typed but never applied when the empty result clears the filters', async () => {
-      serveMovies((query) => (query.genre ? moviePage([]) : moviePage([movieSummary(1)])));
-      renderMovieList(['/titles?genre=Western']);
-
-      const heading = await screen.findByRole('heading', { level: 2, name: strings.catalog.noFilterMatches });
-      fireEvent.change(screen.getByLabelText(strings.catalog.year), { target: { value: '20x' } });
-      expect(screen.getByRole('alert')).toHaveTextContent(strings.catalog.yearRange(1888, 2100));
-      fireEvent.change(screen.getByLabelText(strings.catalog.year), { target: { value: '2000' } });
-      fireEvent.click(within(heading.parentElement as HTMLElement).getByRole('button', { name: strings.catalog.clearFilters }));
-
-      await waitFor(() => expect(currentLocation()).toBe('/titles'));
-      expect(screen.getByLabelText(strings.catalog.year)).toHaveValue('');
-      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('');
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-
-      // A later sort change must not bring the discarded year back.
-      fireEvent.change(screen.getByLabelText(strings.catalog.sort), { target: { value: 'title' } });
-      await waitFor(() => expect(currentLocation()).toBe('/titles?sort=title'));
-      await waitFor(() => expect(lastApiQuery()).toEqual({ page: '0', size: '20', sort: 'title' }));
-      expect(apiQueries().some((query) => query.year !== undefined)).toBe(false);
-    });
-
-    it('shows the loading state, not the previous result or pagination, while a filter change loads', async () => {
-      const held = holdResponses((query) => query.genre === 'Noir');
-      serveMovies((query) => (query.genre === 'Noir'
-        ? held.respond(query, moviePage([movieSummary(7)], { totalElements: 3, totalPages: 1 }))
-        : moviePage([movieSummary(1)], { totalElements: 81, totalPages: 5 })));
-      renderMovieList();
-
-      await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      expect(screen.getByRole('navigation', { name: strings.common.pagination })).toBeInTheDocument();
-      const genre = screen.getByLabelText(strings.catalog.genre);
-      fireEvent.change(genre, { target: { value: 'Noir' } });
-      fireEvent.keyDown(genre, { key: 'Enter' });
-
-      await waitFor(() => expect(held.count()).toBe(1));
-      expect(screen.getByText(strings.catalog.loadingTitles)).toBeInTheDocument();
-      expect(screen.queryByRole('heading', { level: 2, name: 'Movie 1' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('navigation', { name: strings.common.pagination })).not.toBeInTheDocument();
-
-      held.release();
-      expect(await screen.findByRole('heading', { level: 2, name: 'Movie 7' })).toBeInTheDocument();
-      expect(liveRegion()).toHaveTextContent(strings.catalog.resultPage(3, 1, 1));
-    });
-
-    it('flags a genre whose slug is empty and never sends it', async () => {
-      serveMovies(() => moviePage([movieSummary(1)]));
-      renderMovieList();
-
-      await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      const genre = screen.getByLabelText(strings.catalog.genre);
-      fireEvent.change(genre, { target: { value: '#' } });
-      fireEvent.keyDown(genre, { key: 'Enter' });
-      fireEvent.click(screen.getByRole('button', { name: strings.catalog.apply }));
-      await settle();
-
-      expect(screen.getByRole('alert')).toHaveTextContent(strings.catalog.invalidGenreFilter);
-      expect(currentLocation()).toBe('/titles');
-      expect(apiQueries()).toEqual([{ page: '0', size: '20', sort: 'latest' }]);
-    });
-
-    it('applies a sort change at once and resets the page', async () => {
-      serveMovies((query) => moviePage([movieSummary(1)], {
-        page: Number(query.page),
-        totalElements: 45,
-        totalPages: 3
-      }));
-      renderMovieList(['/titles?page=2']);
-
-      await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      fireEvent.change(screen.getByLabelText(strings.catalog.sort), { target: { value: 'title' } });
-
-      await waitFor(() => expect(currentLocation()).toBe('/titles?sort=title'));
-      await waitFor(() => expect(lastApiQuery()).toEqual({ page: '0', size: '20', sort: 'title' }));
-    });
-
-    it('does not apply a year outside 1888-2100', async () => {
-      serveMovies(() => moviePage([movieSummary(1)]));
-      renderMovieList();
-
-      await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      const year = screen.getByLabelText(strings.catalog.year);
-      fireEvent.change(year, { target: { value: '1700' } });
-      fireEvent.keyDown(year, { key: 'Enter' });
-
-      expect(screen.getByText(strings.catalog.yearRange(1888, 2100))).toBeInTheDocument();
-      expect(year).toHaveAttribute('aria-invalid', 'true');
-      expect(year).toHaveAccessibleDescription(strings.catalog.yearRange(1888, 2100));
-      expect(currentLocation()).toBe('/titles');
-
-      fireEvent.change(year, { target: { value: '1999' } });
-      fireEvent.keyDown(year, { key: 'Enter' });
-
-      await waitFor(() => expect(currentLocation()).toBe('/titles?year=1999'));
-      expect(year).toHaveAttribute('aria-invalid', 'false');
-      await waitFor(() => expect(lastApiQuery()).toEqual({
-        page: '0',
-        size: '20',
-        year: '1999',
-        sort: 'latest'
-      }));
-    });
-
-    it('clears genre and year from the toolbar, keeps the sort and focuses Genre', async () => {
-      serveMovies(() => moviePage([movieSummary(1)], { totalElements: 45, totalPages: 3 }));
-      renderMovieList(['/titles?genre=Drama&year=2019&sort=title&page=2']);
-
-      await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      const clear = screen.getByRole('button', { name: strings.catalog.clearFilters });
-      clear.focus();
-      fireEvent.click(clear);
-
-      await waitFor(() => expect(currentLocation()).toBe('/titles?sort=title'));
-      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('');
-      expect(screen.getByLabelText(strings.catalog.year)).toHaveValue('');
-      expect(screen.getByRole('button', { name: strings.catalog.clearFilters })).toBeDisabled();
-      expect(screen.getByLabelText(strings.catalog.genre)).toHaveFocus();
-    });
-
-    it('updates the filter fields when history changes the URL', async () => {
-      serveMovies(() => moviePage([movieSummary(1)]));
-      renderMovieList(['/titles?genre=Drama&year=2001', '/titles?genre=Comedy']);
-
-      await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('Comedy');
-      expect(screen.getByLabelText(strings.catalog.year)).toHaveValue('');
-
-      fireEvent.click(screen.getByRole('button', { name: 'History back' }));
-
-      await waitFor(() => expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('Drama'));
-      expect(screen.getByLabelText(strings.catalog.year)).toHaveValue('2001');
-      await waitFor(() => expect(lastApiQuery()).toEqual({
-        page: '0',
-        size: '20',
-        genre: 'Drama',
-        year: '2001',
-        sort: 'latest'
-      }));
-    });
+  it('replaces a past-end entry, announces the last page and restores the preceding entry', async () => {
+    serveMovies(query => moviePage(query.page === '2' ? [movieSummary(49)] : [],
+      {page:Number(query.page), totalPages:3, totalElements:49}));
+    renderMovieList(['/elsewhere','/titles?page=9']);
+    await screen.findByText('Movie 49');
+    expect(screen.getByText(/Đã chuyển/)).toHaveFocus();
+    expect(currentLocation()).toContain('page=3');
+    fireEvent.click(screen.getByText('History back'));
+    expect(currentLocation()).toBe('/elsewhere');
   });
 
-  describe('states', () => {
-    it('shows a loading status with a reduced-motion skeleton', async () => {
-      fetchMock.mockReturnValue(new Promise<Response>(() => undefined));
-      renderMovieList();
-
-      const label = await screen.findByText(strings.catalog.loadingTitles);
-      const status = label.closest('[role="status"]');
-      expect(status).not.toBeNull();
-      expect(status?.querySelectorAll('.animate-pulse.motion-reduce\\:animate-none').length).toBeGreaterThan(0);
-      expect(liveRegion()).toBeEmptyDOMElement();
-    });
-
-    it('shows "No movies yet" when the catalog is empty', async () => {
-      serveMovies(() => moviePage([]));
-      renderMovieList();
-
-      expect(await screen.findByRole('heading', { level: 2, name: strings.catalog.noTitles })).toBeInTheDocument();
-      expect(liveRegion()).toHaveTextContent(strings.catalog.resultCount(0));
-      expect(screen.queryByRole('navigation', { name: strings.common.pagination })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: strings.catalog.clearFilters })).toBeDisabled();
-    });
-
-    it('offers Clear filters when no movie matches, keeping the sort and focusing the heading', async () => {
-      const held = holdResponses((query) => query.genre === undefined);
-      serveMovies((query) => (query.genre
-        ? moviePage([])
-        : held.respond(query, moviePage([movieSummary(1)]))));
-      renderMovieList(['/titles?genre=Western&sort=title&page=2']);
-
-      const heading = await screen.findByRole('heading', { level: 2, name: strings.catalog.noFilterMatches });
-      expect(liveRegion()).toHaveTextContent(strings.catalog.resultCount(0));
-      const clear = within(heading.parentElement as HTMLElement).getByRole('button', { name: strings.catalog.clearFilters });
-      clear.focus();
-      fireEvent.click(clear);
-
-      await waitFor(() => expect(currentLocation()).toBe('/titles?sort=title'));
-      expect(listHeading()).toHaveFocus();
-      // The previous empty result is not shown while the unfiltered list loads.
-      await waitFor(() => expect(held.count()).toBe(1));
-      expect(screen.getByText(strings.catalog.loadingTitles)).toBeInTheDocument();
-      expect(screen.queryByRole('heading', { level: 2, name: strings.catalog.noFilterMatches })).not.toBeInTheDocument();
-      expect(screen.queryByRole('heading', { level: 2, name: strings.catalog.noTitles })).not.toBeInTheDocument();
-
-      held.release();
-      expect(await screen.findByRole('heading', { level: 2, name: 'Movie 1' })).toBeInTheDocument();
-      expect(lastApiQuery()).toEqual({ page: '0', size: '20', sort: 'title' });
-    });
-
-    it('shows the error message and request id, retries on request and focuses the heading', async () => {
-      fetchMock
-        .mockResolvedValueOnce(jsonResponse({
-          timestamp: '2026-10-28T00:00:00Z',
-          status: 503,
-          code: 'SERVICE_UNAVAILABLE',
-          message: 'The catalog is temporarily unavailable.',
-          requestId: 'req-7f3a'
-        }, 503))
-        .mockResolvedValueOnce(moviePage([movieSummary(1)]));
-      renderMovieList();
-
-      const alert = await screen.findByRole('alert');
-      expect(alert).toHaveTextContent(strings.catalog.titlesLoadFailed);
-      expect(alert).toHaveTextContent(strings.errors.fallback);
-      expect(alert).toHaveTextContent(strings.common.requestIdText("req-7f3a"));
-      expect(liveRegion()).toBeEmptyDOMElement();
-
-      const retry = within(alert).getByRole('button', { name: strings.common.retry });
-      retry.focus();
-      fireEvent.click(retry);
-      expect(listHeading()).toHaveFocus();
-
-      expect(await screen.findByRole('heading', { level: 2, name: 'Movie 1' })).toBeInTheDocument();
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(listHeading()).toHaveFocus();
-    });
+  it('retains rejected filters, retries and distinguishes zero results', async () => {
+    fetchMock.mockResolvedValueOnce(validationError(['year'])).mockResolvedValueOnce(moviePage([]));
+    renderMovieList(['/titles?year=2019']);
+    const alert = await screen.findByRole('alert');
+    expect(currentLocation()).toContain('year=2019');
+    fireEvent.click(within(alert).getByRole('button',{name:strings.common.retry}));
+    await screen.findByText(strings.search.empty);
+    expect(lastApiQuery()?.year).toBe('2019');
   });
 
-  describe('filters rejected with 400', () => {
-    it('clears only the filter the API names and keeps the other one', async () => {
-      serveMovies((query) => (query.genre ? validationError(['genre']) : moviePage([movieSummary(1)])));
-      renderMovieList(['/titles?genre=Western&year=2000&sort=title&page=2']);
+  it('ignores a late page after a filter change', async () => {
+    const held = holdResponses(query => query.page === '1');
+    serveMovies(query => held.respond(query, moviePage([movieSummary(query.year ? 3 : Number(query.page)+1)],
+      {page:Number(query.page), totalPages:2, totalElements:25})));
+    renderMovieList();
+    await screen.findByText('Movie 1');
+    fireEvent.click(screen.getByRole('button',{name:strings.common.next}));
+    await waitFor(() => expect(held.count()).toBe(1));
+    expect(screen.getByText(strings.catalog.loadingTitles)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Năm cụ thể',{selector:'input'}), {target:{value:'2020'}});
+    fireEvent.click(screen.getByText('Áp dụng'));
+    await screen.findByText('Movie 3');
+    held.release();
+    await settle();
+    expect(screen.queryByText('Movie 2')).toBeNull();
+  });
 
-      expect(await screen.findByRole('heading', { level: 2, name: 'Movie 1' })).toBeInTheDocument();
-      expect(currentLocation()).toBe('/titles?year=2000&sort=title');
-      expect(screen.getByRole('alert')).toHaveTextContent(FILTERS_CLEARED);
-      expect(apiQueries()).toEqual([
-        { page: '1', size: '20', genre: 'Western', year: '2000', sort: 'title' },
-        { page: '0', size: '20', year: '2000', sort: 'title' }
+  it.each([
+    ['type=MOVIE', []],
+    ['section=movies', ['MOVIE']],
+    ['section=series', ['TV_SEASON', 'OVA', 'ONA', 'SPECIAL']],
+    ['anime=1', []]
+  ] as const)('resets %s to the route preset after an explicit type override', async (route, preset) => {
+    const calls: URLSearchParams[] = [];
+    fetchMock.mockImplementation(async input => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname.endsWith('/genre-options')) {
+        return Response.json([{id: regularUser.id, name: 'Anime', slug: 'anime'}]);
+      }
+      calls.push(url.searchParams);
+      return moviePage([movieSummary(1)]);
+    });
+    renderMovieList(['/titles?' + route + '&sort=rating-asc&year=2020']);
+    await screen.findByText('Movie 1');
+    const original = route === 'type=MOVIE' ? ['MOVIE'] as const : preset;
+    expect(calls[0].getAll('type')).toEqual(original);
+    for (const type of original) fireEvent.click(screen.getByLabelText(strings.contentTypes[type]));
+    if (!original.length) fireEvent.click(screen.getByLabelText(strings.contentTypes.MOVIE));
+    fireEvent.click(screen.getByText(strings.viewer.apply));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1].getAll('type')).toEqual(original.length ? [] : ['MOVIE']);
+    if (preset.length) expect(currentLocation()).toContain('type=all');
+    fireEvent.click(screen.getByText(strings.viewer.reset));
+    await waitFor(() => expect(calls).toHaveLength(3));
+    expect(calls[2].getAll('type')).toEqual(preset);
+    expect(calls[2].get('sort')).toBe('rating-asc');
+    expect(calls[2].get('page')).toBe('0');
+    expect(calls[2].has('year')).toBe(false);
+    for (const call of calls) {
+      expect(call.has('section')).toBe(false);
+      expect(call.get('requiredGenreId')).toBe(route === 'anime=1' ? regularUser.id : null);
+    }
+    fireEvent.click(screen.getByText('History back'));
+    await waitFor(() => expect(calls).toHaveLength(4));
+    expect(calls[3].getAll('type')).toEqual(calls[1].getAll('type'));
+  });
+
+  it.each(['/titles?list=invalid', '/search#list=invalid'])('ignores invalid list context on %s', path => {
+    serveMovies(() => moviePage([]));
+    renderMovieList([path]);
+    expect(screen.queryByRole('link', {name: /Trở về danh sách/})).toBeNull();
+  });
+  it('migrates legacy Search groups atomically and never sends keywords or list context in the target', async () => {
+    const requests: Record<string, unknown>[] = [];
+    fetchMock.mockImplementation(async (input,init) => {
+      const url = new URL(String(input),'http://localhost');
+      if (url.pathname.endsWith('/genre-options')) return Response.json([
+        {id:regularUser.id,slug:'drama',name:'Drama'}, {id:otherUser.id,slug:'anime',name:'Anime'}
       ]);
-      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('');
-      expect(screen.getByLabelText(strings.catalog.year)).toHaveValue('2000');
-      // The notice lives in the page, never in history state, so a reload cannot bring it back.
-      expect(screen.getByTestId('location-state')).toHaveTextContent('null');
+      expect(url.pathname + url.search).toBe('/api/v1/search?page=0&size=24');
+      expect(init?.method).toBe('POST');
+      requests.push(JSON.parse(String(init?.body)));
+      return Response.json({query:'private',approximate:false,items:[],
+        page:{page:0,size:24,totalElements:0,totalPages:0}});
     });
-
-    it('clears genre and year when the error names no field', async () => {
-      serveMovies((query) => (query.genre || query.year ? validationError([]) : moviePage([movieSummary(1)])));
-      renderMovieList(['/titles?genre=Western&year=2000&sort=title&page=2']);
-
-      expect(await screen.findByRole('heading', { level: 2, name: 'Movie 1' })).toBeInTheDocument();
-      expect(currentLocation()).toBe('/titles?sort=title');
-      expect(screen.getByRole('alert')).toHaveTextContent(FILTERS_CLEARED);
-      expect(screen.getByLabelText(strings.catalog.genre)).toHaveValue('');
-      expect(screen.getByLabelText(strings.catalog.year)).toHaveValue('');
-    });
-
-    it.each([
-      ['names only another field', '/titles?genre=Western', ['page']],
-      ['arrives without any filter', '/titles?sort=title&page=2', []]
-    ])('shows the error when a 400 %s', async (_label, entry, fields) => {
-      serveMovies(() => validationError(fields));
-      renderMovieList([entry]);
-
-      const alert = await screen.findByRole('alert');
-      expect(alert).toHaveTextContent(strings.catalog.titlesLoadFailed);
-      expect(alert).toHaveTextContent(strings.errors.byCode.VALIDATION_ERROR);
-      expect(alert).not.toHaveTextContent(FILTERS_CLEARED);
-      expect(currentLocation()).toBe(entry);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-    });
-
-    it('does not show the notice again after Next and Back, Forward, or a new visit', async () => {
-      serveMovies((query) => (query.genre
-        ? validationError(['genre'])
-        : moviePage([movieSummary(Number(query.page) + 1)], {
-          page: Number(query.page),
-          totalElements: 45,
-          totalPages: 3
-        })));
-      const { unmount } = renderMovieList(['/titles?genre=Western']);
-
-      expect(await screen.findByRole('alert')).toHaveTextContent(FILTERS_CLEARED);
-      await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-
-      fireEvent.click(screen.getByRole('button', { name: strings.common.next }));
-      await screen.findByRole('heading', { level: 2, name: 'Movie 2' });
-      expect(screen.queryByText(FILTERS_CLEARED)).not.toBeInTheDocument();
-
-      fireEvent.click(screen.getByRole('button', { name: 'History back' }));
-      await waitFor(() => expect(currentLocation()).toBe('/titles'));
-      await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      expect(screen.queryByText(FILTERS_CLEARED)).not.toBeInTheDocument();
-
-      fireEvent.click(screen.getByRole('button', { name: 'History forward' }));
-      await waitFor(() => expect(currentLocation()).toBe('/titles?page=2'));
-      fireEvent.click(screen.getByRole('button', { name: 'History back' }));
-      await waitFor(() => expect(currentLocation()).toBe('/titles'));
-      expect(screen.queryByText(FILTERS_CLEARED)).not.toBeInTheDocument();
-
-      unmount();
-      renderMovieList(['/titles']);
-      await screen.findByRole('heading', { level: 2, name: 'Movie 1' });
-      expect(screen.queryByText(FILTERS_CLEARED)).not.toBeInTheDocument();
-    });
+    renderMovieList(['/search#q=private&genre=Drama&year=2019&type=MOVIE&list=' + regularUser.id]);
+    await screen.findByText(strings.search.empty);
+    expect(screen.getByRole('link', {name: /Trở về danh sách/}))
+      .toHaveAttribute('href', '/library?tab=lists&list=' + regularUser.id);
+    expect(requests[0]).toEqual({q:'private',genre:'Drama',year:2019,type:'MOVIE',sort:'relevance'});
+    fireEvent.click(screen.getByText('Thể loại'));
+    await screen.findByLabelText('Anime');
+    fireEvent.click(screen.getByLabelText('Anime'));
+    fireEvent.click(screen.getByLabelText(strings.contentTypes.OVA));
+    fireEvent.change(screen.getByLabelText('Chọn năm'),{target:{value:'range'}});
+    fireEvent.change(screen.getByLabelText('Đến năm'),{target:{value:'2020'}});
+    fireEvent.click(screen.getByText('Áp dụng'));
+    await waitFor(() => expect(requests[1]).toEqual({q:'private',genreId:[regularUser.id,otherUser.id],
+      types:['MOVIE','OVA'],yearTo:2020,sort:'relevance'}));
   });
 
+  it('does not broaden Anime without a matching genre', async () => {
+    fetchMock.mockResolvedValue(Response.json([]));
+    renderMovieList(['/titles?anime=1']);
+    await screen.findByText(strings.search.empty);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/genre-options$/);
+  });
+
+  it('preserves legacy latest, context and year on paging without leaking list into the API', async () => {
+    serveMovies(query => moviePage([movieSummary(Number(query.page)+1)],
+      {page:Number(query.page), totalPages:2, totalElements:25}));
+    renderMovieList(['/titles?sort=latest&year=2019&list=' + regularUser.id]);
+    await screen.findByText('Movie 1');
+    fireEvent.click(screen.getByRole('button',{name:strings.common.next}));
+    await screen.findByText('Movie 2');
+    expect(lastApiQuery()).toEqual({page:'1',size:'24',sort:'latest',year:'2019'});
+    expect(screen.getByText('Movie 2').closest('a')).toHaveAttribute('href',
+      '/titles/' + movieSummary(2).id + '?list=' + regularUser.id);
+    expect(currentLocation()).not.toContain('m3=');
+  });
+  it('keeps progress independent of NONE and unrated and rejects reversed bounds before Apply', async () => {
+    serveMovies(() => moviePage([]));
+    renderMovieList();
+    await screen.findByText('Chưa có phim trong danh mục');
+    fireEvent.change(screen.getByLabelText('Tiến độ xem'),{target:{value:'IN_PROGRESS'}});
+    fireEvent.click(screen.getByLabelText(strings.library.statuses.PLANNING));
+    fireEvent.click(screen.getByLabelText('Chưa có trong thư viện'));
+    fireEvent.change(screen.getByLabelText('Điểm từ'),{target:{value:'8.7'}});
+    fireEvent.change(screen.getByLabelText('Điểm đến'),{target:{value:'8.6'}});
+    fireEvent.click(screen.getByText('Áp dụng'));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(apiQueries()).toHaveLength(1);
+    fireEvent.click(screen.getByLabelText('Chưa chấm'));
+    fireEvent.click(screen.getByText('Áp dụng'));
+    await waitFor(() => expect(lastApiQuery()).toEqual({page:'0',size:'24',sort:'added',
+      progress:'IN_PROGRESS',libraryStatus:'NONE',unrated:'true'}));
+  });
+  it('distinguishes processing and unavailable in Search and leaves playable hits unbadged', async () => {
+    const items = [movieSummary(1),movieSummary(2,{videoStatus:'PROCESSING'}),movieSummary(3,{videoStatus:'READY'})]
+      .map(movie => ({title:titleFixture(movie), matchedName:null}));
+    fetchMock.mockResolvedValue(Response.json({query:'film',approximate:false,items,
+      page:{page:0,size:24,totalElements:3,totalPages:1}}));
+    renderMovieList(['/search#q=film']);
+    const cards = await screen.findAllByRole('listitem');
+    expect(cards[0]).toHaveTextContent(strings.search.noEpisodes);
+    expect(cards[1]).toHaveTextContent(strings.catalog.processing);
+    expect(cards[2]).not.toHaveTextContent(/Chưa có tập|Đang xử lý|Sắp có/);
+    expect(screen.queryByText(strings.catalog.comingSoon)).toBeNull();
+  });
+
+  it('shows Browse availability, retries a service error and retains the request ID and legacy sort', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({status:503,code:'SERVICE_UNAVAILABLE',
+      timestamp:'2026-10-28T00:00:00Z',message:'Unavailable',requestId:'req-7f3a'},503))
+      .mockResolvedValueOnce(moviePage([movieSummary(1),movieSummary(2,{videoStatus:'PROCESSING'})]));
+    renderMovieList(['/titles?sort=latest']);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(strings.common.requestIdText('req-7f3a'));
+    fireEvent.click(within(alert).getByRole('button',{name:strings.common.retry}));
+    expect(await screen.findAllByText(strings.catalog.comingSoon)).toHaveLength(2);
+    expect(lastApiQuery()?.sort).toBe('latest');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
   describe('sign-in changes', () => {
     it('stays silent when the request was superseded and the session has not changed', async () => {
       const request = vi.spyOn(ApiClient.prototype, 'request')
@@ -693,6 +385,7 @@ function renderMovieList(initialEntries: string[] = ['/titles']) {
       <LocationProbe />
       <Routes>
         <Route element={<ProtectedRoute />}>
+          <Route path="/search" element={<SearchPage />} />
           <Route path="/titles" element={<MovieListPage />} />
         </Route>
         <Route path="*" element={<p>Somewhere else</p>} />
@@ -721,9 +414,7 @@ function currentLocation(): string {
   return screen.getByTestId('current-location').textContent ?? '';
 }
 
-function listHeading(): HTMLElement {
-  return screen.getByRole('heading', { level: 1, name: strings.catalog.titles });
-}
+
 
 /** Stores a session as another tab would; `tokenPrefix` names its tokens. */
 function persistSession(user: UserProfile, tokenPrefix?: string) {
@@ -790,9 +481,7 @@ function authorizationOf(callIndex: number): string | null {
   return new Headers(fetchMock.mock.calls[callIndex]?.[1]?.headers).get('Authorization');
 }
 
-function liveRegion(): HTMLElement | null {
-  return document.querySelector('p[aria-live="polite"]');
-}
+
 
 // Lets pending promises and deferred work run before asserting that nothing more happened.
 async function settle() {
@@ -821,7 +510,7 @@ function moviePage(items: MovieSummary[], page: Partial<PageMeta> = {}): Respons
     items,
     page: {
       page: 0,
-      size: 20,
+      size: 24,
       totalElements: items.length,
       totalPages: items.length > 0 ? 1 : 0,
       ...page

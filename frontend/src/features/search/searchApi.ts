@@ -1,7 +1,7 @@
 import type { ApiClient } from '../../lib/api/client';
 import { isCanonicalUuid } from '../../lib/uuid';
-import { CONTENT_TYPES, decodeMoviePage, MOVIE_PAGE_SIZE } from '../movies/moviesApi';
-import type { SearchState } from './searchState';
+import { CONTENT_TYPES, decodeMoviePage } from '../movies/moviesApi';
+
 
 interface SearchSuggestion {
   titleId: string;
@@ -28,8 +28,8 @@ export async function findSuggestions(client: ApiClient, q: string, signal: Abor
   return items;
 }
 
-export async function findTitles(client: ApiClient, { page, ...body }: SearchState, signal: AbortSignal) {
-  const params = new URLSearchParams({ page: String(page - 1), size: String(MOVIE_PAGE_SIZE) });
+export async function findTitles(client: ApiClient, body: Record<string, unknown>, params: URLSearchParams,
+  signal: AbortSignal) {
   const result = await client.request<unknown>(`/search?${params}`, {
     authenticated: true, method: 'POST', json: body, signal
   });
