@@ -42,6 +42,26 @@ describe('MovieDetailPage through AppRoutes', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps focus on More when both the confirmation and its menu close before the next frame', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(movieDetail()));
+    renderDetail();
+    const more = await screen.findByRole('button', { name: new RegExp(strings.library.more) });
+    // RoutePresentation makes the heading focusable on in-app navigation.
+    screen.getByRole('heading', { level: 1 }).tabIndex = -1;
+    fireEvent.click(more);
+    const clear = screen.getByRole('button', { name: strings.library.clearTitle });
+    fireEvent.click(clear);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    const callbacks: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => callbacks.push(callback));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(clear).toHaveFocus();
+    fireEvent.keyDown(clear, { key: 'Escape' });
+    expect(more).toHaveFocus();
+    act(() => callbacks.forEach(callback => callback(0)));
+    expect(more).toHaveFocus();
+  });
+
   it('fetches the movie with authentication and shows metadata in the agreed order', async () => {
     const movie = movieDetail();
     fetchMock.mockResolvedValue(jsonResponse(movie));

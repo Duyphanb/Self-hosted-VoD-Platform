@@ -28,9 +28,14 @@ function useDialogReturn() {
       if (trigger.current?.isConnected) return;
       if (!source?.main.isConnected) return;
       const { main, following } = source;
+      // A second Escape can close More and focus its trigger before this frame.
+      // Only replace lost focus or the shell's fallback after a row disappears.
+      const active = document.activeElement;
+      const heading = main.querySelector<HTMLElement>('h1');
+      if (active && active !== document.body && active !== main && active !== heading) return;
       const ratings = main.querySelector<HTMLElement>('[data-library-tab="ratings"][aria-current]');
       const next = following.find(link => link.isConnected);
-      (ratings ?? next ?? main.querySelector<HTMLElement>('h1') ?? main).focus();
+      (ratings ?? next ?? heading ?? main).focus();
     });
   }
   return { trigger, remember, returnFocus };
