@@ -18,14 +18,20 @@ record BrowseFilters(
         Integer from, Integer to, String progress, Set<String> statuses, BigDecimal min, BigDecimal max,
         boolean unrated, String sort
 ) {
-    private static final Set<String> ORDERS = Set.of("latest", "title", "added", "release-desc", "release-asc",
+    private static final Set<String> VIEWER_ORDERS = Set.of("added", "release-desc", "release-asc",
             "rating-desc", "rating-asc");
     private static final Set<String> STATUSES = Set.of("PLANNING", "WATCHING", "COMPLETED", "PAUSED",
             "DROPPED", "REWATCHING", "NONE");
     private static final Set<String> PROGRESS = Set.of("NOT_STARTED", "IN_PROGRESS", "COMPLETED_AVAILABLE");
 
     static BrowseFilters parse(Map<String, List<String>> params, String genre, Integer year, String sort) {
-        if (!ORDERS.contains(sort) || params.getOrDefault("sort", List.of()).size() > 1) {
+        return parse(params, genre, year, sort, false);
+    }
+
+    static BrowseFilters parse(Map<String, List<String>> params, String genre, Integer year, String sort,
+                               boolean search) {
+        boolean legacy = search ? sort.equals("relevance") : sort.equals("latest") || sort.equals("title");
+        if ((!legacy && !VIEWER_ORDERS.contains(sort)) || params.getOrDefault("sort", List.of()).size() > 1) {
             throw invalid("sort");
         }
         if (genre != null) {
@@ -35,7 +41,11 @@ record BrowseFilters(
                 }
             }
         }
-        var types = many(params, "type", 5, value -> ContentType.valueOf(value).name());
+        if (params.containsKey("type") && search && params.containsKey("types")) {
+            throw invalid("type", "types");
+        }
+        String typeField = search && params.containsKey("types") ? "types" : "type";
+        var types = many(params, typeField, 5, value -> ContentType.valueOf(value).name());
         var genres = many(params, "genreId", 20, BrowseFilters::uuid);
         var mode = one(params, "genreMode", value -> choice(value, Set.of("AND", "OR")));
         if (mode != null && genres.isEmpty()) {

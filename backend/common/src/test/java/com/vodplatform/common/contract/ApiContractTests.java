@@ -60,6 +60,25 @@ class ApiContractTests {
     private final ApiContract contract = ApiContract.get();
 
     @Test
+    void onlyFullSearchOffersBodyFiltersAndRelevanceIsTheDefault() throws IOException {
+        var document = YamlMapperFactory.getInstance().readTree(Files.readString(ApiContract.locateContract()));
+        var operation = document.path("paths").path("/api/v1/search").path("post");
+        assertThat(operation.path("parameters").valueStream().map(node -> node.path("$ref").asString()))
+                .containsExactly("#/components/parameters/Page", "#/components/parameters/Size");
+        var schemas = document.path("components").path("schemas");
+        var fields = schemas.path("SearchRequest").path("properties");
+        assertThat(fields.path("sort").path("default").asString()).isEqualTo("relevance");
+        assertThat(fields.path("sort").path("enum").valueStream().map(node -> node.asString()))
+                .containsExactly("relevance", "added", "release-desc", "release-asc", "rating-desc", "rating-asc");
+        assertThat(fields.path("type").has("anyOf")).isTrue();
+        Map.of("types", 5, "genreId", 20, "libraryStatus", 6).forEach((name, limit) -> {
+            assertThat(fields.path(name).path("minItems").asInt()).isOne();
+            assertThat(fields.path(name).path("maxItems").asInt()).isEqualTo(limit);
+        });
+        assertThat(schemas.path("SearchSuggestionRequest").path("properties").size()).isOne();
+    }
+
+    @Test
     void browseAndAdminDeclareSeparateOrdersAndBrowseUsesRepeatedKeys() throws IOException {
         var document = YamlMapperFactory.getInstance().readTree(Files.readString(ApiContract.locateContract()));
         var parameters = document.path("paths").path("/api/v1/titles").path("get").path("parameters");

@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /** One row per eligible title. Only join personal relations needed by this request. */
-record BrowseQuery(String from, String order, Map<String, Object> params) {
+public record BrowseQuery(String from, String order, Map<String, Object> params) {
     static final List<String> VISIBLE = MovieVisibility.PUBLISHED_ONLY.statuses().stream().map(Enum::name).toList();
 
     // ProgressNormalizer.normalize: clamping a positive position changes started to false
@@ -26,10 +26,25 @@ record BrowseQuery(String from, String order, Map<String, Object> params) {
             ) run ON run.title_id = t.id
             """;
 
+    /** D9 uses the same eligibility as Browse, but ranks best names before applying this order. */
+    public static BrowseQuery forSearch(UUID viewer, Map<String, List<String>> params, String genre, Integer year) {
+        String sort = params.getOrDefault("sort", List.of("relevance")).getFirst();
+        var filters = BrowseFilters.parse(params, genre, year, sort, true);
+        var query = of(viewer, filters);
+        String rating = sort.startsWith("rating-") ? "r.rating" : "NULL::numeric";
+        String projection = """
+                SELECT t.id, t.title, t.content_type, t.part_label, t.release_year, t.franchise_id,
+                       t.franchise_order, t.first_playable_source, t.first_playable_at, %s AS rating
+                """.formatted(rating);
+        return new BrowseQuery(" FROM (" + projection + query.from() + ") titles ", query.order(), query.params());
+    }
+
     static BrowseQuery of(UUID viewer, BrowseFilters filters) {
         var args = new HashMap<String, Object>();
         args.put("visible", VISIBLE);
-        args.put("viewer", viewer);
+        if (filters.progress() != null || !filters.statuses().isEmpty() || filters.usesRating()) {
+            args.put("viewer", viewer);
+        }
         var where = new ArrayList<String>();
         where.add("t.status IN (:visible)");
         var from = new StringBuilder(" FROM titles t ");
@@ -107,6 +122,7 @@ record BrowseQuery(String from, String order, Map<String, Object> params) {
 
     private static String order(String sort) {
         return switch (sort) {
+            case "relevance" -> ""; // Search supplies its own tier and similarity keys.
             case "latest" -> "t.created_at DESC, t.id DESC";
             case "title" -> "lower(t.title), t.id";
             case "added" -> """
@@ -115,8 +131,8 @@ record BrowseQuery(String from, String order, Map<String, Object> params) {
                     """;
             case "release-desc" -> "t.release_year DESC NULLS LAST, t.id";
             case "release-asc" -> "t.release_year ASC NULLS LAST, t.id";
-            case "rating-desc" -> "r.rating DESC NULLS LAST, t.id";
-            case "rating-asc" -> "r.rating ASC NULLS LAST, t.id";
+            case "rating-desc" -> "rating DESC NULLS LAST, t.id";
+            case "rating-asc" -> "rating ASC NULLS LAST, t.id";
             default -> throw new IllegalArgumentException();
         };
     }

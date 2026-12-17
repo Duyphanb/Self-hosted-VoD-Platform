@@ -172,6 +172,10 @@ The [P20a Browse checks](../BROWSE.md) resolve the unique fixture genre, match b
 in UUID order for the unrated viewer, exclude them from playable progress, check no-store on both pages
 and verify both field names on a conflicting rating request.
 
+The [M3 Search checks](../BROWSE.md#m3-search-backend) combine type, genre, year, tracking and unrated
+filters with personal ordering on the shared alias, check no-store and verify that a scalar and array type
+conflict names both fields. The original Search and Suggestions requests still run.
+
 The RC-1 requests exercise [similar titles](../../architecture/adr/ADR-015.md#d12-similar-titles-rc-1-backlog-issue-813)
 through the same edge. They check authentication, the size ceiling, a hidden subject for an administrator and an empty
 list after archiving the franchise. At that point the other published movie shares the genre but has no playable
