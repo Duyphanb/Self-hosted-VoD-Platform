@@ -142,7 +142,7 @@ when ADR-014 introduces provenance.
 
 ### Search and discovery (ADR-015)
 
-[ADR-015](adr/ADR-015.md) (#128) adds search on titles, title suggestions, similar titles and one personal Home row. Each rule takes effect with the slice that ships the feature. SR-2 (#279) shipped `POST /api/v1/search` with its input and log rules, S3 (#287) added the franchise-name rules, and SR-3 (#264) implements suggestions and the search page's fragment state. PR #359 implements the RC-1 similar titles API. The title-page shelf awaits S4 and UX-3. The personal row (RC-2) and Home availability (P24a/P24b) remain planned.
+[ADR-015](adr/ADR-015.md) (#128) adds search on titles, title suggestions, similar titles and one personal Home row. Each rule takes effect with the slice that ships the feature. SR-2 (#279) shipped `POST /api/v1/search` with its input and log rules, S3 (#287) added the franchise-name rules, and SR-3 (#264) implements suggestions and the search page's fragment state. PR #359 implements the RC-1 similar titles API. The title-page shelf awaits S4 and UX-3. PR #360 delivers P24a recording (V18, pre-S5). The personal row (RC-2) and Home availability read and tabs (P24b) remain planned.
 
 - **Eligibility.** Results, suggestions, similar titles and the personal row contain only visible titles, for every role, through the catalog's visibility check; counts exclude hidden titles before paging. A hidden franchise's name never matches, never appears as `matchedName` and never appears on a card. Suggestions name titles only, never genres or people, so a genre or person linked only to an unpublished title is never revealed ([ADR-015 D1, D10](adr/ADR-015.md#d1-what-search-returns-to-whom)).
 - **Caller-only signals.** `GET /api/v1/me/recommendations` reads only the caller's own ratings, history, progress and tracking status, takes no user parameter, stores and logs nothing, uses no other account's data and answers with `Cache-Control: no-store`. Admin Preview creates no history, so it never seeds a recommendation ([ADR-015 D13](adr/ADR-015.md#d13-the-personal-row-rc-2-backlog-issue-814)).
@@ -156,7 +156,12 @@ when ADR-014 introduces provenance.
   legacy observation time, event ID, hidden label or hidden episode count. See
   [ADR-015 D20](adr/ADR-015.md#d20-first-availability-and-the-home-availability-read).
 
-### First-availability PostgreSQL privileges (ADR-015 R4, planned)
+### First-availability PostgreSQL privileges (ADR-015 R4)
+
+PR #360 delivers the pre-S5 privileges in V18. The worker calls `public.finish_ready` for READY.
+Publication triggers run with invoker privileges. The role callback verifies the definer and resets execution
+grants. Schema-owner rotation transfers the three V18 functions along with the relations.
+The [rehearsal](../testing/FIRST-AVAILABILITY.md) distinguishes the active pre-S5 rules from S5 simulations.
 
 - Before S5, add one worker-callable READY-finish function with a narrow, typed interface. The worker supplies
   asset ID, job ID, attempt and the existing validated READY media result. The function takes no catalog ID,
@@ -365,7 +370,7 @@ Never commit:
 
 Decision (#106, extending the #169 storage split): every application holds only its own least-privilege identity for each data store, so a SQL injection in the backend or a parser exploit in the worker does not become a full data-plane compromise. Bootstrap identities (the PostgreSQL superuser, the RabbitMQ administrator and the storage root) stay with their servers, one-shot initialization and explicit operator maintenance; Flyway, the backend and the worker never receive them.
 
-- PostgreSQL: Flyway migrates as a dedicated schema owner. The backend role has DML only on the application tables, with no DDL, `TRUNCATE`, temporary tables or migration-history access. The worker role has the existing encoding and disk-ledger rights (ADR-010 and ADR-016). The planned pre-S5 R4 function is the only added privilege for first availability. No application role is a superuser, creates roles or databases, bypasses RLS or holds a role membership, and `PUBLIC` has no database or schema access.
+- PostgreSQL: Flyway migrates as a dedicated schema owner. The backend role has DML only on the application tables, with no DDL, `TRUNCATE`, temporary tables or migration-history access. The worker role has the existing encoding and disk-ledger rights (ADR-010 and ADR-016). The pre-S5 R4 function `public.finish_ready` is the only added privilege for first availability. No application role is a superuser, creates roles or databases, bypasses RLS or holds a role membership, and `PUBLIC` has no database or schema access.
 - RabbitMQ: the backend and worker users have no management tag and are limited to the ADR-010 encoding queue, its DLX and DLQ on vhost `/`. Only the backend can publish jobs; neither can read the DLQ, which stays an operator task.
 - Silo: the scoped backend/worker policies of [#169](#object-storage-security).
 - Network: only Nginx/frontend share `vod_edge`; only Nginx/backend share the IPv4 `vod_proxy` link. Backend also joins `vod_internal` with the data stores, init jobs and worker; those peers have no egress or published ports. Frontend cannot reach backend, and private internal peers cannot supply trusted forwarded values.
