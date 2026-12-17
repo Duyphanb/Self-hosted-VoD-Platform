@@ -72,9 +72,11 @@ python -B deploy/tests/nginx-edge-smoke.py
 
 ## M3 Search backend
 
-[ADR-015 D9](../architecture/adr/ADR-015.md#d9-results-filters-and-paging) extends full Search for #304.
+[ADR-015 D9](../architecture/adr/ADR-015.md#d9-results-filters-and-paging) extends full Search for #304 in [#363](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/363).
 Only page and size are query parameters. The POST body accepts the old scalar filters, the new arrays
 and bounds, and relevance (default) or the five viewer orders. Suggestions still take only q.
+Explicit null for legacy type, genre or year behaves like omission alongside types, genreId and yearFrom.
+The regression compares the complete responses and verifies the new filters still exclude nonmatches.
 P20b owns the viewer integration.
 
 Run the [HTTP and PostgreSQL tests](../../backend/common/src/test/java/com/vodplatform/search/SearchApiIntegrationTests.java)

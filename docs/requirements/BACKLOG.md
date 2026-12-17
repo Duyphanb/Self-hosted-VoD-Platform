@@ -1968,7 +1968,7 @@ Browse keeps its basic filters (type, genre, year and sorting, as Issue 8.11) an
 **Dependencies and PR boundaries (#304):**
 
 1. **P20a Browse backend** delivered in [#362](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/362) ([verification](../testing/BROWSE.md)). It uses R5b, ADR-022, Issues 8.3, 8.21 and 8.23 and P24a V18 (#360). Deliver viewer filters, genre options and five sorts under D15. Verify LIVE → LEGACY → unmarked, loss and recovery of playability, year and rating nulls last both ways, ties across pages and unchanged legacy defaults and Admin sorts.
-2. **Search backend**, a separate PR after Browse, applies eligibility → fallback candidate selection → sort → pagination. Verify default relevance, identical top-20 fallback membership across sorts, unchanged Suggestions and legacy body compatibility. Each backend PR owns its served OpenAPI changes and regression tests.
+2. **Search backend** delivered in [#363](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/363) ([verification](../testing/BROWSE.md#m3-search-backend)). It applies eligibility → fallback candidate selection → sort → pagination. Verify default relevance, identical top-20 fallback membership across sorts, unchanged Suggestions and legacy body compatibility. Each backend PR owns its served OpenAPI changes and regression tests.
 3. **P20b viewer UI** consumes both backends for approved M3 and owns the Home and viewer integration of Issue 8.11. Connect M0 Search navigation and reuse M4-A controls in the title header. Shell and rating control implementation stays with its existing owners. Test Apply, chips, reset, Back/Forward, account changes and explicit URL state. No client-side reordering of server pages.
 
 ---
