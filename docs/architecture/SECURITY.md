@@ -125,9 +125,10 @@ Title and episode visibility is the catalog access rule referenced by playback, 
 
 ### Browse, franchise roles and bulk episode creation (ADR-013 R5b, P-B1 delivered)
 
-- Planned P20a Browse genre options require at least one published title using the genre. Personalized Browse conditions read
+- P20a Browse genre options require at least one published title using the genre. Personalized Browse conditions read
   only the authenticated caller's progress, library entry and decimal rating. Filter and visibility checks precede
-  count and paging. The resulting pages carry `Cache-Control: no-store` when a personal condition is active.
+  count and paging. Browse returns `Cache-Control: no-store` on every page, including rating-only sorts and empty
+  results. The edge permits gzip only for [allowlisted shared requests](../testing/BROWSE.md#http-and-edge).
 - Viewer part roles are scoped to visible franchise detail and visible parts. The existing viewer title reference
   remains subject to the franchise visibility check. Planned S4 viewer title completion counts use caller-only progress and
   `no-store` on the detail response.

@@ -168,6 +168,10 @@ an alias. The collection checks that search and suggestions return only the publ
 that search counts exclude the hidden matches. It covers the ADR-015 D6 query rules, missing bodies, and viewer
 403 responses on the admin endpoints.
 
+The [P20a Browse checks](../BROWSE.md) resolve the unique fixture genre, match both published films
+in UUID order for the unrated viewer, exclude them from playable progress, check no-store on both pages
+and verify both field names on a conflicting rating request.
+
 The RC-1 requests exercise [similar titles](../../architecture/adr/ADR-015.md#d12-similar-titles-rc-1-backlog-issue-813)
 through the same edge. They check authentication, the size ceiling, a hidden subject for an administrator and an empty
 list after archiving the franchise. At that point the other published movie shares the genre but has no playable

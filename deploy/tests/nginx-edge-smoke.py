@@ -151,21 +151,29 @@ def streaming_upload(port, chunked):
 def exercise_compression(port):
     manifest = "/hls/video-assets/smoke/master.m3u8"
     segment = "/hls/video-assets/smoke/segments/one.ts"
-    catalog = "/api/v1/titles?page=1"
-    for path in (catalog, manifest, segment, "/api/v1/auth/login", "/api/v1/auth/refresh",
+    catalog = "/api/v1/titles"
+    shared = (catalog, catalog + "?page=1", catalog + "?sort=added&page=0&size=24", manifest)
+    private = tuple(catalog + "?" + query for query in (
+        "sort=rating-desc", "sort=rating-asc", "ratingMin=8.70", "ratingMax=9", "unrated=true",
+        "progress=IN_PROGRESS", "libraryStatus=NONE", "unknown=1", "page=1&page=1",
+        "sort=title&sort=rating-desc", "sort=added&page=0&size=24&unrated=true",
+        "page=0&%73ort=rating-asc", "sort=rating%2Ddesc", "sort=%74itle", "page=1;unrated=true",
+    ))
+    for path in (*shared, *private, segment, "/api/v1/auth/login", "/api/v1/auth/refresh",
                  "/api/v1/search", "/api/v1/me/history", "/api/v1/titles/smoke/rating", UPLOAD):
         params = {"X-Smoke-Compression": "yes", "Authorization": "Bearer smoke-placeholder"}
+        label = "private Browse case" if path in private else path
         status, headers, original = request(port, path, headers=params)
-        assert status == 200 and len(original) > 1024 and "content-encoding" not in headers, path
+        assert status == 200 and len(original) > 1024 and "content-encoding" not in headers, label
         params["Accept-Encoding"] = "gzip"
         status, headers, body = request(port, path, headers=params)
-        assert status == 200 and headers.get("cache-control") == "private, no-store", path
+        assert status == 200 and headers.get("cache-control") == "private, no-store", label
         assert_security(headers)
-        if path in (catalog, manifest):
-            assert headers.get("content-encoding") == "gzip" and gzip.decompress(body) == original, path
-            assert "accept-encoding" in headers.get("vary", "").lower(), path
+        if path in shared:
+            assert headers.get("content-encoding") == "gzip" and gzip.decompress(body) == original, label
+            assert "accept-encoding" in headers.get("vary", "").lower(), label
         else:
-            assert "content-encoding" not in headers and body == original, path
+            assert "content-encoding" not in headers and body == original, label
     print("PASS gzip catalog and manifests only, identity segments and private JSON, upstream no-store", flush=True)
 
 

@@ -2326,6 +2326,121 @@
       ]
     },
     {
+      "name": "Browse the published catalog",
+      "item": [
+        {
+          "name": "Resolve the published genre as viewer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const name = pm.variables.replaceIn('Newman S7 {{sprint7Suffix}}');",
+                  "const matches = pm.response.json().filter(g => g.name === name);",
+                  "pm.test('One option for both visible movies', () => pm.expect(matches).to.have.length(1));",
+                  "pm.variables.set('browseGenre', matches[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{"key": "token", "value": "{{viewerToken}}", "type": "string"}]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/titles/genre-options"
+          },
+          "protocolProfileBehavior": {"disableCookies": true}
+        },
+        {
+          "name": "Browse by required genre and caller state",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "const expected = ['visibleTitleId', 'otherVisibleTitleId'].map(key => pm.variables.get(key)).sort();",
+                  "pm.test('Visible total and stable UUID order', () => {",
+                  "  pm.expect(result.page.totalElements).to.equal(2);",
+                  "  pm.expect(result.items.map(t => t.id)).to.eql(expected);",
+                  "});",
+                  "pm.test('Caller data is not cached', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{"key": "token", "value": "{{viewerToken}}", "type": "string"}]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/titles?type=MOVIE&type=OVA&requiredGenreId={{browseGenre}}&yearFrom=2026&libraryStatus=NONE&unrated=true&sort=rating-desc&size=24"
+          },
+          "protocolProfileBehavior": {"disableCookies": true}
+        },
+        {
+          "name": "Exclude unplayable movies from progress",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Empty progress page', () => pm.expect(pm.response.json().page.totalElements).to.equal(0));",
+                  "pm.test('Empty page is not cached', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{"key": "token", "value": "{{viewerToken}}", "type": "string"}]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/titles?genreId={{browseGenre}}&progress=NOT_STARTED&sort=added"
+          },
+          "protocolProfileBehavior": {"disableCookies": true}
+        },
+        {
+          "name": "Reject conflicting Browse ratings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Identify both fields', () => {",
+                  "  const error = pm.response.json();",
+                  "  pm.expect(error.code).to.equal('VALIDATION_ERROR');",
+                  "  pm.expect(error.fieldErrors.map(e => e.field)).to.have.members(['ratingMin', 'unrated']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{"key": "token", "value": "{{viewerToken}}", "type": "string"}]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/titles?ratingMin=8.70&unrated=true"
+          },
+          "protocolProfileBehavior": {"disableCookies": true}
+        }
+      ]
+    },
+    {
       "name": "Search and suggest only visible titles",
       "item": [
         {

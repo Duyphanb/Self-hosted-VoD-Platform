@@ -427,7 +427,7 @@ foreign keys keep `ON DELETE CASCADE`.
 - New `franchises`: `id` uuid PK, `name` varchar(255) not null, `slug` varchar(255) unique not null (ADR-009 slug rule), `description` text null, `poster_object_key` varchar(512) null, `status` (`DRAFT`, `PUBLISHED`, `ARCHIVED`), `created_at`, `updated_at`.
 - `titles` gains `franchise_id uuid` (FK -> `franchises.id` restrict delete) and `franchise_order int` (check `> 0`), both null or both set, with `ux_titles_franchise_order UNIQUE (franchise_id, franchise_order) DEFERRABLE INITIALLY IMMEDIATE`.
 
-**R5b, Browse and Admin/Viewer catalog metadata (P-B1 delivered, S4 and P20a planned).**
+**R5b, Browse and Admin/Viewer catalog metadata (P-B1 and P20a delivered, S4 planned).**
 
 - P-B1 (Flyway V16) adds nullable `titles.franchise_role varchar(16)`. The check `ck_titles_franchise_role` requires a franchise for a stored role and
   accepts the six values in [ADR-013 D17](adr/ADR-013.md#d17-franchise-part-roles-and-release-order). A null role on

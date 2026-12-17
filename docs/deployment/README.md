@@ -404,9 +404,10 @@ Keep unversioned files outside that directory. Missing chunks return 404. The sh
 deep links) and favicon require revalidation. Static text compression starts at 1024 bytes.
 
 The edge supplies `no-store` on 413/502/503/504 responses without an upstream cache policy.
-It requests identity encoding from the API and HLS proxy. Only the published title list JSON
-(same fields for every viewer) and HLS playlists (generated media paths, no bearer in the URL)
-opt into gzip. Neither mixes reflected user input with account secrets. Manifest access and
+It requests identity encoding from the API and HLS proxy. Only HLS playlists and a narrow subset
+of shared Browse JSON opt into gzip. The edge matches the entire raw GET target for the title list,
+plain paging or an allowlisted nonpersonal sort with optional paging. Unknown, encoded, repeated
+or personal arguments stay uncompressed, including rating sorts without a filter. Manifest access and
 `no-store` remain mandatory. Segments, auth, uploads, search (echoes the query), admin and
 personal data stay outside the compression allowlist. Recheck those assumptions before HTTPS
 (#250) and before adding routes or personalized fields to either compressed representation.

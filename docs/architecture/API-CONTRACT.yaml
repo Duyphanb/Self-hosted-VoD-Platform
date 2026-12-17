@@ -280,9 +280,13 @@ paths:
   /api/v1/titles:
     get:
       tags: [Movies]
-      summary: List published movies
+      summary: Browse published titles
       description: >
-        Returns PUBLISHED movies only, for every role including ROLE_ADMIN.
+        PUBLISHED only for every role, including titles without playable episodes.
+        Combine dimensions with AND before counting and paging. Repeat array keys
+        (limits before deduplication), never comma-join. Supply new scalars once.
+        Personal filters and rating orders use only the authenticated caller and
+        return Cache-Control no-store even for empty pages. See ADR-013 D15.
         Admins list other statuses through GET /api/v1/admin/titles.
         Invalid query values return 400 VALIDATION_ERROR.
       parameters:
@@ -307,7 +311,86 @@ paths:
             type: integer
             minimum: 1888
             maximum: 2100
-        - $ref: "#/components/parameters/MovieSort"
+        - name: type
+          in: query
+          style: form
+          explode: true
+          description: Match any selected content type.
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 5
+            items:
+              $ref: "#/components/schemas/ContentType"
+        - name: genreId
+          in: query
+          style: form
+          explode: true
+          description: Match all by default. Do not combine any new genre parameter with genre.
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 20
+            items: {type: string, format: uuid}
+        - name: genreMode
+          in: query
+          description: Requires genreId when supplied.
+          schema: {type: string, enum: [AND, OR], default: AND}
+        - name: requiredGenreId
+          in: query
+          description: Must match independently of the genreId group.
+          schema: {type: string, format: uuid}
+        - name: yearFrom
+          in: query
+          description: Inclusive lower bound. Neither bound accepts null years or combines with year.
+          schema: {type: integer, minimum: 1888, maximum: 2100}
+        - name: yearTo
+          in: query
+          description: Inclusive upper bound, at least yearFrom if both supplied.
+          schema: {type: integer, minimum: 1888, maximum: 2100}
+        - name: progress
+          in: query
+          description: >
+            Requires playable episodes. Match none started, some started but
+            not all finished, or all finished on the current playable set.
+          schema:
+            type: string
+            enum: [NOT_STARTED, IN_PROGRESS, COMPLETED_AVAILABLE]
+        - name: libraryStatus
+          in: query
+          style: form
+          explode: true
+          description: Match any status. NONE alone selects titles without a caller entry.
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 6
+            items:
+              type: string
+              enum: [PLANNING, WATCHING, COMPLETED, PAUSED, DROPPED, REWATCHING, NONE]
+        - name: ratingMin
+          in: query
+          description: Inclusive lower bound on the caller's rating. Requires a rating.
+          schema: {type: number, minimum: 1, maximum: 10, multipleOf: 0.1}
+        - name: ratingMax
+          in: query
+          description: Inclusive upper bound. Requires a rating and cannot be below ratingMin.
+          schema: {type: number, minimum: 1, maximum: 10, multipleOf: 0.1}
+        - name: unrated
+          in: query
+          description: True selects only missing ratings and excludes either bound.
+          schema: {type: boolean, default: false}
+        - name: sort
+          in: query
+          description: >
+            latest by creation then UUID descending, title by lower(title) then UUID ascending.
+            added orders LIVE by first playable time descending, then LEGACY, then unmarked.
+            Release years and caller ratings place nulls last in either direction.
+            Each new order breaks ties by ascending UUID.
+          schema:
+            type: string
+            enum: [latest, title, added, release-desc, release-asc, rating-desc, rating-asc]
+            default: latest
       responses:
         "200":
           description: Movie page
@@ -317,6 +400,25 @@ paths:
                 $ref: "#/components/schemas/TitlePageResponse"
         "400":
           $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/titles/genre-options:
+    get:
+      tags: [Movies]
+      summary: List genres assigned to published titles
+      description: Includes titles without playable episodes for every role. Ordered by lower(name), then UUID.
+      responses:
+        "200":
+          description: Distinct visible genres
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GenreResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":

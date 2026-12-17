@@ -93,7 +93,9 @@ class NginxUploadEdgeTests(unittest.TestCase):
     def test_only_exact_upload_path_has_the_large_unbuffered_nested_location(self):
         self.assertEqual(select(self.api.children, "location"), [self.catalog, self.upload])
         self.require_directive(self.catalog.children, "proxy_pass", "http://backend_upstream/api/v1/titles")
-        self.require_directive(self.catalog.children, "gzip", "on")
+        self.require_directive(self.catalog.children, "gzip", "off")
+        shared, = select(self.catalog.children, "if", ("($shared_browse)",))
+        self.require_directive(shared.children, "gzip", "on")
         self.require_directive(self.catalog.children, "gzip_types", "application/json")
         self.assertEqual(select(self.catalog.children, "proxy_set_header"), [])
         self.assertEqual(select(self.upload.children, "location"), [])

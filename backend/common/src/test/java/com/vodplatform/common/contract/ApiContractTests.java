@@ -60,6 +60,27 @@ class ApiContractTests {
     private final ApiContract contract = ApiContract.get();
 
     @Test
+    void browseAndAdminDeclareSeparateOrdersAndBrowseUsesRepeatedKeys() throws IOException {
+        var document = YamlMapperFactory.getInstance().readTree(Files.readString(ApiContract.locateContract()));
+        var parameters = document.path("paths").path("/api/v1/titles").path("get").path("parameters");
+        var sort = parameters.valueStream().filter(p -> "sort".equals(p.path("name").asString()))
+                .findFirst().orElseThrow().path("schema");
+        assertThat(sort.path("default").asString()).isEqualTo("latest");
+        assertThat(sort.path("enum").valueStream().map(node -> node.asString()))
+                .containsExactlyInAnyOrder("latest", "title", "added", "release-desc", "release-asc",
+                        "rating-desc", "rating-asc");
+        assertThat(document.at("/components/parameters/MovieSort/schema/enum").valueStream().map(n -> n.asString()))
+                .containsExactly("latest", "title");
+        assertThat(document.at("/components/parameters/Size/schema/default").asInt()).isEqualTo(20);
+        for (String name : List.of("type", "genreId", "libraryStatus")) {
+            var field = parameters.valueStream().filter(p -> name.equals(p.path("name").asString()))
+                    .findFirst().orElseThrow();
+            assertThat(field.path("style").asString()).isEqualTo("form");
+            assertThat(field.path("explode").asBoolean()).isTrue();
+        }
+    }
+
+    @Test
     void libraryViewQueryDeclaresTheThreeServerViews() throws IOException {
         var document = YamlMapperFactory.getInstance().readTree(Files.readString(ApiContract.locateContract()));
         var parameters = document.path("paths").path("/api/v1/me/library").path("get").path("parameters");
