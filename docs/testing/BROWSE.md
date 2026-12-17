@@ -69,3 +69,63 @@ unknown key and repeated type keys. All returned uncompressed 10,233-byte JSON. 
 python -B deploy/tests/test_nginx_upload_edge.py
 python -B deploy/tests/nginx-edge-smoke.py
 ```
+
+## M3 Search backend
+
+[ADR-015 D9](../architecture/adr/ADR-015.md#d9-results-filters-and-paging) extends full Search for #304.
+Only page and size are query parameters. The POST body accepts the old scalar filters, the new arrays
+and bounds, and relevance (default) or the five viewer orders. Suggestions still take only q.
+P20b owns the viewer integration.
+
+Run the [HTTP and PostgreSQL tests](../../backend/common/src/test/java/com/vodplatform/search/SearchApiIntegrationTests.java)
+with the same dependencies as Browse.
+
+~~~sh
+mvn -f backend/pom.xml -pl common -am -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dtest=SearchApiIntegrationTests,SearchTextTest,TitleSearchServiceTest,ApiContractTests,BrowseIntegrationTests,MovieApiIntegrationTests,SimilarTitlesApiIntegrationTests verify
+~~~
+
+The fixture excludes a strict hit by caller rating. Of 22 eligible aliases, the highest-rated title ranks
+21st by whole-name similarity. All six orders return the same 20 IDs over pages of seven, retaining the
+winning alias and the approximate flag past the end. Raising the lower bound removes the first candidate,
+so number 21 enters the set and sorts first by descending rating. Strict pages cover UUID ties, missing
+years and ratings, required genres and caller isolation. A peer archives a rated title between selection
+and hydration. The reader keeps the original snapshot in a read-only REPEATABLE READ transaction. Browse tests above cover progress transitions
+and asset loss and recovery through the same eligibility SQL.
+
+### Search SQL measurements
+
+PostgreSQL 16.15, Vietnamese ICU, V18. The service reads 1 and 120 matching published seasons at sizes
+1, 24 and 100. Each season has a playable episode with progress, a library status and a rating.
+The test counts NamedParameterJdbcTemplate queries and Hibernate prepared statements separately.
+Authentication and fixture setup are outside the measurement.
+
+| Path | JDBC | Hibernate | Total |
+|---|---:|---:|---:|
+| Strict page with hits | 1 | 3 | 4 |
+| Strict page past end | 1 | 0 | 1 |
+| Fallback page with hits | 2 | 3 | 5 |
+| Empty fallback set or past end | 2 | 0 | 2 |
+
+Each ranking statement returns an aggregate and the page together. With caller predicates, PostgreSQL
+materializes eligibility once per statement to avoid repeating the playable aggregate across tiers.
+Bound EXPLAIN (ANALYZE, BUFFERS) on the 120-title fixture at size 24 gave these single observations
+on 2026-12-17.
+
+| Statement | Planning | Execution |
+|---|---:|---:|
+| Strict selection | 3.203 ms | 13.733 ms |
+| Fallback selection alone | 1.511 ms | 9.605 ms |
+
+Both plans used quicksort and a top-N heapsort. These figures exclude hydration, HTTP and authentication. A fallback request
+also pays for a strict miss. These local samples do not establish production latency.
+
+### Search through Nginx
+
+All 90 [Newman requests](postman/README.md#sprint-7-catalog-and-search-collection) passed through
+a disposable loopback Nginx, Spring Boot and PostgreSQL. A temporary local harness used production routing
+and compression with test upstream addresses. With 30 additional published seasons and gzip requested,
+a shared Browse page used gzip. Seven strict Search pages returned 8,735 bytes each and one fallback
+page returned 7,297 bytes. All eight were uncompressed and no-store. Cases included rating order alone,
+unrated, no library entry, an unknown body field, encoded and repeated query keys and a legacy body.
+The committed edge smoke above independently checks POST compression with a large stub response.

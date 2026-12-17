@@ -2,9 +2,9 @@ package com.vodplatform.search;
 
 import com.vodplatform.catalog.dto.MovieSummaryResponse;
 import com.vodplatform.catalog.dto.PageMeta;
+import com.vodplatform.catalog.service.BrowseQuery;
 import com.vodplatform.catalog.service.MovieService;
 import com.vodplatform.catalog.service.MovieVisibility;
-import com.vodplatform.catalog.service.NameRequestValidator;
 import com.vodplatform.search.SearchResponse.SearchHit;
 import com.vodplatform.search.TitleSearchReader.Selection;
 import java.util.List;
@@ -35,15 +35,15 @@ public class TitleSearchService {
         this.snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
 
-    public SearchResponse find(SearchRequest request, int page, int size) {
+    public SearchResponse find(UUID viewer, SearchRequest request, int page, int size) {
         SearchQuery query = SearchQuery.parse(request.q());
-        String genreSlug = NameRequestValidator.genreFilterSlug(request.genre());
+        BrowseQuery filters = request.filters(viewer);
         // A query without a letter or digit is answered before any connection or transaction (ADR-015 D6).
         if (!query.searchable()) {
             return new SearchResponse(query.text(), false, List.of(), new PageMeta(page, size, 0, 0));
         }
         // Both the ranked page (including its count) and the catalog's batch read see the same snapshot.
-        return snapshot.execute(status -> rankAndHydrate(query, genreSlug, request, page, size));
+        return snapshot.execute(status -> rankAndHydrate(query, filters, page, size));
     }
 
     public SearchSuggestionResponse suggest(SearchSuggestionRequest request) {
@@ -54,12 +54,11 @@ public class TitleSearchService {
         return new SearchSuggestionResponse(query.text(), reader.suggest(query, VISIBILITY, MAX_SUGGESTIONS));
     }
 
-    private SearchResponse rankAndHydrate(SearchQuery query, String genreSlug, SearchRequest request,
-                                          int page, int size) {
-        var ranked = reader.find(query, genreSlug, request.year(), request.type(), VISIBILITY, page, size);
+    private SearchResponse rankAndHydrate(SearchQuery query, BrowseQuery filters, int page, int size) {
+        var ranked = reader.find(query, filters, page, size);
         boolean approximate = false;
         if (ranked.total() == 0 && query.allowsTypoFallback()) {
-            ranked = reader.findApproximate(query, genreSlug, request.year(), request.type(), VISIBILITY, page, size);
+            ranked = reader.findApproximate(query, filters, page, size);
             approximate = ranked.total() > 0;
         }
         List<UUID> ids = ranked.items().stream().map(Selection::titleId).toList();

@@ -174,6 +174,15 @@ def exercise_compression(port):
             assert "accept-encoding" in headers.get("vary", "").lower(), label
         else:
             assert "content-encoding" not in headers and body == original, label
+    # Full Search is a POST. Even a shared-looking target can carry personal predicates in JSON.
+    for suffix, fields in (("", {"sort": "rating-desc"}), ("?size=24", {"unrated": True}),
+                           ("?page=1&page=1", {}), ("?%73ize=24", {}), ("", {"unknown": True})):
+        params = {"X-Smoke-Compression": "yes", "Authorization": "Bearer smoke-placeholder",
+                  "Content-Type": "application/json", "Accept-Encoding": "gzip"}
+        payload = json.dumps({"q": "synthetic", **fields}).encode()
+        status, headers, body = request(port, "/api/v1/search" + suffix, payload, params, "POST")
+        assert status == 200 and len(body) > 1024 and "content-encoding" not in headers
+        assert headers.get("cache-control") == "private, no-store"
     print("PASS gzip catalog and manifests only, identity segments and private JSON, upstream no-store", flush=True)
 
 

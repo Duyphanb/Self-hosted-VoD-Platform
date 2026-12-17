@@ -1,8 +1,8 @@
 package com.vodplatform.search;
 
 import com.vodplatform.catalog.persistence.ContentType;
+import com.vodplatform.catalog.service.BrowseQuery;
 import com.vodplatform.catalog.service.MovieVisibility;
-import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -14,21 +14,14 @@ import org.springframework.stereotype.Repository;
 public class TitleSearchReader {
     static final float TYPO_THRESHOLD = 0.42f;
     private static final String ELIGIBLE = """
-            WITH eligible AS NOT MATERIALIZED (
+            WITH eligible AS %s (
                 SELECT titles.id, titles.title, titles.content_type, titles.part_label, titles.release_year,
                        franchises.id AS franchise_id, franchises.name AS franchise_name,
                        coalesce(franchises.name, titles.title) AS group_name,
-                       CASE WHEN franchises.id IS NOT NULL THEN titles.franchise_order END AS franchise_order
-                FROM titles
-                LEFT JOIN franchises ON franchises.id = titles.franchise_id AND franchises.status IN (:statuses)
-                WHERE titles.status IN (:statuses)
-                  AND (CAST(:year AS integer) IS NULL OR titles.release_year = :year)
-                  AND (CAST(:type AS varchar) IS NULL OR titles.content_type = :type)
-                  AND (CAST(:genre AS varchar) IS NULL OR EXISTS (
-                    SELECT 1 FROM title_genres
-                    JOIN genres ON genres.id = title_genres.genre_id
-                    WHERE title_genres.title_id = titles.id AND genres.slug = :genre
-                  ))
+                       CASE WHEN franchises.id IS NOT NULL THEN titles.franchise_order END AS franchise_order%s
+                %s
+                LEFT JOIN franchises ON franchises.id = titles.franchise_id AND franchises.status IN (:visible)
+                %s
             ),
             """;
     private static final String BEST_NAME = """
@@ -41,20 +34,19 @@ public class TitleSearchReader {
             """;
     private static final String SCORE_ORDER = """
             tier, score DESC, group_name COLLATE "vi-x-icu", franchise_order NULLS FIRST,
-            title COLLATE "vi-x-icu", title_id
+            title COLLATE "vi-x-icu", id
             """;
     private static final String PAGE = """
             page AS (
-                SELECT title_id, tier, score, matched_name, title, group_name, franchise_order
-                FROM matches
+                SELECT t.* FROM matches t
                 ORDER BY %s
                 LIMIT :size OFFSET :offset
             ),
             totals AS (SELECT count(*) AS total FROM matches)
-            SELECT totals.total, page.title_id, page.matched_name
-            FROM totals LEFT JOIN page ON true
+            SELECT totals.total, t.id AS title_id, t.matched_name
+            FROM totals LEFT JOIN page t ON true
             ORDER BY %s
-            """.formatted(SCORE_ORDER, SCORE_ORDER);
+            """;
 
     private static final String NAME_CANDIDATES = """
                 SELECT names.title_id, names.source, names.alias_id, names.exact_key, names.name,
@@ -90,25 +82,20 @@ public class TitleSearchReader {
                    OR (:substring AND names.folded_key LIKE :infix ESCAPE '!')
             """;
 
-    static final String SELECT = ELIGIBLE + "candidates AS (\n" + NAME_CANDIDATES + """
+    private static final String STRICT = "candidates AS (\n" + NAME_CANDIDATES + """
                 UNION ALL
                 SELECT documents.title_id, NULL, NULL, NULL, NULL, 8,
                        ts_rank(documents.document, plainto_tsquery('pg_catalog.simple', :folded), 0)
                 FROM title_search_documents documents JOIN eligible ON eligible.id = documents.title_id
                 WHERE documents.document @@ plainto_tsquery('pg_catalog.simple', :folded)
             ),
-            """ + BEST_NAME + """
-            matches AS (
-                SELECT best.title_id, best.tier, best.score, best.matched_name, eligible.title,
-                       eligible.group_name, eligible.franchise_order
-                FROM best JOIN eligible ON eligible.id = best.title_id
-            ),
-            """ + PAGE;
+            """;
 
-    private static final String SUGGESTIONS = ELIGIBLE + "candidates AS (\n" + NAME_CANDIDATES + "),\n"
+    private static final String SUGGESTIONS = ELIGIBLE.formatted("NOT MATERIALIZED", "", "FROM titles",
+            "WHERE titles.status IN (:visible)") + "candidates AS (\n" + NAME_CANDIDATES + "),\n"
             + BEST_NAME + """
             matches AS (
-                SELECT best.*, eligible.title, eligible.group_name, eligible.franchise_order,
+                SELECT best.*, eligible.id, eligible.title, eligible.group_name, eligible.franchise_order,
                        eligible.content_type, eligible.part_label, eligible.release_year, eligible.franchise_name
                 FROM best JOIN eligible ON eligible.id = best.title_id
             )
@@ -118,22 +105,33 @@ public class TitleSearchReader {
             LIMIT :size
             """.formatted(SCORE_ORDER);
 
-    private static final String APPROXIMATE = ELIGIBLE + """
+    private static final String APPROXIMATE = """
             candidates AS (
                 SELECT names.title_id, names.source, names.alias_id, names.exact_key, names.name, 9 AS tier,
                        public.similarity(names.folded_key, :folded) AS score
                 FROM title_search_names names JOIN eligible ON eligible.id = names.title_id
                 WHERE public.similarity(names.folded_key, :folded) >= :threshold
             ),
-            """ + BEST_NAME + """
-            matches AS (
-                SELECT best.title_id, best.tier, best.score, best.matched_name, eligible.title,
-                       eligible.group_name, eligible.franchise_order
-                FROM best JOIN eligible ON eligible.id = best.title_id
-                ORDER BY %s
-                LIMIT 20
-            ),
-            """.formatted(SCORE_ORDER) + PAGE;
+            """;
+
+    static String statement(BrowseQuery filters, boolean approximate) {
+        // Only relevance decides which eligible names make the fallback cut, even for a personal display order.
+        String cap = approximate ? " ORDER BY " + SCORE_ORDER + " LIMIT 20" : "";
+        String order = filters.order().isEmpty() ? SCORE_ORDER : filters.order();
+        // Avoid repeating the caller joins (especially the playable aggregate) in each strict tier.
+        String strategy = filters.params().containsKey("viewer") ? "MATERIALIZED" : "NOT MATERIALIZED";
+        String eligible = ELIGIBLE.formatted(strategy,
+                ", titles.first_playable_source, titles.first_playable_at, titles.rating", filters.from(), "");
+        return eligible + (approximate ? APPROXIMATE : STRICT) + BEST_NAME + """
+                matches AS (
+                    SELECT eligible.id, best.tier, best.score, best.matched_name, eligible.title,
+                           eligible.group_name, eligible.franchise_order, eligible.release_year,
+                           eligible.first_playable_source, eligible.first_playable_at, eligible.rating
+                    FROM best JOIN eligible ON eligible.id = best.title_id
+                    %s
+                ),
+                """.formatted(cap) + PAGE.formatted(order, order);
+    }
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -141,19 +139,18 @@ public class TitleSearchReader {
         this.jdbc = jdbc;
     }
 
-    RankedPage find(SearchQuery query, String genre, Integer year, ContentType type,
-                    MovieVisibility visibility, int page, int size) {
-        return select(SELECT, parameters(query, genre, year, type, visibility, page, size));
+    RankedPage find(SearchQuery query, BrowseQuery filters, int page, int size) {
+        return select(statement(filters, false), parameters(query, page, size).addValues(filters.params()));
     }
 
-    RankedPage findApproximate(SearchQuery query, String genre, Integer year, ContentType type,
-                              MovieVisibility visibility, int page, int size) {
-        return select(APPROXIMATE, parameters(query, genre, year, type, visibility, page, size)
+    RankedPage findApproximate(SearchQuery query, BrowseQuery filters, int page, int size) {
+        return select(statement(filters, true), parameters(query, page, size).addValues(filters.params())
                 .addValue("threshold", TYPO_THRESHOLD));
     }
 
     List<SearchSuggestionResponse.SearchSuggestion> suggest(SearchQuery query, MovieVisibility visibility, int size) {
-        return jdbc.query(SUGGESTIONS, parameters(query, null, null, null, visibility, 0, size),
+        return jdbc.query(SUGGESTIONS, parameters(query, 0, size)
+                        .addValue("visible", visibility.statuses().stream().map(Enum::name).toList()),
                 (row, index) -> new SearchSuggestionResponse.SearchSuggestion(
                         row.getObject("title_id", UUID.class), row.getString("title"), row.getString("matched_name"),
                         ContentType.valueOf(row.getString("content_type")), row.getString("part_label"),
@@ -175,14 +172,9 @@ public class TitleSearchReader {
         });
     }
 
-    static MapSqlParameterSource parameters(SearchQuery query, String genre, Integer year, ContentType type,
-                                            MovieVisibility visibility, int page, int size) {
+    static MapSqlParameterSource parameters(SearchQuery query, int page, int size) {
         SearchText keys = query.keys();
         return new MapSqlParameterSource()
-                .addValue("statuses", visibility.statuses().stream().map(Enum::name).toList())
-                .addValue("genre", genre, Types.VARCHAR)
-                .addValue("year", year, Types.INTEGER)
-                .addValue("type", type == null ? null : type.name(), Types.VARCHAR)
                 .addValue("exact", keys.exactKey())
                 .addValue("folded", keys.foldedKey())
                 .addValue("compact", keys.compactKey())

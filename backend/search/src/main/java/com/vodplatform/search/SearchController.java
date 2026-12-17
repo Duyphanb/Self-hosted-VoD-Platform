@@ -6,6 +6,9 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -39,13 +42,15 @@ public class SearchController {
     }
 
     @PostMapping("/api/v1/search")
-    public SearchResponse search(
+    public ResponseEntity<SearchResponse> search(
+            Authentication authentication,
             @Valid @RequestBody SearchRequest request,
             @RequestParam(name = "page", defaultValue = "0")
             @Min(0) @Max(CatalogPaging.MAX_PAGE) int page,
             @RequestParam(name = "size", defaultValue = "" + CatalogPaging.DEFAULT_PAGE_SIZE)
             @Min(1) @Max(CatalogPaging.MAX_PAGE_SIZE) int size
     ) {
-        return search.find(request, page, size);
+        var viewer = UUID.fromString(authentication.getName());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(search.find(viewer, request, page, size));
     }
 }

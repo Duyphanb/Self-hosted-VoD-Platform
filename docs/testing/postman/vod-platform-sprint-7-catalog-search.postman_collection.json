@@ -2510,6 +2510,70 @@
           }
         },
         {
+          "name": "Search with viewer filters and rating order",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "pm.test('Personal search is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
+                "pm.test('Filters keep only the published alias match', () => {",
+                "  const result = pm.response.json();",
+                "  pm.expect(result.page.totalElements).to.equal(1);",
+                "  pm.expect(result.items[0].title.id).to.equal(pm.variables.get('visibleTitleId'));",
+                "  pm.expect(result.items[0].matchedName).to.equal(pm.variables.get('sharedAlias'));",
+                "});"
+              ]
+            }
+          }],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{"key": "token", "value": "{{viewerToken}}", "type": "string"}]
+            },
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": "{{baseUrl}}/api/v1/search?size=24",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"q\":\"{{sharedAlias}}\",\"types\":[\"MOVIE\"],\"genreId\":[\"{{browseGenre}}\"],\"yearFrom\":2026,\"libraryStatus\":[\"NONE\"],\"unrated\":true,\"sort\":\"rating-desc\"}"
+            }
+          },
+          "protocolProfileBehavior": {"disableCookies": true}
+        },
+        {
+          "name": "Search rejects simultaneous scalar and array type",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                "pm.test('Search reports both conflicting fields', () => {",
+                "  const error = pm.response.json();",
+                "  pm.expect(error.code).to.equal('VALIDATION_ERROR');",
+                "  pm.expect(error.fieldErrors.map(row => row.field)).to.have.members(['type', 'types']);",
+                "});"
+              ]
+            }
+          }],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{"key": "token", "value": "{{viewerToken}}", "type": "string"}]
+            },
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": "{{baseUrl}}/api/v1/search",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"q\":\"{{sharedAlias}}\",\"type\":\"MOVIE\",\"types\":[\"MOVIE\"]}"
+            }
+          },
+          "protocolProfileBehavior": {"disableCookies": true}
+        },
+        {
           "name": "Suggest the shared alias as viewer",
           "event": [
             {

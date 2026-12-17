@@ -1765,9 +1765,13 @@ paths:
         published franchise (tier 7), then full text.
         When none match under the same filters, a whole-name typo fallback for queries with at
         least four letters or digits returns at most 20 titles and marks the result approximate.
-        Total order: tier ascending, score descending, visible franchise name or display title in
+        Default relevance order: tier ascending, score descending, visible franchise name or display title in
         Vietnamese ICU order, visible franchise order (null first), display title in Vietnamese ICU order,
-        then title id. Genre, year and type filters apply before count and paging.
+        then title id. Apply all body filters before matching and counting. Only zero strict
+        matches can trigger fallback. Select the best 20 fallback titles by relevance before
+        any display sort. Sort the full selected set before paging. Past-end pages keep the total
+        and approximate flag. Personal filters and ordering use only the authenticated caller.
+        Results are no-store. Invalid filter combinations return 400 VALIDATION_ERROR.
         Missing or malformed JSON returns 400 MALFORMED_REQUEST.
       parameters:
         - $ref: "#/components/parameters/Page"
@@ -1781,6 +1785,9 @@ paths:
       responses:
         "200":
           description: Search results
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
           content:
             application/json:
               schema:
@@ -3630,6 +3637,76 @@ components:
           anyOf:
             - $ref: "#/components/schemas/ContentType"
             - $ref: "#/components/schemas/NoContentType"
+        types:
+          description: Match any selected type. Do not combine with type. Limits apply before deduplication.
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            $ref: "#/components/schemas/ContentType"
+        genreId:
+          description: Match all by default. Do not combine any new genre parameter with genre.
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: {type: string, format: uuid}
+        genreMode:
+          description: Requires genreId when supplied.
+          type: string
+          enum: [AND, OR]
+          default: AND
+        requiredGenreId:
+          description: Must match independently of the genreId group.
+          type: string
+          format: uuid
+        yearFrom:
+          description: Inclusive lower bound. Neither bound accepts null years or combines with year.
+          type: integer
+          minimum: 1888
+          maximum: 2100
+        yearTo:
+          description: Inclusive upper bound, at least yearFrom if both supplied.
+          type: integer
+          minimum: 1888
+          maximum: 2100
+        progress:
+          description: >
+            Requires playable episodes. Match none started, some started but
+            not all finished, or all finished on the current playable set.
+          type: string
+          enum: [NOT_STARTED, IN_PROGRESS, COMPLETED_AVAILABLE]
+        libraryStatus:
+          description: Match any status. NONE alone selects titles without a caller entry.
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            type: string
+            enum: [PLANNING, WATCHING, COMPLETED, PAUSED, DROPPED, REWATCHING, NONE]
+        ratingMin:
+          description: Inclusive lower bound on the caller's rating. Requires a rating.
+          type: number
+          minimum: 1
+          maximum: 10
+          multipleOf: 0.1
+        ratingMax:
+          description: Inclusive upper bound. Requires a rating and cannot be below ratingMin.
+          type: number
+          minimum: 1
+          maximum: 10
+          multipleOf: 0.1
+        unrated:
+          description: True selects only missing ratings and excludes either bound.
+          type: boolean
+          default: false
+        sort:
+          type: string
+          enum: [relevance, added, release-desc, release-asc, rating-desc, rating-asc]
+          default: relevance
+          description: >
+            Added orders LIVE by descending first availability, then LEGACY, then unmarked.
+            Release year and caller rating place nulls last both ways. All five alternatives
+            break ties by ascending title UUID.
 
     SearchHit:
       type: object
