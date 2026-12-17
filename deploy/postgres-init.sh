@@ -127,6 +127,17 @@ SELECT format('ALTER %s %s OWNER TO %I',
                     WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid
                       AND d.deptype IN ('a', 'i', 'e'))
  ORDER BY c.oid \gexec
+-- Keep the V18 definer and its trigger functions with the table owner during identity rotation.
+-- Resolve only the exact application signatures. Earlier versions have none of these objects.
+SET LOCAL search_path = pg_catalog, pg_temp;
+SELECT format('ALTER FUNCTION %s OWNER TO %I', p.oid::regprocedure, :'owner_user')
+  FROM pg_proc p
+ WHERE p.oid IN (
+        to_regprocedure('public.finish_ready(uuid,uuid,integer,text,text,integer,integer,integer,text,integer,jsonb)'),
+        to_regprocedure('public.guard_encoding_transition()'),
+        to_regprocedure('public.record_first_playable()'))
+   AND p.proowner <> (SELECT oid FROM pg_roles WHERE rolname = :'owner_user')
+ ORDER BY p.oid \gexec
 COMMIT;
 \echo VOD_STEP:complete
 SQL

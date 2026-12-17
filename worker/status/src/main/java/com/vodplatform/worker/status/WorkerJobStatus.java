@@ -126,7 +126,7 @@ public final class WorkerJobStatus {
             if (observed.outcome() != ClaimOutcome.RETRY) return new WorkResult<>(observed.outcome(), false);
             requireOne(update(connection, """
                     UPDATE video_assets SET status = 'FAILED', failure_reason = 'INSUFFICIENT_DISK',
-                           source_streams = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'QUEUED'
+                           updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'QUEUED'
                     """, attempt.assetId()));
             requireOne(update(connection, """
                     UPDATE encoding_jobs SET status = 'FAILED', error_message = 'INSUFFICIENT_DISK',
@@ -144,7 +144,7 @@ public final class WorkerJobStatus {
             if (observed.outcome() != ClaimOutcome.RETRY) return new WorkResult<>(observed, false);
 
             requireOne(update(connection, """
-                    UPDATE video_assets SET status = 'PROCESSING', source_streams = NULL, updated_at = CURRENT_TIMESTAMP
+                    UPDATE video_assets SET status = 'PROCESSING', updated_at = CURRENT_TIMESTAMP
                     WHERE id = ? AND status = 'QUEUED'
                     """, attempt.assetId()));
             requireOne(update(connection, """
@@ -162,45 +162,54 @@ public final class WorkerJobStatus {
 
     public Finish finish(Attempt attempt, Completion completion) throws SQLException {
         Objects.requireNonNull(completion, "completion");
+        String streams = completion.streams() == null ? null : JSON.writeValueAsString(completion.streams());
+        if (completion instanceof Ready ready) {
+            // Never lock the asset in Java first. The function locks title, episode, asset, then job.
+            return transaction(connection -> finishReady(connection, attempt, ready, streams));
+        }
+        String error = ((Failed) completion).code().name();
         return transaction(connection -> {
             Pair pair = lockPair(connection, attempt);
             Finish observed = classifyFinish(pair, completion);
             if (observed.outcome() != FinishOutcome.RETRY) return new WorkResult<>(observed, false);
 
-            String status;
-            String error = null;
-            HlsObject hls = pair.asset().hls();
-            String streams = completion.streams() == null ? null : JSON.writeValueAsString(completion.streams());
-            switch (completion) {
-                case Ready ready -> {
-                    status = "READY";
-                    hls = ready.hls();
-                    MediaMetadata media = ready.metadata();
-                    requireOne(update(connection, """
-                            UPDATE video_assets
-                            SET status = 'READY', hls_bucket = ?, hls_master_object_key = ?,
-                                duration_seconds = ?, width = ?, height = ?, codec = ?, bitrate = ?,
-                                failure_reason = NULL, source_streams = ?::jsonb, updated_at = CURRENT_TIMESTAMP
-                            WHERE id = ? AND status = 'PROCESSING'
-                            """, hls.bucket(), hls.masterKey(), media.durationSeconds(), media.width(),
-                            media.height(), media.codec(), media.bitrate(), streams, attempt.assetId()));
-                }
-                case Failed failed -> {
-                    status = "FAILED";
-                    error = failed.code().name();
-                    requireOne(update(connection, """
-                            UPDATE video_assets SET status = 'FAILED', failure_reason = ?, source_streams = ?::jsonb,
-                                updated_at = CURRENT_TIMESTAMP
-                            WHERE id = ? AND status = 'PROCESSING'
-                            """, error, streams, attempt.assetId()));
-                }
+            // Transaction-local P09 payload for the FAILED transition. No worker grants on READY media.
+            try (var report = prepare(connection, "SELECT pg_catalog.set_config('vod.failed_source_streams', ?, true)",
+                    streams == null ? "" : streams)) {
+                report.execute();
             }
             requireOne(update(connection, """
-                    UPDATE encoding_jobs SET status = ?, error_message = ?, finished_at = CURRENT_TIMESTAMP
+                    UPDATE video_assets SET status = 'FAILED', failure_reason = ?, updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ? AND status = 'PROCESSING'
+                    """, error, attempt.assetId()));
+            requireOne(update(connection, """
+                    UPDATE encoding_jobs SET status = 'FAILED', error_message = ?, finished_at = CURRENT_TIMESTAMP
                     WHERE id = ? AND video_asset_id = ? AND attempt = ? AND status = 'PROCESSING'
-                    """, status, error, attempt.jobId(), attempt.assetId(), attempt.number()));
-            return new WorkResult<>(new Finish(FinishOutcome.COMPLETED, hls), true);
+                    """, error, attempt.jobId(), attempt.assetId(), attempt.number()));
+            return new WorkResult<>(new Finish(FinishOutcome.COMPLETED, pair.asset().hls()), true);
         });
+    }
+
+    private static WorkResult<Finish> finishReady(Connection connection, Attempt attempt, Ready ready, String streams)
+            throws SQLException {
+        MediaMetadata media = ready.metadata();
+        try (var statement = prepare(connection, """
+                SELECT outcome, bucket, master_key
+                FROM public.finish_ready(?, ?, ?, ?, ?, ?, ?, ?, ?, ?::integer, ?::jsonb)
+                """, attempt.assetId(), attempt.jobId(), attempt.number(), ready.hls().bucket(),
+                ready.hls().masterKey(), media.durationSeconds(), media.width(), media.height(), media.codec(),
+                media.bitrate(), streams);
+                var rows = statement.executeQuery()) {
+            if (!rows.next()) throw new SQLException("Missing READY result");
+            var outcome = FinishOutcome.valueOf(rows.getString(1));
+            String bucket = rows.getString(2);
+            String master = rows.getString(3);
+            if (bucket != null && (bucket.isBlank() || master == null || master.isBlank())) {
+                return new WorkResult<>(new Finish(FinishOutcome.UNRESOLVED, null), false);
+            }
+            HlsObject referenced = bucket == null ? null : new HlsObject(bucket, master);
+            return new WorkResult<>(new Finish(outcome, referenced), outcome == FinishOutcome.COMPLETED);
+        }
     }
 
     public Finish readFinishAfterUnknownCommit(Attempt attempt, Completion completion) throws SQLException {
@@ -272,6 +281,7 @@ public final class WorkerJobStatus {
 
     private <T> T transaction(SqlWork<WorkResult<T>> work) throws SQLException {
         boolean commitAttempted = false;
+        boolean committed = false;
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
             WorkResult<T> result;
@@ -288,13 +298,17 @@ public final class WorkerJobStatus {
             if (result.wrotePair()) {
                 commitAttempted = true;
                 connection.commit();
+                committed = true;
             } else {
                 // A lost response to a read-only observation must never be treated as our own claim.
                 connection.rollback();
             }
             return result.value();
         } catch (SQLException failure) {
-            if (commitAttempted) throw new CommitOutcomeUnknownException();
+            // A close error after COMMIT is never proof of rollback, regardless of its SQLSTATE.
+            if (committed || (commitAttempted && !"40P01".equals(failure.getSQLState()))) {
+                throw new CommitOutcomeUnknownException();
+            }
             throw new SQLException("Worker status transaction failed", failure.getSQLState());
         }
     }

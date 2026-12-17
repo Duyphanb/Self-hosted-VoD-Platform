@@ -89,6 +89,52 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
     }
 
     @Test
+    void publicationStampsTheCanonicalEpisodeOnceAndNeverExposesTheMarker() throws Exception {
+        var input = titleInput("First availability", ContentType.MOVIE, MovieStatus.DRAFT, null, null);
+        UUID title = createTitle(input);
+        UUID episode = EpisodeFixtures.episode(jdbc, title);
+        seedReady(episode);
+        var published = body(replaceTitle(title, input, ContentType.MOVIE, MovieStatus.PUBLISHED)
+                .andExpect(status().isOk()));
+        assertThat(published.has("firstPlayableAt")).isFalse();
+        String query = """
+                SELECT t.first_playable_at FROM titles t JOIN episodes e ON e.title_id=t.id
+                WHERE t.id=? AND t.first_playable_source='LIVE' AND e.first_playable_kind='LAUNCH'
+                  AND t.first_playable_at=e.first_playable_at AND e.first_playable_group_id IS NULL
+                """;
+        var launch = jdbc.queryForObject(query, java.sql.Timestamp.class, title);
+        assertThat(launch).isNotNull();
+        mvc.perform(delete(TITLES + "/{id}", title).header("Authorization", admin)).andExpect(status().isNoContent());
+        replaceTitle(title, input, ContentType.MOVIE, MovieStatus.PUBLISHED).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject(query, java.sql.Timestamp.class, title)).isEqualTo(launch);
+    }
+
+    @Test
+    void publishingAnEpisodeAfterLaunchAddsAnUpdateWithoutOpeningTheSeriesGate() throws Exception {
+        UUID title = createTitle(titleInput("Prepared", ContentType.TV_SEASON, MovieStatus.DRAFT, null, null));
+        seedReady(episode(title, "First", "PUBLISHED"));
+        UUID next = episode(title, "Second", "DRAFT");
+        seedReady(next);
+        // Simulate the parent publication only. The API still blocks this until S4.
+        jdbc.update("UPDATE titles SET status='PUBLISHED' WHERE id=?", title);
+        mvc.perform(put(EPISODES + "/{id}", next).header("Authorization", admin)
+                        .contentType("application/json").content(json(Map.of("status", "PUBLISHED"))))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("""
+                SELECT first_playable_group_id FROM episodes
+                WHERE id=? AND first_playable_kind='UPDATE' AND first_playable_at IS NOT NULL
+                """, UUID.class, next)).isNotNull();
+    }
+
+    private void seedReady(UUID episode) {
+        jdbc.update("""
+                INSERT INTO video_assets(id,episode_id,raw_bucket,raw_object_key,status,created_at,updated_at,
+                                         hls_bucket,hls_master_object_key,duration_seconds)
+                VALUES (gen_random_uuid(),?,'vod-raw',?,'READY',now(),now(),'vod-hls',?,60)
+                """, episode, episode + ".mp4", episode + "/master.m3u8");
+    }
+
+    @Test
     void adminFranchiseListIncludesHiddenFranchisesAndRejectsViewer() throws Exception {
         UUID draft = franchise("Draft franchise list fixture", "DRAFT");
         UUID archived = franchise("Archived franchise list fixture", "ARCHIVED");

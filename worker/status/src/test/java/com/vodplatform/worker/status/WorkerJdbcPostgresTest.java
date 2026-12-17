@@ -114,7 +114,9 @@ class WorkerJdbcPostgresTest {
                     var connection = fixture.worker().getConnection()) {
                 var service = new WorkerJobStatus(fixture.worker());
                 var attempt = fixture.attempt();
-                update(connection, "UPDATE video_assets SET source_streams = '[]' WHERE id = ?", attempt.assetId());
+                try (var seed = fixture.backend().getConnection()) {
+                    update(seed, "UPDATE video_assets SET source_streams = '[]' WHERE id = ?", attempt.assetId());
+                }
                 if (claim) assertEquals(ClaimOutcome.ACQUIRED, service.claim(attempt).outcome());
                 else assertEquals(ClaimOutcome.STALE, service.failQueued(attempt));
                 try (var query = connection.prepareStatement("SELECT source_streams FROM video_assets WHERE id = ?")) {
@@ -209,6 +211,59 @@ class WorkerJdbcPostgresTest {
             verify(fault, never()).commit();
             assertEquals("PROCESSING", processing.snapshot().assetState());
             assertEquals("PROCESSING", processing.snapshot().jobState());
+        }
+    }
+
+    @Test
+    void malformedTerminalHlsKeepsTheDeliveryUnresolvedOnReplayAndReadback() throws SQLException {
+        try (var fixture = fixture("READY", "READY"); var seed = fixture.backend().getConnection()) {
+            var status = new WorkerJobStatus(fixture.worker());
+            for (String blank : List.of("\t", "\n", "\u2003", "\u001f")) {
+                for (boolean badBucket : List.of(false, true)) {
+                    update(seed, "UPDATE video_assets SET hls_bucket=?, hls_master_object_key=? WHERE id=?",
+                            badBucket ? blank : "vod-hls", badBucket ? fixture.ready().hls().masterKey() : blank,
+                            fixture.attempt().assetId());
+                    var finished = status.finish(fixture.attempt(), fixture.ready());
+                    assertEquals(FinishOutcome.UNRESOLVED, finished.outcome());
+                    assertNull(finished.referencedHls());
+                    assertEquals(finished, status.readFinishAfterUnknownCommit(fixture.attempt(), fixture.ready()));
+                }
+            }
+        }
+    }
+
+    @Test
+    void onlyAConfirmedCommitDeadlockSpendsTheReadyBudget() throws SQLException {
+        for (boolean committed : List.of(false, true)) {
+            try (var fixture = fixture("PROCESSING", "PROCESSING");
+                    var connection = fixture.worker().getConnection()) {
+                var fault = mock(Connection.class, delegatesTo(connection));
+                if (committed) {
+                    doAnswer(invocation -> {
+                        connection.close();
+                        throw new SQLException("synthetic close error", "40P01");
+                    }).when(fault).close();
+                } else {
+                    doAnswer(invocation -> {
+                        connection.rollback();
+                        throw new SQLException("synthetic commit rollback", "40P01");
+                    }).when(fault).commit();
+                }
+                var source = mock(DataSource.class);
+                when(source.getConnection()).thenReturn(fault);
+                var status = new WorkerJobStatus(source);
+                var error = assertThrows(SQLException.class, () -> status.finish(fixture.attempt(), fixture.ready()));
+                if (committed) {
+                    assertEquals(WorkerJobStatus.CommitOutcomeUnknownException.class, error.getClass());
+                    var readback = new WorkerJobStatus(fixture.worker())
+                            .readFinishAfterUnknownCommit(fixture.attempt(), fixture.ready());
+                    assertEquals(FinishOutcome.COMPLETED, readback.outcome());
+                } else {
+                    assertEquals("40P01", error.getSQLState());
+                    assertEquals("PROCESSING", fixture.snapshot().assetState());
+                    assertEquals("PROCESSING", fixture.snapshot().jobState());
+                }
+            }
         }
     }
 
