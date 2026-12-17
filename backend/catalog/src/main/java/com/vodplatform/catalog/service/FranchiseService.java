@@ -92,10 +92,22 @@ public class FranchiseService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public FranchiseDetail get(UUID id, int page, int size, MovieVisibility visibility) {
+        return get(id, page, size, visibility, "viewing");
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public FranchiseDetail get(UUID id, int page, int size, MovieVisibility visibility, String order) {
+        // PostgreSQL ASC places missing years last.
+        Sort sort = switch (order) {
+            case "viewing" -> Sort.by("franchiseOrder", "id");
+            case "release" -> Sort.by("releaseYear", "franchiseOrder", "id");
+            default -> throw new CatalogValidationException(List.of(
+                    new ApiFieldError("order", "must be viewing or release")));
+        };
         var franchise = franchises.findById(id).filter(item -> visibility.includes(item.getStatus()))
                 .orElseThrow(FranchiseService::notFound);
         var selected = titles.findFranchiseTitles(id, visibility.statuses(),
-                CatalogPaging.pageRequest(page, size, Sort.unsorted()));
+                CatalogPaging.pageRequest(page, size, sort));
         var summaries = movies.toSummaries(selected, visibility);
         var roles = selected.stream().collect(Collectors.toMap(Movie::getId, Movie::effectiveFranchiseRole));
         var parts = summaries.map(summary -> new FranchisePartSummary(

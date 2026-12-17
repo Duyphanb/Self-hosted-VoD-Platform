@@ -62,6 +62,7 @@ describe('admin movie API', () => {
     expect(result).toEqual({
       ...movie,
       franchiseRole: null,
+      expectedEpisodeCount: null, completedPlayableEpisodeCount: 0, episodeCount: 1, playableEpisodeCount: 0,
       episode: {
         id: filmEpisodeId(movieId), titleId: movieId, ordinal: 1, displayLabel: '1', name: null, videoStatus: null,
         progress: null

@@ -10,7 +10,7 @@ Sprint 7 (content model and search) is delivered; see the [Sprint 7 closeout evi
 - [the 500-title seed and timings](docs/testing/SPRINT-7-SEED-TIMINGS.md) (SR-4);
 - UI overhaul phase 1 and the frontend development proxy.
 
-The first request after a backend start can exceed the 1-second list and search target (#321). Sprint 8 (library, player core and viewer UI) is in design, and each implementation starts after its design merges. Viewer series pages (ADR-013 S4) are planned for Sprint 8 and asset activation (S5) for Sprint 9.
+The first request after a backend start can exceed the 1-second list and search target (#321). Sprint 8 (library, player core and viewer UI) is in progress. [Viewer series pages](docs/testing/SERIES.md) require a coordinated S4 release with V19. Auto Next and asset activation (S5) remain planned.
 
 ## Stack
 

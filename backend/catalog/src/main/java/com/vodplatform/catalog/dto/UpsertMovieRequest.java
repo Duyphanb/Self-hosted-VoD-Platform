@@ -29,14 +29,15 @@ public record UpsertMovieRequest(
         UUID franchiseId,
         Integer franchiseOrder,
         // Jackson binds omission to Java null and an explicit reset to NullNode.
-        JsonNode franchiseRole
+        JsonNode franchiseRole,
+        JsonNode expectedEpisodeCount
 ) {
     public UpsertMovieRequest(String title, String slug, String description, Integer releaseYear,
                               MaturityRating maturityRating, List<String> genres, List<MovieCreditInput> people,
                               MovieStatus status, ContentType contentType, String partLabel,
                               UUID franchiseId, Integer franchiseOrder) {
         this(title, slug, description, releaseYear, maturityRating, genres, people, status, contentType, partLabel,
-                franchiseId, franchiseOrder, null);
+                franchiseId, franchiseOrder, null, null);
     }
 
     public UpsertMovieRequest(String title, String slug, String description, Integer releaseYear,

@@ -123,7 +123,6 @@ public class MovieService {
      * One create attempt, inside the transaction {@link CatalogWriteRetry} started.
      */
     private MovieDetail createMovie(ValidatedMovie input, TitleSearchIndex index) {
-        requirePublishable(input);
         Map<UUID, Franchise> locked = lockMembership(null, input.franchiseId());
         if (movieRepository.existsBySlug(input.slug())) {
             throw new MovieSlugConflictException();
@@ -143,6 +142,7 @@ public class MovieService {
                 clock.instant(),
                 input.contentType()
         );
+        candidate.setExpectedEpisodeCount(input.expectedEpisodeCount());
         candidate.setPartLabel(input.partLabel());
         candidate.setFranchise(input.franchiseId(), input.franchiseOrder());
         candidate.setFranchiseRole(input.franchiseRole());
@@ -176,7 +176,6 @@ public class MovieService {
         UUID previousFranchise = movieRepository.findFranchiseId(movieId).orElse(null);
         lockMembership(previousFranchise, input.franchiseId());
         Movie movie = movieRepository.findForUpdateById(movieId).orElseThrow(MovieNotFoundException::new);
-        requirePublishable(input);
         if (movie.getContentType() != input.contentType() && input.contentType() == ContentType.MOVIE
                 && !movie.hasFilmEpisode()) {
             throw new ApiException(HttpStatus.CONFLICT, "TITLE_CONTENT_TYPE_CONFLICT",
@@ -201,6 +200,9 @@ public class MovieService {
         );
         movie.setPartLabel(input.partLabel());
         movie.changeContentType(input.contentType());
+        if (input.expectationSupplied() || input.contentType() == ContentType.MOVIE) {
+            movie.setExpectedEpisodeCount(input.expectedEpisodeCount());
+        }
         movie.setFranchise(input.franchiseId(), input.franchiseOrder());
         if (input.roleSupplied()) {
             movie.setFranchiseRole(input.franchiseRole());
@@ -412,13 +414,6 @@ public class MovieService {
         Franchise franchise = franchises.get(movie.getFranchiseId());
         return franchise == null ? null
                 : new FranchiseReference(franchise.getId(), franchise.getName(), movie.getFranchiseOrder());
-    }
-
-    private static void requirePublishable(ValidatedMovie input) {
-        if (input.status() == MovieStatus.PUBLISHED && input.contentType() != ContentType.MOVIE) {
-            throw new ApiException(HttpStatus.CONFLICT, "TITLE_PUBLISH_NOT_AVAILABLE",
-                    "Publishing this title type is unavailable until the viewer episode pages ship.");
-        }
     }
 
     private static Pageable pageRequest(int page, int size, MovieSort sort) {

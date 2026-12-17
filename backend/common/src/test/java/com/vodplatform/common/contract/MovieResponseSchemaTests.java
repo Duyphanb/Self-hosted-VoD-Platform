@@ -34,7 +34,8 @@ class MovieResponseSchemaTests {
     private static final List<String> SUMMARY_KEYS = List.of(
             "id", "title", "slug", "description", "releaseYear", "posterUrl", "genres", "status",
             "contentType", "partLabel", "episodeCount", "playableEpisodeCount", "availability");
-    private static final List<String> DETAIL_ONLY_KEYS = List.of("maturityRating", "people", "userRating", "libraryStatus");
+    private static final List<String> DETAIL_ONLY_KEYS = List.of("maturityRating", "people", "userRating",
+            "libraryStatus", "expectedEpisodeCount", "completedPlayableEpisodeCount");
 
     private static final String SUMMARY = """
             {"id": "%s", "title": "Spirited Away", "slug": "spirited-away", "description": "A girl.",
@@ -44,7 +45,8 @@ class MovieResponseSchemaTests {
             """.formatted(MOVIE_ID);
     private static final String DETAIL_ONLY = """
             {"maturityRating": "P", "people": [{"personId": "%s", "name": "Hayao Miyazaki", "role": "DIRECTOR"}],
-             "userRating": 4, "libraryStatus": "PLANNING"}
+             "userRating": 4, "libraryStatus": "PLANNING", "expectedEpisodeCount": null,
+             "completedPlayableEpisodeCount": 0}
             """.formatted(PERSON_ID);
 
     private final ApiContract contract = ApiContract.get();
@@ -98,7 +100,7 @@ class MovieResponseSchemaTests {
             assertThat(listViolations(item -> item.putNull(key))).as(key)
                     .isNotEmpty().allSatisfy(violation -> assertThat(violation).startsWith(ITEM + "." + key));
         }
-        for (String key : List.of("people")) {
+        for (String key : List.of("people", "completedPlayableEpisodeCount")) {
             assertThat(detailViolations(movie -> movie.putNull(key))).as(key)
                     .isNotEmpty().allSatisfy(violation -> assertThat(violation).startsWith("$." + key));
         }

@@ -1,6 +1,7 @@
 package com.vodplatform.playback.service;
 
 import com.vodplatform.catalog.service.EpisodeService;
+import com.vodplatform.catalog.service.MovieVisibility;
 import com.vodplatform.encoding.exception.VideoNotReadyException;
 import com.vodplatform.encoding.persistence.VideoAsset;
 import com.vodplatform.encoding.persistence.VideoAssetRepository;
@@ -36,12 +37,18 @@ public class PlaybackService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PlaybackInfo getPlayback(UUID episodeId, UUID userId) {
-        UUID titleId = episodes.requireVisible(episodeId).getTitle().getId();
+        var current = episodes.requireVisible(episodeId);
+        UUID titleId = current.getTitle().getId();
         VideoAsset asset = assets.findCurrentReadyByEpisodeId(episodeId).orElseThrow(VideoNotReadyException::new);
         int resume = ProgressNormalizer.normalize(progress.find(userId, episodeId), asset.getDurationSeconds())
                 .resumeSeconds();
+        var successor = episodes.immediateSuccessor(current);
+        var next = successor.filter(item -> MovieVisibility.PUBLISHED_ONLY.includes(item.getStatus()))
+                .filter(item -> assets.findCurrentReadyByEpisodeId(item.getId()).isPresent())
+                .map(item -> new PlaybackInfo.NextEpisode(item.getId(), item.getDisplayLabel()))
+                .orElse(null);
         return new PlaybackInfo(episodeId, titleId, asset.getId(), VideoAssetStatus.READY.name(),
                 "/hls/video-assets/" + asset.getId() + "/master.m3u8", asset.getDurationSeconds(), resume,
-                generations.read(userId));
+                generations.read(userId), next, successor.isPresent() && next == null);
     }
 }

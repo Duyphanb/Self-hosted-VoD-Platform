@@ -26,7 +26,9 @@ record ValidatedMovie(
         UUID franchiseId,
         Integer franchiseOrder,
         boolean roleSupplied,
-        FranchiseRole franchiseRole
+        FranchiseRole franchiseRole,
+        boolean expectationSupplied,
+        Integer expectedEpisodeCount
 ) {
 
     ValidatedMovie {

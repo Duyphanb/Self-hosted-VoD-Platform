@@ -50,6 +50,9 @@
   .time { font-size: 14px; padding: 0 8px; font-variant-numeric: tabular-nums; }
   .under { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center; }
   .under h3 { font-size: 28px; }
+  .watch:not(.film) .under h3 { font-size: 16px; }
+  .watch:not(.film) .under p { font-size: 22px; font-weight: bold; color: var(--text); }
+  .watch .episode-next { background: transparent; border: none; color: var(--accent); }
   .ep-panel { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; }
   .ep-panel h3 { font-size: 18px; }
   .ep-list { list-style: none; margin: 0; padding: 0 4px 0 0; display: grid; gap: 4px; overflow: auto; align-content: start; }
@@ -66,7 +69,7 @@
   .thumb .dur { position: absolute; right: 4px; bottom: 4px; padding: 0 4px; border-radius: 4px; font-size: 12px;
     background: rgb(11 11 16 / 0.9); font-variant-numeric: tabular-nums; }
   .thumb.none { background: var(--raised); display: grid; place-items: center; font-size: 12px; color: var(--text-muted); }
-  .thumbbox .progress { border-radius: 0 0 4px 4px; height: 5px; }
+  .thumbbox .progress { border-radius: 0 0 4px 4px; height: 4px; }
   .ep .lbl { font-weight: 700; font-size: 14px; line-height: 1.3; }
   .ep .st { font-size: 13px; color: var(--text-muted); display: flex; gap: 6px; align-items: center; }
   .ep .st.ok { color: var(--success); }
@@ -178,16 +181,16 @@
           </div>
           <div class="under">
             <div class="stack" style="gap:4px">
-              <h3><a href="m4b-title-series.html?title=autumn">Hành Trình Mùa Thu</a></h3>
               <p class="muted">Tập 3 · Lá đỏ bên sông</p>
+              <h3><a href="m4b-title-series.html?title=autumn">Hành Trình Mùa Thu</a></h3>
             </div>
-            <button class="btn btn-primary" type="button">Tập tiếp theo</button>
+            <button class="btn episode-next" type="button">Tập tiếp theo</button>
           </div>
         <nav class="ep-panel" aria-labelledby="eph">
-          <div class="spread"><h3 id="eph">Danh sách tập</h3><span class="meta muted">8 tập xem được</span></div>
+          <div class="spread"><h3 id="eph">Danh sách tập</h3><span class="meta muted">8 tập xem được</span><a data-previous class="meta" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=2&amp;mode=episode&amp;archive=1">Tập trước</a></div>
           <ol class="ep-list">
-            <li><a class="ep" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=1&amp;mode=episode&amp;archive=1"><span class="thumbbox"><span class="thumb"><span class="dur">24:00</span></span><span class="progress"><span style="width:100%"></span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 1 · Chuyến tàu sớm</span><span class="st ok"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Đã xem</span></span></a></li>
-            <li><a class="ep" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=2&amp;mode=episode&amp;archive=1"><span class="thumbbox"><span class="thumb" style="--p:#be123c"><span class="dur">23:40</span></span><span class="progress"><span style="width:100%"></span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 2 · Ga nhỏ trên đồi</span><span class="st ok"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Đã xem</span></span></a></li>
+            <li><a class="ep" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=1&amp;mode=episode&amp;archive=1"><span class="thumbbox"><span class="thumb"><span class="dur">24:00</span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 1 · Chuyến tàu sớm</span><span class="st ok"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Đã xem</span></span></a></li>
+            <li><a class="ep" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=2&amp;mode=episode&amp;archive=1"><span class="thumbbox"><span class="thumb" style="--p:#be123c"><span class="dur">23:40</span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 2 · Ga nhỏ trên đồi</span><span class="st ok"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Đã xem</span></span></a></li>
             <li><a class="ep" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=3&amp;mode=resume&amp;archive=1" aria-current="page"><span class="thumbbox"><span class="thumb" style="--p:#a21caf"><span class="dur">24:00</span></span><span class="progress"><span style="width:52%"></span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 3 · Lá đỏ bên sông</span><span class="st">Đang phát</span></span></a></li>
             <li><a class="ep" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=4&amp;mode=resume&amp;archive=1"><span class="thumbbox"><span class="thumb" style="--p:#7e22ce"><span class="dur">24:10</span></span><span class="progress"><span style="width:21%"></span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 4 · Gió đầu đông</span><span class="st">Xem tiếp từ 05:10</span></span></a></li>
             <li><a class="ep" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=5&amp;mode=episode&amp;archive=1"><span class="thumbbox"><span class="thumb" style="--p:#6d28d9"><span class="dur">24:00</span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 5 · Bức thư cũ</span><span class="st">Chưa xem</span></span></a></li>
@@ -383,12 +386,12 @@
       <div class="mk-canvas">
         <div class="watch stacked">
           <div class="player"><span class="video-label">Khung video (giả)</span></div>
-          <div class="spread"><div><h3 style="font-size:22px"><a href="m4b-title-series.html?title=autumn">Hành Trình Mùa Thu</a></h3><p class="muted">Tập 3 · Lá đỏ bên sông</p></div>
-            <button class="btn btn-primary" type="button">Tập tiếp theo</button></div>
+          <div class="spread"><div><p class="muted">Tập 3 · Lá đỏ bên sông</p><h3 style="font-size:22px"><a href="m4b-title-series.html?title=autumn">Hành Trình Mùa Thu</a></h3></div>
+            <button class="btn episode-next" type="button">Tập tiếp theo</button></div>
           <nav class="ep-panel" aria-labelledby="eph2">
-            <div class="spread"><h3 id="eph2">Danh sách tập</h3><span class="meta muted">8 tập xem được</span></div>
+            <div class="spread"><h3 id="eph2">Danh sách tập</h3><span class="meta muted">8 tập xem được</span><a data-previous class="meta" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=2&amp;mode=episode&amp;archive=1">Tập trước</a></div>
             <ol class="ep-list">
-              <li><a class="ep" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=2&amp;mode=episode&amp;archive=1"><span class="thumbbox"><span class="thumb"><span class="dur">24:00</span></span><span class="progress"><span style="width:100%"></span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 2 · Ga nhỏ trên đồi</span><span class="st ok">Đã xem</span></span></a></li>
+              <li><a class="ep" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=2&amp;mode=episode&amp;archive=1"><span class="thumbbox"><span class="thumb"><span class="dur">24:00</span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 2 · Ga nhỏ trên đồi</span><span class="st ok">✓ Đã xem</span></span></a></li>
               <li><a class="ep" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=3&amp;mode=resume&amp;archive=1" aria-current="page"><span class="thumbbox"><span class="thumb" style="--p:#a21caf"><span class="dur">24:00</span></span><span class="progress"><span style="width:52%"></span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 3 · Lá đỏ bên sông</span><span class="st">Đang phát</span></span></a></li>
               <li><a class="ep" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=4&amp;mode=resume&amp;archive=1"><span class="thumbbox"><span class="thumb" style="--p:#7e22ce"><span class="dur">24:10</span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 4 · Gió đầu đông</span><span class="st">Xem tiếp từ 05:10</span></span></a></li>
             </ol>
@@ -420,8 +423,9 @@
             <div><button class="pb" type="button" aria-label="Chế độ rạp" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-theater"/></svg></button></div></div></div>
         </div>
         <nav class="ep-panel" aria-label="Danh sách tập (chế độ rạp)">
+          <a data-previous class="meta" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=2&amp;mode=episode&amp;archive=1">Tập trước</a>
           <ol class="ep-list">
-            <li><a class="ep" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=2&amp;mode=episode&amp;archive=1"><span class="thumbbox"><span class="thumb" style="--p:#be123c"><span class="dur">23:40</span></span><span class="progress"><span style="width:100%"></span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 2 · Ga nhỏ trên đồi</span><span class="st ok">Đã xem</span></span></a></li>
+            <li><a class="ep" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=2&amp;mode=episode&amp;archive=1"><span class="thumbbox"><span class="thumb" style="--p:#be123c"><span class="dur">23:40</span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 2 · Ga nhỏ trên đồi</span><span class="st ok">✓ Đã xem</span></span></a></li>
             <li><a class="ep" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=3&amp;mode=resume&amp;archive=1" aria-current="page"><span class="thumbbox"><span class="thumb" style="--p:#a21caf"><span class="dur">24:00</span></span><span class="progress"><span style="width:52%"></span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 3 · Lá đỏ bên sông</span><span class="st">Đang phát</span></span></a></li>
             <li><a class="ep" href="m7-watch.html?from=batch-b&amp;title=autumn&amp;episode=4&amp;mode=resume&amp;archive=1"><span class="thumbbox"><span class="thumb" style="--p:#7e22ce"><span class="dur">24:10</span></span></span><span class="stack" style="gap:2px"><span class="lbl">Tập 4 · Gió đầu đông</span><span class="st">Xem tiếp từ 05:10</span></span></a></li>
           </ol>

@@ -1,5 +1,6 @@
 package com.vodplatform.progress.service;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.vodplatform.catalog.dto.EpisodeSummary;
 import com.vodplatform.catalog.dto.MovieSummaryResponse;
 import com.vodplatform.catalog.dto.PageMeta;
@@ -20,10 +21,11 @@ import java.util.stream.Collectors;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class ViewerEpisodes {
     private final EpisodeService episodes;
     private final MovieService titles;
@@ -35,17 +37,19 @@ public class ViewerEpisodes {
         this.jdbc = jdbc;
     }
 
-    public record EpisodePage(List<EpisodeSummary> items, PageMeta page) {
+    public record ViewerEpisode(@JsonUnwrapped EpisodeSummary summary, Integer durationSeconds) {
     }
 
-    public record EpisodeDetail(EpisodeSummary episode, MovieSummaryResponse title, String synopsis) {
+    public record EpisodePage(List<ViewerEpisode> items, PageMeta page) {
+    }
+
+    public record EpisodeDetail(ViewerEpisode episode, MovieSummaryResponse title, String synopsis) {
     }
 
     public EpisodePage list(UUID titleId, UUID userId, int page, int size) {
         var found = episodes.visibleEpisodes(titleId, PageRequest.of(page, size));
         var views = projections(found.map(episode -> episode.getId()).getContent(), userId);
-        return new EpisodePage(found.stream().map(episode -> EpisodeSummary.of(episode,
-                views.get(episode.getId()).videoStatus(), views.get(episode.getId()).progress())).toList(),
+        return new EpisodePage(found.stream().map(episode -> views.get(episode.getId()).viewerEpisode()).toList(),
                 PageMeta.of(found));
     }
 
@@ -54,18 +58,26 @@ public class ViewerEpisodes {
         var title = titles.summaries(List.of(episode.getTitle().getId()), MovieVisibility.PUBLISHED_ONLY).stream()
                 .findFirst().orElseThrow(EpisodeNotFoundException::new);
         var view = projections(List.of(episodeId), userId).get(episodeId);
-        return new EpisodeDetail(EpisodeSummary.of(episode, view.videoStatus(), view.progress()),
+        return new EpisodeDetail(view.viewerEpisode(),
                 MovieSummaryResponse.of(title), episode.getSynopsis());
     }
 
     Map<UUID, EpisodeSummary> summaries(List<UUID> episodeIds, UUID userId) {
         return projections(episodeIds, userId).values().stream()
-                .collect(Collectors.toMap(View::episodeId, view -> new EpisodeSummary(view.episodeId(), view.titleId(),
-                        view.ordinal(), view.displayLabel(), view.name(), view.videoStatus(), view.progress())));
+                .collect(Collectors.toMap(View::episodeId, View::summary));
     }
 
     private record View(UUID episodeId, UUID titleId, int ordinal, String displayLabel, String name,
-                        String videoStatus, EpisodeSummary.Progress progress) {
+                        String videoStatus, EpisodeSummary.Progress progress, Integer currentDuration) {
+        EpisodeSummary summary() {
+            return new EpisodeSummary(episodeId, titleId, ordinal, displayLabel, name, videoStatus, progress);
+        }
+
+        ViewerEpisode viewerEpisode() {
+            // ADR-020 D3 and ADR-010 D26. Never substitute a stale duration from a viewer's progress.
+            return new ViewerEpisode(summary(), currentDuration != null && currentDuration > 0
+                    && currentDuration <= 10_800 ? currentDuration : null);
+        }
     }
 
     private Map<UUID, View> projections(List<UUID> episodeIds, UUID userId) {
@@ -108,6 +120,7 @@ public class ViewerEpisodes {
                         normalized.durationSeconds(), normalized.finished(), normalized.lastPlayedAt()))
                 .orElse(null);
         return new View(id, row.getObject("title_id", UUID.class), row.getInt("ordinal"),
-                row.getString("display_label"), row.getString("name"), row.getString("video_status"), progress);
+                row.getString("display_label"), row.getString("name"), row.getString("video_status"),
+                progress, currentDuration);
     }
 }

@@ -143,3 +143,39 @@
 @media (max-width: 1023px) and (min-width: 640px) {
   .vod-frame { --video-limit: max(10rem, 100dvh - 12rem); }
 }
+
+.vod-series .vod-episodes > ol {
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+}
+@media (min-width: 1280px) {
+  .vod-series:not(:has(.vod-wide)) { grid-template-columns: minmax(0, 1fr) 320px; }
+  /* Only the frame sizes this row. Long episode lists scroll within its height. */
+  .vod-series:not(:has(.vod-wide)) > .vod-episodes {
+    grid-column: 2;
+    grid-row: 1;
+    contain: size;
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: auto;
+  }
+  .vod-series:not(:has(.vod-wide)) > .vod-episodes > ol { overflow: auto; }
+}
+.vod-next, .vod-end {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  padding: .5rem;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  background: #17171f;
+}
+.vod-end, .vod-frame:fullscreen .vod-next {
+  position: absolute;
+  inset: 30% 8% auto;
+  background: rgb(15 15 20 / 94%);
+  border-radius: .75rem;
+  max-height: 45%;
+  overflow: auto;
+}
+.vod-watch-info .vod-next { padding: 0; background: transparent; }
+.vod-frame:fullscreen .vod-next { inset: 1rem 1rem auto auto; }

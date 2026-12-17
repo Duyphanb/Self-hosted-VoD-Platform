@@ -6,6 +6,30 @@ const clockPart = new Intl.NumberFormat('vi-VN', { useGrouping: false, minimumIn
 
 /** App-authored Vietnamese copy and accessible names. */
 export const vietnameseStrings = {
+  series: {
+    breadcrumb: 'Đường dẫn trang phim', rate: 'Chấm điểm', lists: 'Danh sách',
+    sections: 'Nội dung trang phim', credits: 'Ê-kíp', viewingActions: 'Lượt xem của bạn',
+    franchise: 'Loạt phim', parts: 'Các phần', allParts: 'Xem loạt phim', viewing: 'Thứ tự xem',
+    release: 'Thứ tự phát hành', order: 'Sắp xếp các phần', empty: 'Chưa có phần nào được công bố.',
+    earlier: 'Các phần trước', later: 'Các phần sau',
+    loading: 'Đang tải các phần…', failed: 'Không tải được các phần', previous: 'Tập trước',
+    position: (n: number) => `Thứ tự xem · ${n}`,
+    total: (n: number) => `${n} phần`,
+    episodes: 'Danh sách tập', noEpisodes: 'Chưa có tập', loadingEpisodes: 'Đang tải danh sách tập…',
+    failedEpisodes: 'Không tải được danh sách tập', synopsis: 'Tóm tắt', noSynopsis: 'Chưa có tóm tắt.',
+    failedSynopsis: 'Không tải được tóm tắt', more: 'Xem thêm', less: 'Thu gọn', current: 'Đang mở',
+    unstarted: 'Chưa xem', unknownLength: 'Chưa xem · chưa rõ thời lượng', fromStart: 'Xem từ đầu',
+    clearPart: 'Xóa lịch sử phần này',
+    expected: 'Số tập dự kiến (không bắt buộc)', invalid: 'Nhập số nguyên từ 1 đến 2147483647.',
+    warning: (actual: number, plan: number) => `Đã tạo ${actual} tập, vượt số tập dự kiến (${plan}).`,
+    counts: (visible: number, playable: number, expected?: number | null) =>
+      `${visible} tập hiện có · ${playable} tập phát được` + (expected ? ` · dự kiến ${expected} tập` : ''),
+    progress: (n: number, total: number) => `Đã xem ${n}/${total} tập phát được`,
+    watched: 'Đã xem', replay: 'Xem lại tập', watch: 'Xem tập', resume: 'Xem tiếp tập',
+    next: 'Tập tiếp theo', blocked: 'Tập tiếp theo chưa có', latest: 'Đây là tập mới nhất hiện có',
+    finished: 'Bạn đã xem hết các tập hiện có', retry: 'Không tải được tập tiếp theo', play: 'Phát',
+    progressLabel: 'Tiến độ tập', playBlocked: 'Trình duyệt chưa cho phép tự phát. Nhấn Phát để xem.'
+  },
   lists: {
     nameHint: 'Tối đa 100 ký tự.',
     changed: 'cập nhật', many: 'Bạn có thể lưu một phim vào nhiều danh sách.',
@@ -304,7 +328,6 @@ export const vietnameseStrings = {
     invalidYear: "Nhập năm phát hành là số nguyên từ 1888 đến 2100.",
     invalidMaturity: "Hãy chọn mức phân loại độ tuổi hợp lệ.",
     invalidStatus: "Hãy chọn trạng thái tựa phim hợp lệ.",
-    publishOnlyMovie: "Hiện chỉ có thể xuất bản phim lẻ. Hãy chọn Bản nháp cho loại nội dung khác.",
     existingGenre: "Bạn đã chọn thể loại này.",
     maximumGenres: "Chọn tối đa 10 thể loại.",
     addGenre: "Thêm thể loại",
@@ -526,7 +549,6 @@ export const vietnameseStrings = {
     partLabel: 'Nhãn phần',
     partOrder: 'Thứ tự xem',
     parts: 'Các phần',
-    publishGuard: 'Bạn có thể chuẩn bị và xuất bản từng tập. Tựa phim sẽ mở xuất bản khi có trang xem tập.',
     status: 'Trạng thái',
     save: 'Lưu',
     edit: 'Sửa',
@@ -658,7 +680,6 @@ export const vietnameseStrings = {
       FRANCHISE_SLUG_CONFLICT: 'Slug của loạt phim đã được sử dụng.',
       GENRE_CONFLICT: 'Thể loại này đã tồn tại.',
       TITLE_CONTENT_TYPE_CONFLICT: 'Loại nội dung không phù hợp với các tập hiện có.',
-      TITLE_PUBLISH_NOT_AVAILABLE: 'Hiện chưa thể xuất bản loại nội dung này.',
       EPISODE_ORDER_CONFLICT: 'Danh sách tập đã thay đổi. Hãy tải lại trước khi sắp xếp.',
       FRANCHISE_ORDER_CONFLICT: 'Danh sách phần đã thay đổi. Hãy tải lại trước khi sắp xếp.',
       PAYLOAD_TOO_LARGE: 'Dữ liệu gửi lên vượt giới hạn cho phép.',
@@ -682,6 +703,7 @@ export const vietnameseStrings = {
       description: 'mô tả', releaseYear: 'năm phát hành', year: 'năm', maturityRating: 'phân loại độ tuổi',
       genres: 'thể loại', genre: 'thể loại', people: 'thành viên', 'people.name': 'tên thành viên',
       'people.personId': 'người được chọn', 'people.role': 'vai trò', name: 'tên', status: 'trạng thái',
+      expectedEpisodeCount: 'số tập dự kiến',
       contentType: 'loại nội dung', partLabel: 'nhãn phần', franchiseId: 'loạt phim', franchiseOrder: 'thứ tự phần',
       franchiseRole: 'vai trò phần phim',
       displayLabel: 'nhãn tập', synopsis: 'tóm tắt', q: 'cụm từ tìm kiếm', aliases: 'tên khác',

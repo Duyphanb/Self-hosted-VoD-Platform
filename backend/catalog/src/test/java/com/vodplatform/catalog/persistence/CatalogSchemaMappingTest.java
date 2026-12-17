@@ -92,6 +92,7 @@ class CatalogSchemaMappingTest {
                 "titles.franchise_id uuid NULL",
                 "titles.franchise_order int NULL",
                 "titles.franchise_role enum NULL",
+                "titles.expected_episode_count int NULL",
                 "episodes.id uuid NOT NULL",
                 "episodes.title_id uuid NOT NULL",
                 "episodes.ordinal int NOT NULL",

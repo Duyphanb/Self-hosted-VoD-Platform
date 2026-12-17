@@ -440,3 +440,32 @@ Issue #200 is implemented in three pull requests after this brief is approved:
 
 Issue #121 (development proxy and build context) stays separate. Changes to this brief go through a pull request
 that names the owner decision behind them.
+
+## Detail and Watch refinement · 2026-12-17
+
+The Owner accepted the implemented M4-B, M5, M6 and M7 visuals on 2026-12-17.
+[Visual acceptance](mockups/phase-2/APPROVALS.md) leaves the manual ADR-018 gate in place.
+
+[Owner decision](OWNER-UI-REFINEMENT-2026-12-17.md) for M4-B, M5 and M7. Put synopsis and independent
+watch, tracking, custom list and personal rating controls in the compact hero. Use a left column for available
+metadata and the right column for content. Stack on small screens. Collapse admin-only tools and episode synopses
+by default. Keep history deletion distinct from progress reset. Use 2:3 posters with the title below, role and current
+part, then three columns of 16:9 episode thumbnails on desktop. Retain the 320 px wrapping rule.
+Use shared progress tokens and native progress semantics. Show completed playable / playable with a 5–6 px bar
+only when playable is positive. Show visible and optional planned totals separately. Completion never implies
+a release has ended. Use a 3–4 px strip at the thumbnail bottom only for partial progress with known duration.
+Label watched episodes with a check and text, and unavailable episodes with their own status. Films have no episode grid.
+
+On M7 put the episode name first, followed by the title link and a single pink text action for D9 within that
+heading area. Keep the previous link inside the independently scrolling list. Put the list before the description
+on mobile. Keep section 7, ADR-018 D8–D10, the manual default gate and end-card focus rules.
+
+### Detail visual hierarchy · 2026-12-17
+
+On wide desktops align the metadata column with a 240–280 px lead poster. Use a keyboard-scrollable rail
+of 150–180 px part posters with name, viewing position, role and current state. Preserve 2:3 and the 320 px wrap.
+Use the shared poster placeholder through #303. Keep the pink watch CTA, text status, list and star rating
+actions together where space permits. Move reset and scoped history deletion into the labelled overflow
+disclosure with separate confirmations. Retain touch targets and keyboard focus. Use breadcrumb links to
+Home and the actual Browse context with applied filters. Keep in-page anchors. Limit default underline
+removal to the secondary navigation and franchise link. UX-3 should use large posters with linked titles below.

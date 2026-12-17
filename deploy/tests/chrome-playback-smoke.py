@@ -84,15 +84,15 @@ def clip_containers(project):
                    "inspect owned clip container").stdout.split()
 
 
-def create_clip(project, image):
+def create_clip(project, image, seconds=120):
     args = ["docker", "run", "--rm", "--name", f"{project}-clip", "--label", f"vod.chrome-smoke.project={project}",
             "--network", "none", "--entrypoint", "ffmpeg", image,
             "-nostdin", "-hide_banner", "-loglevel", "error",
-            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24:duration=120",
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=120",
+            "-f", "lavfi", "-i", f"testsrc2=size=320x180:rate=24:duration={seconds}",
+            "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:duration={seconds}",
             "-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
             "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1"]
-    return command(args, "generate 120-second H.264/AAC fixture", binary=True).stdout
+    return command(args, "generate H.264/AAC fixture", binary=True).stdout
 
 
 def wait_for_ready(stack, asset):
@@ -141,7 +141,39 @@ def seed(project, base_url, env, worker_image):
         raise SmokeFailure("fixture upload rejected")
     asset = uuid.UUID(accepted["videoAssetId"])
     wait_for_ready(stack, asset)
-    return movie_id, episode_id, asset
+    short = create_clip(project, worker_image, seconds=18)
+    content_type, body = worker["multipart"]("file", "episode.mp4", "video/mp4", short)
+    # The film encode may outlive the deliberately short access TTL used in this smoke.
+    status, auth = stack.request("/api/v1/auth/login", body=login, content_type="application/json")
+    if status != 200:
+        raise SmokeFailure("series fixture login rejected")
+
+    def create(path, payload):
+        code, response = stack.request("/api/v1/admin/" + path, auth["accessToken"],
+                                       json.dumps(payload).encode(), "application/json")
+        if code != 201:
+            raise SmokeFailure(f"series fixture creation rejected (HTTP {code})")
+        return uuid.UUID(response["id"])
+
+    group = create("franchises", {"name": "Đường về", "slug": "duong-ve", "status": "PUBLISHED"})
+    series = create("titles", dict(movie, title="Chuyến tàu mùa hạ", slug="chuyen-tau", contentType="TV_SEASON",
+                                    description="Theo chuyến tàu xuyên Việt qua những miền ký ức mùa hạ.",
+                                    expectedEpisodeCount=6, franchiseId=str(group), franchiseOrder=1, status="DRAFT"))
+    create("titles", dict(movie, title="Sân ga cũ", slug="san-ga", franchiseId=str(group), franchiseOrder=2,
+                          franchiseRole="SIDE_STORY", releaseYear=2020))
+    episodes = []
+    for name in ("Khởi hành", "Qua đèo", "Bến cuối"):
+        item = create(f"titles/{series}/episodes", {"name": name, "status": "PUBLISHED",
+                                                 "synopsis": "Một chuyến đi xuyên Việt."})
+        episodes.append(item)
+        if len(episodes) <= 2:
+            stack.wait_for_upload_admission()
+            status, accepted = stack.request(f"/api/v1/admin/episodes/{item}/video", auth["accessToken"],
+                                             body, content_type, timeout=120)
+            if status != 202:
+                raise SmokeFailure(f"series episode {len(episodes)} upload rejected (HTTP {status})")
+            wait_for_ready(stack, uuid.UUID(accepted["videoAssetId"]))
+    return movie_id, episode_id, asset, series, group, episodes
 
 
 def remove_browser_output(output):
@@ -163,13 +195,16 @@ def remove_browser_output(output):
 def run_browser(project, base_url, env):
     stage = "prepare fixture"
     try:
-        movie, episode, asset = seed(project, base_url, env, f"{project}-worker")
+        movie, episode, asset, series, group, episodes = seed(project, base_url, env, f"{project}-worker")
         browser_env = os.environ.copy()
         for key in ("DEBUG", "PWDEBUG", "NODE_DEBUG"):
             browser_env.pop(key, None)
         browser_env.update({
             "VOD_CHROME_BASE_URL": base_url, "VOD_CHROME_MOVIE_ID": str(movie), "VOD_CHROME_EPISODE_ID": str(episode),
             "VOD_CHROME_ASSET_ID": str(asset),
+            "VOD_CHROME_SERIES": str(series), "VOD_CHROME_GROUP": str(group),
+            "VOD_CHROME_FIRST": str(episodes[0]), "VOD_CHROME_SECOND": str(episodes[1]),
+            "VOD_CHROME_THIRD": str(episodes[2]),
             "VOD_CHROME_EMAIL": env["NEWMAN_ADMIN_EMAIL"], "VOD_CHROME_PASSWORD": env["NEWMAN_ADMIN_PASSWORD"],
         })
         stage = "Chrome playback scenario"
@@ -184,7 +219,7 @@ def run_browser(project, base_url, env):
             })
             cli = ROOT / "frontend/node_modules/@playwright/test/cli.js"
             result = run_browser_tree([node, str(cli), "test", "--config", "playwright.chrome.config.ts"],
-                                      cwd=ROOT / "frontend", env=browser_env, timeout=360,
+                                      cwd=ROOT / "frontend", env=browser_env, timeout=500,
                                       after_stop=lambda: remove_browser_output(output))
         finally:
             if not Path(output).exists():

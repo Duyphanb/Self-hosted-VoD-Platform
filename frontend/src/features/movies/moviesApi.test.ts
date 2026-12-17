@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import contract from '../../../../docs/architecture/API-CONTRACT.yaml?raw';
 import { ApiClient, type AuthenticationSnapshot } from '../../lib/api/client';
 import {
+  decodeEpisodeSummary,
   getMovie,
   InvalidMovieResponseError,
   listMovies,
@@ -26,6 +27,19 @@ const movie: MovieSummary = {
   status: 'PUBLISHED', contentType: 'MOVIE', partLabel: null,
   videoStatus: null
 };
+
+it('reads old episode summaries and optional current durations without progress', () => {
+  const episode = { id: filmEpisodeId(movie.id), titleId: movie.id, name: null, ordinal: 1,
+    displayLabel: '1', progress: null, videoStatus: 'READY' };
+  expect(decodeEpisodeSummary(episode)).toEqual(episode);
+  for (const durationSeconds of [null, 1, 10800]) {
+    const wire = { ...episode, durationSeconds };
+    expect(decodeEpisodeSummary(wire)).toEqual(wire);
+  }
+  for (const durationSeconds of [0, 1.5, '60', 10801]) {
+    expect(decodeEpisodeSummary({ ...episode, durationSeconds })).toBeNull();
+  }
+});
 
 const pageMeta = { page: 0, size: 20, totalElements: 1, totalPages: 1 };
 
@@ -178,6 +192,7 @@ describe('getMovie', () => {
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token');
     expect(result).toEqual({
       ...detail,
+      expectedEpisodeCount: null, completedPlayableEpisodeCount: 0, episodeCount: 1, playableEpisodeCount: 0,
       episode: {
         id: filmEpisodeId(movie.id), titleId: movie.id, ordinal: 1, displayLabel: '1', name: null,
         videoStatus: null, progress: detail.playbackProgress
@@ -257,6 +272,7 @@ const WRONG_DETAIL_VALUES: Partial<Record<keyof MovieDetail, unknown>> = {
   maturityRating: 16,
   people: 'cast',
   userRating: '4',
+  expectedEpisodeCount: 0,
   libraryStatus: true
 };
 
@@ -288,6 +304,8 @@ function rejectedDetails(): Array<[string, unknown]> {
     ['a rating between tenths', { ...wire, userRating: 8.55 }],
     ['a credit that is not an object', { ...wire, people: ['Trần Anh Hùng'] }],
     ['a credit with a non-canonical personId', { ...wire, people: [{ ...detail.people[0], personId: '../admin' }] }],
+    ['missing personal count', { ...wire, completedPlayableEpisodeCount: undefined }],
+    ['more completions than playable', { ...wire, completedPlayableEpisodeCount: 2 }],
     ['a missing film episode', { ...wire, episode: undefined }],
     ['progress belonging to another episode', withProgress({ ...progress, episodeId: detail.people[0].personId })],
     ['progress that is not an object', withProgress(754)],

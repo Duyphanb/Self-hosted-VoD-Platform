@@ -1,7 +1,7 @@
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { type ReactNode, useRef } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { secondaryButtonClass } from '../../../components/buttonStyles';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import type { MovieDetail } from '../moviesApi';
 import { ErrorState, LoadingState } from '../../../components/StateViews';
 import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
 import { isCanonicalUuid } from '../../../lib/uuid';
@@ -11,9 +11,11 @@ import { MovieDetails } from '../components/MovieDetails';
 import { useMovieDetail } from '../movieQueries';
 
 export function MovieDetailPage() {
+  const search = useLocation().state?.browseSearch;
+  const fromBrowse = typeof search === 'string' && (search === '' || search.startsWith('?'));
   const [params] = useSearchParams();
   const context = withList(new URLSearchParams(), params.get('list')).toString();
-  const browse = context ? '/titles?' + context : '/titles';
+  const browse = fromBrowse ? '/titles' + search : context ? '/titles?' + context : '/titles';
   const movieId = (useParams().movieId ?? '').toLowerCase();
   const { data, error, isError, isFetching, refetch } = useMovieDetail(movieId);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -39,7 +41,7 @@ export function MovieDetailPage() {
   } else {
     content = (
       <>
-        <Link className={`${secondaryButtonClass} justify-self-start`} to={browse}>{strings.catalog.backToTitles}</Link>
+        <Breadcrumb movie={failed ? undefined : data} fallback={browse} fromBrowse={fromBrowse} />
         {failed ? (
           <ErrorState
             error={error}
@@ -61,10 +63,31 @@ export function MovieDetailPage() {
   }
 
   return (
-    <div aria-label={strings.catalog.details} className="grid gap-6" ref={pageRef} role="region" tabIndex={-1}>
+    <div aria-label={strings.catalog.details} className="grid min-w-0 grid-cols-1 gap-4"
+      ref={pageRef} role="region" tabIndex={-1}>
       {content}
     </div>
   );
+}
+
+function Breadcrumb({ movie, fallback, fromBrowse }: { movie?: MovieDetail; fallback: string; fromBrowse: boolean }) {
+  const params = new URLSearchParams(fallback.split('?')[1]);
+  const typed = movie && movie.contentType !== 'UNKNOWN' && !fromBrowse && fallback === '/titles';
+  const section = typed ? movie.contentType === 'MOVIE' ? 'movies' : 'series' : params.get('section');
+  const label = params.has('anime') ? strings.viewer.anime
+    : section === 'series' ? strings.viewer.series : section === 'movies' ? strings.viewer.movies : strings.viewer.browse;
+  const to = !typed ? fallback : section === 'movies' ? '/titles?section=movies&type=MOVIE'
+    : '/titles?section=series&type=TV_SEASON&type=OVA&type=ONA&type=SPECIAL';
+  return <nav aria-label={strings.series.breadcrumb}
+    className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-text-muted">
+    <Link className="py-1 hover:text-accent" to="/home">{strings.layout.home}</Link>
+    <span aria-hidden="true">›</span>
+    <Link className="py-1 hover:text-accent" to={to}>{label}</Link>
+    {movie && <>
+      <span aria-hidden="true">›</span>
+      <span aria-current="page" className="max-w-full truncate">{movie.title}</span>
+    </>}
+  </nav>;
 }
 
 function MovieDetailSkeleton() {

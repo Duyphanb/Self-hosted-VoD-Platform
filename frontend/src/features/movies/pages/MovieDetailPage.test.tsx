@@ -65,11 +65,11 @@ describe('MovieDetailPage through AppRoutes', () => {
 
     const ordered = [
       title,
+      screen.getByRole('heading', { name: strings.catalog.description }),
       screen.getByText(strings.catalog.releaseYear),
       screen.getByText(strings.catalog.maturity),
       screen.getByText(strings.catalog.genres),
       screen.getByText(strings.catalog.availability),
-      screen.getByRole('heading', { name: strings.catalog.description }),
       screen.getByRole('heading', { name: strings.catalog.directors }),
       screen.getByRole('heading', { name: strings.catalog.cast })
     ];
@@ -82,7 +82,9 @@ describe('MovieDetailPage through AppRoutes', () => {
     expect(init?.method ?? 'GET').toBe('GET');
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token');
     expect(init?.signal).toBeInstanceOf(AbortSignal);
-    expect(screen.getByRole('link', { name: strings.catalog.backToTitles })).toHaveAttribute('href', '/titles');
+    const crumbs = screen.getByRole('navigation', { name: strings.series.breadcrumb });
+    expect(within(crumbs).getByRole('link', { name: strings.viewer.movies }))
+      .toHaveAttribute('href', '/titles?section=movies&type=MOVIE');
   });
 
   const availabilityCases = [
@@ -125,7 +127,7 @@ describe('MovieDetailPage through AppRoutes', () => {
     }
   });
 
-  it('shows empty metadata without adding a block for the tracking status', async () => {
+  it('omits empty metadata without adding a block for the tracking status', async () => {
     const { playbackProgress: _omitted, ...movie } = movieDetail({
       releaseYear: null,
       maturityRating: null,
@@ -137,11 +139,10 @@ describe('MovieDetailPage through AppRoutes', () => {
     renderDetail();
 
     await screen.findByRole('heading', { level: 1, name: movie.title });
-    expect(fieldValue(strings.catalog.releaseYear)).toHaveTextContent(strings.common.unspecified);
-    expect(fieldValue(strings.catalog.maturity)).toHaveTextContent(strings.catalog.unclassified);
-    expect(fieldValue(strings.catalog.genres)).toHaveTextContent(strings.catalog.genreUnlisted);
-    expect(headingSection(strings.catalog.directors)).toHaveTextContent(strings.catalog.unlisted);
-    expect(headingSection(strings.catalog.cast)).toHaveTextContent(strings.catalog.unlisted);
+    for (const label of [strings.catalog.releaseYear, strings.catalog.maturity, strings.catalog.genres,
+      strings.catalog.directors, strings.catalog.cast, strings.series.credits]) {
+      expect(screen.queryByText(label)).not.toBeInTheDocument();
+    }
     expect(screen.queryByText(strings.catalog.yourRating)).not.toBeInTheDocument();
     expect(screen.queryByText(strings.catalog.inWatchlist)).not.toBeInTheDocument();
     expect(screen.queryByText('COMPLETED')).not.toBeInTheDocument();
@@ -216,8 +217,8 @@ describe('MovieDetailPage through AppRoutes', () => {
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
     expect(fieldValue(strings.catalog.maturity)).toHaveTextContent(strings.common.unknown);
     expect(headingSection(strings.catalog.otherCredits)).toHaveTextContent('A Future Credit');
-    expect(headingSection(strings.catalog.directors)).not.toHaveTextContent('A Future Credit');
-    expect(headingSection(strings.catalog.cast)).not.toHaveTextContent('A Future Credit');
+    expect(screen.queryByRole('heading', { name: strings.catalog.directors })).toBeNull();
+    expect(screen.queryByRole('heading', { name: strings.catalog.cast })).toBeNull();
   });
 
   it('keeps both unknown roles for one person without duplicate-key warnings through a refetch', async () => {
@@ -263,6 +264,11 @@ describe('MovieDetailPage through AppRoutes', () => {
 
     await screen.findByRole('heading', { level: 1, name: 'The Long Night' });
     const panel = headingSection(strings.catalog.adminSection);
+    const toggle = within(panel).getByRole('button', { name: strings.catalog.adminSection });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(panel).queryByRole('link')).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(fieldValue(strings.catalog.movieStatus)).toHaveTextContent(strings.catalogStatuses[status]);
     expect(fieldValue(strings.admin.slug)).toHaveTextContent('the-long-night');
     expect(fieldValue(strings.catalog.videoStatus)).toHaveTextContent(strings.videoStatuses.FAILED);

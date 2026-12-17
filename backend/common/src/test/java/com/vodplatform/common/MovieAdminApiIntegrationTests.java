@@ -267,7 +267,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                     {"personId": "%s", "name": "Trúc Anh", "role": "ACTOR"},
                     {"personId": "%s", "name": "Victor Vũ", "role": "ACTOR"}
                   ],
-                  "userRating": null, "libraryStatus": null, "franchiseRole": null
+                  "userRating": null, "expectedEpisodeCount": null, "libraryStatus": null, "franchiseRole": null
                 }
                 """.formatted(movieId, episodeId(movieId), movieId, DIRECTOR, newPerson, DIRECTOR);
         JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch(expected, created);
@@ -277,7 +277,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                 .andExpect(status().isOk())
                 .andExpect(content().json(expected, JsonCompareMode.STRICT));
         // Episode status and the admin detail's role are absent on the viewer route (ADR-013 D11).
-        String viewerExpected = expected.replace(", \"franchiseRole\": null", "")
+        String viewerExpected = expected.replace(", \"franchiseRole\": null", ", \"completedPlayableEpisodeCount\": 0")
                 .replace("\"progress\": null, \"status\": \"PUBLISHED\"", "\"progress\": null");
         perform(get(VIEWER_TITLES + "/" + movieId), bearerToken("ROLE_USER"))
                 .andExpect(status().isOk())
@@ -311,7 +311,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                     "id": "%s", "titleId": "%s", "ordinal": 1, "displayLabel": "1",
                     "name": null, "videoStatus": null, "progress": null, "status": "PUBLISHED"
                   },
-                  "userRating": null, "libraryStatus": null, "franchiseRole": null
+                  "userRating": null, "expectedEpisodeCount": null, "libraryStatus": null, "franchiseRole": null
                 }
                 """.formatted(movieId, episodeId(movieId), movieId), created);
     }
@@ -394,7 +394,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                     {"personId": "%s", "name": "Trúc Anh", "role": "DIRECTOR"},
                     {"personId": "%s", "name": "Victor Vũ", "role": "ACTOR"}
                   ],
-                  "userRating": null, "libraryStatus": null, "franchiseRole": null
+                  "userRating": null, "expectedEpisodeCount": null, "libraryStatus": null, "franchiseRole": null
                 }
                 """.formatted(movieId, episodeId(movieId), movieId, trucAnh, DIRECTOR);
         JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch(expected, updated);

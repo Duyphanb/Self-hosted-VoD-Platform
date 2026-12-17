@@ -40,8 +40,9 @@
 
   function personalControls() {
     const options = Object.entries(statuses).filter(([key]) => key !== "NONE");
-    const current = status ? "Trạng thái xem: " + statuses[status] : "Trạng thái xem";
+    const current = status ? statuses[status] : "Chưa đặt trạng thái";
     return `<div class="row b-title-controls" role="group" aria-label="Phim này với bạn">
+      ${watchAction()}
       <div class="b-status-host">
         ${button(`${UI.glyph(statusIcon[status] || "◉")} ${current} ${UI.glyph("⌄")}`,
           'data-status id="title-status-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="title-status-menu"')}
@@ -51,8 +52,9 @@
           ${status ? '<div role="separator"></div>' + button("Bỏ trạng thái xem", 'data-pick-status="" role="menuitem" tabindex="-1"', "ghost") : ""}
         </div>
       </div>
+      ${button(`${UI.glyph("＋")} Danh sách`, 'data-membership aria-haspopup="dialog"')}
       ${button(`${UI.glyph("☆")} <span data-rating-text>${ratingLabel()}</span>`, 'data-rating aria-haspopup="dialog"')}
-      ${button(`${UI.glyph("▤")} Lưu vào danh sách`, 'data-membership aria-haspopup="dialog"')}</div>`;
+      ${actions()}</div>`;
   }
 
   function showStatusMenu(opened, moveFocus = true) {
@@ -112,7 +114,6 @@
   }
 
   function masthead() {
-    const details = UI.titleMeta(title) + (movie && title.id === "city" ? " · 1 giờ 40 phút" : "");
     const synopsis = title.fullSynopsis || title.summary || (title.franchise ? "Những chuyến tàu vẫn đều đặn đi qua thung lũng. Lần này, câu chuyện theo chân những người ở lại trên sân ga." : "");
     const long = synopsis.length>145;
     return `<header class="b-hero b-title-hero">${art(title.art,"b-hero-art")}
@@ -121,10 +122,9 @@
          </p>` : ""}
         ${heading(esc(title.name),"title-heading",1)}
         ${title.alt ? `<p lang="ja-Latn" class="b-quiet">${title.alt}</p>` : ""}
-        <p class="b-quiet">${esc(details)}</p>
         ${synopsis ? `<div class="b-title-synopsis"><p id="title-synopsis"${long ? ' class="b-clamp-synopsis"' : ""}>${esc(synopsis)}</p>
           ${long ? button("Xem thêm",'data-synopsis aria-controls="title-synopsis" aria-expanded="false"',"ghost") : ""}</div>` : ""}
-        <div>${watchAction()}</div>${personalControls()}
+        ${personalControls()}
       </div></div></header>`;
   }
 
@@ -139,14 +139,17 @@
     if (!title.franchise || hideFranchise) return "";
     const visible=B.titles.filter(t=>t.franchise).sort((a,b)=>a.franchise-b.franchise);
     const items=visible.map(part=>`<li><a class="b-part-link" href="${B.esc(titleUrl(part))}" ${part.id===title.id ? 'aria-current="page"' : ""}>
-      <strong>${part.part || B.types[part.type]}</strong><span>${esc(part.name)}</span></a></li>`);
+      ${art(part.art,"b-part-art")}<strong>${esc(part.name)}</strong>
+      <span>${esc(part.part || B.types[part.type])} · ${esc(B.roles[part.role])}</span>
+      <small>Thứ tự xem · ${part.franchise}</small>
+      ${part.id===title.id ? "<small>Đang mở</small>" : ""}</a></li>`);
     return `<section class="b-section b-parts" aria-labelledby="phan-heading"><div class="spread">
       ${heading("Các phần","phan-heading")}<a class="b-link" href="${urls.franchise}">Xem loạt phim →</a></div>
       ${rail("parts-rail","Các phần theo thứ tự xem",items)}</section>`;
   }
 
   function episodeRow(episode) {
-    const watching = episode.playable && episode.seconds>0;
+    const watching = episode.playable && !episode.watched && episode.seconds>0;
     const mode=watching ? "resume" : episode.watched ? "replay" : "episode";
     const status=!episode.playable ? "Chưa có video" : episode.watched ? "Đã xem" : watching ? "Đang xem dở · 12:25" : "Chưa xem";
     const name=`Tập ${episode.label}${episode.name ? " · "+episode.name : ""}`;
@@ -204,10 +207,10 @@
 
   function actions() {
     if (!prior && !history) return "";
-    return `<section class="b-section b-rule" aria-labelledby="your-viewing">${heading("Lượt xem của bạn", "your-viewing")}
-      <div class="row">${prior && title.p ? button("Đặt lại tiến độ", 'data-restart aria-haspopup="dialog"') : ""}
+    return `<details class="b-title-more"><summary aria-label="Thao tác khác">•••</summary>
+      <div class="stack">${prior && title.p ? button("Đặt lại tiến độ", 'data-restart aria-haspopup="dialog"') : ""}
       ${history ? button(movie ? "Xóa lịch sử phim này…" : "Xóa lịch sử phần này…", 'data-history aria-haspopup="dialog"') : ""}
-      <a class="b-link" href="${urls.library}#tab=history">Lịch sử xem →</a></div></section>`;
+      <a class="b-link" href="${urls.library}#tab=history">Lịch sử xem →</a></div></details>`;
   }
 
   function show() {
@@ -227,13 +230,18 @@
       ...(!movie ? [["danh-sach-tap","Danh sách tập"]] : []),
       ...(creditSection ? [["e-kip","Ê-kíp"]] : []),
       ...(relatedSection ? [["tuong-tu","Phim tương tự"]] : []),
-      ...(prior || history ? [["your-viewing","Lượt xem của bạn"]] : [])
+
     ];
     const fromList=B.params.get("list");
     main.classList.add("b-title-main");
-    main.innerHTML=`${masthead()}${fromList ? `<a class="b-link" href="${urls.lists}?list=${encodeURIComponent(fromList)}">← Về danh sách riêng</a>` : ""}
+    main.innerHTML=`<nav aria-label="Đường dẫn trang phim" class="b-quiet">
+      <a href="${urls.home}">Trang chủ</a> › <a href="${urls.browse}">Duyệt phim</a> ›
+      <span aria-current="page">${esc(title.name)}</span></nav>${masthead()}${fromList ? `<a class="b-link" href="${urls.lists}?list=${encodeURIComponent(fromList)}">← Về danh sách riêng</a>` : ""}
+      <div class="b-detail-columns">
+      <aside aria-label="Thông tin phim">${esc(UI.titleMeta(title))}${movie && title.id === "city" ? " · 1 giờ 40 phút" : ""}</aside>
+      <div>
       ${nav.length ? `<nav class="b-title-sections" aria-label="Nội dung trang phim">${nav.map(([id,label])=>`<a class="b-link" href="#${id}">${label}</a>`).join("")}</nav>` : ""}
-      ${partSection}${episodeSection()}${creditSection}${relatedSection}${actions()}`;
+      ${partSection}${episodeSection()}${creditSection}${relatedSection}</div></div>`;
     refreshRails();
   }
 
@@ -248,6 +256,8 @@
 
   function progressDialog(kind, pending = false, failure = false) {
     const restart = kind === "restart";
+    const disclosure = main.querySelector(".b-title-more");
+    if (disclosure) disclosure.open = true;
     confirm(() => main.querySelector(`[data-${kind}]`) || main.querySelector("#title-heading"), {
       title: restart ? "Đặt lại tiến độ?" : movie ? "Xóa lịch sử phim này?" : "Xóa lịch sử phần phim này?",
       message: restart ?

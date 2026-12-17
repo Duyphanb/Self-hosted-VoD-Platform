@@ -12,6 +12,19 @@ const personId = '3fcf25c2-f096-4462-ae63-4ba4702a9078';
 const movieId = '6f1c0f55-2d4a-4b64-9a43-1d0f3c7b8e21';
 
 describe('movie form model', () => {
+  it('preserves, sets and clears the plan separately from switching type', () => {
+    const initial = valid({ contentType: 'TV_SEASON', expectedEpisodeCount: '6', status: 'PUBLISHED' });
+    expect(toMoviePayload(initial)).not.toHaveProperty('expectedEpisodeCount');
+    const changed = { ...initial, expectationChanged: true };
+    expect(validateMovieForm(changed)).toEqual({});
+    expect(toMoviePayload(changed).expectedEpisodeCount).toBe(6);
+    expect(toMoviePayload({ ...changed, expectedEpisodeCount: '' }).expectedEpisodeCount).toBeNull();
+    expect(toMoviePayload({ ...changed, contentType: 'MOVIE' })).not.toHaveProperty('expectedEpisodeCount');
+    for (const value of ['0', '-1', '1e1', '2.1', '2147483648']) {
+      expect(validateMovieForm({ ...changed, expectedEpisodeCount: value }).expectedEpisodeCount).toBeDefined();
+    }
+  });
+
   it('sends only intentional role changes, including a reset, and discards them on unlink', () => {
     const member = valid({ franchiseId: movieId, franchiseOrder: '1', franchiseRole: 'SPECIAL' });
     expect(toMoviePayload(member)).not.toHaveProperty('franchiseRole');

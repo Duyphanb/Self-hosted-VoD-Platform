@@ -50,6 +50,7 @@ class ApiContractTests {
              "episode": {"id": "4457772d-cf31-4c4b-866d-3a9f05f84914", "titleId": "%s", "ordinal": 1,
                          "displayLabel": "1", "name": null, "videoStatus": "READY", "progress": null},
              "people": [{"personId": "%s", "name": "Hayao Miyazaki", "role": "DIRECTOR"}],
+             "expectedEpisodeCount": null, "completedPlayableEpisodeCount": 0,
              "userRating": null, "libraryStatus": null}
             """.formatted(MOVIE_ID, MOVIE_ID, USER_ID);
     private static final String API_ERROR = """

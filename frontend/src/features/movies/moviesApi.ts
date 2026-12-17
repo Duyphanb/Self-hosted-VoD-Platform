@@ -1,4 +1,4 @@
-import type { ApiClient } from '../../lib/api/client';
+import type { ApiClient, AuthenticationSnapshot } from '../../lib/api/client';
 import type { PageMeta } from '../../lib/api/types';
 import { isCanonicalUuid } from '../../lib/uuid';
 
@@ -60,6 +60,7 @@ export interface PlaybackProgress {
 }
 
 export interface EpisodeSummary {
+  durationSeconds?: number | null;
   id: string;
   titleId: string;
   ordinal: number;
@@ -72,6 +73,10 @@ export interface EpisodeSummary {
 export const LIBRARY_STATUSES = ['PLANNING', 'WATCHING', 'COMPLETED', 'PAUSED', 'DROPPED', 'REWATCHING'] as const;
 
 export interface MovieDetail extends MovieSummary {
+  expectedEpisodeCount?: number | null;
+  episodeCount?: number;
+  playableEpisodeCount?: number;
+  completedPlayableEpisodeCount?: number;
   episode: EpisodeSummary | null;
   maturityRating: MaturityRating | UnknownEnumValue | null;
   /** Credits in the display order the API returns. */
@@ -103,6 +108,7 @@ export const movieKeys = {
   list: (query: MovieListQuery) => [...movieKeys.all, 'list', query] as const,
   detail: (movieId: string) => [...movieKeys.all, 'detail', movieId] as const,
   adminDetail: (titleId: string) => [...movieKeys.all, 'admin-detail', titleId] as const,
+  episodes: (titleId: string) => [...movieKeys.all, 'episodes', titleId] as const,
   watchedTitle: (episodeId: string) => [...movieKeys.all, 'watch', episodeId] as const
 };
 
@@ -130,13 +136,15 @@ export async function listMovies(
 }
 
 /** Viewer title detail requires a UUID and published visibility. */
-export async function getMovie(client: ApiClient, movieId: string, signal?: AbortSignal): Promise<MovieDetail> {
+export async function getMovie(
+  client: ApiClient, movieId: string, signal?: AbortSignal, identity?: AuthenticationSnapshot
+): Promise<MovieDetail> {
   const response = await client.request<unknown>(`/titles/${encodeURIComponent(movieId)}`, {
-    authenticated: true,
+    authenticated: true, identity,
     signal
   });
   const movie = decodeMovieDetail(response);
-  if (!movie) {
+  if (!movie || movie.id !== movieId || movie.completedPlayableEpisodeCount === undefined) {
     throw new InvalidMovieResponseError('Server returned an invalid movie');
   }
   return movie;
@@ -161,7 +169,7 @@ export function decodeMoviePage(value: unknown): MoviePage {
   return { items: items as MovieSummary[], page };
 }
 
-function decodePageMeta(value: unknown): PageMeta | null {
+export function decodePageMeta(value: unknown): PageMeta | null {
   if (!isRecord(value)
     || !nonNegativeInteger(value.page)
     || !nonNegativeInteger(value.size)
@@ -228,6 +236,11 @@ export function decodeMovieDetail(value: unknown): MovieDetail | null {
   const summary = decodeMovieSummary(value);
   if (!summary
     || !isRecord(value)
+    || !(value.expectedEpisodeCount === null || (summary.contentType !== 'MOVIE'
+      && nonNegativeInteger(value.expectedEpisodeCount) && value.expectedEpisodeCount > 0
+      && value.expectedEpisodeCount <= 2147483647))
+    || !(value.completedPlayableEpisodeCount === undefined || (nonNegativeInteger(value.completedPlayableEpisodeCount)
+      && value.completedPlayableEpisodeCount <= Number(value.playableEpisodeCount)))
     || !(value.maturityRating === null || typeof value.maturityRating === 'string')
     || !Array.isArray(value.people)
     || !(value.userRating === null || isRating(value.userRating))
@@ -242,6 +255,10 @@ export function decodeMovieDetail(value: unknown): MovieDetail | null {
   }
   return {
     ...summary,
+    expectedEpisodeCount: value.expectedEpisodeCount,
+    episodeCount: Number(value.episodeCount),
+    playableEpisodeCount: Number(value.playableEpisodeCount),
+    completedPlayableEpisodeCount: value.completedPlayableEpisodeCount,
     episode,
     videoStatus: episode ? episode.videoStatus : summary.videoStatus,
     maturityRating: value.maturityRating === null ? null : knownOrUnknown(MATURITY_RATINGS, value.maturityRating),
@@ -259,6 +276,9 @@ export function decodeEpisodeSummary(value: unknown): EpisodeSummary | null {
     || !(value.videoStatus === null || typeof value.videoStatus === 'string')) {
     return null;
   }
+  const duration = value.durationSeconds;
+  if (duration !== null && duration !== undefined
+    && (!nonNegativeInteger(duration) || duration < 1 || duration > 10800)) return null;
   const progress = value.progress === null ? null : decodePlaybackProgress(value.progress);
   if (progress === undefined || (progress && progress.episodeId !== value.id)) {
     return null;
@@ -267,6 +287,7 @@ export function decodeEpisodeSummary(value: unknown): EpisodeSummary | null {
     id: value.id,
     titleId: value.titleId,
     ordinal: value.ordinal,
+    ...(duration === undefined ? {} : { durationSeconds: duration }),
     displayLabel: value.displayLabel,
     name: value.name,
     videoStatus: value.videoStatus === null ? null : knownOrUnknown(VIDEO_ASSET_STATUSES, value.videoStatus),
@@ -274,12 +295,14 @@ export function decodeEpisodeSummary(value: unknown): EpisodeSummary | null {
   };
 }
 
+export type WatchedTitle = MovieSummary & { episodeLabel: string; episodeName?: string | null };
+
 /** The title of a visible episode, for the watch page (`GET /episodes/{episodeId}`). */
 export async function getWatchedTitle(
   client: ApiClient,
   episodeId: string,
   signal?: AbortSignal
-): Promise<MovieSummary> {
+): Promise<WatchedTitle> {
   const value = await client.request<unknown>(`/episodes/${encodeURIComponent(episodeId)}`, {
     authenticated: true, signal
   });
@@ -288,7 +311,7 @@ export async function getWatchedTitle(
   if (!title || episode?.id !== episodeId || episode.titleId !== title.id) {
     throw new InvalidMovieResponseError('Server returned an invalid episode');
   }
-  return { ...title, videoStatus: episode.videoStatus };
+  return { ...title, episodeLabel: episode.displayLabel, episodeName: episode.name, videoStatus: episode.videoStatus };
 }
 
 function decodeMovieCredit(value: unknown): MovieCredit | null {

@@ -221,6 +221,10 @@ function Episodes({ titleId }: { titleId: string }) {
   return <section className="grid min-w-0 grid-cols-1 gap-4">
     <div><LinkButton variant="secondary" to={`/admin/titles/${titleId}/edit`}>{title.data.title}</LinkButton></div>
     <h1 className="text-page font-semibold" ref={heading} tabIndex={-1}>{strings.admin.episodes}</h1>
+    {!!title.data.expectedEpisodeCount && query.data.page.totalElements > title.data.expectedEpisodeCount
+      && <p role="status" className="text-amber-200">
+        {strings.series.warning(query.data.page.totalElements, title.data.expectedEpisodeCount)}
+      </p>}
     {created && <p role="status" className="[overflow-wrap:anywhere]">{created}</p>}
     {reconciling && <p role="status">{strings.bulk.reconciling}</p>}
     {(title.isError || query.isError) && <ErrorState error={title.error ?? query.error} title={strings.admin.loadError}

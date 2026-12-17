@@ -35,7 +35,9 @@ export function titleFixture(title: MovieSummary | MovieDetail) {
     availability
   };
   return 'maturityRating' in title
-    ? { ...base, episode: title.episode ?? episode(title, title.playbackProgress ?? null) }
+    ? { ...base, expectedEpisodeCount: title.expectedEpisodeCount ?? null,
+      completedPlayableEpisodeCount: title.completedPlayableEpisodeCount ?? 0,
+      episode: title.episode ?? episode(title, title.playbackProgress ?? null) }
     : base;
 }
 

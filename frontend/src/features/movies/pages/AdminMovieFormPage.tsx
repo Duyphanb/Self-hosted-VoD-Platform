@@ -261,6 +261,11 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
               {values.contentType === 'UNKNOWN' && <option value="UNKNOWN">{strings.common.unknown}</option>}
             </Select>}
           </Field>
+          {!film && <Field id="movie-expectedEpisodeCount" label={strings.series.expected}
+            error={errors.expectedEpisodeCount}>{props =>
+              <TextInput {...props} inputMode="numeric" value={values.expectedEpisodeCount ?? ''}
+                onChange={event => update({ expectedEpisodeCount: event.target.value, expectationChanged: true })} />}
+          </Field>}
           <Field id="movie-partLabel" label={strings.admin.partLabel} error={errors.partLabel}>{props =>
             <TextInput {...props} maxLength={100} value={values.partLabel ?? ''}
               onChange={event => update({ partLabel: event.target.value || null })} />}
@@ -336,11 +341,10 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
             value={values.status}
           >
             <option value="DRAFT">{strings.catalog.draft}</option>
-            <option value="PUBLISHED" disabled={!film}>{strings.catalog.published}</option>
+            <option value="PUBLISHED">{strings.catalog.published}</option>
             {initialStatus === 'ARCHIVED' ? <option value="ARCHIVED">{strings.catalog.archivedCurrent}</option> : null}
             {values.status === 'UNKNOWN' ? <option value="UNKNOWN">{strings.catalog.unknownStatus}</option> : null}
           </Select>)}
-          {!film && <p className="text-metadata text-text-muted">{strings.admin.publishGuard}</p>}
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
           <Button loading={pending} type="submit">

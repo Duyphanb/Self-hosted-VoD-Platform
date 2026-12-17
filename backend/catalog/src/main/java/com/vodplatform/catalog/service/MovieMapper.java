@@ -70,7 +70,8 @@ final class MovieMapper {
                 episode == null ? null : EpisodeSummary.forAdmin(episode, videoStatus),
                 availability,
                 franchise,
-                movie.effectiveFranchiseRole()
+                movie.effectiveFranchiseRole(),
+                movie.getExpectedEpisodeCount()
         );
     }
 

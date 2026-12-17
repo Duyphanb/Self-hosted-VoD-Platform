@@ -94,3 +94,15 @@ Owner đã review đủ bảy màn Revision 1 để chốt các yêu cầu trên
 |---|---|---|
 | [F01](batch-b-review.html#f01) | M4-A, M4-B, M5 và M8 dùng chung Rating phương án B với nhận xét điểm nháp, hướng dẫn nhập lẻ và Chấm nhanh | Owner đã nghiệm thu |
 | [F02](batch-b-review.html#f02) | M7 khi mở từ Batch B có thời lượng, tiến độ và dấu đã xem trên danh sách tập đã duyệt | Owner đã nghiệm thu |
+
+## 17/12/2026 · Detail V2 và Watch Revision 3
+
+[Owner duyệt](../../OWNER-UI-REFINEMENT-2026-12-17.md) M4-B/M5 hai cột với credits hiện có và M7 A2.
+Giữ F01 Rating và F02 danh sách chi tiết, thời lượng, trạng thái. Chỉ tập xem dở có thanh tiến độ.
+Owner Accepted ngày 17/12/2026 cho giao diện đã triển khai M4-B, M5, M6 và M7. Nghiệm thu này độc lập với việc mở và merge PR. Revision 2 bên trên là lịch sử.
+
+### 17/12/2026 · Chốt hướng hình ảnh Detail bổ sung
+
+Owner chọn phương án A cho cụm hành động có chữ, poster chính 240–280 px, poster phần 150–180 px,
+breadcrumb theo ngữ cảnh và điều hướng phụ gọn. Giữ F01/F02, M7 A2 và placeholder đến #303.
+[Phạm vi và trạng thái nghiệm thu](../../OWNER-UI-REFINEMENT-2026-12-17.md). UX-3 ưu tiên poster lớn sau S4.

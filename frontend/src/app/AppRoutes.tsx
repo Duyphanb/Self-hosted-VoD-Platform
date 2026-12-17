@@ -1,3 +1,4 @@
+import { FranchisePage } from '../features/movies/FranchisePage';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from '../components/AppLayout';
 import { AdminRoute, GuestRoute, ProtectedRoute } from '../features/auth/RouteGuards';
@@ -34,6 +35,7 @@ export function AppRoutes() {
           <Route path="titles" element={<MovieListPage />} />
           <Route path="library" element={<LibraryPage />} />
           <Route path="search" element={<SearchPage />} />
+          <Route path="franchises/:franchiseId" element={<FranchisePage />} />
           <Route path="titles/:movieId" element={<MovieDetailPage />} />
           <Route path="watch/:episodeId" element={<WatchPage />} />
           <Route path="movies" element={<LegacyTitleRedirect />} />

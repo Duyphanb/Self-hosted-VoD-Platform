@@ -49,7 +49,7 @@ public interface MovieRepository extends JpaRepository<Movie, UUID>, JpaSpecific
     @Query("select f from Franchise f where f.id in :ids and f.status in :statuses")
     List<Franchise> findVisibleFranchises(Collection<UUID> ids, Collection<MovieStatus> statuses);
 
-    @Query("select m from Movie m where m.franchiseId = :id and m.status in :statuses order by m.franchiseOrder")
+    @Query("select m from Movie m where m.franchiseId = :id and m.status in :statuses")
     Page<Movie> findFranchiseTitles(UUID id, Collection<MovieStatus> statuses, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

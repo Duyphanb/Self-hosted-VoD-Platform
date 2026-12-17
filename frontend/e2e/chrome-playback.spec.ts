@@ -391,3 +391,146 @@ test('Chrome plays the uploaded asset and recovers expired HLS playback', async 
     await expect.poll(async () => (await media(video)).ready, { timeout: 22_000 }).toBeGreaterThanOrEqual(2);
   });
 });
+
+test('Chrome publishes a series and checks the immediate successor before starting once', async ({ page }) => {
+  const title = fixtureId('VOD_CHROME_SERIES');
+  const group = fixtureId('VOD_CHROME_GROUP');
+  const first = fixtureId('VOD_CHROME_FIRST');
+  const second = fixtureId('VOD_CHROME_SECOND');
+  const third = fixtureId('VOD_CHROME_THIRD');
+  const video = page.locator('video');
+  const next = page.getByRole('button', { name: /Tập tiếp theo · Tập 2/ });
+  const capture = async (screen: string) => {
+    report({ seriesScreen: screen });
+    const directory = process.env.VOD_SERIES_SHOTS;
+    if (directory) {
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      await page.screenshot({ path: directory + '/' + screen + '.png', fullPage: true });
+    }
+  };
+  const readyPaused = async () => {
+    await expect.poll(async () => (await media(video)).ready, { timeout: 22_000 }).toBeGreaterThanOrEqual(2);
+    expect((await media(video)).paused).toBe(true);
+  };
+  await checkpoint('Publish prepared TV_SEASON in admin form', async () => {
+    await page.goto('/login');
+    await page.getByLabel(strings.auth.email, { exact: true }).fill(process.env.VOD_CHROME_EMAIL ?? '');
+    await page.getByLabel(strings.auth.password, { exact: true }).fill(process.env.VOD_CHROME_PASSWORD ?? '');
+    await page.getByRole('button', { name: strings.auth.signIn, exact: true }).click();
+    await expect(page.getByRole('button', { name: strings.layout.accountMenu, exact: true })).toBeVisible();
+    await page.goto('/admin/titles/' + title + '/edit');
+    await expect(page.getByLabel(strings.series.expected)).toHaveValue('6');
+    await page.getByLabel(strings.catalog.status, { exact: true }).selectOption('PUBLISHED');
+    const saved = page.waitForResponse(r => r.url().endsWith('/admin/titles/' + title) && r.request().method() === 'PUT');
+    await page.getByRole('button', { name: strings.common.saveChanges }).click();
+    expect((await saved).status()).toBe(200);
+  });
+  await checkpoint('M6 orders, M4-B grid, synopsis and keyboard', async () => {
+    await page.goto('/franchises/' + group);
+    const release = page.getByRole('button', { name: strings.series.release, exact: true });
+    const parts = page.locator('main ul a[href^="/titles/"]');
+    await expect(parts.first()).toContainText('Chuyến tàu mùa hạ');
+    await capture('M6-viewing');
+    await release.press('Enter');
+    await expect(parts.first()).toContainText('Sân ga cũ');
+    await capture('M6-release');
+    await parts.first().press('Enter');
+    await expect(page.getByRole('heading', { level: 1, name: 'Sân ga cũ' })).toBeVisible();
+    const actions = page.getByRole('button', { name: new RegExp(strings.library.more) });
+    await actions.press('Enter');
+    await expect(page.getByRole('button', { name: strings.library.clearTitle, exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(actions).toBeFocused();
+    await expect(page.getByRole('link', { name: /Chuyến tàu mùa hạ/ }).first()).toBeVisible();
+    await capture('M5-movie');
+    await page.locator('#phan-heading').getByRole('link', { name: /Chuyến tàu mùa hạ/ }).press('Enter');
+    report({ seriesStep: 'M5 to series' });
+    await expect(page.getByText(strings.series.counts(3, 2, 6))).toBeVisible();
+    await page.getByRole('link', { name: strings.series.episodes, exact: true }).press('Enter');
+    await expect(page.locator('#danh-sach-tap')).toBeFocused();
+    report({ seriesStep: 'episode anchor' });
+    await page.getByText('Tóm tắt · Tập 1', { exact: true }).press('Enter');
+    await expect(page.getByText('Một chuyến đi xuyên Việt.')).toBeVisible();
+    await expect(page.locator('a[href="/watch/' + third + '"]')).toHaveCount(0);
+    await page.getByRole('button', { name: strings.library.watched, exact: true }).first().press('Enter');
+    report({ seriesStep: 'mark first watched' });
+    await expect(page.getByText(strings.series.progress(1, 2))).toBeVisible();
+    await expect(page.getByRole('link', { name: /Tập tiếp theo · Tập 2/ })).toHaveAttribute('href', '/watch/' + second);
+    await capture('M4B-title');
+    await page.getByRole('link', { name: /Khởi hành/ }).press('Enter');
+    await readyPaused();
+    await expect(next).toBeVisible();
+    await expect(video).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 1');
+    await expect(page.getByRole('link', { name: /Qua đèo/ })).toContainText(/0:1[89]/);
+    const current = page.locator('li a[aria-current="page"][href="/watch/' + first + '"]');
+    await expect(current).toContainText('✓');
+    await expect.poll(async () => (await media(video)).ready).toBeGreaterThanOrEqual(3);
+    await capture('M7-watch');
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(page.getByRole('link', { name: /Qua đèo/ })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await capture('M7-phone');
+    await page.setViewportSize({ width: 1440, height: 900 });
+  });
+  await checkpoint('One switch, same frame, Back Forward reload and list links paused', async () => {
+    const frame = await video.elementHandle();
+    await video.evaluate(element => {
+      element.setAttribute('data-plays', '0');
+      element.addEventListener('play', () => {
+        element.setAttribute('data-plays', String(Number(element.getAttribute('data-plays')) + 1));
+      });
+    });
+    await page.locator('.vod-frame').evaluate(root => root.requestFullscreen());
+    await next.press('Enter');
+    await expect(page).toHaveURL(new RegExp('/watch/' + second + '$'));
+    await expect.poll(async () => (await media(video)).seconds, { timeout: 22_000 }).toBeGreaterThan(1);
+    expect(await frame!.evaluate(element => element === document.querySelector('video'))).toBe(true);
+    await expect(video).toHaveAttribute('data-plays', '1');
+    await expect(video).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 2');
+    await expect(page.getByText(strings.series.blocked, { exact: true })).toBeVisible();
+    expect(await page.locator('.vod-frame').evaluate(root => root === document.fullscreenElement)).toBe(true);
+    await page.evaluate(() => document.exitFullscreen());
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp('/watch/' + first + '$'));
+    await readyPaused();
+    await page.goForward();
+    await expect(page).toHaveURL(new RegExp('/watch/' + second + '$'));
+    await readyPaused();
+    await page.reload();
+    await readyPaused();
+    await page.getByRole('link', { name: /Khởi hành/ }).press('Enter');
+    await readyPaused();
+  });
+  await checkpoint('Deep link and Retry stay paused after a failed start', async () => {
+    await page.goto('/watch/' + first);
+    await readyPaused();
+    const path = '**/api/v1/episodes/' + second + '/playback';
+    await page.route(path, route => route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } }));
+    await next.press('Enter');
+    await expect(page).toHaveURL(new RegExp('/watch/' + second + '$'));
+    const retry = page.getByRole('button', { name: strings.common.retry, exact: true });
+    await expect(retry).toBeVisible({ timeout: 15_000 });
+    await page.unroute(path);
+    await retry.press('Enter');
+    await readyPaused();
+    await page.getByRole('link', { name: /Khởi hành/ }).press('Enter');
+    await readyPaused();
+  });
+  await checkpoint('Reordered unready successor blocks a stale switch', async () => {
+    await expect(next).toBeVisible();
+    const authorization = page.waitForRequest(r => r.url().endsWith('/episodes/' + first + '/playback'));
+    await page.reload();
+    const header = await (await authorization).headerValue('authorization');
+    await readyPaused();
+    if (!header) throw new Error('Missing fixture session');
+    const response = await page.request.put('/api/v1/admin/titles/' + title + '/episodes/order', {
+      headers: { authorization: header }, data: { ids: [first, third, second] }
+    });
+    expect(response.status()).toBe(204);
+    await next.press('Enter');
+    await expect(page.getByText(strings.series.blocked, { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp('/watch/' + first + '$'));
+    await expect(next).toHaveCount(0);
+  });
+  report({ series: 'published, orders, keyboard, responsive, fullscreen, single start, history, deep link and retry paused, blocked reorder' });
+});

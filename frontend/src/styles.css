@@ -47,6 +47,14 @@
   @apply absolute right-0 z-20 grid w-56 max-w-[80vw] gap-1 rounded-control border border-line bg-raised p-2 shadow-xl;
 }
 
+/* A wrapped trigger may land anywhere in the hero. Anchor the disclosure to the action row. */
+.library-more.detail-more { position: static; }
+.library-actions.detail-actions { left: 0; right: auto; margin-top: .25rem; }
+@media (min-width: 1024px) {
+  .library-more.detail-more { position: relative; }
+  .library-actions.detail-actions { left: auto; right: 0; }
+}
+
 .library-actions:has([role=dialog]) {
   z-index: auto;
 }

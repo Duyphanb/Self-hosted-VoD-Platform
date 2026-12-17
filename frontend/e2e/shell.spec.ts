@@ -1,3 +1,4 @@
+import { controls } from '../src/strings/playerControls';
 import { vietnameseStrings as strings } from '../src/strings/vi';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import axe from 'axe-core';
@@ -16,7 +17,8 @@ const title = {
 const episode = {
   id: episodeId, titleId, ordinal: 1, displayLabel: '1', name: null, videoStatus: null, progress: null
 };
-const detail = { ...title, episode, maturityRating: null, people: [], userRating: null, libraryStatus: null };
+const detail = { ...title, episode, expectedEpisodeCount: null, completedPlayableEpisodeCount: 0,
+  maturityRating: null, people: [], userRating: null, libraryStatus: null };
 const listing = { items: [title], page: { page: 0, size: 20, totalElements: 1, totalPages: 1 } };
 const franchiseId = '7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d';
 const franchise = {
@@ -1001,7 +1003,8 @@ test('P-CL2 private lists, keyboard, Browse context, multiple memberships and ax
   await page.getByRole('link', { name: new RegExp(t.add) }).press('Enter');
   await expect(backToList).toHaveAttribute('href', listUrl);
   await movie.press('Enter');
-  const browse = page.getByRole('link', { name: strings.catalog.backToTitles });
+  const browse = page.getByRole('navigation', { name: strings.series.breadcrumb })
+    .getByRole('link', { name: strings.viewer.browse });
   await expect(browse).toHaveAttribute('href', '/titles?list=' + franchiseId);
   await browse.press('Enter');
   await expect(movie).toHaveAttribute('href', '/titles/' + titleId + '?list=' + franchiseId);
@@ -1074,9 +1077,11 @@ test('M13 bulk preview, focus, draft confirmation, keyboard and reflow', async (
       items.push(...created);
       return route.fulfill({ status: 201, json: { items: created } });
     }
-    if (pathname.endsWith('/episodes')) return route.fulfill({ json: { items, page: onePage } });
+    if (pathname.endsWith('/episodes')) return route.fulfill({ json: {
+      items, page: { ...onePage, totalElements: items.length }
+    } });
     return route.fulfill({ json: {
-      ...detail, episode: undefined, contentType: 'TV_SEASON', status: 'DRAFT',
+      ...detail, episode: undefined, contentType: 'TV_SEASON', status: 'DRAFT', expectedEpisodeCount: 3,
       franchise: { id: franchiseId, name: franchise.name, order: 1 }, franchiseRole: 'SIDE_STORY'
     } });
   });
@@ -1136,6 +1141,8 @@ test('M13 bulk preview, focus, draft confirmation, keyboard and reflow', async (
   expect(submissions).toBe(1);
   release();
   await expect(page.getByText(text.success(3, 'OVA9–OVA11'))).toBeVisible();
+  // The archived first episode counts towards the plan, alongside the three new drafts.
+  await expect(page.getByText(strings.series.warning(4, 3))).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   await expect(page.getByText('Thư cũ')).toBeVisible();
 });
@@ -1226,7 +1233,340 @@ test('P20b Home, Anime and M3 retain server order and recover independently', as
   await expect.poll(() => calls.length).toBe(3);
   expect(calls[2].get('requiredGenreId')).toBe(episodeId);
   expect(calls[2].has('genreId')).toBe(false);
+  await page.goto('/titles?anime=1&year=2025&sort=release-desc');
+  const animeUrl = page.url();
+  await page.route('**/api/v1/titles/' + titleId.slice(0, -2) + '00', route =>
+    route.fulfill({json: {...detail, id: titleId.slice(0, -2) + '00',
+      episode: {...episode, titleId: titleId.slice(0, -2) + '00'}}}));
+  await cards.first().press('Enter');
+  const crumbs = page.getByRole('navigation', {name: strings.series.breadcrumb});
+  const anime = crumbs.getByRole('link', {name: strings.viewer.anime});
+  await expect(anime).toHaveAttribute('href', '/titles?anime=1&year=2025&sort=release-desc');
+  await anime.press('Enter');
+  await expect(page).toHaveURL(animeUrl);
+  await page.goto('/Titles/?anime=1&year=2025&sort=release-desc');
+  await page.route('**/api/v1/titles/' + titleId.slice(0, -2) + '00', route =>
+    route.fulfill({status: 404, json: {code: 'NOT_FOUND', message: 'Hidden'}}));
+  await cards.first().press('Enter');
+  await expect(page.getByRole('link', {name: strings.catalog.backToTitles}))
+    .toHaveAttribute('href', '/titles?anime=1&year=2025&sort=release-desc');
   await page.goto('/titles/'+titleId);
   await expect(page.getByRole('heading',{name:title.title})).toBeVisible();
   await capture('detail');
+});
+
+test('S4 loads parts and episodes independently, retries and keeps hidden gaps out of the CTA', async ({ page }) => {
+  await signIn(page);
+  const t = strings.series;
+  const ref = { id: franchiseId, name: 'Chuyến đi', order: 1 };
+  const series = { ...detail, contentType: 'TV_SEASON', franchise: ref, episode: undefined,
+    expectedEpisodeCount: 10, completedPlayableEpisodeCount: 1, episodeCount: 2,
+    playableEpisodeCount: 2, availability: 'PLAYABLE' };
+  const start = { ...episode, videoStatus: 'READY', name: 'Ga đầu',
+    progress: { episodeId, currentSeconds: 60, durationSeconds: 60, finished: true, lastPlayedAt: '2026-01-01T00:00:00Z' } };
+  const later = { ...episode, id: franchiseId, durationSeconds: 92, ordinal: 3, displayLabel: '3', videoStatus: 'READY' };
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  let reads = 0;
+  let available = false;
+  await page.route('**/api/v1/episodes/' + episodeId + '/playback', route => route.fulfill({ json: {
+    episodeId, titleId, videoAssetId: episodeId, hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
+    status: 'READY', progressGeneration: 0, nextEpisodeUnavailable: !available,
+    nextEpisode: available ? { episodeId: franchiseId, displayLabel: '3' } : null
+  } }));
+  await page.route('**/api/v1/titles/' + titleId, route => route.fulfill({ json: series }));
+  await page.route('**/api/v1/franchises/**', route => route.fulfill({ json: {
+    franchise: { ...franchise, status: 'PUBLISHED' }, items: [{ ...series, franchiseRole: 'SPIN_OFF' }], page: onePage
+  } }));
+  await page.route('**/api/v1/titles/*/episodes?*', async route => {
+    reads++;
+    if (reads <= 2) {
+      await gate;
+      return route.fulfill({ status: 500, json: { code: 'INTERNAL_ERROR' } });
+    }
+    return route.fulfill({ json: { items: [start, later], page: { ...onePage, totalElements: 2 } } });
+  });
+  await page.goto('/titles/' + titleId);
+  await expect(page.getByText(t.loadingEpisodes).first()).toBeVisible();
+  await expect(page.getByText(t.progress(1, 2))).toBeVisible();
+  release();
+  await expect(page.getByText(t.failedEpisodes)).toBeVisible();
+  await page.getByRole('button', { name: strings.common.retry }).press('Enter');
+  await expect(page.getByRole('link', { name: 'Xem lại tập 1' })).toHaveAttribute('href', '/watch/' + episodeId);
+  await expect(page.getByText(t.blocked)).toBeVisible();
+  await expect(page.getByRole('link', { name: /Tập tiếp theo/ })).toHaveCount(0);
+  await expect(page.getByText(/Chưa xem · 1:32/)).toBeVisible();
+  const more = page.getByRole('button', { name: new RegExp(strings.library.more) });
+  await more.press('Enter');
+  await page.keyboard.press('Tab');
+  const reset = page.getByRole('button', { name: strings.library.reset });
+  await expect(reset).toBeFocused();
+  await reset.press('Enter');
+  await expect(page.getByRole('dialog')).toContainText(strings.library.resetInfo);
+  await page.keyboard.press('Escape');
+  await expect(reset).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: t.clearPart })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toContainText(strings.library.titleInfo);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: t.clearPart })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
+  available = true;
+  await page.reload();
+  await expect(page.getByRole('link', { name: /Tập tiếp theo/ })).toHaveAttribute('href', '/watch/' + franchiseId);
+  // Completion of all playable rows is independent of whether the next ordinal is blocked.
+  series.completedPlayableEpisodeCount = 2;
+  available = false;
+  const last = { ...later, progress: { ...start.progress, episodeId: later.id,
+    lastPlayedAt: '2026-01-01T00:00:00.123900Z' } };
+  let blocked = true;
+  let failRead = true;
+  let respond!: () => void;
+  const waiting = new Promise<void>(resolve => {
+    respond = resolve;
+  });
+  await page.route('**/api/v1/episodes/' + later.id + '/playback', async route => {
+    await waiting;
+    if (failRead) return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
+    return route.fulfill({ json: {
+      episodeId: later.id, titleId, videoAssetId: episodeId,
+      hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
+      progressGeneration: 0, nextEpisodeUnavailable: blocked, nextEpisode: null
+    } });
+  });
+  await page.route('**/api/v1/titles/*/episodes?*', route => route.fulfill({ json: {
+    items: [start, last], page: { ...onePage, totalElements: 2 }
+  } }));
+  await page.reload();
+  const replay = page.getByRole('link', { name: 'Xem lại tập 3' });
+  await expect(replay).toBeVisible();
+  respond();
+  const retrySuccessor = page.getByRole('button', { name: new RegExp(t.retry) });
+  await expect(retrySuccessor).toBeVisible();
+  await expect(replay).toBeVisible();
+  failRead = false;
+  await retrySuccessor.press('Enter');
+  await expect(page.getByText(t.blocked)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Xem lại tập 3' })).toHaveAttribute('href', '/watch/' + later.id);
+  blocked = false;
+  const checked = page.waitForResponse(r => r.url().endsWith('/episodes/' + later.id + '/playback'));
+  await page.reload();
+  await checked;
+  await expect(page.getByRole('link', { name: 'Xem lại tập 1' })).toBeVisible();
+  await expect(page.getByText(t.blocked)).toHaveCount(0);
+  series.completedPlayableEpisodeCount = 0;
+  start.progress = { ...start.progress, finished: false, lastPlayedAt: '2026-01-01T00:00:00.123950Z' };
+  last.progress = { ...last.progress, finished: false, currentSeconds: 75 };
+  await page.route('**/api/v1/titles/*/episodes?*', route => route.fulfill({ json: {
+    items: [start, { ...last, durationSeconds: null, progress: { ...last.progress, durationSeconds: null } }],
+    page: { ...onePage, totalElements: 2 }
+  } }));
+  const parts = Array.from({ length: 5 }, (_, i) => ({
+    ...series, id: i ? titleId.slice(0, -1) + (i + 1) : titleId, partLabel: 'Phần ' + (i + 1),
+    franchise: { ...ref, order: i + 1 }, franchiseRole: i ? 'MAIN' : 'SPIN_OFF'
+  }));
+  await page.route('**/api/v1/franchises/**', route => route.fulfill({ json: {
+    franchise: { ...franchise, status: 'PUBLISHED' }, items: parts, page: { ...onePage, totalElements: parts.length }
+  } }));
+  await page.reload();
+  await page.getByRole('link', { name: t.episodes, exact: true }).press('Enter');
+  await expect(page.locator('#danh-sach-tap')).toBeFocused();
+  await expect(page.locator('#danh-sach-tap ol')).toHaveCSS('grid-template-columns', /^\S+ \S+ \S+$/);
+  await expect(page.locator('#danh-sach-tap li').last()).toHaveClass(/border-accent/);
+  await expect(page.getByText(/Xem tiếp từ 1:15/)).toBeVisible();
+  await expect(page.getByText(/Xem từ đầu/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Xem tập 1' })).toHaveAttribute('href', '/watch/' + episodeId);
+  await page.setViewportSize({ width: 390, height: 812 });
+  const strip = page.getByRole('list', { name: t.viewing });
+  await page.getByRole('button', { name: new RegExp(t.later) }).press('Enter');
+  await expect.poll(() => strip.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+  await strip.getByRole('link').first().focus();
+  for (let i = 1; i < parts.length; i++) await page.keyboard.press('Tab');
+  await expect(strip.getByRole('link').last()).toBeFocused();
+  await expect(strip.getByRole('link').last()).toBeInViewport();
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect.poll(() => strip.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await scan(page);
+  await page.getByRole('link', { name: /Xem loạt phim/ }).press('Enter');
+  await expect(page.getByText(/Spin-off/)).toBeVisible();
+  await scan(page);
+  await page.route('**/api/v1/franchises/**', route => route.fulfill({ json: {
+    franchise: { ...franchise, status: 'PUBLISHED' }, items: [], page: { ...onePage, totalElements: 0, totalPages: 0 }
+  } }));
+  await page.getByRole('button', { name: t.release, exact: true }).press('Enter');
+  await expect(page.getByText(t.empty)).toBeVisible();
+  await page.route('**/api/v1/titles/*/episodes?*', route => route.fulfill({ json: {
+    items: [], page: { ...onePage, totalElements: 0, totalPages: 0 }
+  } }));
+  await page.goto('/titles/' + titleId);
+  await expect(page.getByText(t.noEpisodes)).toBeVisible();
+  await expect(page.locator('main a[href^="/watch/"]')).toHaveCount(0);
+});
+
+test('M7 panel fits the player with long lists and stacks on narrow screens or in theater', async ({ page }) => {
+  await signIn(page);
+  const items = Array.from({ length: 40 }, (_, index) => ({
+    ...episode, ordinal: index + 1, displayLabel: String(index + 1), durationSeconds: 90, videoStatus: 'READY',
+    id: index ? episodeId.slice(0, -4) + String(index).padStart(4, '0') : episodeId
+  }));
+  await page.route('**/api/v1/titles/*/episodes?*', route => route.fulfill({ json: {
+    items, page: { ...onePage, totalElements: items.length }
+  } }));
+  await page.route('**/api/v1/episodes/' + episodeId, route => route.fulfill({ json: {
+    episode: items[0], title: { ...title, contentType: 'TV_SEASON', availability: 'PLAYABLE',
+      episodeCount: items.length, playableEpisodeCount: items.length }, synopsis: null
+  } }));
+  await page.route('**/api/v1/episodes/' + episodeId + '/playback', route => route.fulfill({ json: {
+    episodeId, titleId, videoAssetId: episodeId, hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
+    progressGeneration: 0, nextEpisodeUnavailable: false, nextEpisode: { episodeId: items[1].id, displayLabel: '2' }
+  } }));
+  // Keep the first segment pending as in server.mjs. A terminal HLS error would
+  // unmount the controls mid-Tab. The player suite covers network failures.
+  await page.route('**/master.m3u8', route => route.fulfill({
+    contentType: 'application/vnd.apple.mpegurl',
+    body: ['#EXTM3U', '#EXT-X-TARGETDURATION:6', '#EXTINF:6,', 'segments/seg_00000.ts', '#EXT-X-ENDLIST', ''].join('\n')
+  }));
+  await page.route('**/segments/seg_00000.ts', () => { /* Released on page close. */ });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto('/watch/' + episodeId);
+  const frame = page.locator('.vod-frame');
+  const panel = page.locator('.vod-episodes');
+  const list = panel.locator('ol');
+  await expect(list.getByRole('link')).toHaveCount(items.length);
+  await expect(list.locator('a[aria-current=page] > span').first()).toHaveCSS('width', '128px');
+  await expect.poll(() => list.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
+  await expect.poll(() => panel.evaluate(node =>
+    node.clientHeight === node.parentElement?.querySelector('.vod-frame')?.clientHeight)).toBe(true);
+  const below = () => panel.evaluate(node => node.getBoundingClientRect().top
+    >= node.previousElementSibling!.getBoundingClientRect().bottom);
+  if (process.env.VITE_PLAYER_CONTROLS === 'custom') {
+    await expect(frame).toHaveAccessibleName(title.title + ' · Tập 1');
+    const next = page.getByRole('button', { name: /Tập tiếp theo/ });
+    await expect(next).toBeVisible();
+    await frame.locator('.vod-bar button').last().press('Tab');
+    await expect(page.getByRole('heading', { level: 1 }).getByRole('link')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(next).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(panel.locator(':focus')).toHaveCount(1);
+    const first = list.getByRole('link').first();
+    await first.focus();
+    await frame.locator('video').dispatchEvent('ended');
+    await expect(frame.locator('.vod-end')).toBeVisible();
+    await expect(first).toBeFocused();
+    await frame.locator('video').dispatchEvent('seeking');
+    await expect(frame.locator('.vod-end')).toHaveCount(0);
+    await next.focus();
+    await frame.locator('video').dispatchEvent('ended');
+    await expect(frame.locator('.vod-end button')).toBeFocused();
+    await frame.locator('video').dispatchEvent('seeking');
+    await expect(page.locator('.vod-next button')).toBeFocused();
+    await page.getByRole('button', { name: controls.theater, exact: true }).focus();
+    await page.keyboard.press('f');
+    await expect(frame.locator('.vod-next button')).toBeVisible();
+    await next.focus();
+    await page.evaluate(() => document.exitFullscreen());
+    await expect(frame.locator('.vod-next button')).toHaveCount(0);
+    await expect(next).toBeFocused();
+    // Exercise the prefixed event path without relying on a Safari installation.
+    await frame.evaluate(node => {
+      Object.defineProperty(document, 'webkitFullscreenElement', { configurable: true, value: node });
+      document.dispatchEvent(new Event('webkitfullscreenchange'));
+    });
+    await expect(frame.locator('.vod-next button')).toBeFocused();
+    await page.evaluate(() => {
+      Reflect.deleteProperty(document, 'webkitFullscreenElement');
+      document.dispatchEvent(new Event('webkitfullscreenchange'));
+    });
+    await expect(frame.locator('.vod-next button')).toHaveCount(0);
+    await expect(next).toBeFocused();
+    await page.getByRole('button', { name: controls.theater, exact: true }).press('Enter');
+    await expect.poll(below).toBe(true);
+    await page.getByRole('button', { name: controls.theater, exact: true }).press('Enter');
+  }
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect.poll(below).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('S4 detail uses real counts, private progress and compact controls across widths', async ({ page }) => {
+  await signIn(page);
+  const t = strings.series;
+  const data = { ...detail, episode: undefined, contentType: 'TV_SEASON', availability: 'PLAYABLE',
+    episodeCount: 3, playableEpisodeCount: 2, completedPlayableEpisodeCount: 1,
+    expectedEpisodeCount: 2 as number | null };
+  const rows = [1, 2, 3].map(n => {
+    const id = episodeId.slice(0, -1) + n;
+    return { ...episode, id, ordinal: n, displayLabel: String(n), videoStatus: n < 3 ? 'READY' : null,
+      durationSeconds: n < 3 ? 90 : null, progress: n === 3 ? null : {
+        episodeId: id, finished: n === 1, currentSeconds: n === 1 ? 90 : 36, durationSeconds: 90,
+        lastPlayedAt: '2026-01-0' + n + 'T00:00:00Z'
+      } };
+  });
+  await page.route('**/api/v1/titles/' + titleId, route => route.fulfill({ json: data }));
+  await page.route('**/api/v1/titles/*/episodes?*', route => route.fulfill({ json: {
+    items: rows, page: { ...onePage, totalElements: rows.length }
+  } }));
+  await page.goto('/titles/' + titleId);
+  const grid = page.locator('.vod-episodes ol');
+  await expect(page.getByRole('navigation', { name: t.breadcrumb })
+    .getByRole('link', { name: strings.viewer.series })).toHaveAttribute('href', /section=series/);
+  await expect(grid.locator('li')).toHaveCount(3);
+  await expect(page.getByText(t.counts(3, 2, 2))).toBeVisible();
+  const part = page.getByRole('progressbar', { name: t.episodes });
+  await expect(part).toHaveJSProperty('value', 1);
+  await expect(part).toHaveJSProperty('max', 2);
+  await expect(part).toHaveCSS('height', '6px');
+  const progress = grid.getByRole('progressbar');
+  await expect(progress).toHaveCount(1);
+  await expect(progress).toHaveCSS('height', '4px');
+  await expect(progress).toHaveJSProperty('value', 36);
+  await expect(progress).toHaveCSS('color', await progress.evaluate(el => {
+    const probe = document.createElement('span');
+    probe.style.color = 'rgb(var(--accent))';
+    el.parentElement!.appendChild(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }));
+  await expect(grid.locator('details[open]')).toHaveCount(0);
+  const admin = page.getByRole('button', { name: strings.catalog.adminSection });
+  await expect(admin).toHaveAttribute('aria-expanded', 'false');
+  await admin.press('Enter');
+  await expect(page.getByRole('link', { name: strings.catalog.editTitle })).toBeVisible();
+  await admin.press('Space');
+  for (const width of [320, 390, 1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const actions = page.getByRole('button', { name: new RegExp(strings.library.more) });
+    await actions.press('Enter');
+    await expect(page.getByRole('button', { name: t.clearPart })).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await expect(actions).toBeFocused();
+    if (width >= 1280) {
+      await expect(grid).toHaveCSS('grid-template-columns', /^\S+ \S+ \S+$/);
+      const poster = await page.locator('article > div').first().boundingBox();
+      expect(poster!.width).toBeGreaterThanOrEqual(240);
+      expect(poster!.width).toBeLessThanOrEqual(280);
+    }
+  }
+  await scan(page);
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expect(progress).toBeVisible();
+  await expect(part).toHaveAccessibleName(t.episodes);
+  data.expectedEpisodeCount = null;
+  data.completedPlayableEpisodeCount = 0;
+  data.playableEpisodeCount = 0;
+  data.availability = 'UNAVAILABLE';
+  rows.length = 0;
+  data.episodeCount = 0;
+  await page.reload();
+  await expect(page.getByText(t.counts(0, 0, null))).toBeVisible();
+  await expect(page.getByText(t.noEpisodes)).toBeVisible();
+  await expect(page.getByRole('progressbar')).toHaveCount(0);
 });

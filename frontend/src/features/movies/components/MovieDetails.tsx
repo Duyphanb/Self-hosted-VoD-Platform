@@ -1,11 +1,15 @@
+import { useState } from 'react';
+import { EpisodeList, SeriesAction } from '../EpisodeList';
+import { FranchiseParts } from '../FranchisePage';
 import { formatPlaybackPosition } from '../../progress/playbackTime';
+import { More } from '../../library/More';
 import { ListPicker } from '../../library/CustomLists';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { primaryButtonClass, secondaryButtonClass } from '../../../components/buttonStyles';
 import { useAuth } from '../../auth/AuthContext';
-import { Mark, Rating, ResetProgress, Tracking } from '../../library/Controls';
+import { Action, Mark, Rating, ResetProgress, Tracking } from '../../library/Controls';
 import { videoAvailability } from '../movieAvailability';
 import type { MaturityRating, MovieCredit, MovieDetail } from '../moviesApi';
 import { MovieStatusBadge, VideoStatusBadge } from './MovieStatusBadges';
@@ -28,63 +32,104 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
   const cast = movie.people.filter((credit) => credit.role === 'ACTOR');
   const otherCredits = movie.people.filter((credit) => credit.role === 'UNKNOWN');
   const maturity = movie.maturityRating;
+  const series = movie.contentType !== 'MOVIE';
+  const [expanded, expand] = useState(false);
 
+  const hasMetadata = movie.contentType !== 'UNKNOWN' || movie.releaseYear !== null
+    || maturity || movie.genres.length > 0 || !series;
   return (
-    <article aria-labelledby="movie-title" className="grid min-w-0 gap-6 grid-cols-1 md:rounded-panel md:border md:border-line md:bg-surface md:p-5 md:grid-cols-[180px_minmax(0,1fr)]">
-      <div className="w-32 md:w-full">
+    <article aria-labelledby="movie-title"
+      className="grid min-w-0 grid-cols-1 items-start gap-6 [overflow-wrap:anywhere]
+        md:grid-cols-[clamp(180px,19vw,280px)_minmax(0,1fr)]">
+      <div className="w-36 md:w-full">
         <PosterArt className="rounded-lg" movie={movie} />
       </div>
-      <div className="grid min-w-0 grid-cols-1 content-start gap-6 [overflow-wrap:anywhere]">
+      <header className="grid min-w-0 grid-cols-1 gap-4">
         <h1 className="text-3xl font-semibold text-text md:text-4xl" id="movie-title">{movie.title}</h1>
-        <dl className="grid grid-cols-1 gap-3 text-sm">
-          <MetadataField label={strings.viewer.type}>
-            {movie.contentType === 'UNKNOWN' ? strings.common.unknown : strings.contentTypes[movie.contentType]}
-          </MetadataField>
-          <MetadataField label={strings.catalog.releaseYear}>
-            {movie.releaseYear === null ? strings.common.unspecified : strings.common.formatYear(movie.releaseYear)}
-          </MetadataField>
-          <MetadataField label={strings.catalog.maturity}>
-            {maturity === null ? strings.catalog.unclassified : maturity === 'UNKNOWN' ? strings.common.unknown : (
-              <abbr className="no-underline" title={MATURITY_DESCRIPTIONS[maturity]}>{maturity}</abbr>
+        {movie.description && <section aria-labelledby="movie-description-heading">
+          <h2 className="text-lg font-semibold text-white" id="movie-description-heading">{strings.catalog.description}</h2>
+          <p id="title-description" className={`mt-2 whitespace-pre-line text-slate-300
+            ${!expanded && movie.description.length > 240 ? 'line-clamp-3' : ''}`}>{movie.description}</p>
+          {movie.description.length > 240 && <button type="button" aria-controls="title-description"
+            aria-expanded={expanded} className="text-accent underline" onClick={() => expand(!expanded)}>
+            {expanded ? strings.series.less : strings.series.more}
+          </button>}
+        </section>}
+        {series ? <SeriesAction movie={movie} controls={hasProgress =>
+          <TitleControls movie={movie} hasProgress={hasProgress} />} /> : (
+          <div className="relative flex flex-wrap items-center gap-2">
+            {availability.canWatch && movie.status === 'PUBLISHED' && movie.episode && (
+              <Link className={primaryButtonClass} to={`/watch/${movie.episode.id}`}>
+                {movie.playbackProgress?.finished ? strings.viewer.replay : movie.playbackProgress?.currentSeconds
+                  ? strings.progress.resumeAt(formatPlaybackPosition(movie.playbackProgress.currentSeconds))
+                  : strings.layout.watch}
+              </Link>
             )}
-          </MetadataField>
-          <MetadataField label={strings.catalog.genres}>{movie.genres.length ? movie.genres.join(' · ') : strings.catalog.genreUnlisted}</MetadataField>
-          <MetadataField label={strings.catalog.availability}>
-            <div className="flex flex-wrap items-center gap-3">
-              <VideoStatusBadge status={movie.videoStatus} />
-              {availability.canWatch && movie.status === 'PUBLISHED' && movie.episode ? (
-                <Link className={primaryButtonClass} to={`/watch/${movie.episode.id}`}>
-                  {movie.playbackProgress?.finished ? strings.viewer.replay : movie.playbackProgress?.currentSeconds
-                    ? strings.progress.resumeAt(formatPlaybackPosition(movie.playbackProgress.currentSeconds))
-                    : strings.layout.watch}
-                </Link>
-              ) : null}
-            </div>
-          </MetadataField>
-        </dl>
-        {movie.status === 'PUBLISHED' && (
-          <div role="group" aria-label={strings.viewer.controls} className="flex flex-wrap items-end gap-3" key={movie.id}>
-            <Tracking id={movie.id} status={movie.libraryStatus} />
-            {movie.contentType === 'MOVIE' && movie.episode?.videoStatus === 'READY'
-              && movie.playbackProgress?.finished && <span>{strings.library.available}</span>}
-            <ListPicker title={movie.title} titleId={movie.id} />
-            <Rating title={movie.title} id={movie.id} score={movie.userRating} />
-            {movie.episode && <Mark episode={movie.episode} completed={!!movie.playbackProgress?.finished} />}
-            {movie.playbackProgress && <ResetProgress id={movie.id} title={movie.title} />}
+            <TitleControls movie={movie} hasProgress={!!movie.playbackProgress} />
           </div>
         )}
-        <section aria-labelledby="movie-description-heading">
-          <h2 className="text-lg font-semibold text-white" id="movie-description-heading">{strings.catalog.description}</h2>
-          <p className="mt-2 whitespace-pre-line text-slate-300">{movie.description}</p>
-        </section>
-        <Credits credits={directors} heading={strings.catalog.directors} id="movie-directors-heading" />
-        <Credits credits={cast} heading={strings.catalog.cast} id="movie-cast-heading" />
-        {otherCredits.length ? <Credits credits={otherCredits} heading={strings.catalog.otherCredits} id="movie-other-credits-heading" /> : null}
         {movie.playbackProgress ? <PlaybackProgress movie={movie} /> : null}
-        {isAdmin ? <MovieAdministration movie={movie} /> : null}
+
+      </header>
+      {hasMetadata && <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-1">
+        {movie.contentType !== 'UNKNOWN' && <MetadataField label={strings.viewer.type}>
+          {strings.contentTypes[movie.contentType]}
+        </MetadataField>}
+        {movie.releaseYear !== null && <MetadataField label={strings.catalog.releaseYear}>
+          {strings.common.formatYear(movie.releaseYear)}
+        </MetadataField>}
+        {maturity && <MetadataField label={strings.catalog.maturity}>
+          {maturity === 'UNKNOWN' ? strings.common.unknown
+            : <abbr className="no-underline" title={MATURITY_DESCRIPTIONS[maturity]}>{maturity}</abbr>}
+        </MetadataField>}
+        {!!movie.genres.length && <MetadataField label={strings.catalog.genres}>
+          {movie.genres.join(' · ')}
+        </MetadataField>}
+        {!series && <MetadataField label={strings.catalog.availability}>
+          <VideoStatusBadge status={movie.videoStatus} />
+        </MetadataField>}
+      </dl>}
+      <div className="grid min-w-0 grid-cols-1 gap-6 md:col-start-2">
+        {(movie.franchise || series || !!movie.people.length) && (
+          <nav aria-label={strings.series.sections} className="flex flex-wrap gap-4 text-accent [&_a:hover]:underline
+            [&_a:focus-visible]:ring-2 [&_a]:rounded-control [&_a]:py-1">
+            {movie.franchise && <a href="#phan-heading">{strings.series.parts}</a>}
+            {series && <a href="#danh-sach-tap">{strings.series.episodes}</a>}
+            {!!movie.people.length && <a href="#e-kip">{strings.series.credits}</a>}
+          </nav>
+        )}
+        {movie.franchise && <div id="phan-heading" tabIndex={-1} className="scroll-mt-28 min-w-0">
+          <FranchiseParts id={movie.franchise.id} current={movie.id} />
+        </div>}
+        {series && <div id="danh-sach-tap" tabIndex={-1} className="scroll-mt-28 min-w-0">
+          <EpisodeList titleId={movie.id} />
+        </div>}
+        {!!movie.people.length && <div id="e-kip" tabIndex={-1} className="scroll-mt-28 flex flex-wrap gap-x-12 gap-y-4 [overflow-wrap:anywhere]">
+            <Credits credits={directors} heading={strings.catalog.directors} id="movie-directors-heading" />
+            <Credits credits={cast} heading={strings.catalog.cast} id="movie-cast-heading" />
+            {otherCredits.length ? <Credits credits={otherCredits} heading={strings.catalog.otherCredits} id="movie-other-credits-heading" /> : null}
+        </div>}
+        {isAdmin && <MovieAdministration key={movie.id} movie={movie} />}
       </div>
     </article>
   );
+}
+
+function TitleControls({ movie, hasProgress }: { movie: MovieDetail; hasProgress: boolean }) {
+  if (movie.status !== 'PUBLISHED') return null;
+  const film = movie.contentType === 'MOVIE';
+  return <div role="group" aria-label={strings.viewer.controls} className="contents" key={movie.id}>
+    <Tracking id={movie.id} status={movie.libraryStatus} />
+    <ListPicker title={movie.title} titleId={movie.id} />
+    <Rating hero title={movie.title} id={movie.id} score={movie.userRating} />
+    <More card="detail" label={movie.title}>
+      {hasProgress && <ResetProgress id={movie.id} title={movie.title} />}
+      <Action destructive label={film ? strings.library.clearTitle : strings.series.clearPart}
+        description={[movie.title, strings.library.titleInfo, strings.library.retained].join(' · ')}
+        change={{ path: '/me/history/titles/' + movie.id, method: 'DELETE', feedback: strings.library.titleRemoved }} />
+    </More>
+    {film && movie.episode && <Mark compact episode={movie.episode} completed={!!movie.playbackProgress?.finished} />}
+  </div>;
 }
 
 function MetadataField({ label, children }: { label: string; children: ReactNode }) {
@@ -97,14 +142,13 @@ function MetadataField({ label, children }: { label: string; children: ReactNode
 }
 
 function Credits({ credits, heading, id }: { credits: MovieCredit[]; heading: string; id: string }) {
+  if (!credits.length) return null;
   return (
     <section aria-labelledby={id}>
       <h2 className="text-lg font-semibold text-white" id={id}>{heading}</h2>
-      {credits.length ? (
-        <ul className="mt-2 space-y-1 text-slate-300">
-          {credits.map((credit, index) => <li key={`${index}-${credit.personId}`}>{credit.name}</li>)}
-        </ul>
-      ) : <p className="mt-2 text-slate-400">{strings.catalog.unlisted}</p>}
+      <ul className="mt-2 space-y-1 text-slate-300">
+        {credits.map((credit, index) => <li key={`${index}-${credit.personId}`}>{credit.name}</li>)}
+      </ul>
     </section>
   );
 }
@@ -130,22 +174,30 @@ function PlaybackProgress({ movie }: { movie: MovieDetail }) {
 }
 
 function MovieAdministration({ movie }: { movie: MovieDetail }) {
+  const [open, setOpen] = useState(false);
   return (
-    <section aria-labelledby="movie-admin-heading" className="grid gap-4 rounded-lg border border-slate-700 p-4">
-      <h2 className="text-lg font-semibold text-white" id="movie-admin-heading">{strings.catalog.adminSection}</h2>
-      {movie.status === 'DRAFT' || movie.status === 'ARCHIVED' ? (
-        <p className="rounded-md border border-amber-600/60 bg-amber-950/50 p-3 text-sm text-amber-200" role="note">
-          {strings.catalog.hidden(strings.catalogStatuses[movie.status])}
-        </p>
-      ) : null}
-      <dl className="grid grid-cols-1 gap-3 text-sm">
-        <MetadataField label={strings.catalog.movieStatus}><MovieStatusBadge status={movie.status} /></MetadataField>
-        <MetadataField label={strings.admin.slug}>{movie.slug}</MetadataField>
-        <MetadataField label={strings.catalog.videoStatus}>
-          {movie.videoStatus === null ? strings.common.none : strings.videoStatuses[movie.videoStatus]}
-        </MetadataField>
-      </dl>
-      <Link className={`${secondaryButtonClass} justify-self-start`} to={`/admin/titles/${movie.id}/edit`}>{strings.catalog.editTitle}</Link>
+    <section>
+      <h2>
+        <button type="button" className="py-2 font-semibold text-text-muted hover:underline"
+          aria-expanded={open} aria-controls="title-admin" onClick={() => setOpen(!open)}>
+          <span aria-hidden="true">{open ? '▾ ' : '▸ '}</span>{strings.catalog.adminSection}
+        </button>
+      </h2>
+      <div hidden={!open} id="title-admin" className="space-y-4">
+        {movie.status === 'DRAFT' || movie.status === 'ARCHIVED' ? (
+          <p className="rounded-md border border-amber-600/60 bg-amber-950/50 p-3 text-sm text-amber-200" role="note">
+            {strings.catalog.hidden(strings.catalogStatuses[movie.status])}
+          </p>
+        ) : null}
+        <dl className="grid grid-cols-1 gap-3 text-sm">
+          <MetadataField label={strings.catalog.movieStatus}><MovieStatusBadge status={movie.status} /></MetadataField>
+          <MetadataField label={strings.admin.slug}>{movie.slug}</MetadataField>
+          <MetadataField label={strings.catalog.videoStatus}>
+            {movie.videoStatus === null ? strings.common.none : strings.videoStatuses[movie.videoStatus]}
+          </MetadataField>
+        </dl>
+        <Link className={`${secondaryButtonClass} justify-self-start`} to={`/admin/titles/${movie.id}/edit`}>{strings.catalog.editTitle}</Link>
+      </div>
     </section>
   );
 }

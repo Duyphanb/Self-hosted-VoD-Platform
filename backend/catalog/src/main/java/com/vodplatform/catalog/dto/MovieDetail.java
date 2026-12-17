@@ -33,7 +33,8 @@ public record MovieDetail(
         EpisodeSummary episode,
         Availability availability,
         FranchiseReference franchise,
-        FranchiseRole franchiseRole
+        FranchiseRole franchiseRole,
+        Integer expectedEpisodeCount
 ) {
 
     public MovieDetail {
@@ -45,6 +46,6 @@ public record MovieDetail(
                        MaturityRating maturityRating, List<String> genres, List<CreditedPerson> people,
                        MovieStatus status, String videoStatus) {
         this(id, title, slug, description, releaseYear, maturityRating, genres, people, status, videoStatus,
-                ContentType.MOVIE, null, null, Availability.singleEpisode(videoStatus), null, null);
+                ContentType.MOVIE, null, null, Availability.singleEpisode(videoStatus), null, null, null);
     }
 }

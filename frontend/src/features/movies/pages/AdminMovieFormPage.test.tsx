@@ -414,9 +414,10 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(await screen.findByLabelText(strings.catalog.status)).toHaveValue('PUBLISHED');
     change('Loại nội dung', 'TV_SEASON');
     expect(screen.getByLabelText(strings.catalog.status)).toHaveValue('PUBLISHED');
+    change(strings.series.expected, '0');
     fireEvent.click(screen.getByText(strings.common.saveChanges, { selector: 'button' }));
     await waitFor(() => expect(errorSummary()).toHaveFocus());
-    expect(screen.getByLabelText(strings.catalog.status)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(strings.series.expected)).toHaveAttribute('aria-invalid', 'true');
     expect(mutations()).toHaveLength(0);
 
     change('Loại nội dung', 'MOVIE');

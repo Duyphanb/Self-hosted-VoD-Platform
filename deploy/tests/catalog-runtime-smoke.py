@@ -233,6 +233,7 @@ def main():
         assert episode.pop("status") == "PUBLISHED", "The admin detail must carry the film episode's status"
         detail = dict(admin_detail, episode=episode)
         assert detail.pop("franchiseRole") is None, "Unexpected franchise role on a standalone movie"
+        detail["completedPlayableEpisodeCount"] = 0
         return detail
 
     assert call(f"{VIEWER_TITLES}/{published_id}", token=viewer) == (200, as_viewer_sees(published))
