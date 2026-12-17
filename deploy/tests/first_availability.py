@@ -294,7 +294,7 @@ def verify_lock_graph(container, sql):
     assert sql(f"SELECT count(first_playable_at) FROM episodes WHERE title_id='{title}'") == "4"
 
 
-def verify_availability(container, sql, migrate, docker):
+def verify_availability(container, sql, migrate, docker, verify_expected_count):
     def copy(database, command):
         return docker("exec", "-i", container, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1",
                       "-U", "fixture", "-d", database, data=command).stdout.strip()
@@ -371,6 +371,7 @@ def verify_availability(container, sql, migrate, docker):
     sql("ALTER ROLE fixture_backend NOLOGIN; ALTER ROLE fixture_worker NOLOGIN;")
     migrate(18)
     assert sql(markers(grouped)) == before
+    verify_expected_count(container, sql, migrate, copy)
     verify_s5(container, sql, copy, grouped, before, old, migrate)
     print("PASS marker-preserving rerun and simulated S5 release orders, activation races and grants", flush=True)
 

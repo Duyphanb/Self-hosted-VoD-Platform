@@ -81,6 +81,9 @@ class PlaybackServiceTest {
         order.verify(movies).requireVisible(movieId);
         order.verify(assets).findCurrentReadyByEpisodeId(movieId);
         order.verify(progress).find(userId, movieId);
+        order.verify(movies).immediateSuccessor(episode);
+        assertThat(result.nextEpisode()).isNull();
+        assertThat(result.nextEpisodeUnavailable()).isFalse();
         order.verifyNoMoreInteractions();
         assertThat(result.videoAssetId()).isEqualTo(assetId);
         assertThat(result.durationSeconds()).isEqualTo(100);

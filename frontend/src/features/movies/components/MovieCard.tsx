@@ -1,5 +1,5 @@
 import { withList } from '../../library/listApi';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, matchPath, useLocation } from 'react-router-dom';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import type { MovieSummary } from '../moviesApi';
 import { PosterArt } from './PosterArt';
@@ -35,7 +35,8 @@ export function MovieCard({ movie, listTile }: { movie: MovieSummary; listTile?:
     </Link>
   );
   return (
-    <Link className={movieCardClass} to={to}>
+    <Link className={movieCardClass} to={to}
+      state={matchPath('/titles', location.pathname) ? { browseSearch: location.search } : undefined}>
       <PosterArt movie={movie} showTitle={false} />
       {movie.videoStatus !== 'READY' && <span className="px-3 pt-2 text-sm text-accent">{badge}</span>}
       <div className="grid gap-1 p-3">

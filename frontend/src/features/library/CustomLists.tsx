@@ -57,7 +57,11 @@ function Popup({ label, hint, children }: { label: string; hint: string; childre
   const close = () => setOpen(false);
   return <div>
     <Button aria-haspopup="dialog" variant={label === t.create ? 'primary' : 'secondary'}
-      onClick={() => setOpen(true)}>{label}</Button>
+      size={label === t.pick ? 'compact' : 'default'}
+      className={label === t.pick ? 'min-h-10' : ''}
+      aria-label={label} onClick={() => setOpen(true)}>
+      {label === t.pick ? <><span aria-hidden="true" className="mr-1">＋</span>{strings.series.lists}</> : label}
+    </Button>
     {open && <Dialog labelledBy={id} describedBy={id + '-hint'} dialogRef={dialog}
       initialFocusRef={heading} onEscape={close}>
       <div className="grid min-w-0 grid-cols-1 gap-3 [overflow-wrap:anywhere]">

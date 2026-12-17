@@ -1,3 +1,4 @@
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { jsonResponse } from '../../test/http';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -21,6 +22,8 @@ import * as authApi from '../auth/authApi';
 import { createAuthSession } from '../auth/authStorage';
 import { progressKeys } from '../progress/continueWatchingQueries';
 import { waitForClosingPlayerSaves } from './closingPlayerSaves';
+import { movieKeys } from '../movies/moviesApi';
+import { PlayerFrame } from './PlayerFrame';
 import { HlsPlayer } from './HlsPlayer';
 import type { PlaybackInfo } from './playbackApi';
 
@@ -59,6 +62,191 @@ describe('HlsPlayer', () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+  });
+
+  describe('series manual navigation', () => {
+    const successor = { episodeId: NEW_ASSET_ID, displayLabel: '2' };
+
+    it('destroys the old HLS run before attaching its successor to the same frame', async () => {
+      function Visit() {
+        const switched = useLocation().pathname.endsWith(successor.episodeId);
+        const info = switched ? playbackInfo({ videoAssetId: THIRD_ASSET_ID, episodeId: successor.episodeId })
+          : playbackInfo({ nextEpisode: successor });
+        return <HlsPlayer key={info.episodeId} episodeId={info.episodeId} title={TITLE} playbackInfo={info}
+          reloadPlaybackInfo={async () => info} pendingStartRef={{ current: false }} />;
+      }
+      const active: number[] = [];
+      const attach = FakeHls.prototype.attachMedia;
+      vi.spyOn(FakeHls.prototype, 'attachMedia').mockImplementation(function (this: FakeHls, media) {
+        active.push(FakeHls.instances.filter(run => !run.destroyed).length);
+        attach.call(this, media);
+      });
+      installCookieSession(createAuthSession(authResponse(ALICE, 'alice-token-1')), window.localStorage);
+      render(<QueryClientProvider client={new QueryClient()}>
+        <AuthProvider redirectToLogin={() => undefined}>
+          <MountedOnceSignedIn>
+            <MemoryRouter><PlayerFrame title={TITLE} userId={ALICE.id}><Visit /></PlayerFrame></MemoryRouter>
+          </MountedOnceSignedIn>
+        </AuthProvider>
+      </QueryClientProvider>);
+      await waitFor(() => expect(active).toEqual([1]));
+      const video = FakeHls.latest().media!;
+      fireEvent.canPlay(video);
+      fetchMock.mockResolvedValueOnce(jsonResponse(playbackInfo({ nextEpisode: successor })));
+      fireEvent.click(screen.getByRole('button', { name: /Tập tiếp theo/ }));
+      await waitFor(() => expect(active).toEqual([1, 1]));
+      expect(FakeHls.latest().media).toBe(video);
+    });
+
+    it('invalidates the open title episode list after saving', async () => {
+      const { video, queryClient } = await renderPlayer({ start: false });
+      const key = movieKeys.episodes(MOVIE_ID);
+      queryClient.setQueryData(key, []);
+      startPlaying(video, 45);
+      fireEvent.pause(video);
+      await waitFor(() => expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true));
+    });
+
+    it('drops an unused grant on a fatal error and keeps Retry paused', async () => {
+      const { video } = await renderPlayer({ start: true });
+      const play = vi.spyOn(video, 'play').mockResolvedValue(undefined);
+      emitError(fatalNetworkError(SEGMENT_URL, 503));
+      fireEvent.click(within(await findPlayerAlert()).getByRole('button', { name: strings.common.retry }));
+      await waitFor(() => expect(FakeHls.instances).toHaveLength(2));
+      fireEvent.canPlay(video);
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it('offers a manual play button after one rejected start, even with repeated canplay', async () => {
+      const { video } = await renderPlayer({ start: true });
+      const play = vi.spyOn(video, 'play').mockRejectedValueOnce(new Error('blocked')).mockResolvedValue(undefined);
+      fireEvent.canPlay(video);
+      fireEvent.canPlay(video);
+      const manual = await screen.findByText(strings.series.playBlocked);
+      expect(play).toHaveBeenCalledTimes(1);
+      const button = within(manual.parentElement!).getByRole('button', { name: strings.series.play });
+      button.focus();
+      fireEvent.click(button);
+      expect(play).toHaveBeenCalledTimes(2);
+      fireEvent.play(video);
+      expect(button).not.toBeInTheDocument();
+      expect(video.parentElement).toHaveFocus();
+    });
+
+    it.each(['pause', 'seeking', 'pagehide'])('drops the start after %s', async event => {
+      const { video } = await renderPlayer({ start: true });
+      const play = vi.spyOn(video, 'play').mockResolvedValue(undefined);
+      fireEvent(event === 'pagehide' ? window : video, new Event(event));
+      fireEvent.canPlay(video);
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it.each([0, 1, 2, undefined])('checks completion only after the ended save settles (%s)', async count => {
+      const { video } = await renderPlayer({ start: false });
+      const saveRequest = deferredResponse();
+      fetchMock.mockReturnValueOnce(saveRequest.promise).mockResolvedValueOnce(jsonResponse({
+        id: MOVIE_ID, title: TITLE, slug: 'series', description: '', genres: [], releaseYear: null,
+        posterUrl: null, maturityRating: null, people: [], userRating: null, libraryStatus: null,
+        status: 'PUBLISHED', contentType: 'TV_SEASON', availability: 'PLAYABLE', partLabel: null,
+        expectedEpisodeCount: 12, playableEpisodeCount: 2, episodeCount: 3, completedPlayableEpisodeCount: count
+      }));
+      startPlaying(video, 540);
+      expect(screen.queryByText(strings.series.latest)).toBeNull();
+      setPlayback(video, { time: 600, paused: true, ended: true });
+      fireEvent.ended(video);
+      await settle();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(strings.series.latest)).toBeInTheDocument();
+      saveRequest.resolve(jsonResponse(progressResponse()));
+      await settle();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(count === 2 ? strings.series.finished : strings.series.latest)).toBeInTheDocument();
+    });
+
+    it('cancels an outstanding recheck when the viewer seeks, ignoring a duplicate click', async () => {
+      const { video } = await renderPlayer({ start: false, playbackInfo: playbackInfo({ nextEpisode: successor }) });
+      fireEvent.canPlay(video);
+      const read = deferredResponse();
+      fetchMock.mockReturnValueOnce(read.promise);
+      const button = screen.getByRole('button', { name: /Tập tiếp theo/ });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      await settle();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      fireEvent.seeking(video);
+      expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
+      read.resolve(jsonResponse(playbackInfo({ nextEpisodeUnavailable: true })));
+      await settle();
+      expect(button).toBeInTheDocument();
+    });
+
+    it('explains when the recheck finds no successor before ended', async () => {
+      const { video } = await renderPlayer({ start: false, playbackInfo: playbackInfo({ nextEpisode: successor }) });
+      fireEvent.canPlay(video);
+      fetchMock.mockResolvedValueOnce(jsonResponse(playbackInfo()));
+      fireEvent.click(screen.getByRole('button', { name: /Tập tiếp theo/ }));
+      expect(await screen.findByText(strings.series.latest)).toBeInTheDocument();
+      expect(document.querySelector('video')).toBe(video);
+    });
+
+    it('returns focus to the fullscreen frame when a prefixed switch recheck resolves', async () => {
+      const { video } = await renderPlayer({ start: false, playbackInfo: playbackInfo({ nextEpisode: successor }) });
+      fireEvent.canPlay(video);
+      const read = deferredResponse();
+      fetchMock.mockReturnValueOnce(read.promise);
+      const next = screen.getByRole('button', { name: /Tập tiếp theo/ });
+      next.focus();
+      fireEvent.click(next);
+      const other = screen.getByRole('button', { name: 'Sign in Bob' });
+      other.focus();
+      const frame = video.parentElement!;
+      const focus = vi.spyOn(frame, 'focus');
+      Object.defineProperty(document, 'webkitFullscreenElement', { configurable: true, value: frame });
+      try {
+        read.resolve(jsonResponse(playbackInfo({ nextEpisode: successor })));
+        await waitFor(() => expect(focus).toHaveBeenCalledWith({ preventScroll: true }));
+      } finally {
+        Reflect.deleteProperty(document, 'webkitFullscreenElement');
+        focus.mockRestore();
+      }
+    });
+
+    it.each([200, 404, 409])('does not reclaim outside focus on a late %s recheck', async status => {
+      const { video } = await renderPlayer({ start: false, playbackInfo: playbackInfo({ nextEpisode: successor }) });
+      fireEvent.canPlay(video);
+      const read = deferredResponse();
+      fetchMock.mockReturnValueOnce(read.promise);
+      const next = screen.getByRole('button', { name: /Tập tiếp theo/ });
+      next.focus();
+      fireEvent.click(next);
+      const other = screen.getByRole('button', { name: 'Sign in Bob' });
+      other.focus();
+      read.resolve(jsonResponse(status === 200 ? playbackInfo({ nextEpisodeUnavailable: true })
+        : { code: 'EPISODE_NOT_FOUND', status }, status));
+      expect(await screen.findByText(strings.series.blocked)).toBeInTheDocument();
+      expect(other).toHaveFocus();
+    });
+
+    it.each([404, 409])('keeps the current episode after a %s recheck', async status => {
+      const { video } = await renderPlayer({ start: false, playbackInfo: playbackInfo({ nextEpisode: successor }) });
+      fireEvent.canPlay(video);
+      fetchMock.mockResolvedValueOnce(jsonResponse({ code: 'EPISODE_NOT_FOUND', status }, status));
+      fireEvent.click(screen.getByRole('button', { name: /Tập tiếp theo/ }));
+      expect(await screen.findByText(strings.series.blocked)).toBeInTheDocument();
+      expect(document.querySelector('video')).toBe(video);
+    });
+
+    it('shows the changed successor after retry without starting it', async () => {
+      const { video } = await renderPlayer({ start: false, playbackInfo: playbackInfo({ nextEpisode: successor }) });
+      fireEvent.canPlay(video);
+      fetchMock.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(jsonResponse(playbackInfo({
+        nextEpisode: { episodeId: THIRD_ASSET_ID, displayLabel: '3' }
+      })));
+      fireEvent.click(screen.getByRole('button', { name: /Tập tiếp theo/ }));
+      fireEvent.click(await screen.findByRole('button', { name: strings.common.retry }));
+      expect(await screen.findByRole('button', { name: /Tập tiếp theo · Tập 3/ })).toBeInTheDocument();
+      expect(document.querySelector('video')).toBe(video);
+    });
   });
 
   describe('engine selection (ADR-011 D1, D5)', () => {
@@ -983,12 +1171,14 @@ describe('HlsPlayer', () => {
 });
 
 interface RenderOptions {
+  start?: boolean;
   playbackInfo?: PlaybackInfo;
   reloadPlaybackInfo?: () => Promise<PlaybackInfo>;
   expectHls?: boolean;
 }
 
 async function renderPlayer({
+  start,
   playbackInfo: info = playbackInfo(),
   reloadPlaybackInfo = vi.fn(async () => info),
   expectHls = true
@@ -1001,7 +1191,10 @@ async function renderPlayer({
       <AuthProvider redirectToLogin={() => undefined}>
         <SessionControls />
         <MountedOnceSignedIn>
-          <HlsPlayer episodeId={MOVIE_ID} title={TITLE} playbackInfo={info} reloadPlaybackInfo={reloadPlaybackInfo} />
+          <MemoryRouter>
+            <HlsPlayer episodeId={MOVIE_ID} title={TITLE} playbackInfo={info} reloadPlaybackInfo={reloadPlaybackInfo}
+              pendingStartRef={start === undefined ? undefined : { current: start }} />
+          </MemoryRouter>
         </MountedOnceSignedIn>
       </AuthProvider>
     </QueryClientProvider>
@@ -1196,6 +1389,7 @@ function playbackInfo(overrides: Partial<PlaybackInfo> = {}): PlaybackInfo {
     hlsManifestUrl: `/hls/video-assets/${videoAssetId}/master.m3u8`,
     resumeSeconds: 0,
     progressGeneration: 0,
+    nextEpisode: null, nextEpisodeUnavailable: false,
     durationSeconds: 600,
     ...overrides
   };

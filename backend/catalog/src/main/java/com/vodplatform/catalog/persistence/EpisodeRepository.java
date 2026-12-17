@@ -16,6 +16,8 @@ public interface EpisodeRepository extends JpaRepository<Episode, UUID> {
     @Query("select e.title.id from Episode e where e.id = :id")
     Optional<UUID> findTitleId(UUID id);
 
+    Optional<Episode> findFirstByTitleIdAndOrdinalGreaterThanOrderByOrdinal(UUID titleId, int ordinal);
+
     @Query("select max(e.ordinal) from Episode e where e.title.id = :titleId")
     Optional<Integer> maxOrdinal(UUID titleId);
 

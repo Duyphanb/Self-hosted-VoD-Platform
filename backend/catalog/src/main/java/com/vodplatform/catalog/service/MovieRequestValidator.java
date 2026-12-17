@@ -95,6 +95,21 @@ final class MovieRequestValidator {
         if (request.franchiseOrder() != null && request.franchiseOrder() < 1) {
             errors.add(new ApiFieldError("franchiseOrder", "must be positive"));
         }
+        var type = Objects.requireNonNullElse(request.contentType(), ContentType.MOVIE);
+        var count = request.expectedEpisodeCount();
+        Integer expected = null;
+        if (count != null && !count.isNull()) {
+            if (!count.isNumber()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST",
+                        "Request body is missing or malformed");
+            }
+            if (type == ContentType.MOVIE || !count.isIntegralNumber() || !count.canConvertToInt()
+                    || count.intValue() < 1) {
+                errors.add(new ApiFieldError("expectedEpisodeCount", "requires a positive integer for a series"));
+            } else {
+                expected = count.intValue();
+            }
+        }
         FranchiseRole role = null;
         if (request.franchiseRole() != null && !request.franchiseRole().isNull()) {
             // JsonNode preserves PUT presence but bypasses the shared strict String binder.
@@ -122,8 +137,9 @@ final class MovieRequestValidator {
         }
         return new ValidatedMovie(
                 title, slug, description, releaseYear, request.maturityRating(), request.status(), genres, people,
-                partLabel, Objects.requireNonNullElse(request.contentType(), ContentType.MOVIE),
-                request.franchiseId(), request.franchiseOrder(), request.franchiseRole() != null, role);
+                partLabel, type,
+                request.franchiseId(), request.franchiseOrder(), request.franchiseRole() != null, role,
+                count != null, expected);
     }
 
     private static String slug(List<ApiFieldError> errors, String slug) {

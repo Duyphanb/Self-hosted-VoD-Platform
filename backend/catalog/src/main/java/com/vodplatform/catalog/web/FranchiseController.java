@@ -40,9 +40,11 @@ public class FranchiseController {
     @GetMapping("/api/v1/franchises/{franchiseId}")
     public FranchiseDetail get(
             @PathVariable UUID franchiseId,
+            @RequestParam(required = false) String order,
             @RequestParam(defaultValue = "0") @Min(0) @Max(CatalogPaging.MAX_PAGE) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(CatalogPaging.MAX_PAGE_SIZE) int size) {
-        return franchises.get(franchiseId, page, size, MovieVisibility.PUBLISHED_ONLY);
+        return franchises.get(franchiseId, page, size, MovieVisibility.PUBLISHED_ONLY,
+                order == null ? "viewing" : order);
     }
 
     @PreAuthorize("hasRole('ADMIN')")

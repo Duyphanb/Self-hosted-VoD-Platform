@@ -117,7 +117,7 @@ Out of scope:
 - external scores shown beside one another from several providers or blended into one number, and any external score whose provider terms and exact title or season mapping are not recorded, IMDb included (owner, 2026-12-09 and 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327))
 - NFO import or export
 - other providers (MAL, TheTVDB, OMDb) unless a measured gain justifies one
-- AniList staff, voice actors, characters and studios, until a follow-up issue after #246
+- AniList staff, voice actors, characters and studios, until a follow-up issue after #246 (including full Detail tabs and cards in the [owner decision](../design/OWNER-UI-REFINEMENT-2026-12-17.md)). Year and season ranks remain research pending ADR-014
 - airing schedules (needs provider terms and reliable dates)
 
 Moved into scope (owner, 2026-12-09 and 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327); conditional):

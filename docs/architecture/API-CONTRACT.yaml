@@ -26,7 +26,8 @@ info:
     /api/v1/admin/episodes/{episodeId}/video. Continue Watching returns at
     most one RESUME or NEXT_EPISODE item per title.
     Slice S3 serves franchises and episode administration. P-B1 adds franchise part roles
-    and bulk creation of draft episodes. Slice S5 adds asset
+    and bulk creation of draft episodes. S4 adds viewer release order, planned episode counts,
+    caller completion counts and the immediate successor in PlaybackInfo. Slice S5 adds asset
     activation, timelineId and activationGeneration in PlaybackInfo,
     activationGeneration in ProgressRequest, and the admin-only Admin Preview routes
     /api/v1/admin/video-assets/{videoAssetId}/preview and
@@ -434,11 +435,14 @@ paths:
         PUBLISHED titles only for every role. A hidden or missing title returns TITLE_NOT_FOUND.
       responses:
         "200":
-          description: Movie detail
+          description: Viewer title detail including caller progress
+          headers:
+            Cache-Control:
+              schema: { type: string, example: no-store }
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TitleDetail"
+                $ref: "#/components/schemas/ViewerTitleDetail"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -541,7 +545,7 @@ paths:
         "409":
           description: >
             TITLE_SLUG_CONFLICT for a taken slug, FRANCHISE_ORDER_CONFLICT for an occupied franchise
-            position, or TITLE_PUBLISH_NOT_AVAILABLE when publishing a non-MOVIE.
+            position.
           content:
             application/json:
               schema:
@@ -606,7 +610,7 @@ paths:
         "409":
           description: >
             TITLE_SLUG_CONFLICT for a taken slug, FRANCHISE_ORDER_CONFLICT for an occupied franchise
-            position, TITLE_PUBLISH_NOT_AVAILABLE when publishing a non-MOVIE, or TITLE_CONTENT_TYPE_CONFLICT
+            position, or TITLE_CONTENT_TYPE_CONFLICT
             when converting to MOVIE without exactly one published episode at ordinal 1.
           content:
             application/json:
@@ -920,13 +924,17 @@ paths:
       - $ref: "#/components/parameters/FranchiseId"
     get:
       operationId: getFranchise
-      summary: Get a published franchise and its visible titles in part order
+      summary: Get visible parts in viewing or release order
       parameters:
+        - name: order
+          in: query
+          description: Viewing position or ascending release year (missing last), then viewing position and id.
+          schema: { type: string, enum: [viewing, release], default: viewing }
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
       responses:
         "200":
-          description: Get a published franchise and its visible titles in part order
+          description: Visible parts with stored viewing positions
           content:
             application/json:
               schema: { $ref: "#/components/schemas/FranchiseDetail" }
@@ -3170,12 +3178,28 @@ components:
       nullable: true
       enum: [P, K, T13, T16, T18, null]
 
+    ViewerTitleDetail:
+      allOf:
+        - $ref: "#/components/schemas/TitleDetail"
+        - type: object
+          required: [completedPlayableEpisodeCount]
+          properties:
+            completedPlayableEpisodeCount:
+              description: Visible playable episodes finished by the caller in this snapshot.
+              type: integer
+              minimum: 0
     TitleDetail:
       allOf:
         - $ref: "#/components/schemas/TitleSummary"
         - type: object
-          required: [maturityRating, people, userRating, libraryStatus]
+          required: [maturityRating, people, userRating, libraryStatus, expectedEpisodeCount]
           properties:
+            expectedEpisodeCount:
+              type: integer
+              format: int32
+              minimum: 1
+              maximum: 2147483647
+              nullable: true
             maturityRating:
               $ref: "#/components/schemas/MaturityRating"
             people:
@@ -3322,10 +3346,19 @@ components:
       type: object
       required: [title, slug, description, genres, people, status]
       properties:
+        expectedEpisodeCount:
+          description: >
+            Optional plan for non-MOVIE titles only. Omission preserves the plan on PUT except when converting
+            to MOVIE. Explicit null clears it. Does not create episodes.
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 2147483647
+          nullable: true
         contentType:
           description: >
             On POST, omitted or null means MOVIE. On PUT it is required, and omitted or null returns
-            400 VALIDATION_ERROR. Publishing another type returns TITLE_PUBLISH_NOT_AVAILABLE until S4.
+            400 VALIDATION_ERROR.
           type: string
           nullable: true
           enum: [MOVIE, TV_SEASON, OVA, ONA, SPECIAL, null]
@@ -3484,8 +3517,19 @@ components:
 
     PlaybackInfo:
       type: object
-      required: [episodeId, titleId, videoAssetId, status, hlsManifestUrl, progressGeneration]
+      required: [episodeId, titleId, videoAssetId, status, hlsManifestUrl, progressGeneration,
+                 nextEpisode, nextEpisodeUnavailable]
       properties:
+        nextEpisode:
+          type: object
+          nullable: true
+          required: [episodeId, displayLabel]
+          properties:
+            episodeId: { type: string, format: uuid }
+            displayLabel: { type: string }
+        nextEpisodeUnavailable:
+          type: boolean
+          description: True only when the immediate successor exists but is hidden or unplayable.
         episodeId:
           type: string
           format: uuid
@@ -4250,6 +4294,12 @@ components:
           type: string
           nullable: true
           enum: [UPLOADED, QUEUED, PROCESSING, READY, FAILED, null]
+        durationSeconds:
+          description: Current asset duration on viewer episode pages and detail, independent of progress (ADR-020 D3).
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 10800
         progress:
           description: The caller's normalized progress on this episode, or null without any.
           anyOf:

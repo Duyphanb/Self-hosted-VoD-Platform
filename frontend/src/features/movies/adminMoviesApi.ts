@@ -37,6 +37,7 @@ export interface UpsertMovieRequest {
   contentType: typeof CONTENT_TYPES[number];
   franchiseId: string | null;
   franchiseOrder: number | null;
+  expectedEpisodeCount?: number | null;
   franchiseRole?: PartRole | null;
 }
 

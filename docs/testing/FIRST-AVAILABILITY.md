@@ -10,7 +10,7 @@ containers, volumes and test data. Keep the broker, media store, Maven cache and
   From V17 it verifies the migration interlock, a restored dump, late failure, callback rerun, legacy ties and
   exclusions, failed marker writes, forged and superseded attempts, grouped publication and replay. Each race
   holds one transaction until PostgreSQL identifies it as the blocker of the other. Check both commit orders
-  and abort each winner in turn. The series fixtures simulate the published state that still requires S4.
+  and abort each winner in turn. The series fixtures cover the published state enabled by [S4](SERIES.md).
 - `python deploy/tests/service-identity-smoke.py --project vod-auth-audit-p24a` starts from bootstrap-owned V17,
   provisions the restricted owner, checks exact column rights, definer and transition controls and exercises
   the actual logins. Older-version grants are also checked by the populated upgrade.
@@ -26,7 +26,7 @@ The catalog path takes the search advisory lock (261) where applicable, locks fr
 then the title. Episode publication resolves only the immutable parent ID before locking title then episode.
 Both services issue status updates in their existing transaction. The invoker triggers on status changes run
 after those updates. A title publication locks unmarked published episodes in UUID order. Inserts have no
-playable asset. Reorder takes the title before changing ordinals. The S4 non-movie guard stays in place.
+playable asset. Reorder takes the title before changing ordinals. The non-movie publication guard applied through V18. [S4](SERIES.md) removes it.
 
 The worker resolves IDs, then locks title and episode FOR NO KEY UPDATE, asset FOR UPDATE and job FOR UPDATE.
 The asset blocks a new attempt's FK check. The job trigger observes both writes before COMMIT. Each predicate

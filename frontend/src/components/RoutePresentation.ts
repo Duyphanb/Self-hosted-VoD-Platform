@@ -10,6 +10,7 @@ const titles = [
   ['/forbidden', strings.layout.accessForbidden],
   ['/titles', strings.catalog.titles],
   ['/search', strings.search.heading],
+  ['/franchises/:id', strings.series.franchise],
   ['/titles/:id', strings.catalog.details],
   ['/watch/:id', strings.layout.watch],
   ['/movies/:id/watch', strings.layout.watch],

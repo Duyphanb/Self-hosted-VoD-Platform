@@ -1,3 +1,5 @@
+import { EpisodeSwitch } from './EpisodeSwitch';
+import type { MutableRefObject } from 'react';
 import { PlayerFrame } from './PlayerFrame';
 import { FrameContext } from './frameContext';
 import { vietnameseStrings as strings } from '../../strings/vi';
@@ -6,6 +8,7 @@ import Hls from 'hls.js';
 import { useContext, useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react';
 import { AuthenticationSupersededError, type AuthenticationSnapshot } from '../../lib/api/client';
 import { useApiClient, useAuth } from '../auth/AuthContext';
+import { refreshEpisodes } from '../movies/seriesApi';
 import { refreshContinueWatching } from '../progress/continueWatchingQueries';
 import { registerClosingPlayerSaves } from './closingPlayerSaves';
 import { saveProgress, saveProgressOnUnload, type PlaybackInfo, type ProgressSave } from './playbackApi';
@@ -14,6 +17,8 @@ import { ProgressSaver } from './progressSaver';
 
 export interface HlsPlayerProps {
   episodeId: string;
+  nextSlot?: HTMLDivElement | null;
+  pendingStartRef?: MutableRefObject<boolean>;
   /** The movie title labels the player frame or native video. */
   title: string;
   /** Read once at mount; mount a new player (for example with `key`) for another movie. */
@@ -59,7 +64,7 @@ export function HlsPlayer(props: HlsPlayerProps) {
   return <PlaybackSession {...props} />;
 }
 
-function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo }: HlsPlayerProps) {
+function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingStartRef, nextSlot }: HlsPlayerProps) {
   const { videoRef, prepareMedia, setPhase } = useContext(FrameContext)!;
   // Subscribing to the session re-renders the player when the signed-in identity changes.
   useAuth();
@@ -70,6 +75,7 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo }: HlsPla
   const [supported] = useState(() => Hls.isSupported());
   const [status, setStatus] = useState<PlayerStatus>('loading');
   const [buffering, setBuffering] = useState(false);
+  const [navigation, setNavigation] = useState(playbackInfo);
   const [source, setSource] = useState<PlayerSource>(() => ({
     videoAssetId: playbackInfo.videoAssetId,
     manifestUrl: playbackInfo.hlsManifestUrl,
@@ -97,6 +103,7 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo }: HlsPla
         return saveProgress(client, episodeId, snapshot, playerIdentity).then(() => {
           // The saved position changes the continue-watching list; an open list fetches it again.
           void refreshContinueWatching(queryClient);
+          if (pendingStartRef) void refreshEpisodes(queryClient, playbackInfo.titleId);
         });
       },
       saveOnUnload: (snapshot) => {
@@ -125,6 +132,8 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo }: HlsPla
   }, [identityLost, saver]);
 
   const reload = useCallback((startSeconds: number, nextPlaybackInfo?: PlaybackInfo) => {
+    if (pendingStartRef) pendingStartRef.current = false;
+    if (nextPlaybackInfo) setNavigation(nextPlaybackInfo);
     setStatus('loading');
     setBuffering(false);
     setSource((previous) => ({
@@ -134,7 +143,7 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo }: HlsPla
       progressGeneration: nextPlaybackInfo?.progressGeneration ?? memory.current.progressGeneration,
       attempt: previous.attempt + 1
     }));
-  }, []);
+  }, [pendingStartRef]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -172,9 +181,10 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo }: HlsPla
   const retry = () => reload(memory.current.lastPosition);
 
   useLayoutEffect(() => {
+    if (fatalMessage && pendingStartRef) pendingStartRef.current = false;
     setPhase(shownStatus);
     return () => setPhase(null);
-  }, [setPhase, shownStatus]);
+  }, [setPhase, shownStatus, pendingStartRef, fatalMessage]);
 
   return (
     <>
@@ -186,6 +196,9 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo }: HlsPla
             animate-spin rounded-full border-4 border-white/30 border-t-white"
         />
       )}
+      {!fatalMessage && playerIdentity && pendingStartRef &&
+        <EpisodeSwitch key={source.attempt} info={navigation} identity={playerIdentity}
+          pending={pendingStartRef} saver={saver} slot={nextSlot} />}
       {fatalMessage && (
         <div role="alert" className="space-y-3 bg-slate-900 p-4 text-sm text-white">
           <p>{fatalMessage.text}</p>

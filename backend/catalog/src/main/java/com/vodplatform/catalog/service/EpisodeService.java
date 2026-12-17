@@ -3,6 +3,7 @@ package com.vodplatform.catalog.service;
 import com.vodplatform.catalog.exception.EpisodeNotFoundException;
 import com.vodplatform.catalog.persistence.Episode;
 import com.vodplatform.catalog.persistence.EpisodeRepository;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -17,6 +18,12 @@ public class EpisodeService {
     public EpisodeService(EpisodeRepository episodes, MovieService titles) {
         this.episodes = episodes;
         this.titles = titles;
+    }
+
+    /** Select before filtering visibility, just like ContinueWatchingReader (D4). */
+    public Optional<Episode> immediateSuccessor(Episode current) {
+        return episodes.findFirstByTitleIdAndOrdinalGreaterThanOrderByOrdinal(
+                current.getTitle().getId(), current.getOrdinal());
     }
 
     @Transactional(readOnly = true)

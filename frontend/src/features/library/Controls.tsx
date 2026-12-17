@@ -28,9 +28,14 @@ function useDialogReturn() {
       if (trigger.current?.isConnected) return;
       if (!source?.main.isConnected) return;
       const { main, following } = source;
+      // A second Escape can close More and focus its trigger before this frame.
+      // Only replace lost focus or the shell's fallback after a row disappears.
+      const active = document.activeElement;
+      const heading = main.querySelector<HTMLElement>('h1');
+      if (active && active !== document.body && active !== main && active !== heading) return;
       const ratings = main.querySelector<HTMLElement>('[data-library-tab="ratings"][aria-current]');
       const next = following.find(link => link.isConnected);
-      (ratings ?? next ?? main.querySelector<HTMLElement>('h1') ?? main).focus();
+      (ratings ?? next ?? heading ?? main).focus();
     });
   }
   return { trigger, remember, returnFocus };
@@ -43,8 +48,8 @@ function Feedback({ action }: { action: ReturnType<typeof useChange> }) {
   return !announce && action.isSuccess ? <span role="status">{t.saved}</span> : null;
 }
 
-export function Rating({ id, score, title, compact }: {
-  compact?: boolean; id: string; score: number | null; title: string }) {
+export function Rating({ id, score, title, compact, hero }: {
+  hero?: boolean; compact?: boolean; id: string; score: number | null; title: string }) {
   const [draft, setDraft] = useState<string | null>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const removeButton = useRef<HTMLButtonElement>(null);
@@ -78,14 +83,16 @@ export function Rating({ id, score, title, compact }: {
     { onSuccess: () => setDraft(null) });
   }
   return <div>
-    <Button ref={trigger} variant={compact ? 'ghost' : 'secondary'} size={compact ? 'compact' : 'default'} onClick={() => {
+    <Button ref={trigger} variant={compact ? 'ghost' : 'secondary'} className={hero ? 'min-h-10' : ''}
+      size={compact || hero ? 'compact' : 'default'} onClick={() => {
       remember();
       action.reset();
       change(score === null ? '' : t.format(score));
     }}>
       <span aria-hidden="true" className="mr-2 text-lg text-accent-hover">{score === null ? '☆' : '★'}</span>
-      <span className={compact ? 'sr-only' : 'mr-1'}>{t.score} · </span>
-      {score === null ? t.unrated : compact ? t.format(score) : strings.catalog.rating(score)}
+      <span className={compact || hero ? 'sr-only' : 'mr-1'}>{t.score} · </span>
+      {score === null ? hero ? strings.series.rate : t.unrated
+        : compact ? t.format(score) : strings.catalog.rating(score)}
       <span className="sr-only"> · {title}</span>
     </Button>
     {draft === null ? (action.isSuccess && <Feedback action={action} />) : (
@@ -218,8 +225,8 @@ export function Tracking({ id, status, pagePath }: {
   </div>;
 }
 
-export function Action({ change, label, description, destructive }: {
-  change: Change; label: string; description?: string; destructive?: boolean
+export function Action({ change, label, description, destructive, compact }: {
+  change: Change; label: string; description?: string; destructive?: boolean; compact?: boolean
 }) {
   const action = useChange();
   const [open, setOpen] = useState(false);
@@ -232,7 +239,9 @@ export function Action({ change, label, description, destructive }: {
   };
   const submit = () => action.mutate(change, { onSuccess: () => setOpen(false) });
   return <div>
-    <Button ref={trigger} variant="secondary" className={destructive ? '!text-danger' : ''}
+    <Button ref={trigger} variant="secondary" className={compact
+      ? '!min-h-9 !border-transparent !bg-transparent !px-1 !py-1 text-sm hover:underline'
+      : destructive ? '!text-danger' : ''}
       aria-disabled={action.isPending} onClick={() => {
       // Keep focus while hiding a card so the shell can recover it when the card disappears.
       if (action.isPending) return;
@@ -261,8 +270,10 @@ export function ResetProgress({ id, title }: { id: string; title: string }) {
     change={{ path: `/titles/${id}/progress`, method: 'DELETE' }} />;
 }
 
-export function Mark({ episode, completed }: { episode: EpisodeSummary; completed: boolean }) {
+export function Mark({ episode, completed, compact }: {
+  episode: EpisodeSummary; completed: boolean; compact?: boolean;
+}) {
   if (!completed && episode.videoStatus !== 'READY') return null;
-  return <Action label={completed ? t.unwatched : t.watched}
+  return <Action compact={compact} label={completed ? t.unwatched : t.watched}
     change={{ path: `/episodes/${episode.id}/watched`, method: completed ? 'DELETE' : 'PUT' }} />;
 }

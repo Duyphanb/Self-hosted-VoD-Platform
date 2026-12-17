@@ -3,6 +3,8 @@ import { isCanonicalUuid } from '../../lib/uuid';
 
 /** `GET /episodes/{episodeId}/playback` (API contract `PlaybackInfo`). */
 export interface PlaybackInfo {
+  nextEpisode: { episodeId: string; displayLabel: string } | null;
+  nextEpisodeUnavailable: boolean;
   episodeId: string;
   titleId: string;
   videoAssetId: string;
@@ -99,6 +101,11 @@ export function decodePlaybackInfo(value: unknown): PlaybackInfo | null {
   const validResume = Number.isInteger(resumeSeconds) && (resumeSeconds as number) >= 0;
   const validDuration = durationSeconds === null || Number.isInteger(durationSeconds);
   const generation = candidate.progressGeneration;
+  const next = candidate.nextEpisode;
+  if (typeof candidate.nextEpisodeUnavailable !== 'boolean'
+    || (next !== null && (candidate.nextEpisodeUnavailable || !next || typeof next !== 'object'
+      || !('episodeId' in next) || !isCanonicalUuid(next.episodeId) || next.episodeId === candidate.episodeId
+      || !('displayLabel' in next) || typeof next.displayLabel !== 'string'))) return null;
   if (!isCanonicalUuid(candidate.episodeId) || !isCanonicalUuid(candidate.titleId)
     || !isCanonicalUuid(candidate.videoAssetId)) {
     return null;
@@ -111,6 +118,8 @@ export function decodePlaybackInfo(value: unknown): PlaybackInfo | null {
   }
   return {
     episodeId: candidate.episodeId,
+    nextEpisode: next as PlaybackInfo['nextEpisode'],
+    nextEpisodeUnavailable: candidate.nextEpisodeUnavailable,
     titleId: candidate.titleId,
     videoAssetId: candidate.videoAssetId,
     hlsManifestUrl: candidate.hlsManifestUrl as string,

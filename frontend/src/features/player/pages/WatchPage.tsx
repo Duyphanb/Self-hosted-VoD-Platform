@@ -1,3 +1,5 @@
+import { EpisodeList } from '../../movies/EpisodeList';
+import { usePendingStart } from '../episodeStart';
 import { PlayerFrame } from '../PlayerFrame';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import {
@@ -8,7 +10,8 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef
+  useRef,
+  useState
 } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -19,7 +22,7 @@ import { isCanonicalUuid } from '../../../lib/uuid';
 import { NotFoundPage } from '../../../pages/NotFoundPage';
 import { useApiClient, useAuth } from '../../auth/AuthContext';
 import { isVideoProcessing } from '../../movies/movieAvailability';
-import { getWatchedTitle, movieKeys, type MovieSummary } from '../../movies/moviesApi';
+import { getWatchedTitle, movieKeys, type MovieSummary, type WatchedTitle } from '../../movies/moviesApi';
 import { fetchPlaybackInfo, type PlaybackInfo } from '../playbackApi';
 import { usePlaybackInfo } from '../playbackQueries';
 
@@ -31,8 +34,8 @@ type WatchPageState =
   | { kind: 'notFound' }
   | { kind: 'loading' }
   | { kind: 'error'; error: unknown }
-  | { kind: 'notReady'; movie: MovieSummary; label: string }
-  | { kind: 'ready'; movie: MovieSummary; playbackInfo: PlaybackInfo };
+  | { kind: 'notReady'; movie: WatchedTitle; label: string }
+  | { kind: 'ready'; movie: WatchedTitle; playbackInfo: PlaybackInfo };
 
 /** Whether each query has answered since this visit started, as opposed to holding an older cached answer. */
 interface FetchedOnThisVisit {
@@ -78,6 +81,12 @@ export function WatchPage() {
   const identityKey = currentIdentity ? `${currentIdentity.userId}:${currentIdentity.generation}` : 'signed-out';
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the snapshot is captured once per identity.
   const playerIdentity = useMemo(() => apiClient.getAuthenticationSnapshot(), [apiClient, identityKey]);
+  const [nextSlot, setNextSlot] = useState<HTMLDivElement | null>(null);
+  const pending = usePendingStart(episodeId, playerIdentity, state.kind !== 'ready' && state.kind !== 'loading');
+  const series = 'movie' in state && state.movie.contentType !== 'MOVIE';
+  const playerTitle = 'movie' in state
+    ? series ? state.movie.title + ' · ' + strings.library.episode(state.movie.episodeLabel) : state.movie.title
+    : strings.player.watchTitle;
   const reloadPlaybackInfo = useCallback(() => {
     if (!playerIdentity) {
       return Promise.reject(new AuthenticationSupersededError());
@@ -165,10 +174,12 @@ export function WatchPage() {
           <Suspense fallback={<p>{strings.player.loadingPlayer}</p>}>
             <HlsPlayer
               key={episodeId}
+              nextSlot={nextSlot}
+              pendingStartRef={series ? pending : undefined}
               episodeId={episodeId}
               playbackInfo={state.playbackInfo}
               reloadPlaybackInfo={reloadPlaybackInfo}
-              title={state.movie.title}
+              title={playerTitle}
             />
           </Suspense>
         </PlayerLoadBoundary>
@@ -184,9 +195,10 @@ export function WatchPage() {
       role="region"
       tabIndex={-1}
     >
+      <div className={series ? 'vod-series grid min-w-0 grid-cols-1 gap-4' : 'contents'}>
       <PlayerFrame
         key={identityKey}
-        title={'movie' in state ? state.movie.title : strings.player.watchTitle}
+        title={playerTitle}
         userId={currentIdentity?.userId ?? ''}
         announcement={announcement}
         loadingLabel={state.kind === 'loading' ? strings.catalog.loadingTitle : undefined}
@@ -195,14 +207,19 @@ export function WatchPage() {
         {content}
       </PlayerFrame>
       {'movie' in state ? (
-        <>
+        <div className="vod-watch-info grid min-w-0 gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <MovieTitle movie={state.movie} />
-            <BackLink to={`/titles/${state.movie.id}`}>{strings.catalog.backToDetails}</BackLink>
+            <MovieTitle movie={state.movie} series={series} />
+            {series && <div ref={setNextSlot} className="min-w-0 empty:hidden" />}
+            {!series && <BackLink to={`/titles/${state.movie.id}`}>{strings.catalog.backToDetails}</BackLink>}
           </div>
-          <MovieDescription movie={state.movie} />
-        </>
+          {!series && <MovieDescription movie={state.movie} />}
+        </div>
       ) : state.kind !== 'notFound' && <BackLink to="/titles">{strings.catalog.backToTitles}</BackLink>}
+      {series && 'movie' in state && <EpisodeList titleId={state.movie.id} current={episodeId}
+        duration={state.kind === 'ready' ? state.playbackInfo.durationSeconds : null} />}
+      {series && 'movie' in state && <MovieDescription movie={state.movie} />}
+      </div>
     </div>
   );
 }
@@ -217,7 +234,7 @@ export function WatchPage() {
  */
 function watchPageState(
   episodeId: string,
-  movie: QueryResult<MovieSummary>,
+  movie: QueryResult<WatchedTitle>,
   playback: QueryResult<PlaybackInfo>,
   fetchedOnThisVisit: FetchedOnThisVisit
 ): WatchPageState {
@@ -269,14 +286,18 @@ function unavailableLabel(movie: MovieSummary): string {
     ? strings.catalog.processing : strings.catalog.unavailable;
 }
 
-function MovieTitle({ movie }: { movie: MovieSummary }) {
+function MovieTitle({ movie, series }: { movie: WatchedTitle; series: boolean }) {
   const type = movie.contentType === 'UNKNOWN' ? strings.common.unknown : strings.contentTypes[movie.contentType];
   return (
     <div className="min-w-0">
       <h1 className="break-words text-2xl font-semibold text-text [overflow-wrap:anywhere]">
-        <Link to={`/titles/${movie.id}`}>{movie.title}</Link>
+        {series && <span className="block">
+          {strings.library.episode(movie.episodeLabel)}{movie.episodeName && ' · ' + movie.episodeName}
+        </span>}
+        <Link className={series ? 'text-base text-text-muted hover:underline' : undefined}
+          to={`/titles/${movie.id}`}>{movie.title}</Link>
       </h1>
-      <p className="mt-1 text-text-muted">{[type, movie.releaseYear].filter(Boolean).join(' · ')}</p>
+      {!series && <p className="mt-1 text-text-muted">{[type, movie.releaseYear].filter(Boolean).join(' · ')}</p>}
     </div>
   );
 }

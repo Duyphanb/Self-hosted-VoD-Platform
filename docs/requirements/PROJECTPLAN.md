@@ -107,3 +107,9 @@ Phase 3 - Feature Development is active.
 - Pre-production support, architecture, and deployment gates may remain tracked while feature development continues on the approved baseline, but must be resolved before public deployment. Priority alone does not make an issue a feature-development blocker.
 - Select the next dependency-safe implementation issue from `BACKLOG.md`.
 - GitHub Issues and pull requests are the operational source for the currently active batch.
+
+## Metadata and Upload · 2026-12-17 scope note
+
+[Detail refinement](../design/OWNER-UI-REFINEMENT-2026-12-17.md) uses existing data in S4. Extended credits
+and tabs remain deferred until after #246. Provider year and season ranks and filtered Browse links are research
+for MU.9/MU.10 pending ADR-014, without a delivery date or a new milestone.

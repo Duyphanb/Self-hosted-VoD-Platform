@@ -353,7 +353,7 @@ class MovieApiIntegrationTests implements PostgresTestDatabase {
                             {"personId": "%s", "name": "Kaity Nguyễn", "role": "ACTOR"}
                           ],
                           "userRating": null,
-                          "libraryStatus": null
+                          "expectedEpisodeCount": null, "completedPlayableEpisodeCount": 0, "libraryStatus": null
                         }
                         """.formatted(BRIGHT_DAYS, filmEpisodeId(BRIGHT_DAYS), BRIGHT_DAYS, DIRECTOR, ACTOR),
                         JsonCompareMode.STRICT));

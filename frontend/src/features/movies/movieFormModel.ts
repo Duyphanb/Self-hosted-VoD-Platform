@@ -21,6 +21,8 @@ export interface MovieFormValues {
   people: MovieFormCredit[];
   status: string;
   partLabel: string | null;
+  expectedEpisodeCount?: string;
+  expectationChanged?: boolean;
   contentType?: string;
   franchiseId?: string;
   franchiseOrder?: string;
@@ -42,6 +44,7 @@ export function movieDetailToForm(movie: MovieDetail & { franchiseRole?: PartRol
     maturityRating: movie.maturityRating ?? '', genres: [...movie.genres], status: movie.status,
     partLabel: movie.partLabel,
     contentType: movie.contentType,
+    expectedEpisodeCount: movie.expectedEpisodeCount?.toString(),
     franchiseId: movie.franchise?.id,
     franchiseRole: movie.franchiseRole,
     franchiseOrder: movie.franchise ? String(movie.franchise.order) : undefined,
@@ -64,6 +67,8 @@ export function toMoviePayload(values: MovieFormValues): UpsertMovieRequest {
     partLabel: values.partLabel || null,
     // The server requires the type on PUT, and a payload that names it also states the membership (ADR-013 D13).
     contentType: (values.contentType || 'MOVIE') as typeof CONTENT_TYPES[number],
+    ...(values.contentType !== 'MOVIE' && values.expectationChanged
+      ? { expectedEpisodeCount: values.expectedEpisodeCount ? Number(values.expectedEpisodeCount) : null } : {}),
     franchiseId: values.franchiseId || null,
     ...(values.franchiseId && values.roleChanged ? { franchiseRole: values.franchiseRole } : {}),
     franchiseOrder: values.franchiseId ? Number(values.franchiseOrder) : null
@@ -91,14 +96,14 @@ export function validateMovieForm(values: MovieFormValues): MovieFormErrors {
   if (values.contentType && !CONTENT_TYPES.some(type => type === values.contentType)) {
     errors.contentType = strings.catalog.invalidContentType;
   }
+  if (values.contentType !== 'MOVIE' && values.expectedEpisodeCount
+    && (!/^\d+$/.test(values.expectedEpisodeCount) || Number(values.expectedEpisodeCount) < 1
+      || Number(values.expectedEpisodeCount) > 2147483647)) errors.expectedEpisodeCount = strings.series.invalid;
   if ([...(values.partLabel ?? '')].length > 100) errors.partLabel = strings.catalog.invalidPartLabel;
   if (values.franchiseId && !isCanonicalUuid(values.franchiseId)) errors.franchiseId = strings.catalog.chooseFranchise;
   if (values.franchiseId && (!/^\d+$/.test(values.franchiseOrder ?? '') || Number(values.franchiseOrder) < 1
     || Number(values.franchiseOrder) > 2147483647)) errors.franchiseOrder = strings.catalog.invalidPartOrder;
   if (!MOVIE_STATUSES.some((status) => status === values.status)) errors.status = strings.catalog.invalidStatus;
-  else if (values.status === 'PUBLISHED' && values.contentType && values.contentType !== 'MOVIE') {
-    errors.status = strings.catalog.publishOnlyMovie;
-  }
   if (values.genres.length < 1 || values.genres.length > 10) errors.genres = strings.catalog.genreRange;
   const genreSlugs = new Set<string>();
   values.genres.forEach((name, index) => {
@@ -167,7 +172,7 @@ export function mapMovieFormError(error: unknown, values?: Pick<MovieFormValues,
 
 function knownField(field: string, values?: Pick<MovieFormValues, 'genres' | 'people'>): boolean {
   if (['title', 'slug', 'description', 'releaseYear', 'maturityRating', 'genres', 'people', 'status',
-    'contentType', 'partLabel', 'franchiseId', 'franchiseOrder', 'franchiseRole'].includes(field)) return true;
+    'expectedEpisodeCount', 'contentType', 'partLabel', 'franchiseId', 'franchiseOrder', 'franchiseRole'].includes(field)) return true;
   const genre = /^genres\[(0|[1-9]\d*)\]$/.exec(field);
   if (genre) return Number(genre[1]) < (values?.genres.length ?? 10);
   const person = /^people\[(0|[1-9]\d*)\](?:\.(?:personId|name|role))?$/.exec(field);

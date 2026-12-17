@@ -14,6 +14,7 @@ describe('decodePlaybackInfo', () => {
       hlsManifestUrl: `/hls/video-assets/${ASSET_ID}/master.m3u8`,
       resumeSeconds: 754,
       progressGeneration: 0,
+      nextEpisode: null, nextEpisodeUnavailable: false,
       durationSeconds: 3600
     });
   });
@@ -34,6 +35,11 @@ describe('decodePlaybackInfo', () => {
   });
 
   it.each([
+    ['missing successor flag', { nextEpisodeUnavailable: undefined }],
+    ['missing successor', { nextEpisode: undefined }],
+    ['an unavailable successor with an ID', { nextEpisodeUnavailable: true,
+      nextEpisode: { episodeId: OTHER_ASSET_ID, displayLabel: '2' } }],
+    ['a self reference', { nextEpisode: { episodeId: MOVIE_ID, displayLabel: '1' } }],
     ['a negative resume position', { resumeSeconds: -1 }],
     ['a fractional resume position', { resumeSeconds: 1.5 }],
     ['a missing progress generation', { progressGeneration: undefined }],
@@ -55,6 +61,7 @@ function playback() {
     hlsManifestUrl: `/hls/video-assets/${ASSET_ID}/master.m3u8`,
     resumeSeconds: 754,
     progressGeneration: 0,
+    nextEpisode: null, nextEpisodeUnavailable: false,
     durationSeconds: 3600
   };
 }

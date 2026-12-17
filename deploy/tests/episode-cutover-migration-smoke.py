@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rehearse populated V7 through V18 upgrades as the restricted Flyway owner."""
+"""Rehearse populated V7 through V19 upgrades as the restricted Flyway owner."""
 from pathlib import Path
 import subprocess
 import time
@@ -186,7 +186,7 @@ def main():
         verify_custom_lists(sql, migrate)
         verify_ledger(sql, migrate)
         verify_part_roles(container, sql, migrate)
-        verify_availability(container, sql, migrate, docker)
+        verify_availability(container, sql, migrate, docker, verify_expected_count)
     finally:
         docker("rm", "-f", "-v", container)
         assert docker("inspect", container, check=False).returncode != 0
@@ -465,6 +465,58 @@ def verify_custom_lists(sql, migrate):
     """) == "t"
     print("V14 preserved all migrated V13 ratings, including keys and timestamps", flush=True)
     print("V14 rolled back on collision and enforced case-insensitive per-viewer uniqueness", flush=True)
+
+
+def verify_expected_count(container, sql, migrate, copy):
+    tables = sql("""SELECT tablename FROM pg_tables WHERE schemaname = 'public'
+                    AND tablename <> 'flyway_schema_history' ORDER BY 1;""").splitlines()
+    rows = " UNION ALL ".join(
+        f"SELECT '{table}', to_jsonb(t) - 'expected_episode_count' FROM public.{table} t" for table in tables
+    ) + " ORDER BY 1, 2;"
+    indexes = "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1;"
+    before = sql(rows)
+    previous_indexes = sql(indexes)
+    dump = docker("exec", container, "pg_dump", "-U", "fixture", "-d", "fixture", "--encoding=UTF8").stdout
+    sql("CREATE DATABASE restore_v18;")
+    copy("restore_v18", dump)
+    previous = """
+        SELECT (SELECT max(version::int) FROM flyway_schema_history WHERE success AND version IS NOT NULL) = 18
+           AND NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'titles'
+                           AND column_name = 'expected_episode_count');
+        """
+    assert copy("restore_v18", previous) == "t" and copy("restore_v18", rows) == before
+    sql("ALTER TABLE titles ADD CONSTRAINT ck_titles_expected_episode_count CHECK (true);")
+    failure = migrate(19, check=False)
+    assert failure.returncode and "ck_titles_expected_episode_count" in failure.stdout + failure.stderr
+    assert sql(previous) == "t" and sql(rows) == before
+    sql("ALTER TABLE titles DROP CONSTRAINT ck_titles_expected_episode_count;")
+    migrate(19)
+    assert sql(rows) == before and sql(indexes) == previous_indexes
+    assert sql("""
+        SELECT NOT EXISTS (SELECT FROM titles WHERE expected_episode_count IS NOT NULL)
+           AND (SELECT count(*) FROM pg_constraint WHERE convalidated AND conname IN
+                ('ck_titles_expected_episode_count', 'ck_titles_franchise_role')) = 2
+           AND (SELECT count(*) FROM information_schema.columns WHERE table_name = 'titles'
+                AND column_name IN ('expected_episode_count','franchise_role') AND is_nullable = 'YES'
+                AND column_default IS NULL
+                AND has_column_privilege('fixture_backend','titles',column_name,'UPDATE')
+                AND NOT has_column_privilege('fixture_worker','titles',column_name,'SELECT,UPDATE')) = 2;
+        """) == "t"
+    sql("""
+        BEGIN;
+        DO $$ BEGIN
+            BEGIN
+                UPDATE titles SET expected_episode_count = 1 WHERE content_type = 'MOVIE';
+                RAISE EXCEPTION 'MOVIE accepted a count';
+            EXCEPTION WHEN check_violation THEN NULL; END;
+            BEGIN
+                UPDATE titles SET expected_episode_count = 0 WHERE content_type <> 'MOVIE';
+                RAISE EXCEPTION 'series accepted zero';
+            EXCEPTION WHEN check_violation THEN NULL; END;
+        END $$;
+        ROLLBACK;
+        """)
+    print("PASS V18 restore, V19 forced rollback, populated rows, indexes, metadata checks and grants", flush=True)
 
 
 def verify_part_roles(container, sql, migrate):

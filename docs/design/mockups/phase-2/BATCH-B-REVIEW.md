@@ -87,3 +87,18 @@ Kiểm tra trên Chrome 159.0.8154.58 và Playwright có sẵn trong checkout. M
 | H · Production | API, quyền/DB, phát HLS, prefetch, performance/CLS, bảo mật upload, concurrency và screen reader thực tế | NOT RUN · chỉ prototype |
 
 Prototype chạy bằng fixture và ảnh minh họa CSS. Các lần lưu, đặt lại và xóa dùng bộ nhớ của trang đang mở. Link giữ ID và trạng thái kịch bản liên quan khi chuyển trang. Danh sách do người thử mới tạo và các thay đổi nhập tay có thể trở về fixture gốc khi tải lại trang. Bằng chứng HLS thật, API/DB authorization, concurrency, SSRF/upload security, cache, hiệu năng, CLS và screen reader thuộc các PR production. Follow/Notification, community rating, Top Rated nội bộ, Smart Lists và chức năng xã hội vẫn theo quyết định hoãn.
+
+## Delta ngày 17/12/2026
+
+Owner đã nghiệm thu Visual Refinement của M4-B, M5, M6 và M7 ngày 17/12/2026.
+Xem [biên bản](APPROVALS.md) để phân biệt nghiệm thu giao diện với trạng thái tích hợp.
+
+[Quyết định](../../OWNER-UI-REFINEMENT-2026-12-17.md) áp dụng cho M4-B/M5 và M7 A2.
+Đối chiếu hero, rail 2:3, grid 16:9, Admin thu gọn, F01, F02, focus khi kết thúc và khi trình duyệt chặn phát.
+Kiểm ở 320, 390, 1280, 1440 và 1920 px, cả theater, forced colors và hai trình duyệt.
+Số liệu kiểm tra Revision 2 không chứng minh bản mới. M6 giữ hai thứ tự. Shelf tương tự trong mockup chỉ để duyệt UX-3.
+
+### Bổ sung M4-B/M5 · 17/12
+
+Kiểm tra poster và cột thông tin, rail 10 phần có tên dài, breadcrumb Anime giữ trạng thái, menu ba chấm,
+Tab và Escape qua từng xác nhận, rating và danh sách riêng. Dùng năm kích thước ở trên. M7 A2 giữ nguyên.

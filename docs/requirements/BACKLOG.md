@@ -1548,6 +1548,10 @@ Home, browse ("Phim lẻ", "Phim bộ", "Anime"), the title header and the Conti
 
 ### Issue 8.12: Franchise, Part and Episode Pages
 
+[Owner refinement, 2026-12-17](../design/OWNER-UI-REFINEMENT-2026-12-17.md) applies to 8.12 and the
+8.39 part rail. Use existing metadata only. Keep the D9 action in the title area (A2), previous in the list.
+Research a compact episode-number grid for long series later. It does not replace the detailed list here.
+
 **Description:**  
 Franchise page with the part strip, title page with the episode grid and part switcher, watch page with the detailed episode list (beside the player on wide screens, below on narrow ones, [owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md), [M7](../design/mockups/phase-2/m7-watch.html)), previous and next episode, Continue Watching per title, and the "Tập tiếp theo" button that starts the next episode once (never on reload or a shared link). Lifts the Issue 7.3 guard, so titles that are not a MOVIE can be published; a test publishes a series title and navigates its episodes.
 
@@ -1567,7 +1571,8 @@ Franchise page with the part strip, title page with the episode grid and part sw
 **GitHub:** [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305).
 [PR #359](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/359) delivers the
 [ADR-015 D12](../architecture/adr/ADR-015.md#d12-similar-titles-rc-1-backlog-issue-813) backend.
-The "Tương tự" title-page shelf awaits S4 and UX-3.
+The "Tương tự" title-page shelf awaits S4 and UX-3. In UX-3/RC-1 UI prefer large posters and put a visible title below
+each poster. Both the poster and the name open the corresponding title detail.
 
 [PostgreSQL and API tests](../../backend/common/src/test/java/com/vodplatform/search/SimilarTitlesApiIntegrationTests.java)
 cover the ranking and visibility rules below, text reasons, snapshot consistency and fixed statement counts.
@@ -2471,6 +2476,11 @@ A "Trending thế giới" row at the end of Home and a "Trending" tab in the hea
 
 ### Issue MU.9: External Reference Score
 
+**Research extension for MU.9/MU.10, 2026-12-17.** Before considering year and season ranks, require ADR-014
+evidence for the exact title/season, score and rank provenance, scope, format, coverage, eligibility, ties,
+update and retention rules and permission to display them. Hide missing or unverified data. Never infer global
+rank from local stock or compute community rankings. Keep personal scores independent.
+
 **Scope decision:** owner, 2026-12-09 and 2026-12-12 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)). The viewer's rating is personal (Issue 8.3); the only score from outside is one reference score from one named source.
 
 **Description:**
@@ -2487,6 +2497,11 @@ The title page can show one external reference score from one named source (for 
 ---
 
 ### Issue MU.10: Top Rated by the External Score
+
+**Research only.** Two one-line year and season ranks without a repeated subtitle should open Anime Browse
+with year, optional season, anime format and descending external score in a shareable URL. Preserve filters on
+reload and Back/Forward. Label provider rank separately from the locally available results. See the
+[original URL examples and gates](../design/OWNER-UI-REFINEMENT-2026-12-17.md). No Browse contract change yet.
 
 **Scope decision:** owner, 2026-12-12 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)). The Top Rated row planned for Sprint 8 (Issue 8.25, superseded) moved here, ranked by the verified external score of Issue MU.9 instead of this site's own ratings.
 
@@ -2747,7 +2762,7 @@ Conditional items with no issue until their trigger:
 | Personal named lists | the owner asks after using the watchlist |
 | An `ffprobe` inventory of the real library | the owner has a film library; tests keep generated lavfi fixtures |
 | Automatic TMDB refresh | the owner asks |
-| AniList staff, characters and studios | a follow-up issue after #246 |
+| AniList characters, voice actors, staff and studios | After #246, design symmetric character/seiyuu cards and staff cards. Keep the hero, metadata and franchise while tabs, headings and See all switch the Detail component. Support deep links and history. Exclude manga/light novel Relations. [Owner detail](../design/OWNER-UI-REFINEMENT-2026-12-17.md) |
 
 ---
 

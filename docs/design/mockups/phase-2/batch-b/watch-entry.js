@@ -90,6 +90,14 @@
   heading.after(note);
   if (!movie) {
     const list = view.querySelector(".ep-list");
+    const previous = visible[visible.indexOf(episode) - 1];
+    const previousLink = view.querySelector("[data-previous]");
+    if (previous?.playable) {
+      previousLink.href = archiveQuery(B.watchUrl(title, previous.label, "episode", snapshot, withoutFranchise))
+        .replaceAll("&amp;", "&");
+    } else {
+      previousLink.remove();
+    }
     const next = visible.find(e => e.label === episode.label + 1 && e.playable);
     const nextButton = view.querySelector(".under button");
     if (!next) nextButton.remove();
@@ -100,7 +108,7 @@
       const hasSavedTime = Number.isFinite(e.seconds) && e.seconds > 0;
       const elapsed = position(e.seconds, e.duration);
       const resumeAt = resumePosition(e.seconds, e.duration, e.watched);
-      const progress = known ? e.watched ? 100 : elapsed / e.duration * 100 : 0;
+      const progress = known && !e.watched && elapsed < e.duration ? elapsed / e.duration * 100 : 0;
       const thumb = `<span class="thumbbox"><span class="thumb${e.playable ? "" : " none"}">
         ${known ? `<span class="dur">${formatTime(e.duration)}</span>` : e.playable ? "" : "Chưa có ảnh"}</span>
         ${progress > 0 ? `<span class="progress" aria-hidden="true"><span style="width:${progress.toFixed(2)}%"></span></span>` : ""}</span>`;

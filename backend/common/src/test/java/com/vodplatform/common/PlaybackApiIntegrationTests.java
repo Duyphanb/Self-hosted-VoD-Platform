@@ -188,7 +188,8 @@ class PlaybackApiIntegrationTests implements PostgresTestDatabase {
         request(movie, token).andExpect(status().isOk()).andExpect(content().json("""
                 {"episodeId":"%s","titleId":"%s","videoAssetId":"%s","status":"READY",
                  "hlsManifestUrl":"/hls/video-assets/%s/master.m3u8",
-                 "durationSeconds":%s,"resumeSeconds":%d,"progressGeneration":0}
+                 "durationSeconds":%s,"resumeSeconds":%d,"progressGeneration":0,
+                 "nextEpisode":null,"nextEpisodeUnavailable":false}
                 """.formatted(EpisodeFixtures.episode(jdbc, movie), movie, asset, asset, duration, resume),
                 JsonCompareMode.STRICT));
     }

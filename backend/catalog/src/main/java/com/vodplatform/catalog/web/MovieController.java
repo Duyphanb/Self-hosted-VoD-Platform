@@ -25,6 +25,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -92,13 +94,16 @@ public class MovieController {
     }
 
     @GetMapping("/api/v1/titles/{titleId}")
-    public MovieDetailResponse get(@PathVariable UUID titleId, Authentication authentication) {
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ResponseEntity<ViewerTitleDetail> get(@PathVariable UUID titleId, Authentication authentication) {
         var title = movieService.getMovie(titleId, MovieVisibility.PUBLISHED_ONLY);
         var episode = title.episode();
         UUID viewer = UUID.fromString(authentication.getName());
         try {
             var saved = episode == null ? null : progress.find(viewer, episode.id());
-            return MovieDetailResponse.of(title, saved, library.find(viewer, titleId));
+            var detail = MovieDetailResponse.of(title, saved, library.find(viewer, titleId));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .body(new ViewerTitleDetail(detail, progress.completedPlayable(viewer, titleId)));
         } catch (EpisodeNotFoundException hiddenMeanwhile) {
             // The title was hidden after it was read: answer as the title endpoint does.
             throw new MovieNotFoundException();
@@ -109,6 +114,9 @@ public class MovieController {
     @PreAuthorize("hasRole('ADMIN')")
     public AdminTitleDetail adminGet(@PathVariable UUID titleId, Authentication authentication) {
         return adminDetail(movieService.getMovie(titleId, MovieVisibility.ANY_STATUS), authentication);
+    }
+
+    public record ViewerTitleDetail(@JsonUnwrapped MovieDetailResponse detail, int completedPlayableEpisodeCount) {
     }
 
     public record AdminTitleDetail(@JsonUnwrapped MovieDetailResponse detail, FranchiseRole franchiseRole) {

@@ -118,6 +118,17 @@ public class Movie {
     @Column(name = "franchise_role", length = 16)
     private FranchiseRole franchiseRole;
 
+    @Column(name = "expected_episode_count")
+    private Integer expectedEpisodeCount;
+
+    public Integer getExpectedEpisodeCount() {
+        return expectedEpisodeCount;
+    }
+
+    public void setExpectedEpisodeCount(Integer expectedEpisodeCount) {
+        this.expectedEpisodeCount = expectedEpisodeCount;
+    }
+
     protected Movie() {
     }
 

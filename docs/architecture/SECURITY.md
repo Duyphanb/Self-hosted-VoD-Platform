@@ -130,7 +130,7 @@ Title and episode visibility is the catalog access rule referenced by playback, 
   count and paging. Browse returns `Cache-Control: no-store` on every page, including rating-only sorts and empty
   results. The edge permits gzip only for [allowlisted shared requests](../testing/BROWSE.md#http-and-edge).
 - Viewer part roles are scoped to visible franchise detail and visible parts. The existing viewer title reference
-  remains subject to the franchise visibility check. Planned S4 viewer title completion counts use caller-only progress and
+  remains subject to the franchise visibility check. S4 viewer title completion counts use caller-only progress and
   `no-store` on the detail response.
 - `POST /api/v1/admin/titles/{titleId}/episodes/bulk` uses the existing admin authorization and all-status catalog
   scope. It creates only DRAFT episodes in one transaction. See [ADR-013 D18](adr/ADR-013.md#d18-bulk-episode-creation).

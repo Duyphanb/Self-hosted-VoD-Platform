@@ -108,7 +108,7 @@
 .b-chip { display: inline-flex; align-items: center; gap: .4em; min-height: 2.2rem; border: 1px solid var(--control-boundary); border-radius: 999px;
   padding: .25rem .7rem; background: var(--selected-bg); cursor: pointer; text-align: start; }
 
-.b-title-layout { display: grid; grid-template-columns: clamp(7rem,12vw,11rem) minmax(0,1fr); align-items: center; gap: clamp(1rem,2.5vw,2rem); }
+.b-title-layout { display: grid; grid-template-columns: clamp(11rem,19vw,17.5rem) minmax(0,1fr); align-items: center; gap: clamp(1rem,2.5vw,2rem); }
 .b-title-poster { aspect-ratio: 2/3; border: 1px solid var(--control-boundary); box-shadow: 0 .6rem 1.8rem rgb(0 0 0 / .5); }
 .b-counts { display: flex; flex-wrap: wrap; gap: .5rem .9rem; }
 .b-counts span + span { border-inline-start: 1px solid var(--control-boundary); padding-inline-start: .85rem; }
@@ -230,7 +230,7 @@
 .b-filter > .b-filter-bottom { display: flex; justify-content: flex-end; }
 .b-filter-bottom .b-error:not(:empty) { margin-inline-end: auto; }
 .b-pagination [aria-current="page"] { box-shadow: inset 0 0 0 2px var(--accent); background: var(--selected-bg); }
-.b-title-hero { min-height: clamp(20rem,26vw,27rem); padding: clamp(1rem,1.45vw,1.65rem) clamp(1rem,2.3vw,2.4rem); }
+.b-title-hero { min-height: 0; padding: clamp(1rem,1.45vw,1.65rem) clamp(1rem,2.3vw,2.4rem); }
 .b-title-hero .b-page-heading { font-size: clamp(1.8rem,3.2vw,3.35rem); }
 .b-title-info { gap: .42rem; }
 .b-title-synopsis { max-width: 72ch; }
@@ -239,7 +239,7 @@
 .b-credits { display: flex; flex-wrap: wrap; gap: .6rem 2rem; margin: 0; }
 .b-credits dt { font-weight: 700; }
 .b-credits dd { margin: 0; color: var(--text-muted); }
-.b-parts .b-rail-track { align-items: stretch; grid-auto-columns: max(9.1rem,calc((100% - var(--rail-gap)*6)/7)); }
+.b-parts .b-rail-track { align-items: stretch; grid-auto-columns: clamp(10.5rem,14vw,11.25rem); }
 .b-part-link { display: grid; gap: .25rem; height: 100%; padding: .65rem; background: var(--surface);
   border: 1px solid var(--control-boundary); border-radius: .5rem; }
 .b-part-link[aria-current="page"] { box-shadow: inset 0 0 0 2px var(--accent); background: var(--selected-bg); }
@@ -249,10 +249,18 @@
 .b-episode-card.b-in-progress { border: 2px solid var(--accent); padding: calc(.55rem - 1px); }
 .b-episode-open { display: grid; gap: .55rem; margin-block-end: .2rem; }
 .b-episode-thumb .b-art { aspect-ratio: 16/9; }
-.b-episode-thumb .b-progress { position: absolute; left: .45rem; bottom: .4rem; width: calc(100% - .9rem); z-index: 1; }
+.b-episode-thumb .b-progress { position: absolute; left: 0; bottom: 0; width: 100%; height: 4px; z-index: 1; }
 .b-episode-play { position: absolute; bottom: .9rem; right: .55rem; color: var(--text); background: var(--bg);
   border-radius: 50%; display: grid; place-items: center; width: 2rem; height: 2rem; font-size: .82em; }
-.b-series-progress { width: min(100%,19rem); }
+.b-series-progress { width: min(100%,19rem); height: 6px; }
+.b-part-link .b-part-art { display: block; width: 100%; aspect-ratio: 2/3; }
+.b-detail-columns { display: grid; gap: 1.5rem; overflow-wrap: anywhere; }
+.b-detail-columns > div { min-width: 0; }
+.b-detail-columns > div > * + * { margin-top: 1.5rem; }
+.b-detail-columns aside { color: var(--text-muted); }
+@media (min-width: 768px) {
+  .b-detail-columns { grid-template-columns: clamp(11rem,19vw,17.5rem) minmax(0,1fr); }
+}
 .b-episode-card .b-synopsis summary { min-height: 1.9rem; margin-top: .15rem; }
 .b-episode-card .b-synopsis p { max-height: 9rem; overflow-y: auto; padding-right: .3rem; }
 .b-franchise-hero { min-height: clamp(16rem,21vw,20rem); padding: clamp(1rem,3vw,2.6rem); }
@@ -289,3 +297,10 @@
 @media (forced-colors:active) {
   .b-pagination [aria-current="page"],.b-part-link[aria-current="page"] { outline:2px solid Highlight; outline-offset:-2px; }
 }
+
+.b-title-main .b-title-sections a, .b-title-main .b-parts .spread a { text-decoration: none; }
+.b-title-main .b-title-sections a:hover, .b-title-main .b-parts .spread a:hover { text-decoration: underline; }
+.b-title-main .b-part-link { padding: .25rem; }
+.b-title-more summary { cursor: pointer; padding: .6rem; list-style: none; }
+.b-title-more[open] { max-width: 100%; }
+.b-title-controls .btn { min-height: 2.5rem; padding: .4rem .65rem; }

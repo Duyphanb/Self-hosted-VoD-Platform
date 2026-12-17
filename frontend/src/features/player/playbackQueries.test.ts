@@ -52,6 +52,7 @@ function fakeClient(requests: string[]): ApiClient {
         hlsManifestUrl: `/hls/video-assets/${ASSET_ID}/master.m3u8`,
         resumeSeconds: 57,
         progressGeneration: 0,
+        nextEpisode: null, nextEpisodeUnavailable: false,
         durationSeconds: 150
       };
     }
