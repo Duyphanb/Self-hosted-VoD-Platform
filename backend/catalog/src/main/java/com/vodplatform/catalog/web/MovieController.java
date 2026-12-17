@@ -1,6 +1,7 @@
 package com.vodplatform.catalog.web;
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.vodplatform.catalog.dto.GenreResponse;
 import com.vodplatform.catalog.dto.MovieDetail;
 import com.vodplatform.catalog.dto.MovieDetailResponse;
 import com.vodplatform.catalog.dto.MoviePageResponse;
@@ -8,8 +9,8 @@ import com.vodplatform.catalog.dto.UpsertMovieRequest;
 import com.vodplatform.catalog.exception.EpisodeNotFoundException;
 import com.vodplatform.catalog.exception.MovieNotFoundException;
 import com.vodplatform.catalog.persistence.FranchiseRole;
-import com.vodplatform.catalog.persistence.MovieSort;
 import com.vodplatform.catalog.persistence.MovieStatus;
+import com.vodplatform.catalog.service.BrowseService;
 import com.vodplatform.catalog.service.CatalogPaging;
 import com.vodplatform.catalog.service.EpisodeProgressLookup;
 import com.vodplatform.catalog.service.MovieService;
@@ -17,11 +18,14 @@ import com.vodplatform.catalog.service.MovieVisibility;
 import com.vodplatform.catalog.service.TitleLibraryState;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.util.List;
 import java.util.UUID;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -36,14 +40,8 @@ import org.springframework.web.bind.annotation.RestController;
  * Title endpoints (ADR-013 D11): the viewer list and detail under {@code /api/v1/titles} and the admin
  * detail and writes under {@code /api/v1/admin/titles}.
  *
- * <p>The viewer list and detail hold {@code PUBLISHED} titles only, for every role including
- * {@code ROLE_ADMIN}, so their result does not depend on the caller (ADR-013 D3,
- * {@code SECURITY.md#title-and-episode-visibility}). A hidden title gets the same 404
- * {@code TITLE_NOT_FOUND} as a missing one. The viewer detail of a {@code MOVIE} title embeds its single
- * episode with the caller's progress, so a film page needs one request. Only the contract's query
- * parameters are bound; Spring Data {@code Pageable} and {@code Sort} are not. Page, size and year ranges
- * are validated here, {@code sort} by {@link MovieSortBinding}, and the genre filter by
- * {@link MovieService}.
+ * <p>Viewer routes apply published visibility for every role. Browse evaluates personal filters
+ * and rating orders for the authenticated viewer only (ADR-013 D15).
  *
  * <p>The admin detail, create, update and archive require {@code ROLE_ADMIN} and manage titles in every
  * status. The {@code /api/v1/admin/**} URL rule authorizes them first, before the path variable and body
@@ -57,17 +55,20 @@ import org.springframework.web.bind.annotation.RestController;
 public class MovieController {
     private final MovieService movieService;
     private final EpisodeProgressLookup progress;
-
     private final TitleLibraryState library;
+    private final BrowseService browse;
 
-    public MovieController(MovieService movieService, EpisodeProgressLookup progress, TitleLibraryState library) {
+    public MovieController(MovieService movieService, EpisodeProgressLookup progress,
+                           TitleLibraryState library, BrowseService browse) {
         this.movieService = movieService;
         this.progress = progress;
         this.library = library;
+        this.browse = browse;
     }
 
     @GetMapping("/api/v1/titles")
-    public MoviePageResponse list(
+    public ResponseEntity<MoviePageResponse> list(
+            Authentication authentication, @RequestParam MultiValueMap<String, String> params,
             @RequestParam(name = "page", defaultValue = "0")
             @Min(value = 0, message = CatalogParameters.PAGE_RANGE)
             @Max(value = CatalogPaging.MAX_PAGE, message = CatalogParameters.PAGE_RANGE) int page,
@@ -78,9 +79,16 @@ public class MovieController {
             @RequestParam(name = "year", required = false)
             @Min(value = MovieService.MIN_RELEASE_YEAR, message = CatalogParameters.YEAR_RANGE)
             @Max(value = MovieService.MAX_RELEASE_YEAR, message = CatalogParameters.YEAR_RANGE) Integer year,
-            @RequestParam(name = "sort", defaultValue = "latest") MovieSort sort
+            @RequestParam(name = "sort", defaultValue = "latest") String sort
     ) {
-        return MoviePageResponse.of(movieService.listPublished(genre, year, page, size, sort));
+        var viewer = UUID.fromString(authentication.getName());
+        var result = browse.list(viewer, params, genre, year, sort, page, size);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(MoviePageResponse.of(result));
+    }
+
+    @GetMapping("/api/v1/titles/genre-options")
+    public List<GenreResponse> genreOptions() {
+        return browse.genreOptions();
     }
 
     @GetMapping("/api/v1/titles/{titleId}")

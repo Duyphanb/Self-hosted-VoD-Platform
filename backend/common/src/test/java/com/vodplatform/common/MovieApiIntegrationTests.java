@@ -157,6 +157,22 @@ class MovieApiIntegrationTests implements PostgresTestDatabase {
     // ---- public list ----
 
     @Test
+    void viewerGenreOptionsAndNewOrdersAreSeparateFromAdminSorts() throws Exception {
+        persistCatalog();
+        String admin = bearerToken("ROLE_ADMIN");
+        mockMvc.perform(get(MOVIES + "/genre-options")).andExpect(status().isUnauthorized());
+        perform(MOVIES + "/genre-options", admin)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].slug").value(contains("hai", "hanh-dong")));
+        for (String order : List.of("added", "release-desc", "release-asc", "rating-desc", "rating-asc")) {
+            perform(MOVIES + "?sort=" + order, admin).andExpect(status().isOk());
+            perform(ADMIN_MOVIES + "?sort=" + order, admin)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(validationError("sort", "is not an allowed value"));
+        }
+    }
+
+    @Test
     void listReturnsPublishedMoviesOnlyInStablePagesForEveryRole() throws Exception {
         persistCatalog();
 
