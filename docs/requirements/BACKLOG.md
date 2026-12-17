@@ -1767,7 +1767,8 @@ Superseded by the owner's decisions of 2026-12-09 and 2026-12-12 ([#327](https:/
 
 ### Issue 8.26: New Titles and New Episodes Tabs
 
-**GitHub:** [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305); planned contract in
+**GitHub:** [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305). PR [#360](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/360)
+delivers P24a recording for publication and pre-S5 READY (V18). The P24b read and tabs remain planned under
 [ADR-015 D20](../architecture/adr/ADR-015.md#d20-first-availability-and-the-home-availability-read).
 
 **Description:**
@@ -1789,7 +1790,7 @@ episodes do not fill the update tab. The timestamp is internal.
 - Deterministic ranking and label order, fixed query count and independent loading, empty and error states.
   Request only the open tab. Follow the approved Batch B keyboard pattern and leave other Home sources alone.
 
-**Dependencies:** P24a (markers) needs the merged R4 design and the canonical playback rule in force. P24b (read
+**Dependencies:** P24a uses the S2 canonical playback rule. S5 owns the activation handoff. P24b (read
 and Home UI) needs P24a, the #304 Home row list and approved Batch B M1/M2 for UI. Viewer series publication
 continues to use the separate S4 gate (Issue 8.12).
 

@@ -186,6 +186,18 @@ class WorkerOrchestrationIntegrationTests {
                 assertThat(state(stale).job()).isEqualTo("FAILED");
                 assertThat(calls()).isEqualTo(2);
                 assertStoredHls(first);
+                Job committed = seed(media.path(H264_AAC_MP4), 1);
+                int before = faults.readyCalls();
+                faults.cutCommit(OrchestrationPostgresFaults.Cut.AFTER_COMMIT, 1);
+                publish(committed);
+                await("READY committed before reply lost", () -> faults.droppedCommits() == 3);
+                Timestamp launch = launchTime(committed);
+                assertThat(launch).isNotNull();
+                faults.resume();
+                await("readback confirms READY and releases storage tail", () -> !reservationExists(committed));
+                assertThat(faults.readyCalls()).isEqualTo(before + 1);
+                assertThat(launchTime(committed)).isEqualTo(launch);
+                assertStoredHls(committed);
                 assertNoJobDirectories();
             } finally {
                 faults.resume();
@@ -336,6 +348,119 @@ class WorkerOrchestrationIntegrationTests {
         assertNothingRequeuedAfterClosingWorker();
     }
 
+    @Test
+    void realDeadlocksShareOneReadyBudgetAcrossALostCommitAndOutageAndHoldUntilFencedStop() throws Exception {
+        Job stuck = seed(media.path(H264_AAC_MP4), 1);
+        Job waiting = seed(media.path(AUDIO_ONLY_MP4), 1);
+        int dlq = ready(QUEUE + ".dlq");
+        var config = settings("ffprobe", reserve());
+        // Leave PostgreSQL's deadlock detector time to select the first waiter.
+        config.put("WORKER_JDBC_STATEMENT_TIMEOUT_MS", "6000");
+        config.put("WORKER_JDBC_READ_TIMEOUT_SECONDS", "10");
+        try (var faults = new OrchestrationPostgresFaults();
+                var worker = startWorker(config, faults);
+                var blocker = database.getConnection()) {
+            faults.holdFirstReady();
+            publish(stuck);
+            await("upload complete, before first READY lock", () -> faults.readyCalls() == 1);
+            publish(waiting);
+            blocker.setAutoCommit(false);
+            lockJob(blocker, stuck);
+            faults.cutCommit(OrchestrationPostgresFaults.Cut.BEFORE_COMMIT, 0);
+            faults.releaseReady();
+            abortReady(blocker, stuck);
+            blocker.rollback();
+            await("lost second READY commit, database unreachable", () ->
+                    faults.droppedCommits() == 1 && faults.refusedConnections() > 0);
+            assertThat(state(stuck).processing()).isTrue();
+            assertThat(launchTime(stuck)).isNull();
+
+            // Readback needs the job lock too. Gate the next write only, after readback returns RETRY.
+            faults.holdFirstReady();
+            faults.resume();
+            await("readback sees rolled back completion", () -> faults.readyCalls() == 3);
+            lockJob(blocker, stuck);
+            faults.releaseReady();
+            abortReady(blocker, stuck);
+            abortReady(blocker, stuck);
+            blocker.rollback();
+
+            // Longer than both the storage tail and a ledger reconciliation period.
+            Thread.sleep(21_000);
+            assertThat(faults.readyCalls()).isEqualTo(4);
+            assertThat(state(stuck).processing()).isTrue();
+            assertThat(launchTime(stuck)).isNull();
+            assertThat(ready(QUEUE)).isOne();
+            assertThat(state(waiting).job()).isEqualTo("QUEUED");
+            assertThat(ready(QUEUE + ".dlq")).isEqualTo(dlq);
+            assertThat(calls()).isOne();
+            assertReservation(stuck, true, false);
+            var master = readHls(stuck.prefix() + "master.m3u8");
+            var playlist = HlsPlaylist.parse(new String(master, StandardCharsets.UTF_8));
+            assertThat(playlist.segments()).isNotEmpty();
+            for (var segment : playlist.segments()) {
+                assertThat(readHls(stuck.prefix() + segment.uri())).isNotEmpty();
+            }
+        }
+        await("unacknowledged delivery returned on fenced stop", () -> consumers() == 0 && ready(QUEUE) == 2);
+        assertReservation(stuck, true, false);
+        assertThat(state(stuck).processing()).isTrue();
+        assertThat(readHls(stuck.prefix() + "master.m3u8")).isNotEmpty();
+    }
+
+    private static void lockJob(java.sql.Connection blocker, Job job) throws Exception {
+        try (var lock = blocker.prepareStatement("SELECT id FROM encoding_jobs WHERE id = ? FOR UPDATE")) {
+            lock.setObject(1, job.job());
+            try (var rows = lock.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+            }
+        }
+    }
+
+    private static void abortReady(java.sql.Connection blocker, Job job) throws Exception {
+        // Test-only inversion. READY has locked title, episode and asset, and is waiting for our job.
+        var point = blocker.setSavepoint();
+        try (var query = blocker.createStatement()) {
+            await("READY blocked at job", () -> {
+                try (var rows = query.executeQuery("""
+                        SELECT EXISTS (SELECT FROM pg_locks
+                            WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))
+                        """)) {
+                    rows.next();
+                    return rows.getBoolean(1);
+                }
+            });
+        }
+        try (var lock = blocker.prepareStatement("""
+                SELECT t.id FROM titles t JOIN episodes e ON t.id = e.title_id
+                JOIN video_assets a ON e.id = a.episode_id WHERE a.id = ? FOR NO KEY UPDATE OF t
+                """)) {
+            lock.setObject(1, job.asset());
+            try (var rows = lock.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+            }
+        }
+        blocker.rollback(point);
+    }
+
+    private Timestamp launchTime(Job job) throws Exception {
+        try (var db = database.getConnection();
+                var query = db.prepareStatement("""
+                        SELECT t.first_playable_at, e.first_playable_at, e.first_playable_kind
+                        FROM titles t JOIN episodes e ON e.title_id = t.id
+                        JOIN video_assets a ON a.episode_id = e.id WHERE a.id = ?
+                        """)) {
+            query.setObject(1, job.asset());
+            try (var rows = query.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+                Timestamp time = rows.getTimestamp(1);
+                assertThat(rows.getTimestamp(2)).isEqualTo(time);
+                assertThat(rows.getString(3)).isEqualTo(time == null ? null : "LAUNCH");
+                return time;
+            }
+        }
+    }
+
     private void declareQueue() throws IOException {
         String dlx = QUEUE + ".dlx";
         String dlq = QUEUE + ".dlq";
@@ -381,7 +506,7 @@ class WorkerOrchestrationIntegrationTests {
             connection.setAutoCommit(false);
             update(connection, """
                     INSERT INTO titles(id, title, slug, description, status, created_at, updated_at, content_type)
-                    VALUES (?, 'Fixture', ?, 'Fixture', 'DRAFT', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'MOVIE')
+                    VALUES (?, 'Fixture', ?, 'Fixture', 'PUBLISHED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'MOVIE')
                     """, movie, "s5w7-" + movie);
             update(connection, """
                     INSERT INTO episodes(id, title_id, ordinal, display_label, status, created_at, updated_at)

@@ -11,9 +11,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.postgresql.jdbc.PreferQueryMode;
 
@@ -25,6 +28,8 @@ final class OrchestrationPostgresFaults implements AutoCloseable {
     private final ServerSocket listener;
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
     private final Set<Socket> connections = ConcurrentHashMap.newKeySet();
+    private final AtomicInteger readyCalls = new AtomicInteger();
+    private volatile CountDownLatch readyGate = new CountDownLatch(0);
     private Cut cut;
     private int commitsToSkip;
     private boolean blocked;
@@ -48,6 +53,10 @@ final class OrchestrationPostgresFaults implements AutoCloseable {
         cut = point;
         commitsToSkip = skip;
     }
+
+    void holdFirstReady() { readyGate = new CountDownLatch(1); }
+    void releaseReady() { readyGate.countDown(); }
+    int readyCalls() { return readyCalls.get(); }
 
     synchronized void block() { blocked = true; }
     synchronized void resume() { blocked = false; }
@@ -117,8 +126,20 @@ final class OrchestrationPostgresFaults implements AutoCloseable {
             destination.write(startup);
             for (int type; (type = source.read()) != -1;) {
                 byte[] body = readBody(source);
-                if (type == 'Q' && new String(body, StandardCharsets.UTF_8).contains("UPDATE encoding_jobs")) {
-                    statusWrite.set(true);
+                if (type == 'Q') {
+                    String sql = new String(body, StandardCharsets.UTF_8);
+                    if (sql.contains("public.finish_ready(")) {
+                        readyCalls.incrementAndGet();
+                        try {
+                            if (!readyGate.await(8, TimeUnit.SECONDS)) return;
+                        } catch (InterruptedException stopped) {
+                            Thread.currentThread().interrupt();
+                            return;
+                        }
+                    }
+                    if (sql.contains("UPDATE encoding_jobs") || sql.contains("public.finish_ready(")) {
+                        statusWrite.set(true);
+                    }
                 }
                 if (type == 'Q' && Arrays.equals(body, COMMIT) && statusWrite.get()
                         && dropCommit(Cut.BEFORE_COMMIT)) break;

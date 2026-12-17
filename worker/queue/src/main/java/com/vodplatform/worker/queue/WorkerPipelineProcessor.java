@@ -209,6 +209,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
 
     private Finish finish(Attempt attempt, Completion completion) {
         var backoff = new DatabaseBackoff("finish", attempt);
+        int deadlocks = 0;
         boolean readback = false;
         while (true) {
             requireRunning();
@@ -222,8 +223,19 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
                 }
             } catch (CommitOutcomeUnknownException ignored) {
                 readback = true;
-            } catch (SQLException ignored) {
-                // Retry this database phase without repeating any media work.
+            } catch (SQLException failure) {
+                // One counter per completion. Readback and outage retries neither spend nor reset the budget.
+                if (!readback && completion instanceof Ready && "40P01".equals(failure.getSQLState())) {
+                    if (++deadlocks == 3) {
+                        log.error("READY deadlock budget exhausted for job {} attempt {}. "
+                                + "Holding delivery, HLS and reservation for fenced operator recovery.",
+                                attempt.jobId(), attempt.number());
+                        // Do not return to the listener, requeue, release the ledger or run media again.
+                        var hold = new DatabaseBackoff("operator recovery", attempt);
+                        while (true) hold.pause();
+                    }
+                    continue;
+                }
             }
             backoff.pause();
         }

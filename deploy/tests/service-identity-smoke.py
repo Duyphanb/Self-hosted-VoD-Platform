@@ -81,6 +81,20 @@ allow worker-claims-and-finishes-encoding-rows worker "BEGIN;
   SELECT id FROM encoding_jobs FOR UPDATE; SELECT id FROM video_assets FOR UPDATE;
   UPDATE encoding_jobs SET started_at = now() WHERE false;
   UPDATE video_assets SET status = 'PROCESSING' WHERE false; ROLLBACK;"
+expect worker-exact-columns worker "
+  SELECT string_agg(table_name || '.' || column_name, ',' ORDER BY table_name, column_name)
+    FROM information_schema.columns
+   WHERE table_schema = 'public' AND table_name IN ('encoding_jobs','video_assets')
+     AND has_column_privilege(current_user, table_name, column_name, 'UPDATE')" \
+  "encoding_jobs.error_message,encoding_jobs.finished_at,encoding_jobs.started_at,encoding_jobs.status,video_assets.failure_reason,video_assets.status,video_assets.updated_at"
+deny worker-cannot-change-job-asset worker -c "UPDATE encoding_jobs SET video_asset_id = video_asset_id"
+deny worker-cannot-change-attempt worker -c "UPDATE encoding_jobs SET attempt = attempt"
+deny worker-cannot-change-episode worker -c "UPDATE video_assets SET episode_id = episode_id"
+deny worker-cannot-change-streams worker -c "UPDATE video_assets SET source_streams = '[]'"
+deny worker-cannot-read-view worker -c "SELECT * FROM current_episode_assets"
+deny worker-cannot-read-episodes worker -c "SELECT * FROM episodes"
+deny backend-cannot-finish backend -c "SELECT * FROM finish_ready(NULL,NULL,1,'','',1,1,1,'',NULL,NULL)"
+expect worker-can-call-finish worker "SELECT outcome FROM finish_ready(NULL,NULL,1,'','',1,1,1,'',NULL,NULL)" UNRESOLVED
 deny worker-cannot-read-users worker -c "SELECT count(*) FROM users"
 deny worker-cannot-read-refresh-tokens worker -c "SELECT count(*) FROM refresh_tokens"
 deny worker-cannot-read-titles worker -c "SELECT count(*) FROM titles"
@@ -222,21 +236,63 @@ class Smoke:
             elif relation == "disk_reservations":
                 expected = ",".join(sorted([dml, worker + "=DELETE+INSERT+SELECT+UPDATE"]))
             elif relation in ("encoding_jobs", "video_assets"):
-                expected = ",".join(sorted([dml, worker + "=SELECT+UPDATE"]))
+                expected = ",".join(sorted([dml, worker + "=SELECT"]))
             else:
                 expected = dml
             if grants != expected:
                 raise SmokeError("Check failed: exact-application-grants")
 
+    def lifecycle_checks(self):
+        worker = self.env["POSTGRES_WORKER_USER"]
+        owner = self.env["POSTGRES_OWNER_USER"]
+        sql = f"""
+            SELECT proowner = '{owner}'::regrole AND prosecdef AND provolatile = 'v'
+              AND proconfig = ARRAY['search_path=pg_catalog, pg_temp']
+              AND NOT EXISTS (SELECT FROM aclexplode(proacl) a WHERE a.grantee NOT IN (proowner, '{worker}'::regrole))
+              FROM pg_proc WHERE oid = 'public.finish_ready(uuid, uuid, integer, text, text, integer, integer, integer, text, integer, jsonb)'::regprocedure;
+            BEGIN;
+            INSERT INTO titles (id,title,slug,description,status,created_at,updated_at,content_type)
+            VALUES (gen_random_uuid(),'Test','claim','Fixture','PUBLISHED',now(),now(),'MOVIE');
+            INSERT INTO episodes (id,title_id,ordinal,status,created_at,updated_at)
+            SELECT gen_random_uuid(),id,1,'PUBLISHED',now(),now() FROM titles WHERE slug='claim';
+            INSERT INTO video_assets (id,episode_id,raw_bucket,raw_object_key,status,created_at,updated_at)
+            SELECT gen_random_uuid(),id,'vod-raw','test','QUEUED',now(),now() FROM episodes;
+            INSERT INTO encoding_jobs (id,video_asset_id,status,attempt,queued_at)
+            SELECT gen_random_uuid(),id,'QUEUED',1,now() FROM video_assets;
+            SET LOCAL ROLE "{worker}";
+            UPDATE video_assets SET status='PROCESSING';
+            UPDATE encoding_jobs SET status='PROCESSING';
+            DO $$ BEGIN
+                BEGIN
+                    UPDATE video_assets SET status='READY';
+                    RAISE EXCEPTION 'unguarded asset';
+                EXCEPTION WHEN insufficient_privilege THEN NULL;
+                END;
+                BEGIN
+                    UPDATE encoding_jobs SET status='READY';
+                    RAISE EXCEPTION 'unguarded job';
+                EXCEPTION WHEN insufficient_privilege THEN NULL;
+                END;
+            END $$;
+            SELECT outcome FROM encoding_jobs j, LATERAL finish_ready(j.video_asset_id,j.id,1,'vod-hls',
+                'video-assets/' || j.video_asset_id || '/attempt-1/master.m3u8',60,640,360,'h264',NULL,NULL);
+            RESET ROLE;
+            SELECT first_playable_kind FROM episodes;
+            ROLLBACK;
+            """
+        if self._psql(sql, "worker lifecycle").splitlines() != ["t", "COMPLETED", "LAUNCH"]:
+            raise SmokeError("Check failed: definer owner, ACL or lifecycle")
+        print("PASS fenced READY and worker lifecycle guard", flush=True)
+
     def database_checks(self):
         # Pre-#106 layout: the bootstrap superuser migrated and owns every relation.
         self.compose_run("up", "-d", "--wait", "--wait-timeout", "120", "--no-build", "postgres", label="postgres up")
         legacy = dict(self.env, FLYWAY_USER=self.env["POSTGRES_USER"], FLYWAY_PASSWORD=self.env["POSTGRES_PASSWORD"],
-                      FLYWAY_LOCATIONS="filesystem:/flyway/sql")
+                      FLYWAY_TARGET="17", FLYWAY_LOCATIONS="filesystem:/flyway/sql")
         previous, self.env = self.env, legacy
         try:
             self.compose_run("run", "--rm", "--no-deps", "-e", "FLYWAY_USER", "-e", "FLYWAY_PASSWORD",
-                             "-e", "FLYWAY_LOCATIONS", "flyway", label="legacy migration")
+                             "-e", "FLYWAY_LOCATIONS", "-e", "FLYWAY_TARGET", "flyway", label="legacy migration")
         finally:
             self.env = previous
         if self._psql("SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' "
@@ -244,6 +300,10 @@ class Smoke:
                       "legacy ownership").strip() != "0":
             raise SmokeError("Check failed: legacy-layout-prepared")
         print("PASS pre-#106 database migrated by the bootstrap superuser", flush=True)
+        # The definer must first be created by the restricted owner, never the bootstrap superuser.
+        version = self._psql("SELECT max(version::int) FROM flyway_schema_history WHERE success", "legacy version")
+        if version.strip() != "17":
+            raise SmokeError("Check failed: legacy version")
         # The normal dependency path: postgres-init (roles, ownership), then Flyway as the owner.
         # `run` returns Flyway's own exit status after its dependency conditions held.
         self.compose_run("run", "--rm", "flyway", label="flyway with dependencies")
@@ -253,6 +313,15 @@ class Smoke:
             self.compose_run("run", "--rm", "--no-deps", "flyway", label="flyway rerun")
         self.assert_ownership_and_grants()
         print("PASS init and owner migration: ownership transferred, exact grants, idempotent reruns", flush=True)
+        self.lifecycle_checks()
+        # The release runbook changes the schema owner before the previous identity is retired.
+        self.env["POSTGRES_OWNER_USER"] += "_next"
+        self.env["POSTGRES_OWNER_PASSWORD"] = secrets.token_urlsafe(32)
+        self.compose_run("run", "--rm", "--no-deps", "postgres-init", label="schema owner rotation")
+        self.compose_run("run", "--rm", "--no-deps", "flyway", label="rotated owner grants")
+        self.assert_ownership_and_grants()
+        self.lifecycle_checks()
+        print("PASS schema owner rotation before retiring the previous identity", flush=True)
         # A reused role that inherits another role's privileges is refused, not silently kept.
         worker = self.env["POSTGRES_WORKER_USER"]
         self._psql('GRANT pg_read_all_data TO "%s";' % worker, "membership fixture")

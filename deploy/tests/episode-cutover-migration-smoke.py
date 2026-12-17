@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Rehearse populated V7 through V17 upgrades as the restricted Flyway owner."""
+"""Rehearse populated V7 through V18 upgrades as the restricted Flyway owner."""
 from pathlib import Path
 import subprocess
 import time
 import uuid
+
+from first_availability import verify_availability
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -109,10 +111,10 @@ def main():
         return docker("exec", "-i", container, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "fixture",
                       "-d", "fixture", data=statement).stdout.strip()
 
-    def migrate(target, check=True):
+    def migrate(target, check=True, database="fixture"):
         return docker("run", "--rm", "--network", f"container:{container}",
                       "-v", f"{MIGRATIONS}:/flyway/sql:ro", "-v", f"{CALLBACKS}:/flyway/callbacks:ro",
-                      "-e", "FLYWAY_URL=jdbc:postgresql://localhost:5432/fixture",
+                      "-e", f"FLYWAY_URL=jdbc:postgresql://localhost:5432/{database}",
                       "-e", "FLYWAY_USER=fixture_owner", "-e", "FLYWAY_PASSWORD=owner-fixture-only",
                       "-e", "FLYWAY_PLACEHOLDERS_BACKEND_ROLE=fixture_backend",
                       "-e", "FLYWAY_PLACEHOLDERS_WORKER_ROLE=fixture_worker", FLYWAY,
@@ -184,6 +186,7 @@ def main():
         verify_custom_lists(sql, migrate)
         verify_ledger(sql, migrate)
         verify_part_roles(container, sql, migrate)
+        verify_availability(container, sql, migrate, docker)
     finally:
         docker("rm", "-f", "-v", container)
         assert docker("inspect", container, check=False).returncode != 0

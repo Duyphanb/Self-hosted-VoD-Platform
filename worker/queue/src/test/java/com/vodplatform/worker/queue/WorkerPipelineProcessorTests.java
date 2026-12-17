@@ -117,7 +117,9 @@ class WorkerPipelineProcessorTests {
             }
             return new UploadedHls(location.bucket(), location.masterKey());
         });
-        when(status.finish(attempt, expected)).thenThrow(new SQLException("fixture outage"))
+        when(status.finish(attempt, expected)).thenThrow(new SQLException("rollback", "40P01"))
+                .thenThrow(new SQLException("fixture outage"))
+                .thenThrow(new SQLException("rollback", "40P01"))
                 .thenReturn(new Finish(FinishOutcome.COMPLETED, location));
 
         try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
@@ -137,7 +139,7 @@ class WorkerPipelineProcessorTests {
         order.verify(reservation).uploading();
         order.verify(reservation).storageEnded();
         order.verify(reservation).beforeWorkspaceRemoval();
-        order.verify(status, times(2)).finish(attempt, expected);
+        order.verify(status, times(4)).finish(attempt, expected);
         order.verify(reservation).release();
         verifyNoInteractions(cleanup);
         String subject = "Encoding job " + attempt.jobId() + " for video asset " + attempt.assetId() + " attempt 1";
