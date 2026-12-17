@@ -44,7 +44,8 @@ record BrowseFilters(
         var required = one(params, "requiredGenreId", BrowseFilters::uuid);
         var from = one(params, "yearFrom", BrowseFilters::year);
         var to = one(params, "yearTo", BrowseFilters::year);
-        if (params.containsKey("year") && (from != null || to != null)) {
+        // Spring also binds year[] to year. Keep the raw key check for an explicitly empty year.
+        if ((year != null || params.containsKey("year")) && (from != null || to != null)) {
             throw invalid("year", from != null ? "yearFrom" : "yearTo");
         }
         if (from != null && to != null && from > to) {

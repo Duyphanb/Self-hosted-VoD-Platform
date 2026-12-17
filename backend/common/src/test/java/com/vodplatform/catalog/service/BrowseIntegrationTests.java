@@ -261,6 +261,8 @@ class BrowseIntegrationTests implements PostgresTestDatabase {
         invalid("genre=anime&genreId=" + id, "genre", "genreId");
         invalid("genre=anime&requiredGenreId=" + id, "genre", "requiredGenreId");
         invalid("year=2000&yearFrom=2000", "year", "yearFrom");
+        invalid("year[]=2000&yearFrom=2025", "year", "yearFrom");
+        invalid("year[]=2025&yearTo=2000", "year", "yearTo");
         invalid("yearFrom=2001&yearTo=2000", "yearFrom", "yearTo");
         invalid("ratingMin=9.0&ratingMax=8.7", "ratingMin", "ratingMax");
         invalid("ratingMax=8.7&unrated=true", "ratingMax", "unrated");
