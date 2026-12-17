@@ -55,9 +55,15 @@ Recheck the estimate and nested loop costs on representative production data bef
 ## HTTP and edge
 
 The [Sprint 7 Newman collection](postman/README.md#sprint-7-catalog-and-search-collection) adds four Browse
-requests. The local run used a loopback Spring Boot server and its own PostgreSQL container. The independent
+requests. All 88 requests passed locally against a loopback Spring Boot server with its own PostgreSQL container. The independent
 edge check uses a disposable Nginx and a stub returning over 1 KiB. It compares identity and gzip bodies,
 including positive controls and ambiguous or personal queries, with upstream compression disabled.
+
+A separate local probe routed a disposable Nginx to Spring Boot and PostgreSQL with 30 published films.
+It used the production compression rules with test upstream addresses. A shared 24-item added page used gzip
+(1,041 bytes). Six other requests covered a rating sort, unrated and tracking filters, an encoded key, an
+unknown key and repeated type keys. All returned uncompressed 10,233-byte JSON. Every page returned
+`no-store` and the correct total. The local probe used a temporary harness outside the repository.
 
 ```sh
 python -B deploy/tests/test_nginx_upload_edge.py
