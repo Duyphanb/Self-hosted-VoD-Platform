@@ -1408,7 +1408,7 @@ test('S4 loads parts and episodes independently, retries and keeps hidden gaps o
   await expect(page.locator('main a[href^="/watch/"]')).toHaveCount(0);
 });
 
-test('M7 panel fits the player with long lists and stacks on narrow screens or in theater', async ({ page }) => {
+async function seriesFixture(page: Page) {
   await signIn(page);
   const items = Array.from({ length: 40 }, (_, index) => ({
     ...episode, ordinal: index + 1, displayLabel: String(index + 1), durationSeconds: 90, videoStatus: 'READY',
@@ -1432,6 +1432,57 @@ test('M7 panel fits the player with long lists and stacks on narrow screens or i
     body: ['#EXTM3U', '#EXT-X-TARGETDURATION:6', '#EXTINF:6,', 'segments/seg_00000.ts', '#EXT-X-ENDLIST', ''].join('\n')
   }));
   await page.route('**/segments/seg_00000.ts', () => { /* Released on page close. */ });
+  return items;
+}
+
+test('P22 end card holds, cancels once and respects the device preference', async ({ page }) => {
+  const items = await seriesFixture(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/watch/' + episodeId);
+  const frame = page.locator('.vod-frame');
+  const video = frame.locator('video');
+  const card = frame.locator('.vod-end');
+  const toggle = frame.getByRole('button', { name: controls.autoNext });
+  const now = card.getByRole('button', { name: controls.now });
+  const next = card.getByRole('button', { name: strings.series.next, exact: true });
+  await expect(page.locator('.vod-next button')).toBeVisible();
+  await video.dispatchEvent('ended');
+  await expect(now).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  const custom = process.env.VITE_PLAYER_CONTROLS === 'custom';
+  if (custom) {
+    await now.focus();
+    await page.keyboard.press('Tab');
+    await expect(card.getByRole('button', { name: controls.cancel })).toBeFocused();
+  }
+  await scan(page);
+  await page.waitForTimeout(3200);
+  await expect(now).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (custom) {
+    await page.keyboard.press('Escape');
+    await expect(next).toBeFocused();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  }
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await page.reload();
+  await expect(page.locator('.vod-next button')).toBeVisible();
+  await video.dispatchEvent('ended');
+  await expect(next).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await toggle.press('Enter');
+  await expect(now).toHaveCount(0);
+  await video.dispatchEvent('seeking');
+  await video.dispatchEvent('ended');
+  await expect(now).toBeVisible();
+  if (!custom) await now.press('Enter');
+  await expect(page).toHaveURL(new RegExp('/watch/' + items[1].id + '$'), { timeout: 8000 });
+});
+
+test('M7 panel fits the player with long lists and stacks on narrow screens or in theater', async ({ page }) => {
+  const items = await seriesFixture(page);
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.goto('/watch/' + episodeId);
   const frame = page.locator('.vod-frame');
@@ -1463,7 +1514,7 @@ test('M7 panel fits the player with long lists and stacks on narrow screens or i
     await expect(frame.locator('.vod-end')).toHaveCount(0);
     await next.focus();
     await frame.locator('video').dispatchEvent('ended');
-    await expect(frame.locator('.vod-end button')).toBeFocused();
+    await expect(frame.getByRole('button', { name: controls.now })).toBeFocused();
     await frame.locator('video').dispatchEvent('seeking');
     await expect(page.locator('.vod-next button')).toBeFocused();
     await page.getByRole('button', { name: controls.theater, exact: true }).focus();

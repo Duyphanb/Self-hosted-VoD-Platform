@@ -198,6 +198,7 @@ export function WatchPage() {
       <div className={series ? 'vod-series grid min-w-0 grid-cols-1 gap-4' : 'contents'}>
       <PlayerFrame
         key={identityKey}
+        series={series}
         title={playerTitle}
         userId={currentIdentity?.userId ?? ''}
         announcement={announcement}

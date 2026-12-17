@@ -9,6 +9,7 @@ interface FrameProps {
   title: string;
   userId: string;
   children: ReactNode;
+  series?: boolean;
   focusOnReady?: boolean;
   announcement?: string;
   loadingLabel?: string;
@@ -32,9 +33,22 @@ export function PlayerFrame(props: FrameProps) {
     // Restore before each source without writing another tab's settings back on queued media events.
     observed.current = mediaValues(video);
   }, []);
-  const context = useMemo(() => ({ videoRef, prefs, prepareMedia, setPhase }), [prepareMedia]);
+  const advancesRef = useRef(0);
+  const [autoNext, setAutoNext] = useState(initial.autoNext);
+  const applyAutoNext = useCallback((enabled: boolean) => {
+    prefs.current = { ...prefs.current, autoNext: enabled };
+    setAutoNext(enabled);
+    // Retire even an off/on pair batched into a single render.
+    if (!enabled) videoRef.current?.dispatchEvent(new Event('vod-auto-off'));
+  }, []);
+  const toggleAutoNext = useCallback(() => {
+    applyAutoNext(writePreference(userId, 'autoNext', !prefs.current.autoNext));
+  }, [applyAutoNext, userId]);
   const [theater, setTheater] = useState(initial.theater);
   const [message, announce] = useState('');
+  const context = useMemo(() => ({
+    videoRef, prefs, prepareMedia, setPhase, advancesRef, announce, autoNext, toggleAutoNext, custom
+  }), [prepareMedia, autoNext, toggleAutoNext, custom]);
   const statusKey = loadingLabel || announcement || phase;
   const [previousPhase, remember] = useState(statusKey);
   if (statusKey !== previousPhase) {
@@ -64,7 +78,7 @@ export function PlayerFrame(props: FrameProps) {
     };
     const sync = (event: StorageEvent) => {
       if (event.key === preferenceKey || event.key === null) {
-        prefs.current = { ...prefs.current, autoNext: readPreferences(userId).autoNext };
+        applyAutoNext(readPreferences(userId).autoNext);
       }
     };
     window.addEventListener('storage', sync);
@@ -77,7 +91,16 @@ export function PlayerFrame(props: FrameProps) {
       if (document.fullscreenElement === video) void document.exitFullscreen().catch(() => {});
       if (document.pictureInPictureElement === video) void document.exitPictureInPicture().catch(() => {});
     };
-  }, [userId, lost]);
+  }, [userId, lost, applyAutoNext]);
+
+  useEffect(() => {
+    const reset = () => {
+      advancesRef.current = 0;
+    };
+    const events = ['pointerdown', 'click', 'keydown', 'wheel'];
+    events.forEach(name => document.addEventListener(name, reset, true));
+    return () => events.forEach(name => document.removeEventListener(name, reset, true));
+  }, []);
 
   useEffect(() => {
     const frame = root.current!;
@@ -114,7 +137,8 @@ export function PlayerFrame(props: FrameProps) {
           <span className="sr-only">{message}</span>
         </p>
         {custom && !lost && (
-          <ControlBar root={root} media={videoRef} ready={ready} theater={theater} announce={announce}
+          <ControlBar series={props.series} root={root} media={videoRef} ready={ready} theater={theater}
+            announce={announce}
             toggleTheater={() => {
               prefs.current = { ...prefs.current, theater: !theater };
               writePreference(userId, 'theater', !theater);

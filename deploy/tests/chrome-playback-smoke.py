@@ -202,6 +202,7 @@ def run_browser(project, base_url, env):
         browser_env.update({
             "VOD_CHROME_BASE_URL": base_url, "VOD_CHROME_MOVIE_ID": str(movie), "VOD_CHROME_EPISODE_ID": str(episode),
             "VOD_CHROME_ASSET_ID": str(asset),
+            "VOD_CHROME_PLAYER_MODE": env["VOD_CHROME_PLAYER_MODE"],
             "VOD_CHROME_SERIES": str(series), "VOD_CHROME_GROUP": str(group),
             "VOD_CHROME_FIRST": str(episodes[0]), "VOD_CHROME_SECOND": str(episodes[1]),
             "VOD_CHROME_THIRD": str(episodes[2]),
@@ -238,6 +239,7 @@ def run_browser(project, base_url, env):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", default=PREFIX + "local", help="Label prefix, extended with a per-run nonce")
+    parser.add_argument("--custom", action="store_true", help="Build and exercise the custom player controls")
     args = parser.parse_args()
     if not re.fullmatch(PREFIX + r"[a-z0-9][a-z0-9-]{0,35}", args.project):
         raise SmokeFailure("use a fresh vod-auth-audit-chrome-* project")
@@ -252,6 +254,7 @@ def main():
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
     env = environment(port)
+    env["VOD_CHROME_PLAYER_MODE"] = "custom" if args.custom else "native"
     env["NEWMAN_ADMIN_EMAIL"] = f"{project}@example.test"
     env["NEWMAN_ADMIN_PASSWORD"] = "Browser-" + secrets.token_urlsafe(24)
     compose = ["docker", "compose", "--env-file", os.devnull, "-p", project, "-f", str(COMPOSE)]
@@ -284,7 +287,8 @@ def main():
         # This standalone driver uses the shared Stack transport only for its disposable loopback edge.
         urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({})))
         print(f"Building disposable project {project}", flush=True)
-        command(compose + ["build", *SERVICES], "build Compose images", env=env, timeout=1200)
+        build_args = ["--build-arg", "VITE_PLAYER_CONTROLS=custom"] if args.custom else []
+        command(compose + ["build", *build_args, *SERVICES], "build Compose images", env=env, timeout=1200)
         result = start_with_proxy_retry(start, down, env)
         if result.returncode:
             raise SmokeFailure("Compose project did not become healthy")

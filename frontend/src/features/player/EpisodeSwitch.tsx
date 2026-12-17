@@ -1,8 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { primaryButtonClass } from '../../components/buttonStyles';
+import { controls as c } from '../../strings/playerControls';
+import { AutoNextToggle } from './AutoNextToggle';
+import { countdownEnabled, fullscreenElement, watchCountdown } from './autoNext';
+import { primaryButtonClass, secondaryButtonClass } from '../../components/buttonStyles';
 import { ApiRequestError, type AuthenticationSnapshot } from '../../lib/api/client';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { useApiClient } from '../auth/AuthContext';
@@ -15,10 +18,7 @@ import type { ProgressSaver } from './progressSaver';
 
 const t = strings.series;
 
-function fullscreenElement() {
-  const doc = document as Document & { webkitFullscreenElement?: Element };
-  return doc.fullscreenElement ?? doc.webkitFullscreenElement;
-}
+type Mode = 'manual' | 'countdown' | 'question' | 'waiting';
 
 interface Props {
   slot?: HTMLDivElement | null;
@@ -29,7 +29,7 @@ interface Props {
 }
 
 export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
-  const { videoRef } = useContext(FrameContext)!;
+  const { videoRef, custom, prefs, advancesRef, announce } = useContext(FrameContext)!;
   const client = useApiClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -39,7 +39,10 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
   const [finished, setFinished] = useState(false);
   const [failed, setFailed] = useState(false);
   const [blocked, setBlocked] = useState(false);
-  const request = useRef<AbortController>();
+  const request = useRef<{ controller: AbortController; automatic: boolean }>();
+  const [mode, setMode] = useState<Mode>('manual');
+  const [seconds, tick] = useState(3);
+  const atEnd = useRef(false);
   const [rechecked, setRechecked] = useState(false);
   const cache = useQueryClient();
   const card = useRef<HTMLDivElement>(null);
@@ -62,26 +65,41 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
     };
   }, [videoRef]);
 
+  const retire = useCallback((onlyAutomatic = false) => {
+    if (onlyAutomatic && !request.current?.automatic) return;
+    request.current?.controller.abort();
+    request.current = undefined;
+  }, []);
+
+  const dismiss = useCallback(() => {
+    retire(true);
+    followAction.current = !!card.current?.contains(document.activeElement);
+    setMode('manual');
+  }, [retire]);
+
   useLayoutEffect(() => {
-    const cancel = () => {
-      request.current?.abort();
-      request.current = undefined;
-    };
-    window.addEventListener('pagehide', cancel);
+    const video = videoRef.current!;
+    video.addEventListener('vod-auto-off', dismiss);
     return () => {
-      cancel();
-      window.removeEventListener('pagehide', cancel);
+      video.removeEventListener('vod-auto-off', dismiss);
+      retire();
     };
-  }, [location.key]);
+  }, [dismiss, retire, videoRef]);
+
+  useLayoutEffect(() => {
+    if (atEnd.current) dismiss();
+    return () => retire();
+  }, [location.key, dismiss, retire]);
 
   // Moving the action between the portal and the frame replaces its DOM node.
   // Only follow an already focused button, never take focus from the list or controls.
   useLayoutEffect(() => {
     if (followAction.current && document.activeElement === document.body) {
-      card.current?.querySelector('button')?.focus({ preventScroll: true });
+      const target = card.current?.querySelector('button') ?? videoRef.current?.parentElement;
+      target?.focus({ preventScroll: true });
     }
     followAction.current = false;
-  }, [ended, fullscreen]);
+  }, [ended, fullscreen, mode, videoRef]);
 
   useEffect(() => {
     const video = videoRef.current!;
@@ -95,8 +113,9 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
     }
     function cancel() {
       pending.current = false;
-      request.current?.abort();
-      request.current = undefined;
+      retire();
+      atEnd.current = false;
+      setMode('manual');
       if (manualPlay.current && manualPlay.current === document.activeElement) {
         video.parentElement?.focus({ preventScroll: true });
       }
@@ -111,12 +130,8 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
       if (pending.current && info.resumeSeconds && Math.abs(video.currentTime - info.resumeSeconds) < 1) return;
       cancel();
     }
-    function end() {
-      followAction.current = !!card.current?.contains(document.activeElement);
-      setEnded(true);
-    }
+
     video.addEventListener('canplay', start);
-    video.addEventListener('ended', end);
     video.addEventListener('play', cancel);
     video.addEventListener('pause', cancel);
     video.addEventListener('seeking', seek);
@@ -124,13 +139,28 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
     return () => {
       live = false;
       video.removeEventListener('canplay', start);
-      video.removeEventListener('ended', end);
       video.removeEventListener('play', cancel);
       video.removeEventListener('pause', cancel);
       video.removeEventListener('seeking', seek);
       window.removeEventListener('pagehide', cancel);
     };
-  }, [videoRef, pending, info.resumeSeconds]);
+  }, [videoRef, pending, info.resumeSeconds, retire]);
+
+  useLayoutEffect(() => {
+    const video = videoRef.current!;
+    function end() {
+      if (atEnd.current) return;
+      atEnd.current = true;
+      followAction.current = !!card.current?.contains(document.activeElement);
+      setEnded(true);
+      if (!next || !prefs.current.autoNext || request.current || failed) return;
+      tick(3);
+      if (!countdownEnabled(custom)) setMode('waiting');
+      else setMode(advancesRef.current >= 3 ? 'question' : 'countdown');
+    }
+    video.addEventListener('vod-ended', end);
+    return () => video.removeEventListener('vod-ended', end);
+  }, [advancesRef, custom, failed, next, prefs, videoRef]);
 
   useEffect(() => {
     if (!ended || next || unavailable) return;
@@ -145,10 +175,11 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
     return () => read.abort();
   }, [client, ended, identity, info.titleId, next, saver, unavailable]);
 
-  async function advance() {
+  async function advance(canSwitch?: () => boolean) {
     if (!next || request.current) return;
     const controller = new AbortController();
-    request.current = controller;
+    request.current = { controller, automatic: !!canSwitch };
+    if (!canSwitch) dismiss();
     const root = videoRef.current!.parentElement!;
     const restoreFocus = () => {
       const active = document.activeElement;
@@ -157,13 +188,22 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
         root.focus({ preventScroll: true });
       }
     };
+    const active = () => {
+      const current = client.getAuthenticationSnapshot();
+      return !controller.signal.aborted && current?.generation === identity.generation
+        && current.userId === identity.userId && (!canSwitch || (prefs.current.autoNext && canSwitch()));
+    };
     try {
       const fresh = await fetchPlaybackInfo(client, info.episodeId, controller.signal, identity);
-      const current = client.getAuthenticationSnapshot();
-      if (controller.signal.aborted || current?.generation !== identity.generation
-        || current.userId !== identity.userId) return;
+      if (!active()) return;
       setFailed(false);
-      if (fresh.nextEpisode?.episodeId !== next.episodeId || fresh.titleId !== info.titleId) {
+      if (fresh.titleId !== info.titleId) {
+        setNext(null);
+        setUnavailable(true);
+        restoreFocus();
+        return;
+      }
+      if (fresh.nextEpisode?.episodeId !== next.episodeId) {
         void refreshEpisodes(cache, info.titleId);
         setRechecked(true);
         if (!fresh.nextEpisode) restoreFocus();
@@ -171,12 +211,15 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
         setUnavailable(fresh.nextEpisodeUnavailable);
         return;
       }
+      if (canSwitch && fresh.videoAssetId !== info.videoAssetId) return;
       restoreFocus();
+      if (!active()) return;
+      advancesRef.current = canSwitch ? advancesRef.current + 1 : 0;
       const nonce = grantStart(next.episodeId, identity);
       void navigate('/watch/' + next.episodeId, { state: { playerAutoStart: nonce } });
       return;
     } catch (error) {
-      if (controller.signal.aborted) return;
+      if (!active()) return;
       if (error instanceof ApiRequestError && [404, 409].includes(error.status)) {
         restoreFocus();
         setFailed(false);
@@ -187,9 +230,38 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
         setFailed(true);
       }
     } finally {
-      if (controller === request.current) request.current = undefined;
+      if (controller === request.current?.controller) {
+        request.current = undefined;
+        if (canSwitch) setMode('manual');
+      }
     }
   }
+
+  const latestAdvance = useRef(advance);
+  useLayoutEffect(() => {
+    latestAdvance.current = advance;
+  });
+
+  useLayoutEffect(() => {
+    if (mode === 'question') {
+      announce(c.watching);
+      return () => announce('');
+    }
+    if (mode !== 'countdown' || !next) return;
+    const stop = watchCountdown({
+      video: videoRef.current!,
+      card: card.current!,
+      announce: visible => announce(visible ? c.countdown(next.displayLabel) : ''),
+      tick,
+      cancel: dismiss,
+      expire: check => void latestAdvance.current(check),
+      retire: () => retire(true)
+    });
+    return () => {
+      stop();
+      announce('');
+    };
+  }, [mode, next, videoRef, announce, dismiss, retire]);
 
   if (blocked) return <div className="vod-end">
     <span role="status">{t.playBlocked}</span>
@@ -197,12 +269,32 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
       onClick={() => void videoRef.current?.play().catch(() => setBlocked(true))}>{t.play}</button>
   </div>;
   if (!next && !ended && !unavailable && !rechecked) return null;
+  const countdown = mode === 'countdown';
+  const asking = mode === 'question';
+  const immediate = countdown || mode === 'waiting';
+  const label = next && strings.library.episode(next.displayLabel);
+  const prompt = asking ? c.watching : countdown && next ? c.countdown(next.displayLabel) : label;
+  const actionName = asking ? c.continue : immediate ? c.now : ended ? t.next : t.next + ' · ' + label;
   const action = <div ref={card} role="group" aria-label={t.next} className={ended ? 'vod-end' : 'vod-next'}>
-    <span role="status">{failed ? t.retry : unavailable ? t.blocked : !next ? finished ? t.finished : t.latest : ''}</span>
-    {next && <button type="button" className={ended || fullscreen ? primaryButtonClass
-      : 'min-h-11 rounded-control px-2 font-semibold text-accent hover:bg-selected-bg hover:underline'} onClick={() => void advance()}>
-      {failed ? strings.common.retry : t.next + ' · ' + strings.library.episode(next.displayLabel)}
-    </button>}
+    {failed || unavailable || !next ? (
+      <span role="status">{failed ? t.retry : unavailable ? t.blocked : finished ? t.finished : t.latest}</span>
+    ) : ended && (
+      <div className="flex items-center justify-center gap-3 font-semibold">
+        {countdown && <span className="text-3xl tabular-nums text-accent" aria-hidden="true">{seconds}</span>}
+        <span>{prompt}</span>
+      </div>
+    )}
+    {next && <div className="flex flex-wrap items-center justify-center gap-2">
+      <button type="button" className={ended || fullscreen ? primaryButtonClass
+        : 'min-h-11 rounded-control px-2 font-semibold text-accent hover:bg-selected-bg hover:underline'}
+        onClick={() => void advance()}>
+        {failed ? strings.common.retry : actionName}
+      </button>
+      {(asking || countdown) && <button type="button" className={secondaryButtonClass} onClick={dismiss}>
+        {asking ? c.stop : c.cancel}
+      </button>}
+    </div>}
+    {ended && !custom && <AutoNextToggle />}
   </div>;
   // In normal view the manual action follows the title in tab order. Fullscreen and end cards
   // must stay inside the frame, with the same in-flight request and the same media session.

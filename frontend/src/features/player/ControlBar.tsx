@@ -1,3 +1,4 @@
+import { AutoNextToggle } from './AutoNextToggle';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { controls as c } from '../../strings/playerControls';
 import { formatPlaybackPosition as clock } from '../progress/playbackTime';
@@ -12,6 +13,7 @@ import { useBarVisibility } from './useBarVisibility';
 interface Props {
   media: RefObject<HTMLVideoElement>;
   root: RefObject<HTMLDivElement>;
+  series?: boolean;
   ready: boolean;
   theater: boolean;
   toggleTheater(): void;
@@ -52,7 +54,7 @@ function useMedia(media: Props['media']) {
   return state;
 }
 
-export function ControlBar({ media, root, ready, theater, toggleTheater, announce }: Props) {
+export function ControlBar({ series, media, root, ready, theater, toggleTheater, announce }: Props) {
   const { canPip, playing, ended, volume, muted, speed, quality, duration } = useMedia(media);
   const { full, enabled, pip, fullscreen, picture } = useDisplay(root, media);
   useBarVisibility(root, ready && playing);
@@ -187,6 +189,7 @@ export function ControlBar({ media, root, ready, theater, toggleTheater, announc
           if (!ready && /^(Arrow|Home|End|Page)/.test(event.key)) event.preventDefault();
         }}
         onChange={event => setVolume(event.target.valueAsNumber)} />
+      {series && <AutoNextToggle />}
       <PlayerMenu label={`${c.speed}: ${speed}`} text={speed} options={rates.map(rateText)} disabled={!ready}
         select={i => {
           const v = media.current!;
