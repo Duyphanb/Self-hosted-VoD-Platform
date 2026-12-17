@@ -472,7 +472,7 @@ test('Chrome publishes a series and checks the immediate successor before starti
     await capture('M7-phone');
     await page.setViewportSize({ width: 1440, height: 900 });
   });
-  await checkpoint('One switch, same frame, Back Forward reload and list links paused', async () => {
+  await checkpoint('One fullscreen switch starts once in the same frame', async () => {
     const frame = await video.elementHandle();
     await video.evaluate(element => {
       element.setAttribute('data-plays', '0');
@@ -480,8 +480,15 @@ test('Chrome publishes a series and checks the immediate successor before starti
         element.setAttribute('data-plays', String(Number(element.getAttribute('data-plays')) + 1));
       });
     });
-    await page.locator('.vod-frame').evaluate(root => root.requestFullscreen());
-    await next.press('Enter');
+    const player = page.locator('.vod-frame');
+    await player.evaluate(root => root.requestFullscreen());
+    // fullscreenchange moves the action out of the title portal after the browser promise can resolve.
+    const fullscreenNext = player.getByRole('button', { name: /Tập tiếp theo · Tập 2/ });
+    await expect(fullscreenNext).toBeVisible();
+    await fullscreenNext.focus();
+    await expect(fullscreenNext).toBeFocused();
+    report({ seriesStep: 'fullscreen action focused' });
+    await page.keyboard.press('Enter');
     await expect(page).toHaveURL(new RegExp('/watch/' + second + '$'));
     await expect.poll(async () => (await media(video)).seconds, { timeout: 22_000 }).toBeGreaterThan(1);
     expect(await frame!.evaluate(element => element === document.querySelector('video'))).toBe(true);
@@ -490,15 +497,26 @@ test('Chrome publishes a series and checks the immediate successor before starti
     await expect(page.getByText(strings.series.blocked, { exact: true })).toBeVisible();
     expect(await page.locator('.vod-frame').evaluate(root => root === document.fullscreenElement)).toBe(true);
     await page.evaluate(() => document.exitFullscreen());
+  });
+  await checkpoint('Back returns to the paused first episode', async () => {
     await page.goBack();
     await expect(page).toHaveURL(new RegExp('/watch/' + first + '$'));
+    await expect(video).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 1');
     await readyPaused();
+  });
+  await checkpoint('Forward returns to the paused second episode', async () => {
     await page.goForward();
     await expect(page).toHaveURL(new RegExp('/watch/' + second + '$'));
+    await expect(video).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 2');
     await readyPaused();
+  });
+  await checkpoint('Reload and direct episode selection stay paused', async () => {
     await page.reload();
+    await expect(video).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 2');
     await readyPaused();
     await page.getByRole('link', { name: /Khởi hành/ }).press('Enter');
+    await expect(page).toHaveURL(new RegExp('/watch/' + first + '$'));
+    await expect(video).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 1');
     await readyPaused();
   });
   await checkpoint('Deep link and Retry stay paused after a failed start', async () => {
