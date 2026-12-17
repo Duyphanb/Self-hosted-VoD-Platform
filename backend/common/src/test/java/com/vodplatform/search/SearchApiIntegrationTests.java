@@ -576,6 +576,29 @@ class SearchApiIntegrationTests implements PostgresTestDatabase {
     }
 
     @Test
+    void nullLegacyFiltersBehaveLikeOmittedFieldsAlongsideNewFilters() throws Exception {
+        UUID match = indexedTitle(2025);
+        indexedTitle(2024);
+        UUID genre = jdbc.queryForObject("SELECT id FROM genres WHERE name=?", UUID.class, "Fixture Neutral");
+        var body = new LinkedHashMap<String, Object>();
+        body.put("q", EXACT);
+        body.put("types", List.of("TV_SEASON"));
+        body.put("genreId", List.of(genre));
+        body.put("yearFrom", 2025);
+        var omitted = search(body, viewer, 0, 24);
+        assertIds(omitted, match);
+        for (String field : List.of("type", "genre", "year")) {
+            body.put(field, null);
+            assertThat(search(body, viewer, 0, 24)).isEqualTo(omitted);
+        }
+        body.put("types", List.of("MOVIE"));
+        assertIds(search(body, viewer, 0, 24));
+        body.put("types", List.of("TV_SEASON"));
+        body.put("genreId", List.of(UUID.randomUUID()));
+        assertIds(search(body, viewer, 0, 24));
+    }
+
+    @Test
     void filtersAndOrdersUseOnlyTheCallerAndPlaceTiesAndNullsAcrossPages() throws Exception {
         UUID missing = indexedTitle(null);
         UUID low = indexedTitle(2000);
