@@ -69,9 +69,9 @@ export function MovieDetailPage() {
 
 function MovieDetailSkeleton() {
   return (
-    <div className="grid gap-6 motion-safe:animate-pulse md:grid-cols-3">
-      <div className="aspect-[2/3] w-3/5 rounded-lg bg-slate-800 md:w-full" />
-      <div className="space-y-5 md:col-span-2">
+    <div className="grid gap-6 motion-safe:animate-pulse p-5 md:grid-cols-[180px_minmax(0,1fr)]">
+      <div className="aspect-[2/3] w-32 rounded-lg bg-slate-800 md:w-full" />
+      <div className="space-y-5">
         <div className="h-9 w-3/4 rounded bg-slate-800" />
         <div className="h-5 w-1/2 rounded bg-slate-800" />
         <div className="h-9 w-28 rounded bg-slate-800" />

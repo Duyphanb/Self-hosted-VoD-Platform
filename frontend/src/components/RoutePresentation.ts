@@ -4,6 +4,7 @@ import { matchPath, useLocation, useNavigationType } from 'react-router-dom';
 
 const titles = [
   ['/', strings.layout.home],
+  ['/home', strings.layout.home],
   ['/login', strings.auth.signIn],
   ['/register', strings.auth.register],
   ['/forbidden', strings.layout.accessForbidden],

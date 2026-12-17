@@ -1,146 +1,104 @@
+import { slugify } from '../../lib/slug';
 import { useQuery } from '@tanstack/react-query';
-import { type FormEvent, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Button } from '../../components/Button';
 import { Pagination } from '../../components/Pagination';
-import { Field, Select, TextInput } from '../../components/Primitives';
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateViews';
 import { AuthenticationSupersededError } from '../../lib/api/client';
 import { vietnameseStrings as strings } from '../../strings/vi';
-import { useApiClient } from '../auth/AuthContext';
+import { useApiClient, useAuth } from '../auth/AuthContext';
+import { ListReturn } from '../library/CustomLists';
 import { MovieGrid, MovieGridSkeleton } from '../movies/components/MovieGrid';
-import { GENRE_MAX_LENGTH, MAX_RELEASE_YEAR, MIN_RELEASE_YEAR, parseGenre } from '../movies/movieListParams';
-import { CONTENT_TYPES } from '../movies/moviesApi';
-import { findTitles } from './searchApi';
-import { readSearchState, searchLocation, type SearchFilters } from './searchState';
+import { ViewerFilters } from './ViewerFilters';
+import { applied, genreOptions, loadViewer } from './viewer';
 
 export function SearchPage() {
-  const { hash } = useLocation();
-  const navigate = useNavigate();
-  const apiClient = useApiClient();
-  const state = readSearchState(hash);
-  const hasQuery = state.q.trim() !== '';
-  const heading = useRef<HTMLHeadingElement>(null);
-  const { data, error, isFetching, refetch } = useQuery({
-    queryKey: ['title-search', state],
-    queryFn: ({ signal }) => findTitles(apiClient, state, signal),
-    enabled: hasQuery,
-    gcTime: 0
-  });
-
-  const changePage = (page: number) => {
-    void navigate(searchLocation({ ...state, page }));
-    heading.current?.focus();
-  };
-  const changeFilters = (filters: SearchFilters) => {
-    void navigate(searchLocation({ ...state, ...filters, page: 1 }));
-  };
-  const hasError = error && !(error instanceof AuthenticationSupersededError);
-
-  return (
-    <section aria-labelledby="search-heading" className="grid gap-6">
-      <h1 className="text-3xl font-semibold" id="search-heading" ref={heading} tabIndex={-1}>
-        {strings.search.heading}
-      </h1>
-      {hasQuery && (
-        <SearchFilterForm
-          filters={state}
-          key={JSON.stringify([state.genre, state.year, state.type])}
-          onApply={changeFilters}
-        />
-      )}
-      {!hasQuery && <EmptyState title={strings.search.start} />}
-      {hasError && (
-        <ErrorState error={error} isRetrying={isFetching} onRetry={() => void refetch()} title={strings.search.error} />
-      )}
-      {hasQuery && !hasError && !data && (
-        <LoadingState label={strings.search.loading}><MovieGridSkeleton /></LoadingState>
-      )}
-      {data && !hasError && (
-        <>
-          <div aria-live="polite" className="text-sm text-text-muted">
-            <p>{strings.catalog.resultCount(data.page.totalElements)}</p>
-            {data.approximate && <p>{strings.search.approximate}</p>}
-          </div>
-          {data.items.length > 0 && <MovieGrid movies={data.items} />}
-          {data.page.totalElements === 0 && <EmptyState title={strings.search.empty} />}
-          {data.items.length === 0 && data.page.totalPages > 0 && (
-            <EmptyState description={strings.common.pageEnded(data.page.totalPages)} title={strings.common.pageMissing}>
-              <Button type="button" variant="secondary" onClick={() => changePage(data.page.totalPages)}>
-                {strings.common.lastPage}
-              </Button>
-            </EmptyState>
-          )}
-          {data.items.length > 0 && (
-            <Pagination onPageChange={changePage} page={state.page} totalPages={data.page.totalPages} />
-          )}
-        </>
-      )}
-    </section>
-  );
+  return <Viewer search />;
 }
 
-function SearchFilterForm({ filters, onApply }: {
-  filters: SearchFilters;
-  onApply: (filters: SearchFilters) => void;
-}) {
-  const id = useId();
-  const [invalidGenre, setInvalidGenre] = useState(false);
-
-  const apply = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const values = new FormData(event.currentTarget);
-    const enteredGenre = String(values.get('genre')).trim();
-    const genre = parseGenre(enteredGenre);
-    const year = String(values.get('year'));
-    const type = CONTENT_TYPES.find((type) => type === values.get('type')) ?? null;
-    if (enteredGenre && genre === null) {
-      setInvalidGenre(true);
-      return;
+export function Viewer({ search = false }: { search?: boolean }) {
+  const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const apiClient = useApiClient();
+  const raw = search ? location.hash.slice(1) : location.search;
+  const params = useMemo(() => applied(raw, search), [raw, search]);
+  const page = Number(params.get('page'));
+  const results = useRef<HTMLHeadingElement>(null);
+  const [opened, setOpened] = useState(false);
+  const anime = params.has('anime');
+  const options = useQuery({
+    queryKey: ['genre-options', user?.id],
+    queryFn: ({signal}) => genreOptions(apiClient, signal),
+    enabled: opened || anime || params.has('genreId') || params.has('requiredGenreId')
+  });
+  const required = options.data?.find(g => g.slug === 'anime');
+  const request = new URLSearchParams(params);
+  const legacy = params.get('genre');
+  const match = legacy && options.data?.find(g => g.slug === slugify(legacy));
+  if (anime && required) {
+    request.set('requiredGenreId', required.id);
+    if (match) {
+      request.delete('genre');
+      request.append('genreId', match.id);
     }
-    onApply({ genre, year: year ? Number(year) : null, type });
-  };
-
-  return (
-    <form aria-label={strings.catalog.filters} className="flex flex-wrap items-start gap-3" onSubmit={apply}>
-      <Field
-        error={invalidGenre ? strings.catalog.invalidGenreFilter : undefined}
-        id={`${id}-genre`}
-        label={strings.catalog.genre}
-      >
-        {(attributes) => (
-          <TextInput
-            {...attributes}
-            defaultValue={filters.genre ?? ''}
-            maxLength={GENRE_MAX_LENGTH}
-            name="genre"
-            onChange={() => setInvalidGenre(false)}
-            placeholder={strings.catalog.anyGenre}
-          />
-        )}
-      </Field>
-      <Field id={`${id}-year`} label={strings.catalog.year}>
-        {(attributes) => (
-          <TextInput
-            {...attributes}
-            defaultValue={filters.year ?? ''}
-            max={MAX_RELEASE_YEAR}
-            min={MIN_RELEASE_YEAR}
-            name="year"
-            placeholder={strings.catalog.anyYear}
-            type="number"
-          />
-        )}
-      </Field>
-      <Field id={`${id}-type`} label={strings.search.type}>
-        {(attributes) => (
-          <Select {...attributes} defaultValue={filters.type ?? ''} name="type">
-            <option value="">{strings.search.anyType}</option>
-            {CONTENT_TYPES.map((type) => <option key={type} value={type}>{strings.contentTypes[type]}</option>)}
-          </Select>
-        )}
-      </Field>
-      <Button className="mt-7" type="submit" variant="secondary">{strings.catalog.apply}</Button>
-    </form>
-  );
+  }
+  const missing = anime && (!required || (!!legacy && !match));
+  const ready = !search || !!params.get('q')?.trim();
+  const {data, error, isFetching, refetch} = useQuery({
+    queryKey: ['movies', 'viewer', user?.id, search, request.toString()],
+    queryFn: ({signal}) => loadViewer(apiClient, request, search, signal),
+    enabled: ready && !missing,
+    gcTime: 0
+  });
+  const last = data?.page.totalPages ?? 0;
+  const past = last > 0 && page > last;
+  const go = useCallback((next: URLSearchParams, number = 1, replace = false) => {
+    const updated = new URLSearchParams(next);
+    if (updated.has('section') && !updated.has('type')) updated.set('type', 'all');
+    updated.set('page', String(number));
+    void navigate(search ? { hash: '#' + updated } : { search: '?' + updated },
+      { replace, state: { viewer: true, corrected: replace } });
+  }, [navigate, search]);
+  useEffect(() => {
+    if (past) go(params,last,true);
+    else if (location.state?.viewer) results.current?.focus();
+  }, [location.key, location.state?.viewer, past, last, go, params]);
+  const back = <ListReturn context={params} />;
+  if (!ready) return <>{back}<EmptyState title={strings.search.start} /></>;
+  const failed = error && !(error instanceof AuthenticationSupersededError);
+  const emptyCatalog = !search && !anime && [...params.keys()].every(key =>
+    ['list','sort','page','size','section'].includes(key));
+  const from = (page - 1) * 24 + 1;
+  return <section className="grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]">
+    <h1 className="text-3xl font-semibold" tabIndex={-1}>
+      {search ? strings.search.heading : anime ? strings.viewer.anime : strings.catalog.titles}
+    </h1>
+    {back}
+    <ViewerFilters key={user?.id + location.key} params={params} search={search}
+      genres={options.data ?? []} onGenres={() => setOpened(true)} apply={go} />
+    {options.isLoading && <p role="status">{strings.viewer.loading}</p>}
+    {options.isError && !(options.error instanceof AuthenticationSupersededError) &&
+      <ErrorState title={strings.viewer.failed} error={options.error} onRetry={() => void options.refetch()} />}
+    <h2 ref={results} tabIndex={-1} className="text-lg font-semibold" aria-live="polite">
+      {location.state?.corrected && strings.viewer.corrected}
+      {data && !past ? strings.catalog.resultCount(data.page.totalElements) : strings.viewer.results}
+      {!!data?.items.length && !past && ` · ${from}–${from + data.items.length - 1}`}
+    </h2>
+    {failed ? <ErrorState title={search ? strings.search.error : strings.catalog.titlesLoadFailed}
+      error={error} isRetrying={isFetching} onRetry={() => {
+        results.current?.focus();
+        void refetch();
+      }} /> : missing && options.isError ? null
+      : missing && options.data ? <EmptyState title={strings.search.empty} />
+      : !data || past ? <LoadingState label={search ? strings.search.loading : strings.catalog.loadingTitles}>
+          <MovieGridSkeleton />
+        </LoadingState> : <>
+          {data.approximate && <p>{strings.search.approximate}</p>}
+          {data.items.length ? <>
+            <MovieGrid movies={data.items} />
+            <Pagination page={page} totalPages={last} onPageChange={value => go(params,value)} />
+          </> : <EmptyState title={emptyCatalog ? strings.viewer.empty : strings.search.empty} />}
+        </>}
+  </section>;
 }

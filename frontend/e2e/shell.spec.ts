@@ -75,6 +75,8 @@ async function signIn(page: Page) {
   await expect(page.getByRole('button', { name: strings.layout.accountMenu })).toBeVisible();
   // The fixtures' bootstrap refresh can sign in before the form is sent, so the menu may show while the login request
   // still runs. Its navigation then moves focus to the new page, so keyboard steps wait for that first.
+  await expect(page).toHaveURL(/\/home$/);
+  await page.getByRole("link", {name: "Duyệt phim", exact: true}).click();
   await expect(page).toHaveURL(/\/titles$/);
   await expect(page.getByRole('heading', { name: strings.catalog.titles, level: 1 })).toBeFocused();
 }
@@ -339,7 +341,7 @@ test('search keeps query, filters and paging in the fragment and opens result ca
     if (requests.length === 1) await firstResponse;
     await route.fulfill({ json: {
       query: body.q, approximate: true, items: [{ title, matchedName: null }],
-      page: { page: pageNumber, size: 20, totalElements: 21, totalPages: 2 }
+      page: { page: pageNumber, size: 24, totalElements: 25, totalPages: 2 }
     } });
   });
   const input = page.getByRole('combobox', { name: strings.search.query });
@@ -354,15 +356,12 @@ test('search keeps query, filters and paging in the fragment and opens result ca
   await expect(page.getByText(strings.search.approximate)).toBeVisible();
   expect(new URL(page.url()).search).toBe('');
   expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('q')).toBe('Tàu đêm');
-  const genre = page.getByLabel(strings.catalog.genre, { exact: true });
-  await genre.fill('!!!');
-  await page.getByRole('button', { name: strings.catalog.apply }).click();
-  await expect(page.getByRole('alert')).toHaveText(strings.catalog.invalidGenreFilter);
-  await genre.fill('Phim Hài');
-  await page.getByLabel(strings.catalog.year, { exact: true }).fill('2025');
-  await page.getByLabel(strings.search.type).selectOption('MOVIE');
-  await page.getByRole('button', { name: strings.catalog.apply }).click();
-  const filtered = { q: 'Tàu đêm', genre: 'Phim Hài', year: 2025, type: 'MOVIE' };
+  await page.locator("summary").getByText("Năm phát hành").click();
+  await page.getByLabel("Năm cụ thể", {exact:true}).fill("2025");
+  await page.getByText("Loại phim", {exact:true}).click();
+  await page.getByRole("checkbox", {name: strings.contentTypes.MOVIE}).check();
+  await page.getByRole("button", {name:"Áp dụng"}).click();
+  const filtered = {q:"Tàu đêm", year:2025, types:["MOVIE"], sort:"relevance"};
   await expect.poll(() => requests.at(-1)).toEqual({ page: 0, ...filtered });
   await page.getByRole('button', { name: strings.common.page(2), exact: true }).click();
   await expect.poll(() => requests.at(-1)).toEqual({ page: 1, ...filtered });
@@ -473,13 +472,13 @@ test('guest pages supply titles and clean accessibility scans', async ({ page })
 test('keyboard menu and dialogs preserve focus across viewer and admin shells', async ({ page }) => {
   await signIn(page);
   const trigger = page.getByRole('button', { name: strings.layout.accountMenu });
-  await page.getByRole('link', { name: strings.layout.browse, exact: true }).focus();
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: strings.library.nav, exact: true })).toBeFocused();
+  await page.getByRole('link', { name: 'Anime', exact: true }).focus();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('combobox', { name: strings.search.query })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: strings.search.heading, exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: strings.library.nav, exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(trigger).toBeFocused();
   await page.keyboard.press('ArrowDown');
@@ -607,7 +606,7 @@ test('the shell refocuses the page when the loading heading is replaced', async 
     await gate;
     await route.fulfill({ json: detail });
   });
-  await page.getByRole('link', { name: strings.layout.browse, exact: true }).click();
+  await page.getByRole('link', { name: 'Phim lẻ', exact: true }).click();
   await page.getByRole('link', { name: title.title }).first().click();
   await expect(page.getByRole('heading', { name: strings.catalog.details, level: 1 })).toBeFocused();
   release();
@@ -880,9 +879,13 @@ async function assertReflow(page: Page) {
   const controls = page.locator('header a, header button, main a, main button, main input, main select, main textarea')
     .or(adminLinks).filter({ visible: true });
   for (const control of await controls.all()) {
-    const size = await control.boundingBox();
-    expect(size?.width ?? 0).toBeGreaterThanOrEqual(24);
-    expect(size?.height ?? 0).toBeGreaterThanOrEqual(24);
+    // Firefox can lose subpixel precision when Playwright reconstructs a box from viewport coordinates.
+    const size = await control.evaluate(element => {
+      const { width, height } = element.getBoundingClientRect();
+      return { width, height };
+    });
+    expect(size.width).toBeGreaterThanOrEqual(24);
+    expect(size.height).toBeGreaterThanOrEqual(24);
   }
 }
 
@@ -975,6 +978,28 @@ test('P-CL2 private lists, keyboard, Browse context, multiple memberships and ax
   await page.getByRole('link', { name: new RegExp(t.add) }).press('Enter');
   const movie = page.getByRole('link', { name: /The Night Train/ }).first();
   await expect(movie).toHaveAttribute('href', '/titles/' + titleId + '?list=' + franchiseId);
+  const backToList = page.getByRole('link', { name: new RegExp(t.back) });
+  const listUrl = '/library?tab=lists&list=' + franchiseId;
+  await expect(backToList).toHaveAttribute('href', listUrl);
+  await page.screenshot({ path: test.info().outputPath('browse-return.png') });
+  await page.route('**/api/v1/search?*', route => {
+    const request = route.request();
+    expect(request.postDataJSON()).toEqual({ q: 'Night', sort: 'relevance' });
+    expect(new URL(request.url()).search).toBe('?page=0&size=24');
+    return route.fulfill({ json: { query: 'Night', approximate: false, items: [{ title, matchedName: null }],
+      page: { page: 0, size: 24, totalElements: 1, totalPages: 1 } } });
+  });
+  const query = page.getByRole('combobox', { name: strings.search.query });
+  await query.fill('Night');
+  await query.press('Enter');
+  await expect(page).toHaveURL(/\/search#/);
+  await expect(backToList).toHaveAttribute('href', listUrl);
+  await expect(movie).toHaveAttribute('href', '/titles/' + titleId + '?list=' + franchiseId);
+  await page.screenshot({ path: test.info().outputPath('search-return.png') });
+  await backToList.press('Enter');
+  await expect(page.getByText(t.noFilms)).toBeVisible();
+  await page.getByRole('link', { name: new RegExp(t.add) }).press('Enter');
+  await expect(backToList).toHaveAttribute('href', listUrl);
   await movie.press('Enter');
   const browse = page.getByRole('link', { name: strings.catalog.backToTitles });
   await expect(browse).toHaveAttribute('href', '/titles?list=' + franchiseId);
@@ -1113,4 +1138,95 @@ test('M13 bulk preview, focus, draft confirmation, keyboard and reflow', async (
   await expect(page.getByText(text.success(3, 'OVA9–OVA11'))).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   await expect(page.getByText('Thư cũ')).toBeVisible();
+});
+
+test('P20b Home, Anime and M3 retain server order and recover independently', async ({page}, info) => {
+  test.setTimeout(120000);
+  await signIn(page);
+  await page.addInitScript(() => {
+    if (!PerformanceObserver.supportedEntryTypes.includes("layout-shift")) return;
+    const observer = new PerformanceObserver(list => {
+      for (const entry of list.getEntries() as (PerformanceEntry & { hadRecentInput:boolean; value:number })[]) {
+        if (!entry.hadRecentInput) document.documentElement.dataset.shifts =
+          String(Number(document.documentElement.dataset.shifts ?? 0) + entry.value);
+      }
+    });
+    observer.observe({type:"layout-shift", buffered:true});
+  });
+  const capture = async (name: string) => {
+    const metrics = await page.evaluate(() => ({
+      shifts: Number(document.documentElement.dataset.shifts ?? 0),
+      images: (performance.getEntriesByType("resource") as PerformanceResourceTiming[])
+        .filter(entry => entry.initiatorType === "img").length
+    }));
+    await info.attach(name + "-metrics", {body:JSON.stringify(metrics),contentType:"application/json"});
+    console.log(name, metrics);
+    expect(metrics.images).toBe(0);
+    expect(metrics.shifts).toBeLessThanOrEqual(0.1);
+    for (const width of [320, 1280, 1440, 1920]) {
+      await page.setViewportSize({width, height:900});
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      await page.screenshot({path:info.outputPath(name + '-' + width + '.png')});
+    }
+    await scan(page);
+  };
+  let failed = true;
+  await page.route('**/api/v1/me/continue-watching', route => {
+    if (failed) return route.fulfill({status:503,json:{code:'SERVICE_UNAVAILABLE'}});
+    const progress = {episodeId,currentSeconds:58,durationSeconds:200,finished:false};
+    return route.fulfill({json:[{kind:'RESUME',title:{...title,availability:'PLAYABLE',playableEpisodeCount:1},
+      episode:{...episode,videoStatus:'READY',progress},progress}]});
+  });
+  await page.goto('/home');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('link',{name:'Duyệt phim'})).toBeVisible();
+  failed = false;
+  await page.getByRole('button',{name:strings.common.retry}).click();
+  const resume = page.locator('main a[href^="/watch/"]');
+  await expect(resume).toHaveAttribute('href','/watch/' + episodeId);
+  await capture('home');
+  await resume.focus();
+  await resume.press('Home');
+  await expect(resume).toBeFocused();
+  await page.route('**/api/v1/titles/genre-options', route => route.fulfill({json:[
+    {id:episodeId,slug:'anime',name:'Anime'}, {id:titleId,slug:'drama',name:'Drama'}
+  ]}));
+  const calls: URLSearchParams[] = [];
+  await page.route('**/api/v1/titles?*', route => {
+    calls.push(new URL(route.request().url()).searchParams);
+    const items = Array.from({length:24},(_,i) => ({...title,id:titleId.slice(0,-2)+String(i).padStart(2,'0'),
+      title:title.title+' '+(24-i)}));
+    return route.fulfill({json:{items,page:{page:0,size:24,totalElements:24,totalPages:1}}});
+  });
+  await page.getByRole('link',{name:'Anime',exact:true}).click();
+  const cards = page.locator('main li a');
+  await expect(cards).toHaveCount(24);
+  expect(calls[0].get('requiredGenreId')).toBe(episodeId);
+  expect(calls[0].get('size')).toBe('24');
+  expect(calls[0].get('sort')).toBe('added');
+  await expect(cards.first()).toContainText('Train 24');
+  await capture('browse');
+  await page.setViewportSize({width:1440,height:900});
+  expect(await cards.evaluateAll(nodes => nodes.filter(n =>
+    n.getBoundingClientRect().top === nodes[0].getBoundingClientRect().top).length)).toBe(6);
+  await page.locator('summary').getByText('Thể loại',{exact:true}).click();
+  await page.getByRole('checkbox',{name:'Drama'}).check();
+  await page.getByLabel('Ghép thể loại').selectOption('OR');
+  await page.getByText('Bộ lọc nâng cao').click();
+  await page.getByLabel('Điểm từ').fill('8.7');
+  await page.getByLabel('Tiến độ xem').selectOption('IN_PROGRESS');
+  expect(calls).toHaveLength(1);
+  await scan(page);
+  await page.getByText('Áp dụng',{exact:true}).click();
+  await expect(cards).toHaveCount(24);
+  await expect.poll(() => calls.length).toBe(2);
+  expect(Object.fromEntries(calls[1])).toMatchObject({requiredGenreId:episodeId,genreId:titleId,
+    genreMode:'OR',ratingMin:'8.7',progress:'IN_PROGRESS'});
+  await page.getByText('Xóa bộ lọc').click();
+  await expect.poll(() => calls.length).toBe(3);
+  expect(calls[2].get('requiredGenreId')).toBe(episodeId);
+  expect(calls[2].has('genreId')).toBe(false);
+  await page.goto('/titles/'+titleId);
+  await expect(page.getByRole('heading',{name:title.title})).toBeVisible();
+  await capture('detail');
 });

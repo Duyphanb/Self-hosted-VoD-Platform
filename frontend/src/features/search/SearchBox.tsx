@@ -6,7 +6,8 @@ import { AuthenticationSupersededError } from '../../lib/api/client';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { useApiClient, useAuth } from '../auth/AuthContext';
 import { findSuggestions } from './searchApi';
-import { readSearchState, searchLocation, type SearchState } from './searchState';
+import { searchLocation } from './searchState';
+import { withList } from '../library/listApi';
 
 const DEBOUNCE_MS = 300;
 type Suggestions = Awaited<ReturnType<typeof findSuggestions>>;
@@ -14,15 +15,17 @@ type Suggestions = Awaited<ReturnType<typeof findSuggestions>>;
 export function SearchBox() {
   const { user } = useAuth();
   const { pathname, hash, key } = useLocation();
-  const search = readSearchState(pathname.toLowerCase().replace(/\/$/, '') === '/search' ? hash : '');
-  return <SearchInput key={`${user?.id}:${key}`} search={search} />;
+  const search = pathname.toLowerCase().replace(/\/$/, '') === '/search';
+  return <SearchInput key={`${user?.id}:${key}`} search={search}
+    initial={search ? new URLSearchParams(hash.slice(1)).get('q') ?? '' : ''} />;
 }
 
-function SearchInput({ search }: { search: SearchState }) {
+function SearchInput({ search, initial }: { search: boolean; initial: string }) {
   const navigate = useNavigate();
   const client = useApiClient();
   const listId = useId();
-  const [draft, setDraft] = useState(search.q);
+  const location = useLocation();
+  const [draft, setDraft] = useState(initial);
   const [open, setOpen] = useState(false);
   const [composing, setComposing] = useState(false);
   const [active, setActive] = useState(-1);
@@ -70,14 +73,16 @@ function SearchInput({ search }: { search: SearchState }) {
     const item = items[index];
     if (!item) return;
     close();
-    void navigate(`/titles/${item.titleId}`);
+    const params = new URLSearchParams(search ? location.hash.slice(1) : location.search);
+    const list = withList(new URLSearchParams(), params.get('list'));
+    void navigate({ pathname: `/titles/${item.titleId}`, search: list.toString() });
   };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (inComposition.current || !query) return;
     close();
-    void navigate(searchLocation({ ...search, q: draft, page: 1 }));
+    void navigate(searchLocation(location.pathname, location.hash, location.search, draft));
   };
 
   const keyDown = (event: KeyboardEvent<HTMLInputElement>) => {

@@ -133,7 +133,7 @@ describe('ContinueWatchingPage through AppRoutes', () => {
 
     it('is reached from the primary navigation', async () => {
       renderPage('/titles');
-      const navigation = await screen.findByRole('navigation', { name: strings.layout.mainNav }, LOAD_TIMEOUT);
+      const navigation = await screen.findByRole('banner', {}, LOAD_TIMEOUT);
 
       fireEvent.click(within(navigation).getByRole('link', { name: strings.library.nav }));
       fireEvent.click(await screen.findByRole('link', { name: strings.library.tabs.resume }));

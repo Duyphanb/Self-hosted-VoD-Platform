@@ -42,9 +42,9 @@ function useRemovalFocus() {
   };
 }
 
-export function ListReturn() {
+export function ListReturn({ context }: { context?: URLSearchParams }) {
   const [params] = useSearchParams();
-  const id = params.get('list');
+  const id = (context ?? params).get('list');
   return isCanonicalUuid(id) ? <Link className="underline" to={listPath(id)}>← {t.back}</Link> : null;
 }
 

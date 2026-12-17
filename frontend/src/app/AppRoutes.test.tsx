@@ -88,7 +88,7 @@ describe('AppRoutes guard wiring', () => {
     }));
     renderRoutes('/');
 
-    expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titles })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: strings.layout.home })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: strings.layout.homeTitle }))
       .not.toBeInTheDocument();
   });

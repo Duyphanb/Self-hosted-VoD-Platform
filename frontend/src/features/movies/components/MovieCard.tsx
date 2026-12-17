@@ -1,5 +1,5 @@
 import { withList } from '../../library/listApi';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import type { MovieSummary } from '../moviesApi';
 import { PosterArt } from './PosterArt';
@@ -7,7 +7,7 @@ import { PosterArt } from './PosterArt';
 const MAX_CARD_GENRES = 2;
 
 /** The frame of every movie card: border, hover state and keyboard focus ring. */
-export const movieCardClass = 'flex h-full flex-col overflow-hidden rounded-lg border border-slate-800 bg-slate-900 '
+export const movieCardClass = 'flex h-full flex-col overflow-hidden rounded-lg border border-line bg-surface '
   + 'transition hover:border-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 '
   + 'focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950';
 
@@ -16,7 +16,12 @@ export const movieCardClass = 'flex h-full flex-col overflow-hidden rounded-lg b
  * and up to two genres, all as plain text with nothing interactive inside.
  */
 export function MovieCard({ movie, listTile }: { movie: MovieSummary; listTile?: boolean }) {
-  const [params] = useSearchParams();
+  const location = useLocation();
+  const isSearch = /^\/search\/?$/i.test(location.pathname);
+  const params = new URLSearchParams(isSearch ? location.hash.slice(1) : location.search);
+  // ADR-013 D15 uses one Browse badge. ADR-015 D1 distinguishes processing from unavailable.
+  const badge = !isSearch ? strings.catalog.comingSoon : movie.videoStatus === 'PROCESSING'
+    ? strings.catalog.processing : strings.search.noEpisodes;
   const search = withList(new URLSearchParams(), params.get('list')).toString();
   const genres = movie.genres.slice(0, MAX_CARD_GENRES);
   const to = { pathname: movieDetailPath(movie.id), search };
@@ -32,6 +37,7 @@ export function MovieCard({ movie, listTile }: { movie: MovieSummary; listTile?:
   return (
     <Link className={movieCardClass} to={to}>
       <PosterArt movie={movie} showTitle={false} />
+      {movie.videoStatus !== 'READY' && <span className="px-3 pt-2 text-sm text-accent">{badge}</span>}
       <div className="grid gap-1 p-3">
         <h2 className="line-clamp-2 break-words text-sm font-semibold leading-5 text-white">
           {movie.title}

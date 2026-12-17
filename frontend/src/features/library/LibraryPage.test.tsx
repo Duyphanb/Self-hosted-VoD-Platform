@@ -287,7 +287,7 @@ describe('library routes', () => {
   it('identifies a movie and only offers title and account history deletion', async () => {
     request.mockResolvedValueOnce(Response.json(page([{ title, episode, lastWatchedAt: '2026-01-01T00:00:00Z' }])));
     open('history');
-    expect(await screen.findByText(strings.contentTypes.MOVIE)).toBeInTheDocument();
+    expect(await within(screen.getByRole('main')).findByText(strings.contentTypes.MOVIE)).toBeInTheDocument();
     expect(screen.getByText(new RegExp(t.incomplete))).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: new RegExp(t.more) }));
     expect(screen.queryByText(t.clearEpisode)).not.toBeInTheDocument();
