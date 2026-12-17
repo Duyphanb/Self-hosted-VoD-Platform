@@ -1531,7 +1531,7 @@ Subtitle menu on the Issue 8.8 bar; tracks fetched with the bounded authenticate
 ### Issue 8.11: UI Overhaul Phase 2: Viewer Pages
 
 **Description:**  
-Home, browse ("Phim lẻ", "Phim bộ", "Anime"), the title header and the Continue Watching page in the new design system and Vietnamese strings; cinematic density on Home and title pages, compact on browse and library.
+Home, browse ("Phim lẻ", "Phim bộ", "Anime"), the title header and the Continue Watching page in the new design system and Vietnamese strings; cinematic density on Home and title pages, compact on library, and the [M3 Grid](../design/UI-BRIEF.md#m3-browse-and-search) on Browse and Search.
 
 **Expanded (owner, 2026-12-07, #299):** each Home row loads and fails on its own, and a row without enough eligible titles is hidden; Browse filters by genre, year and type ("Phim lẻ", "Phim bộ", "Anime") with sorting, so the title list API gains a `type` filter (an ADR-013 D11 row added by the ADR-013 amendment of #304); Continue Watching stays a Home row, and its page becomes a tab of the library page (Issue 8.24); the hero is Issue 8.27. The layouts come from the UI brief phase 2 (#304), which the owner approves before this issue starts.
 
@@ -1540,8 +1540,9 @@ Home, browse ("Phim lẻ", "Phim bộ", "Anime"), the title header and the Conti
 **Acceptance Criteria:**
 - Screens and states at 1280, 1440 and 1920 px; layout-shift and first-viewport image budgets; keyboard rows and axe; no fake data (no match scores or view counts)
 - A failing row leaves the rest of Home working; Browse filters and sorting combine with server paging
+- M3 uses a single [viewer UI contract](../design/UI-BRIEF.md#m3-browse-and-search) for old links and new navigation. Verify 24 cards per full page, explicit legacy Browse sorts, keyword privacy, history, focus and past-end recovery.
 
-**Dependencies:** UI overhaul phase 1 (#200), Issue 7.2, the UI brief phase 2 and the ADR-013 amendment (#304)
+**Dependencies:** UI overhaul phase 1 (#200), Issue 7.2, the UI brief phase 2 and the ADR-013 amendment (#304). P20b integrates M3 after both backend PRs in [Issue 8.37](#issue-837-advanced-browse-filters).
 
 ---
 
@@ -1956,14 +1957,19 @@ A "Thống kê" tab of the library page: the number of titles in each tracking s
 
 **Description:**
 
-Browse keeps its basic filters (type, genre, year and sorting, as Issue 8.11) and adds advanced filters, collapsed by default: viewing progress ("Tất cả", "Chưa bắt đầu", "Đang xem dở", "Đã xem hết tập hiện có", counted on the current viewing run), library status (several statuses, or "Chưa có trong thư viện"), the viewer's own rating (a range from 1.0 to 10.0 in steps of 0.1, or "Chưa chấm"), genres matched all (AND, the default, from the owner's forwarded review of 2026-12-12) or any (OR), and a range of release years. Progress and library status are separate filters, and a status set by hand never changes the progress result (owner, 2026-12-09). Each condition shows as a chip with "Xóa bộ lọc"; results show as a grid or a list with their total. Published titles with nothing playable yet stay in ordinary Browse, labelled "Sắp có", outside all three personal progress groups. There is no release-status filter and no community-score filter. This issue covers Browse only; the search page keeps its filters (ADR-015 D9) unless a later decision extends them, and its keyword never goes in the URL (ADR-015 D15). [ADR-013 D15](../architecture/adr/ADR-013.md#d15-browse-filters) defines the filter contract and current-playable progress rule for P20a.
+Browse keeps its basic filters (type, genre, year and sorting, as Issue 8.11) and adds advanced filters, collapsed by default: viewing progress ("Tất cả", "Chưa bắt đầu", "Đang xem dở", "Đã xem hết tập hiện có", counted on the current viewing run), library status (several statuses, or "Chưa có trong thư viện"), the viewer's own rating (a range from 1.0 to 10.0 in steps of 0.1, or "Chưa chấm"), genres matched all (AND, the default, from the owner's forwarded review of 2026-12-12) or any (OR), and a range of release years. Progress and library status are separate filters, and a status set by hand never changes the progress result (owner, 2026-12-09). Each condition shows as a chip with "Xóa bộ lọc"; M3 shows a grid with the total and visible range. Published titles with nothing playable yet stay in ordinary Browse, labelled "Sắp có", outside all three personal progress groups. There is no release-status filter and no community-score filter. The owner extended these filters and five new sorts to full Search on 2026-12-17 under [ADR-015 D9](../architecture/adr/ADR-015.md#d9-results-filters-and-paging). The keyword stays in the SPA fragment and POST body, never in the HTTP request target or logs. [ADR-013 D15](../architecture/adr/ADR-013.md#d15-browse-filters) defines the filter contract and current-playable progress rule for P20a.
 
 **Acceptance Criteria:**
 - Filters apply before paging and counting; the progress cases (no episode, some, all, a new episode after all were watched, restart, mark watched or unwatched, history deletion, an archived episode) are tested on PostgreSQL
 - AND and OR genre matching; a title without a year is left out when a year range is set; a genre used only by hidden titles is never listed
 - Two users isolated; results that use the viewer's data are `no-store`
+- For both backend PRs, require fixed statement counts per path across page sizes. Measure actual SQL counts, plans and timings separately. Verify personal sort alone, empty and past-end responses, concurrent changes in one read snapshot, and fail-closed gzip through Nginx for personal and unknown requests.
 
-**Dependencies:** P20a uses the merged R5b amendment (#304), the ADR-022 amendments and the delivered backend of Issues 8.3, 8.21 and 8.23. The UI also needs Issue 8.11 and the approved M2/M3 Batch B screens.
+**Dependencies and PR boundaries (planned #304):**
+
+1. **P20a Browse backend** uses R5b, ADR-022, Issues 8.3, 8.21 and 8.23 and P24a V18 (#360). Deliver viewer filters, genre options and five sorts under D15. Verify LIVE → LEGACY → unmarked, loss and recovery of playability, year and rating nulls last both ways, ties across pages and unchanged legacy defaults and Admin sorts.
+2. **Search backend**, a separate PR after Browse, applies eligibility → fallback candidate selection → sort → pagination. Verify default relevance, identical top-20 fallback membership across sorts, unchanged Suggestions and legacy body compatibility. Each backend PR owns its served OpenAPI changes and regression tests.
+3. **P20b viewer UI** consumes both backends for approved M3 and owns the Home and viewer integration of Issue 8.11. Connect M0 Search navigation and reuse M4-A controls in the title header. Shell and rating control implementation stays with its existing owners. Test Apply, chips, reset, Back/Forward, account changes and explicit URL state. No client-side reordering of server pages.
 
 ---
 

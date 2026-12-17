@@ -174,7 +174,7 @@ its backdrop in sRGB and rounded to 8-bit channels, as a browser renders it.
   stays reachable without horizontal scrolling.
 - **Density A ("cinematic"):** Home and title pages (and franchise pages). Six 2:3 posters per row at 1440 px. A hero
   surface is height-limited so that the first content row (on Home, "Đang xem") is visible at 1280x800.
-- **Density B ("compact"):** browse, search, library and admin. Eight posters per row at 1440 px with a minimum card
+- **Density B ("compact"):** library and admin, and browse and search until the [M3](#m3-browse-and-search) change. Eight posters per row at 1440 px with a minimum card
   width; cards show the title once as text.
 - **Watch page** (`/watch/:episodeId` from ADR-013 S2; the title page is `/titles/:id`): a 16:9 video area; for a
   title with several episodes the episode list sits in a 280-320 px panel beside the player from 1280 px wide, and
@@ -347,6 +347,32 @@ otherwise.
 
 The viewer phase 2 screens inherit sections 4-10; their states are specified in the phase 2 issue with ADR-013,
 ADR-015, ADR-020 and ADR-021. Player states belong to ADR-018 and ADR-019.
+
+### M3 Browse and Search
+
+[Revision 2](mockups/phase-2/BATCH-B-REVIEW.md) and owner B3 B (2026-12-17) govern P20b after the Browse and
+Search backend PRs. Use one UI for existing bookmarks and new navigation, without a version flag. Use the 2:3
+Grid with six columns at 1440 px and 24 titles per full page. Send `size=24` explicitly. UI pages start at 1,
+API pages at 0. Preserve valid explicit URL filters, sort and page. Missing parameters take the new UI defaults.
+An old bookmark can now show different positions. API clients omitting size still get 20 by default.
+
+- On `/titles`, send `added` unless a sort is specified. Offer the five [viewer orders](../architecture/adr/ADR-013.md#d15-browse-filters).
+  Preserve explicit `latest` or `title` across filtering, paging, reload and history until a new order is chosen.
+  Show the active legacy order without adding it to the five choices. Keep Admin unchanged.
+- On `/search#q=…`, default to relevance and offer the same five alternatives. Preserve the keyword across sort,
+  filters and paging. Keep Search state in the fragment and send the keyword only in the POST body. Never log it.
+  Follow [ADR-015 D9–D10](../architecture/adr/ADR-015.md#d9-results-filters-and-paging) for approximate results,
+  suggestions and IME handling. Selecting a suggestion opens Detail by ID. Enter opens full results.
+- Keep draft edits separate until Apply. Use one year group and separate progress, library status and personal
+  rating controls. Resolve Anime from genre options independently of AND/OR, showing empty if absent. Apply,
+  chip removal and reset return to page 1 and focus results. Reset retains sort and required route constraints.
+  Restore applied state on Back/Forward and reload. Keep M9 list context for Detail without filtering the catalog.
+- Render server order, total, range and numbered pages. For a stale page beyond a positive total, replace it with
+  the last page and announce the correction. At zero show the empty state. Distinguish loading, no matches and
+  retry with retained filters. Discard stale responses and isolate client state across account changes.
+- Keep a legacy filter intact on reload or unrelated edits. When its group changes, replace its representation
+  atomically. Test `genre` to genre IDs (including Anime), exact `year` to bounds and Search `type` to `types`.
+  Never send both incompatible forms or silently drop a still-selected filter that cannot be resolved.
 
 ## 12. Accessibility
 
