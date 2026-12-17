@@ -35,7 +35,7 @@ phía trên. Không thay đổi schema, API, provider, milestone hoặc dependen
 
 Owner Accepted xác nhận giao diện trên bản vá `5902e824d57a980738e036e33e3d6b1a7c569c099949a51f8272c09dcee7af31`.
 PR Open chỉ trạng thái đã mở yêu cầu tích hợp, kể cả Draft. Chỉ ghi Merged khi GitHub xác nhận đã hợp nhất.
-Theo dõi [PR liên quan tới #304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304) riêng với nghiệm thu giao diện.
+Ngày 17/12/2026 ghi nhận **PR Open** tại Draft PR [#365](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/365) cho #304. Chưa ghi nhận Merged tại thời điểm nghiệm thu.
 Giữ mặc định native đến khi hoàn thành kiểm tra thủ công ADR-018.
 
 Vị trí mô tả dưới Watch trên desktop, chiều cao header mobile và đánh giá ảnh thật sau #303 là các điểm
