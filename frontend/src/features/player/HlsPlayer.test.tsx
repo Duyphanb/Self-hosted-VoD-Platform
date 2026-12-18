@@ -359,6 +359,40 @@ describe('HlsPlayer', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it.each(['timer', 'recheck'])('honors queued cross-tab off/on during the %s', async stage => {
+      const { video } = await run();
+      const pending = stage === 'recheck' ? await pendingCheck(video) : undefined;
+      if (!pending) await end(video);
+
+      // Both writes finish in another tab before either event reaches this player.
+      const events = [false, true].map(enabled => {
+        writePreference(ALICE.id, 'autoNext', enabled);
+        return new StorageEvent('storage', { key: preferenceKey, newValue: localStorage.getItem(preferenceKey) });
+      });
+      for (const event of events) fireEvent(window, event);
+      if (pending) {
+        expect(pending.signal.aborted).toBe(true);
+        pending.read.resolve(jsonResponse(info));
+      }
+      await elapse(5000);
+      expect(location()).toBe('/');
+      expect(fetchMock).toHaveBeenCalledTimes(pending ? 2 : 1);
+      expect(button(strings.series.next)).toBeVisible();
+      fireEvent.play(video);
+      await end(video);
+      expect(button(c.now)).toBeVisible();
+    });
+
+    it('ignores malformed and other viewers’ storage snapshots during the countdown', async () => {
+      const { video } = await run();
+      await end(video);
+      writePreference(BOB.id, 'autoNext', false);
+      for (const newValue of ['{', localStorage.getItem(preferenceKey)]) {
+        fireEvent(window, new StorageEvent('storage', { key: preferenceKey, newValue }));
+      }
+      expect(button(c.now)).toBeVisible();
+    });
+
     it('keeps an unsuccessful automatic check manual until a viewer retries', async () => {
       const { video } = await run();
       const { read } = await pendingCheck(video);

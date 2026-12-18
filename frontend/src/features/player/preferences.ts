@@ -5,17 +5,30 @@ export type Preferences = typeof defaults;
 type Records = Record<string, Partial<Preferences> & { updatedAt?: number }>;
 let fallback: Records | undefined;
 
-function records(): Records {
-  if (fallback) return fallback;
+function parseRecords(raw: string | null): Records {
   try {
-    const data = JSON.parse(localStorage.getItem(preferenceKey) ?? 'null');
+    const data = JSON.parse(raw ?? 'null');
     if (data?.version === 1 && data.users && typeof data.users === 'object' && !Array.isArray(data.users)) {
       return data.users;
     }
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) fallback = {};
+  } catch {
+    return {};
   }
   return {};
+}
+
+function records(): Records {
+  if (fallback) return fallback;
+  try {
+    return parseRecords(localStorage.getItem(preferenceKey));
+  } catch {
+    fallback = {};
+    return fallback;
+  }
+}
+
+export function autoNextDisabledInSnapshot(id: string, raw: string | null) {
+  return parseRecords(raw)[id]?.autoNext === false;
 }
 
 function validate(value: Partial<Preferences>): Preferences {

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { FrameContext, type Phase } from './frameContext';
-import { applyPreferences, preferenceKey, readPreferences, writePreference } from './preferences';
+import {
+  applyPreferences, autoNextDisabledInSnapshot, preferenceKey, readPreferences, writePreference
+} from './preferences';
 import { ControlBar } from './ControlBar';
 import './player.css';
 
@@ -35,11 +37,11 @@ export function PlayerFrame(props: FrameProps) {
   }, []);
   const advancesRef = useRef(0);
   const [autoNext, setAutoNext] = useState(initial.autoNext);
-  const applyAutoNext = useCallback((enabled: boolean) => {
+  const applyAutoNext = useCallback((enabled: boolean, disabledInEvent = false) => {
     prefs.current = { ...prefs.current, autoNext: enabled };
     setAutoNext(enabled);
     // Retire even an off/on pair batched into a single render.
-    if (!enabled) videoRef.current?.dispatchEvent(new Event('vod-auto-off'));
+    if (!enabled || disabledInEvent) videoRef.current?.dispatchEvent(new Event('vod-auto-off'));
   }, []);
   const toggleAutoNext = useCallback(() => {
     applyAutoNext(writePreference(userId, 'autoNext', !prefs.current.autoNext));
@@ -78,7 +80,8 @@ export function PlayerFrame(props: FrameProps) {
     };
     const sync = (event: StorageEvent) => {
       if (event.key === preferenceKey || event.key === null) {
-        applyAutoNext(readPreferences(userId).autoNext);
+        // A later write can already be visible by the time the off event arrives.
+        applyAutoNext(readPreferences(userId).autoNext, autoNextDisabledInSnapshot(userId, event.newValue));
       }
     };
     window.addEventListener('storage', sync);
