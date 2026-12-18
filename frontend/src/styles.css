@@ -216,3 +216,18 @@ body {
   @apply block min-h-10 w-full min-w-0 rounded-control border border-control-boundary bg-bg px-2 text-text;
 }
 .viewer-filters input[type=checkbox] { @apply h-6 w-6 shrink-0; }
+
+/* Keep full 2:3 cards visible as the available column changes between Home and Detail. */
+.title-rail {
+  container-type: inline-size;
+}
+
+.title-rail > ul {
+  --cards: 2;
+  grid-auto-columns: calc((100% + 1rem) / var(--cards) - 1rem);
+}
+
+@container (min-width: 38rem) { .title-rail > ul { --cards: 3; } }
+@container (min-width: 52rem) { .title-rail > ul { --cards: 4; } }
+@container (min-width: 70rem) { .title-rail > ul { --cards: 5; } }
+@container (min-width: 80rem) { .title-rail > ul { --cards: 6; } }

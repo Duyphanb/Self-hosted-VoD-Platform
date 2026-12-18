@@ -1,3 +1,4 @@
+import { DiscoveryShelf } from './DiscoveryShelf';
 import { useState } from 'react';
 import { EpisodeList, SeriesAction } from '../EpisodeList';
 import { FranchiseParts } from '../FranchisePage';
@@ -40,11 +41,8 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
   return (
     <article aria-labelledby="movie-title"
       className="grid min-w-0 grid-cols-1 items-start gap-6 [overflow-wrap:anywhere]
-        md:grid-cols-[clamp(180px,19vw,280px)_minmax(0,1fr)]">
-      <div className="w-36 md:w-full">
-        <PosterArt className="rounded-lg" movie={movie} />
-      </div>
-      <header className="grid min-w-0 grid-cols-1 gap-4">
+        md:grid-rows-[auto_1fr] md:grid-cols-[clamp(180px,19vw,280px)_minmax(0,1fr)]">
+      <header className="grid min-w-0 grid-cols-1 gap-4 md:col-start-2 md:row-start-1">
         <h1 className="text-3xl font-semibold text-text md:text-4xl" id="movie-title">{movie.title}</h1>
         {movie.description && <section aria-labelledby="movie-description-heading">
           <h2 className="text-lg font-semibold text-white" id="movie-description-heading">{strings.catalog.description}</h2>
@@ -71,25 +69,30 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
         {movie.playbackProgress ? <PlaybackProgress movie={movie} /> : null}
 
       </header>
-      {hasMetadata && <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-1">
-        {movie.contentType !== 'UNKNOWN' && <MetadataField label={strings.viewer.type}>
-          {strings.contentTypes[movie.contentType]}
-        </MetadataField>}
-        {movie.releaseYear !== null && <MetadataField label={strings.catalog.releaseYear}>
-          {strings.common.formatYear(movie.releaseYear)}
-        </MetadataField>}
-        {maturity && <MetadataField label={strings.catalog.maturity}>
-          {maturity === 'UNKNOWN' ? strings.common.unknown
-            : <abbr className="no-underline" title={MATURITY_DESCRIPTIONS[maturity]}>{maturity}</abbr>}
-        </MetadataField>}
-        {!!movie.genres.length && <MetadataField label={strings.catalog.genres}>
-          {movie.genres.join(' · ')}
-        </MetadataField>}
-        {!series && <MetadataField label={strings.catalog.availability}>
-          <VideoStatusBadge status={movie.videoStatus} />
-        </MetadataField>}
-      </dl>}
-      <div className="grid min-w-0 grid-cols-1 gap-6 md:col-start-2">
+      <div className="contents md:col-start-1 md:row-start-1 md:row-span-2 md:grid md:gap-6">
+        <div className="order-first w-36 md:w-full">
+          <PosterArt className="rounded-lg" movie={movie} />
+        </div>
+        {hasMetadata && <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-1">
+          {movie.contentType !== 'UNKNOWN' && <MetadataField label={strings.viewer.type}>
+            {strings.contentTypes[movie.contentType]}
+          </MetadataField>}
+          {movie.releaseYear !== null && <MetadataField label={strings.catalog.releaseYear}>
+            {strings.common.formatYear(movie.releaseYear)}
+          </MetadataField>}
+          {maturity && <MetadataField label={strings.catalog.maturity}>
+            {maturity === 'UNKNOWN' ? strings.common.unknown
+              : <abbr className="no-underline" title={MATURITY_DESCRIPTIONS[maturity]}>{maturity}</abbr>}
+          </MetadataField>}
+          {!!movie.genres.length && <MetadataField label={strings.catalog.genres}>
+            {movie.genres.join(' · ')}
+          </MetadataField>}
+          {!series && <MetadataField label={strings.catalog.availability}>
+            <VideoStatusBadge status={movie.videoStatus} />
+          </MetadataField>}
+        </dl>}
+      </div>
+      <div className="grid min-w-0 grid-cols-1 gap-6 md:col-start-2 md:row-start-2">
         {(movie.franchise || series || !!movie.people.length) && (
           <nav aria-label={strings.series.sections} className="flex flex-wrap gap-4 text-accent [&_a:hover]:underline
             [&_a:focus-visible]:ring-2 [&_a]:rounded-control [&_a]:py-1">
@@ -109,6 +112,7 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
             <Credits credits={cast} heading={strings.catalog.cast} id="movie-cast-heading" />
             {otherCredits.length ? <Credits credits={otherCredits} heading={strings.catalog.otherCredits} id="movie-other-credits-heading" /> : null}
         </div>}
+        {movie.status === 'PUBLISHED' && <DiscoveryShelf titleId={movie.id} />}
         {isAdmin && <MovieAdministration key={movie.id} movie={movie} />}
       </div>
     </article>

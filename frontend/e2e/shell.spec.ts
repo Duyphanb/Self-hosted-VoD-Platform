@@ -44,6 +44,7 @@ async function fixtures(page: Page) {
     const responses: Record<string, unknown> = {
       '/api/v1/titles': listing,
       '/api/v1/me/continue-watching': [],
+      '/api/v1/me/recommendations': { seed: null, items: [] },
       '/api/v1/admin/titles': listing,
       '/api/v1/admin/genres': [],
       [`/api/v1/titles/${titleId}`]: detail,
@@ -1810,3 +1811,165 @@ for (const method of ['getItem', 'setItem'] as const) {
     await expect(page.getByText(strings.settings.device, { exact: true })).toHaveCount(0);
   });
 }
+
+test('Discovery shelves preserve targets and keyboard order across navigation', async ({ page }, info) => {
+  await fixtures(page);
+  const t = strings.discovery;
+  const names = ['Gió mùa', 'Qua miền nắng', 'Biển xa', 'Trăng non', 'Đường về', 'Dưới tán cây',
+    'Một ngày tháng Tư', 'Giao lộ', 'Nhà bên sông', 'Hoàng hôn', 'Gặp lại', 'Sau cơn mưa'];
+  const titles = names.map((name, i) => ({
+    ...title, id: titleId.slice(0, -1) + (i + 2).toString(16), title: name, availability: 'PLAYABLE', playableEpisodeCount: 1
+  }));
+  const items = titles.map(movie => ({ title: movie, reasons: { genres: ['Drama'], people: ['An'] } }));
+  await page.route('**/me/recommendations', route => route.fulfill({ json: {
+    seed: { titleId, displayTitle: title.title, reason: 'WATCHED' },
+    items: items.map((item, i) => i ? { ...item, kind: 'SIMILAR' }
+      : { ...item, kind: 'NEXT_PART', reasons: { genres: [], people: [] } })
+  } }));
+  let failed = false;
+  await page.route('**/titles/' + titleId + '/similar', route => {
+    if (failed) return route.fulfill({ json: { items } });
+    failed = true;
+    return route.fulfill({ status: 500, json: {} });
+  });
+  const first = titles[0];
+  await page.route('**/titles/' + first.id, route => route.fulfill({ json: {
+    ...detail, id: first.id, title: first.title, episode: { ...episode, titleId: first.id }
+  } }));
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/titles/' + first.id + '/similar', async route => {
+    await gate;
+    await route.fulfill({ json: { items: [{ ...items[1], title: { ...titles[1], title: 'Stale' } }] } });
+  });
+  async function capture(name: string) {
+    for (const width of [320, 390, 768, 1024, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 820 });
+      const label = name === 'home' ? t.WATCHED(title.title) : t.similar;
+      const left = page.getByRole('button', { name: t.left(label) });
+      const right = page.getByRole('button', { name: t.right(label) });
+      if (width === 320) {
+        await expect(right).toHaveCount(0);
+        const list = page.getByRole('region', { name: label }).getByRole('list');
+        expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      }
+      if (width === 390) {
+        await expect(left).toBeDisabled();
+        await right.click();
+        await expect(left).toBeEnabled();
+        await left.press('Enter');
+        await expect(left).toBeDisabled();
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const rail = page.getByRole('region', { name: label });
+      const list = rail.getByRole('list');
+      if (width === 1440) {
+        const count = await list.evaluate(el => Array.from(el.children)
+          .filter(child => child.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1).length);
+        expect(count).toBe(name === 'home' ? 6 : 4);
+        expect((await right.boundingBox())!.y).toBeLessThan((await list.boundingBox())!.y);
+        if (name === 'detail') {
+          const gap = await rail.evaluate(el => el.getBoundingClientRect().top
+            - document.querySelector('article header')!.getBoundingClientRect().bottom);
+          expect(gap).toBeLessThanOrEqual(32);
+        }
+      }
+      if (width === 1280) {
+        await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%'));
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await page.screenshot({ path: info.outputPath(`${name}-zoom.png`), fullPage: true });
+        await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+      }
+      if ([320, 390, 1440].includes(width)) await scan(page);
+      await page.screenshot({ path: info.outputPath(`${name}-${width}.png`), fullPage: true });
+    }
+  }
+  await page.goto('/home');
+  await expect(page.getByText(t.next, { exact: true })).toBeVisible();
+  await capture('home');
+  const personal = page.getByRole('region', { name: t.WATCHED(title.title) });
+  await expect(personal.getByRole('link').first()).toHaveAttribute('href', '/titles/' + first.id);
+  await page.goto('/titles/' + titleId);
+  await expect(page.getByText(t.similarFailed)).toBeVisible();
+  await expect(page.getByRole('heading', { name: title.title, level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: strings.common.retry, exact: true }).press('Enter');
+  const links = page.getByRole('region', { name: t.similar }).getByRole('link');
+  await expect(links).toHaveCount(12);
+  await capture('detail');
+  await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' });
+  await links.first().press('End');
+  await expect(links.last()).toBeFocused();
+  await expect(links.last()).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('forced-colors.png') });
+  await links.last().press('Home');
+  await expect(links.first()).toBeFocused();
+  const started = page.waitForRequest('**/titles/' + first.id + '/similar');
+  await links.first().locator('[aria-hidden=true]').click();
+  await started;
+  await expect(page.getByRole('heading', { level: 1, name: first.title })).toBeVisible();
+  await expect(links).toHaveCount(0);
+  await page.goBack();
+  await expect(links).toHaveCount(12);
+  release();
+  await expect(page.getByText('Stale')).toHaveCount(0);
+  await links.nth(1).getByText(titles[1].title, { exact: true }).last().click();
+  await expect(page).toHaveURL('/titles/' + titles[1].id);
+  await expect(page.getByRole('heading', { name: strings.catalog.titleMissing })).toBeVisible();
+  await expect(links).toHaveCount(0);
+});
+
+test('Discovery handles a single next part, long explanations and a long series', async ({ page }, info) => {
+  const episodes = await seriesFixture(page);
+  const name = 'Hành trình qua những vì sao và lời hẹn dưới bầu trời mùa hạ';
+  const series = { ...detail, title: name, contentType: 'TV_SEASON', episode: undefined,
+    franchise: { id: franchiseId, name, order: 1 }, episodeCount: episodes.length,
+    playableEpisodeCount: episodes.length, availability: 'PLAYABLE' };
+  const parts = Array.from({ length: 8 }, (_, i) => ({
+    ...series, id: titleId.slice(0, -1) + (i + 1), partLabel: 'Phần ' + (i + 1),
+    franchise: { ...series.franchise, order: i + 1 }, franchiseRole: 'MAIN'
+  }));
+  const t = strings.discovery;
+  const seed = { titleId: parts[1].id, displayTitle: name, reason: 'RATED' };
+  await page.route('**/me/recommendations', route => route.fulfill({ json: {
+    seed, items: [{ kind: 'NEXT_PART', title: parts[2], reasons: { genres: [], people: [] } }]
+  } }));
+  await page.route('**/api/v1/titles/' + titleId, route => route.fulfill({ json: series }));
+  await page.route('**/franchises/**', route => route.fulfill({ json: {
+    franchise: { ...franchise, name, status: 'PUBLISHED' }, items: parts, page: { ...onePage, totalElements: parts.length }
+  } }));
+  const genres = ['Khoa học viễn tưởng', 'Phiêu lưu kỳ ảo'];
+  const people = ['Nguyễn Hoàng Phương Anh', 'Trần Minh Khánh Dương'];
+  const match = { ...title, id: episodeId, title: name + ' • Ngoại truyện', genres, availability: 'PLAYABLE',
+    playableEpisodeCount: 1 };
+  await page.route('**/titles/' + titleId + '/similar', route => route.fulfill({ json: {
+    items: [{ title: match, reasons: { genres, people } }]
+  } }));
+  await page.setViewportSize({ width: 390, height: 840 });
+  await page.goto('/home');
+  const row = page.getByRole('region', { name: t.RATED(name) });
+  const next = row.getByRole('link', { name: name + ' Phần 3' });
+  await expect(next).toHaveAttribute('href', '/titles/' + parts[2].id);
+  await expect(next).toHaveAccessibleDescription(t.next);
+  await expect(row.getByRole('button')).toHaveCount(0);
+  await expect(row.getByText(t.next)).toBeVisible();
+  await page.screenshot({ path: info.outputPath('next-only.png'), fullPage: true });
+  await page.goto('/titles/' + titleId);
+  const similar = page.getByRole('region', { name: t.similar });
+  await expect(similar.getByText(t.overlap(genres, people))).toBeVisible();
+  await expect(page.locator('#phan-heading li')).toHaveCount(8);
+  await expect(page.locator('.vod-episodes ol > li')).toHaveCount(40);
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 840 });
+    await similar.getByRole('link').focus();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const top = await page.locator('header').first().evaluate(el => el.getBoundingClientRect().top);
+    if (width === 1440) expect(top).toBe(0);
+    await page.screenshot({ path: info.outputPath(`series-scrolled-${width}.png`) });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.locator('header').first()).toBeInViewport();
+    if (width === 1440) await page.screenshot({ path: info.outputPath('series-top.png'), fullPage: true });
+  }
+});
