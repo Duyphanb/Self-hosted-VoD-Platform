@@ -112,7 +112,7 @@ test('Chrome plays the uploaded asset and recovers expired HLS playback', async 
     if (!token) {
       throw new Error('Missing fixture login credential');
     }
-    await expect(page.getByRole('button', { name: strings.layout.accountMenu, exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: strings.layout.accountMenu + ' Newman Catalog Admin', exact: true })).toBeVisible();
     await page.getByRole('link', { name: strings.viewer.browse, exact: true }).click();
     await page.getByRole('link', { name: 'Chrome playback smoke' }).first().click();
     // Stay in the login document: the 401 checkpoints below measure the token this login issued.
@@ -419,7 +419,7 @@ test('Chrome publishes a series and checks the immediate successor before starti
     await page.getByLabel(strings.auth.email, { exact: true }).fill(process.env.VOD_CHROME_EMAIL ?? '');
     await page.getByLabel(strings.auth.password, { exact: true }).fill(process.env.VOD_CHROME_PASSWORD ?? '');
     await page.getByRole('button', { name: strings.auth.signIn, exact: true }).click();
-    await expect(page.getByRole('button', { name: strings.layout.accountMenu, exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: strings.layout.accountMenu + ' Newman Catalog Admin', exact: true })).toBeVisible();
     await page.goto('/admin/titles/' + title + '/edit');
     await expect(page.getByLabel(strings.series.expected)).toHaveValue('6');
     await page.getByLabel(strings.catalog.status, { exact: true }).selectOption('PUBLISHED');
@@ -566,19 +566,13 @@ test('Chrome publishes a series and checks the immediate successor before starti
     });
     await page.evaluate(() => document.exitFullscreen());
   });
-  await checkpoint('Visible end card respects the native Settings gate', async () => {
+  await checkpoint('Visible end card counts down without input', async () => {
     const card = page.locator('.vod-end');
-    const now = card.getByRole('button', { name: 'Phát ngay' });
-    await expect(now).toBeVisible();
-    const toggle = page.getByRole('button', { name: 'Tự động phát tập tiếp theo' });
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    if (custom) {
-      await expect(card.getByRole('button', { name: 'Hủy' })).toBeVisible();
-    } else {
-      await page.waitForTimeout(3300);
-      await expect(page).toHaveURL(new RegExp('/watch/' + first + '$'));
-      await now.press('Enter');
-    }
+    await expect(card.getByRole('button', { name: 'Hủy' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Tự động phát tập tiếp theo' }))
+      .toHaveAttribute('aria-pressed', 'true');
+    await page.waitForTimeout(2000);
+    await expect(page).toHaveURL(new RegExp('/watch/' + first + '$'));
   });
   await checkpoint('Episode two starts once and advances beyond resume after ended', async () => {
     await expect(page).toHaveURL(new RegExp('/watch/' + second + '$'), { timeout: 10_000 });
@@ -590,7 +584,7 @@ test('Chrome publishes a series and checks the immediate successor before starti
       return !sample.paused && sample.seconds > resumed + 0.5;
     }, { timeout: 10_000 }).toBe(true);
     await expect(video).toHaveAttribute('data-successor-plays', '1');
-    report({ seriesStep: custom ? 'D10 ended and automatic start' : 'D8 native fullscreen ended and manual start',
+    report({ seriesStep: custom ? 'D10 ended and automatic start' : 'D8 native fullscreen ended and automatic start',
       successorPlays: 1, resumed, advancedTo: (await media(video)).seconds });
   });
   await checkpoint('Back after ended returns to the paused first episode', async () => {

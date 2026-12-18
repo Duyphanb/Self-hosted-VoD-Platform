@@ -18,6 +18,7 @@ import { useSupersededQueryRecovery } from './supersededQueryRecovery';
 
 export interface AuthContextValue {
   user: UserProfile | null;
+  generation: number | undefined;
   accessToken: string | null;
   isAuthenticated: boolean;
   isInitializing: boolean;
@@ -27,6 +28,7 @@ export interface AuthContextValue {
   register(request: authApi.RegisterRequest): Promise<UserProfile>;
   logout(): Promise<void>;
   refreshTokens(): Promise<void>;
+  updateUser(user: UserProfile, generation: number): boolean;
   clearError(): void;
 }
 
@@ -106,6 +108,7 @@ export function AuthProvider({ children, storage, redirectToLogin = defaultRedir
         throw new AuthenticationSupersededError();
       }
       try {
+        const startingUser = sessionRef.current?.user;
         const response = await authApi.refresh(client, signal);
         if (!sameMarker(expected, store.read().marker)) {
           throw new AuthenticationSupersededError();
@@ -120,7 +123,14 @@ export function AuthProvider({ children, storage, redirectToLogin = defaultRedir
         // rotation. Queue it behind this lock instead of reusing bootstrap's token.
         refreshing.current = null;
         publish(marker);
-        commit(createAuthSession(response, Date.now(), marker.generation));
+        const next = createAuthSession(response, Date.now(), marker.generation);
+        // A profile PUT can finish while a refresh with the previous name is in flight.
+        const latest = sessionRef.current;
+        if (latest && latest.user !== startingUser && latest.user.id === next.user.id
+          && latest.authGeneration === next.authGeneration) {
+          next.user = { ...next.user, displayName: latest.user.displayName };
+        }
+        commit(next);
         setError(null);
         setRestoreFailed(false);
         setInitializing(false);
@@ -366,6 +376,7 @@ export function AuthProvider({ children, storage, redirectToLogin = defaultRedir
   };
   return <AuthContext.Provider value={{
     user: session?.user ?? null,
+    generation: session?.authGeneration,
     accessToken: session?.accessToken ?? null,
     isAuthenticated: session !== null,
     isInitializing,
@@ -376,6 +387,14 @@ export function AuthProvider({ children, storage, redirectToLogin = defaultRedir
     logout: () => performLogout(),
     refreshTokens: async () => {
       await performRefresh();
+    },
+    updateUser: (user, generation) => {
+      const current = sessionRef.current;
+      const identity = client.getAuthenticationSnapshot();
+      if (!mounted.current || !current || !identity || identity.generation !== generation
+        || identity.userId !== user.id) return false;
+      commit({ ...current, user });
+      return true;
     },
     clearError: () => setError(null)
   }}>

@@ -45,7 +45,7 @@ describe('AppLayout auth navigation', () => {
     persistUser(regularUser);
     renderLayout();
 
-    fireEvent.click(await screen.findByRole('button', { name: strings.layout.accountMenu }));
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(strings.layout.accountMenu) }));
     expect(screen.getByRole('menuitem', { name: strings.common.account })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: strings.layout.home })).toHaveAttribute('href', '/home');
     expect(screen.getByRole('link', { name: strings.library.nav })).toHaveAttribute('href', '/library');
@@ -58,7 +58,7 @@ describe('AppLayout auth navigation', () => {
     persistUser({ ...regularUser, roles: ['ROLE_USER', 'ROLE_ADMIN'] });
     renderLayout();
 
-    fireEvent.click(await screen.findByRole('button', { name: strings.layout.accountMenu }));
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(strings.layout.accountMenu) }));
     expect(screen.getByRole('menuitem', { name: strings.layout.admin })).toHaveAttribute('href', '/admin/titles');
     expect(screen.getByRole('link', { name: strings.layout.home })).toHaveAttribute('href', '/home');
   });
@@ -71,7 +71,7 @@ describe('AppLayout auth navigation', () => {
     }));
     renderLayout();
 
-    const trigger = await screen.findByRole('button', { name: strings.layout.accountMenu });
+    const trigger = await screen.findByRole('button', { name: new RegExp(strings.layout.accountMenu) });
     fireEvent.click(trigger);
     const signOut = screen.getByRole('menuitem', { name: strings.auth.signOut });
     fireEvent.click(signOut);
@@ -98,7 +98,7 @@ describe('AppLayout auth navigation', () => {
     fetchMock.mockRejectedValue(new TypeError('network unavailable'));
     renderLayout();
 
-    fireEvent.click(await screen.findByRole('button', { name: strings.layout.accountMenu }));
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(strings.layout.accountMenu) }));
     fireEvent.click(screen.getByRole('menuitem', { name: strings.auth.signOut }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(

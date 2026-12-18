@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { controls as c } from '../../strings/playerControls';
 import { AutoNextToggle } from './AutoNextToggle';
-import { countdownEnabled, fullscreenElement, watchCountdown } from './autoNext';
+import { fullscreenElement, watchCountdown } from './autoNext';
 import { primaryButtonClass, secondaryButtonClass } from '../../components/buttonStyles';
 import { ApiRequestError, type AuthenticationSnapshot } from '../../lib/api/client';
 import { vietnameseStrings as strings } from '../../strings/vi';
@@ -18,7 +18,7 @@ import type { ProgressSaver } from './progressSaver';
 
 const t = strings.series;
 
-type Mode = 'manual' | 'countdown' | 'question' | 'waiting';
+type Mode = 'manual' | 'countdown' | 'question';
 
 interface Props {
   slot?: HTMLDivElement | null;
@@ -160,12 +160,11 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
       setEnded(true);
       if (!next || !prefs.current.autoNext || request.current || failed) return;
       tick(3);
-      if (!countdownEnabled(custom)) setMode('waiting');
-      else setMode(advancesRef.current >= 3 ? 'question' : 'countdown');
+      setMode(advancesRef.current >= 3 ? 'question' : 'countdown');
     }
     video.addEventListener('vod-ended', end);
     return () => video.removeEventListener('vod-ended', end);
-  }, [advancesRef, custom, failed, next, prefs, videoRef]);
+  }, [advancesRef, failed, next, prefs, videoRef]);
 
   useEffect(() => {
     if (!ended || next || unavailable) return;
@@ -276,10 +275,9 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
   if (!next && !ended && !unavailable && !rechecked) return null;
   const countdown = mode === 'countdown';
   const asking = mode === 'question';
-  const immediate = countdown || mode === 'waiting';
   const label = next && strings.library.episode(next.displayLabel);
   const prompt = asking ? c.watching : countdown && next ? c.countdown(next.displayLabel) : label;
-  const actionName = asking ? c.continue : immediate ? c.now : ended ? t.next : t.next + ' · ' + label;
+  const actionName = asking ? c.continue : countdown ? c.now : ended ? t.next : t.next + ' · ' + label;
   const action = <div ref={card} role="group" aria-label={t.next} className={ended ? 'vod-end' : 'vod-next'}>
     {failed || unavailable || !next ? (
       <span role="status">{failed ? t.retry : unavailable ? t.blocked : finished ? t.finished : t.latest}</span>

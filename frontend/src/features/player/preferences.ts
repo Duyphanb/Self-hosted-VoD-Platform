@@ -46,6 +46,11 @@ export function readPreferences(id: string) {
   return validate(records()[id] ?? {});
 }
 
+export function readSettings(id: string) {
+  const prefs = readPreferences(id);
+  return { prefs, temporary: fallback !== undefined };
+}
+
 export function writePreference<K extends keyof Preferences>(id: string, key: K, value: Preferences[K]) {
   const users = records();
   const previous = users[id];

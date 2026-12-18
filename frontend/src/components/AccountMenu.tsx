@@ -1,6 +1,7 @@
 import { vietnameseStrings as strings } from '../strings/vi';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { NavLink } from 'react-router-dom';
+import { useAuth } from '../features/auth/AuthContext';
 
 interface AccountMenuProps {
   isAdmin: boolean;
@@ -9,6 +10,7 @@ interface AccountMenuProps {
 }
 
 export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
+  const { user } = useAuth();
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -66,6 +68,7 @@ export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
   return (
     <div className="relative" ref={root}>
       <button
+        aria-label={pending ? strings.auth.signingOut : [strings.layout.accountMenu, user?.displayName].join(' ')}
         aria-controls={open ? id : undefined}
         aria-expanded={open}
         aria-haspopup="menu"
@@ -88,7 +91,9 @@ export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
         }}
         type="button"
       >
-        {pending ? strings.auth.signingOut : strings.layout.accountMenu}
+        <span className="block max-w-32 truncate">
+          {pending ? strings.auth.signingOut : user?.displayName ?? strings.layout.accountMenu}
+        </span>
       </button>
       {open && !pending && (
         <div

@@ -110,7 +110,7 @@ export const vietnameseStrings = {
       const timestamp = Date.parse(value);
       return Number.isFinite(timestamp) ? dateTime.format(timestamp) : 'Không xác định';
     },
-    account: "Tài khoản",
+    account: "Cài đặt",
     cancel: "Hủy",
     backHome: "Về trang chủ",
     retry: "Thử lại",
@@ -153,6 +153,26 @@ export const vietnameseStrings = {
     authenticatedUser: "đã xác thực",
     homeTitle: "Thư viện video tự lưu trữ",
     homeDescription: "Đăng nhập để xem thư viện phim. Nếu chưa có tài khoản, hãy đăng ký trước."
+  },
+  settings: {
+    sections: 'Các phần cài đặt', profile: 'Hồ sơ', player: 'Trình phát',
+    save: 'Lưu thay đổi', saving: 'Đang lưu…', saved: 'Đã lưu tên hiển thị.',
+    failed: 'Không lưu được tên hiển thị. Vui lòng thử lại.',
+    length: '2–100 ký tự.', emailHelp: 'Email dùng để đăng nhập. Bạn không thể đổi email ở đây.',
+    local: 'Mỗi tài khoản có cài đặt riêng. Cài đặt không đồng bộ sang trình duyệt hay thiết bị khác.',
+    on: 'Bật', off: 'Tắt',
+    speedHelp: 'Áp dụng từ lần mở trình phát tiếp theo. Đổi tốc độ trong trình phát cũng lưu vào đây.',
+    temporary: 'Không thể lưu trên trình duyệt này. Thay đổi chỉ áp dụng trong tab này đến khi tải lại.',
+    device: 'Lưu trên trình duyệt này', speed: 'Tốc độ phát mặc định',
+    auto: 'Tự động phát tập tiếp theo', delay: 'Áp dụng ngay. Khi hết tập, tập tiếp theo sẽ phát sau 3 giây. Bạn có thể hủy trong lúc đếm ngược.',
+    reset: 'Khôi phục mặc định', restored: 'Đã khôi phục mặc định.',
+    shortcuts: 'Phím tắt', scope: 'Khi dùng bộ điều khiển tùy chỉnh, hãy đặt tiêu điểm trong trình phát.',
+    native: 'Bộ điều khiển mặc định dùng phím tắt của trình duyệt. Esc hủy đếm ngược trong trình phát.',
+    keys: [
+      ['Space / K', 'Phát hoặc tạm dừng'], ['J / L / ← / →', 'Tua lùi hoặc tới 10 giây'],
+      ['↑ / ↓', 'Âm lượng ±5 %'], ['M', 'Tắt hoặc bật tiếng'], ['F', 'Toàn màn hình'],
+      ['T', 'Chế độ rạp'], ['0', 'Về đầu tập'], ['Esc', 'Đóng menu hoặc hủy đếm ngược']
+    ]
   },
   auth: {
     newToBrand: 'Bạn mới đến Yuumé?',

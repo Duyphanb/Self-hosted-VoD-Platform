@@ -11,7 +11,7 @@ import {
 } from './authForm';
 
 describe('auth form validation', () => {
-  it.each(['  ', '\u00a0\u2007\u202f', '\u0000Viewer', 'Viewer\u0000', 'View\rer', 'View\ner', '\tViewer', 'View\u007fer', 'View\u009fer', ' A ', 'A'.repeat(101)])(
+  it.each(['  ', '\u00a0\u2007\u202f', '\u0000Viewer', 'Viewer\u0000', 'View\rer', 'View\ner', '\tViewer', 'View\u007fer', 'View\u009fer', 'AB\ud800', '\udc00AB', ' A ', 'A'.repeat(101)])(
     'rejects invalid display name %j before registration', (displayName) => {
       expect(validateRegistrationForm({ email: 'a@b.co', password: 'password', displayName }).displayName)
         .toBeTruthy();
