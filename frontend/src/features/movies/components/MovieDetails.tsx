@@ -1,5 +1,5 @@
 import { DiscoveryShelf } from './DiscoveryShelf';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EpisodeList, SeriesAction } from '../EpisodeList';
 import { FranchiseParts } from '../FranchisePage';
 import { formatPlaybackPosition } from '../../progress/playbackTime';
@@ -7,7 +7,7 @@ import { More } from '../../library/More';
 import { ListPicker } from '../../library/CustomLists';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { primaryButtonClass, secondaryButtonClass } from '../../../components/buttonStyles';
 import { useAuth } from '../../auth/AuthContext';
 import { Action, Mark, Rating, ResetProgress, Tracking } from '../../library/Controls';
@@ -34,6 +34,15 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
   const otherCredits = movie.people.filter((credit) => credit.role === 'UNKNOWN');
   const maturity = movie.maturityRating;
   const series = movie.contentType !== 'MOVIE';
+  const { hash } = useLocation();
+  const episodes = useRef<HTMLDivElement>(null);
+  // Home's +N can arrive before the asynchronous detail view has mounted.
+  useEffect(() => {
+    if (hash === '#danh-sach-tap') {
+      episodes.current?.focus({ preventScroll: true });
+      episodes.current?.scrollIntoView?.({ block: 'start' });
+    }
+  }, [hash, movie.id]);
   const [expanded, expand] = useState(false);
 
   const hasMetadata = movie.contentType !== 'UNKNOWN' || movie.releaseYear !== null
@@ -104,7 +113,7 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
         {movie.franchise && <div id="phan-heading" tabIndex={-1} className="scroll-mt-28 min-w-0">
           <FranchiseParts id={movie.franchise.id} current={movie.id} />
         </div>}
-        {series && <div id="danh-sach-tap" tabIndex={-1} className="scroll-mt-28 min-w-0">
+        {series && <div ref={episodes} id="danh-sach-tap" tabIndex={-1} className="scroll-mt-28 min-w-0">
           <EpisodeList titleId={movie.id} />
         </div>}
         {!!movie.people.length && <div id="e-kip" tabIndex={-1} className="scroll-mt-28 flex flex-wrap gap-x-12 gap-y-4 [overflow-wrap:anywhere]">

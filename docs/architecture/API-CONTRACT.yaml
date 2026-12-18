@@ -452,6 +452,50 @@ paths:
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
 
+  /api/v1/home/availability:
+    get:
+      tags: [Search]
+      summary: List playable additions or episode updates for Home
+      description: >
+        ADR-015 D20. Every role uses viewer visibility and canonical playability before ranking.
+        Added lists marked LIVE titles by descending first availability then title UUID ascending,
+        followed by LEGACY titles by UUID ascending. Episodes excludes MOVIE and uses each title's
+        newest currently playable UPDATE group (timestamp descending, group UUID ascending).
+        Order cards by group timestamp descending then title UUID ascending.
+      parameters:
+        - name: tab
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [added, episodes]
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 12
+      responses:
+        "200":
+          description: Selected tab in rank order, empty when nothing qualifies
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HomeAvailabilityResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
   /api/v1/me/recommendations:
     get:
       tags: [Search]
@@ -3843,6 +3887,43 @@ components:
                     maxItems: 2
                     items:
                       type: string
+
+    HomeAvailabilityResponse:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [title, episodes, remainingEpisodeCount]
+            properties:
+              title:
+                $ref: "#/components/schemas/TitleSummary"
+              episodes:
+                description: >
+                  Empty for added. For episodes, the first three eligible episodes of the chosen
+                  group in descending ordinal then ascending UUID order.
+                type: array
+                maxItems: 3
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [episodeId, displayLabel]
+                  properties:
+                    episodeId:
+                      type: string
+                      format: uuid
+                    displayLabel:
+                      type: string
+                      description: Viewer label or decimal ordinal when absent
+              remainingEpisodeCount:
+                type: integer
+                minimum: 0
+                description: Eligible episodes beyond those returned in this group, zero for added
 
     SimilarTitlesResponse:
       type: object

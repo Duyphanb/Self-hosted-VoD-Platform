@@ -580,6 +580,23 @@ export const vietnameseStrings = {
     upload: 'Tải video lên',
     noVideo: 'Chưa có video'
   },
+  homeAvailability: {
+    heading: 'Mới trên Yuumé',
+    explore: 'Khám phá tất cả phim',
+    tabs: 'Nội dung mới',
+    added: {
+      label: 'Mới thêm', loading: 'Đang tải phim mới thêm…',
+      empty: 'Chưa có phim mới thêm', failed: 'Không tải được phim mới thêm'
+    },
+    episodes: {
+      label: 'Mới cập nhật tập', loading: 'Đang tải tập mới…',
+      empty: 'Chưa có cập nhật tập', failed: 'Không tải được tập mới'
+    },
+    hint: 'Bạn có thể chọn tab còn lại hoặc duyệt danh mục.',
+    watch: (title: string, label: string) => `Xem ${title}, tập ${label}`,
+    list: (title: string, count: number) => `Danh sách tập của ${title}, thêm ${count} tập`,
+    more: (count: number) => `+${count} tập`
+  },
   discovery: {
     left: (label: string) => `Cuộn trái: ${label}`,
     right: (label: string) => `Cuộn phải: ${label}`,

@@ -32,6 +32,7 @@ function home(recommend: () => Promise<Response>) {
   session(8);
   const fetcher = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     if (String(input) === '/api/v1/me/recommendations' && init?.cache === 'no-store') return recommend();
+    if (String(input).includes('/home/availability?')) return Promise.resolve(jsonResponse({ items: [] }));
     return Promise.resolve(jsonResponse([]));
   });
   vi.stubGlobal('fetch', fetcher);
@@ -69,7 +70,7 @@ it('retries only recommendations and preserves the server order, reasons and key
   expect(links[2]).toHaveFocus();
   expect(fireEvent.keyDown(links[2], { key: 'Home', ctrlKey: true })).toBe(true);
   expect(links[2]).toHaveFocus();
-  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(fetcher).toHaveBeenCalledTimes(4);
   expect(JSON.stringify(queryClient.getQueriesData({}))).not.toContain('Mưa');
 });
 
