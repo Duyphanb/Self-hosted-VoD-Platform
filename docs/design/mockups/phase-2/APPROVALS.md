@@ -106,3 +106,29 @@ Owner Accepted ngày 17/12/2026 cho giao diện đã triển khai M4-B, M5, M6 v
 Owner chọn phương án A cho cụm hành động có chữ, poster chính 240–280 px, poster phần 150–180 px,
 breadcrumb theo ngữ cảnh và điều hướng phụ gọn. Giữ F01/F02, M7 A2 và placeholder đến #303.
 [Phạm vi và trạng thái nghiệm thu](../../OWNER-UI-REFINEMENT-2026-12-17.md). UX-3 ưu tiên poster lớn sau S4.
+
+## 18/12/2026 · Discovery UI #305
+
+Owner chọn **Option A — Cinematic Poster Rail** cho [8.13 và 8.14](../../../requirements/BACKLOG.md#issue-813-similar-titles).
+Poster 2:3 và tên bên dưới dùng chung liên kết Detail. Lý do luôn hiện bằng chữ, “Phần tiếp theo” có nhãn riêng.
+Khi hàng tràn, đặt nút cuộn cạnh tiêu đề. Tại 1440 px, hướng tới sáu poster trên Home và khoảng bốn trong cột
+Detail. Điều chỉnh theo chiều rộng thực tế, giữ reflow của [UI-BRIEF](../../UI-BRIEF.md) và placeholder đến #303.
+Quyết định này chọn hướng thiết kế. Nghiệm thu bản triển khai là bước riêng.
+
+### Hướng nghiên cứu sau Sprint 9
+
+Ưu tiên xem xét **Option C — Quick Preview** trong đợt trùng tu UI/UX sau Sprint 9. Bản xem nhanh dự kiến có
+backdrop, metadata, synopsis, lý do gợi ý, mở Detail và lưu vào danh sách. Hỗ trợ bàn phím và hộp thoại hoặc
+bottom sheet trên mobile, không phụ thuộc hover và không tự phát.
+
+Các đề xuất sau chưa được xếp lịch.
+
+- Discovery có thể bổ sung phim tương tự dưới Watch Page, giải thích gợi ý chi tiết hơn, “Không quan tâm” hoặc
+  “Ẩn gợi ý”, cho người xem chọn phim nguồn và gợi ý theo quy tắc từ nhiều phim nguồn.
+- Với series, nghiên cứu tránh tiết lộ nội dung qua thumbnail tập và lọc tập chưa xem. Lưới tập gọn cho series
+  dài tiếp tục theo [ghi nhận ngày 17/12](../../OWNER-UI-REFINEMENT-2026-12-17.md).
+
+Personal Smart Lists giữ ưu tiên nghiên cứu cao cho Sprint 9/10 đã ghi ngày 14/12. Các đề xuất trên không thay đổi
+[phạm vi MVP](../../../requirements/OUT_OF_SCOPE.md), milestone, tiêu chí nghiệm thu, quy tắc một phim nguồn của
+[ADR-015 D13](../../../architecture/adr/ADR-015.md#d13-the-personal-row-rc-2-backlog-issue-814)
+hay chính sách thumbnail hiện hành của [ADR-020](../../../architecture/adr/ADR-020.md).

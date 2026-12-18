@@ -34,7 +34,8 @@ const fetchMock = vi.fn<typeof fetch>();
 describe('MovieDetailPage through AppRoutes', () => {
   beforeEach(() => {
     fetchMock.mockReset();
-    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith('/similar') ? Promise.resolve(jsonResponse({ items: [] })) : fetchMock(input, init));
   });
 
   afterEach(() => {

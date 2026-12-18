@@ -580,6 +580,20 @@ export const vietnameseStrings = {
     upload: 'Tải video lên',
     noVideo: 'Chưa có video'
   },
+  discovery: {
+    left: (label: string) => `Cuộn trái: ${label}`,
+    right: (label: string) => `Cuộn phải: ${label}`,
+    similar: 'Phim tương tự',
+    loadingSimilar: 'Đang tải phim tương tự…',
+    loadingPersonal: 'Đang tải gợi ý…',
+    similarFailed: 'Không tải được phim tương tự',
+    personalFailed: 'Không tải được gợi ý',
+    RATED: (title: string) => `Vì bạn đánh giá cao ${title}`,
+    WATCHED: (title: string) => `Vì bạn đã xem ${title}`,
+    next: 'Phần tiếp theo',
+    overlap: (genres: string[], people: string[]) =>
+      `Cùng thể loại: ${genres.join(' · ')}` + (people.length ? ` • Cùng ê-kíp: ${people.join(', ')}` : '')
+  },
   viewer: {
     movies: 'Phim lẻ',
     series: 'Phim bộ',
@@ -589,7 +603,6 @@ export const vietnameseStrings = {
     controls: 'Phim này với bạn',
     browse: 'Duyệt phim',
     cwFailed: 'Không tải được phim đang xem',
-    cwEmpty: 'Chọn phim để bắt đầu. Phim đang xem sẽ hiện ở đây.',
     watching: 'Đang xem',
     allTitles: 'Xem tất cả',
     detail: 'Chi tiết',
