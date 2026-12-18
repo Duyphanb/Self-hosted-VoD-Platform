@@ -171,11 +171,50 @@
 }
 .vod-end, .vod-frame:fullscreen .vod-next {
   position: absolute;
-  inset: 30% 8% auto;
   background: rgb(15 15 20 / 94%);
   border-radius: .75rem;
-  max-height: 45%;
   overflow: auto;
 }
+.vod-end {
+  inset: 8% 4% auto;
+  margin: auto;
+  width: fit-content;
+  max-width: 92%;
+  max-height: 62%;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  padding: .75rem;
+  text-align: center;
+  border: 1px solid #454552;
+}
+.vod-end > button[aria-pressed] {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-height: 40px;
+  border-radius: .5rem;
+}
+.vod-auto[aria-pressed=true] { background: #3a1428; color: #f9a8d4; }
+@container (max-width: 599px) {
+  .vod-frame:not(:fullscreen) .vod-end:not(.vod-blocked-start) {
+    position: relative;
+    inset: auto;
+    max-height: none;
+  }
+  /* Keep the rejected-start action over the video, above the controls in either mode. */
+  .vod-blocked-start {
+    top: min(6cqw, 1rem);
+    padding: .5rem;
+    max-height: none;
+  }
+  .vod-blocked-start [role=status] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
 .vod-watch-info .vod-next { padding: 0; background: transparent; }
-.vod-frame:fullscreen .vod-next { inset: 1rem 1rem auto auto; }
+.vod-frame:fullscreen .vod-next { inset: 1rem 1rem auto auto; max-height: 45%; }

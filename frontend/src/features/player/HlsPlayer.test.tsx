@@ -1,3 +1,6 @@
+import * as autoNext from './autoNext';
+import { controls as c } from '../../strings/playerControls';
+import { preferenceKey, readPreferences, writePreference } from './preferences';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { jsonResponse } from '../../test/http';
 import { vietnameseStrings as strings } from '../../strings/vi';
@@ -62,6 +65,410 @@ describe('HlsPlayer', () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+  });
+
+  describe('Auto Next at the end of a series episode', () => {
+    const successor = { episodeId: NEW_ASSET_ID, displayLabel: '2' };
+    const info = playbackInfo({ nextEpisode: successor });
+    const button = (name: string) => screen.getByRole('button', { name });
+    const location = () => screen.getByTestId('visit').textContent;
+
+    beforeEach(() => {
+      localStorage.removeItem(preferenceKey);
+      vi.stubEnv('VITE_PLAYER_CONTROLS', 'custom');
+    });
+
+    afterEach(() => {
+      localStorage.removeItem(preferenceKey);
+      Reflect.deleteProperty(document, 'pictureInPictureElement');
+      Reflect.deleteProperty(document, 'fullscreenElement');
+      Reflect.deleteProperty(document, 'visibilityState');
+    });
+
+    async function run() {
+      const result = await renderPlayer({ start: false, playbackInfo: info });
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      startPlaying(result.video, 540);
+      return result;
+    }
+
+    async function end(video: HTMLVideoElement) {
+      setPlayback(video, { time: 600, paused: true, ended: true });
+      fireEvent.ended(video);
+      await settle();
+    }
+
+    async function elapse(ms: number) {
+      act(() => vi.advanceTimersByTime(ms));
+      await settle();
+    }
+
+    async function pendingCheck(video: HTMLVideoElement) {
+      await end(video);
+      const read = deferredResponse();
+      fetchMock.mockReturnValueOnce(read.promise);
+      await elapse(3000);
+      const signal = fetchMock.mock.calls.at(-1)![1]!.signal!;
+      expect(signal.aborted).toBe(false);
+      return { read, signal };
+    }
+
+    it('waits past 90%, saves first and checks once at 3 seconds even with a simultaneous play-now click', async () => {
+      const { video } = await run();
+      fireEvent.seeked(video);
+      await elapse(4000);
+      expect(screen.queryByText(c.now)).toBeNull();
+      await end(video);
+      expect(progressSaves().at(-1)).toEqual(save(600, true));
+      expect(screen.getByRole('status')).toHaveTextContent(c.countdown('2'));
+      const saves = fetchMock.mock.calls.length;
+      await elapse(2999);
+      expect(screen.getByText('1')).toBeVisible();
+      expect(fetchMock).toHaveBeenCalledTimes(saves);
+      const read = deferredResponse();
+      fetchMock.mockReturnValueOnce(read.promise);
+      await elapse(1);
+      fireEvent.click(button(c.now));
+      expect(fetchMock).toHaveBeenCalledTimes(saves + 1);
+      read.resolve(jsonResponse(info));
+      await settle();
+      expect(location()).toBe('/watch/' + successor.episodeId);
+    });
+
+    it('keeps native untimed until Settings ships and persists the toggle per viewer', async () => {
+      vi.stubEnv('VITE_PLAYER_CONTROLS', 'native');
+      const { video } = await run();
+      await end(video);
+      await elapse(6000);
+      expect(button(c.now)).toBeVisible();
+      expect(screen.queryByText(c.cancel)).toBeNull();
+      fireEvent.click(button(c.autoNext));
+      expect(button(c.autoNext)).toHaveAttribute('aria-pressed', 'false');
+      expect(readPreferences(ALICE.id).autoNext).toBe(false);
+      expect(readPreferences(BOB.id).autoNext).toBe(true);
+      expect(button(strings.series.next)).toBeVisible();
+    });
+
+    it.each(['hidden', 'pip', 'fullscreen', 'webkit'])('restarts from three after %s, including pending', async kind => {
+      const { video } = await run();
+      function hide(hidden: boolean) {
+        if (kind === 'webkit') {
+          Object.defineProperty(video, 'webkitDisplayingFullscreen', { configurable: true, value: hidden });
+          fireEvent(video, new Event(hidden ? 'webkitbeginfullscreen' : 'webkitendfullscreen'));
+        } else if (kind === 'hidden') {
+          Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' });
+          fireEvent(document, new Event('visibilitychange'));
+        } else if (kind === 'pip') {
+          Object.defineProperty(document, 'pictureInPictureElement', { configurable: true, value: hidden ? video : null });
+          fireEvent(video, new Event(hidden ? 'enterpictureinpicture' : 'leavepictureinpicture'));
+        } else {
+          Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: hidden ? video : null });
+          fireEvent(document, new Event('fullscreenchange'));
+        }
+      }
+      hide(true);
+      await end(video);
+      await elapse(4000);
+      hide(false);
+      await elapse(2500);
+      hide(true);
+      hide(false);
+      await elapse(2999);
+      // Hiding the page can save progress independently of the D9 read.
+      expect(fetchMock.mock.calls.every(([, init]) => init?.method === 'PUT')).toBe(true);
+      const stale = deferredResponse();
+      fetchMock.mockReturnValueOnce(stale.promise);
+      await elapse(1);
+      const signal = fetchMock.mock.calls.at(-1)![1]!.signal!;
+      hide(true);
+      expect(signal.aborted).toBe(true);
+      stale.resolve(jsonResponse(info));
+      await settle();
+      expect(location()).toBe('/');
+      hide(false);
+      fetchMock.mockResolvedValueOnce(jsonResponse(info));
+      await elapse(3000);
+      expect(location()).toBe('/watch/' + successor.episodeId);
+    });
+
+    it.each(['timer', 'button'])('retires on focus and permits a fresh switch by %s', async trigger => {
+      const { video } = await run();
+      const { read, signal } = await pendingCheck(video);
+      act(() => button(c.now).focus());
+      expect(signal.aborted).toBe(true);
+      await elapse(5000);
+      expect(screen.getByText('3')).toBeVisible();
+      read.resolve(jsonResponse(info));
+      await settle();
+      expect(location()).toBe('/');
+      fetchMock.mockResolvedValueOnce(jsonResponse(info));
+      if (trigger === 'button') fireEvent.click(button(c.now));
+      else {
+        act(() => video.parentElement!.focus());
+        await elapse(2999);
+        expect(location()).toBe('/');
+        await elapse(1);
+      }
+      await settle();
+      expect(location()).toBe('/watch/' + successor.episodeId);
+    });
+
+    it.each(['escape', 'cancel'])('cancels once while held via %s and restores focus', async method => {
+      const { video } = await run();
+      await end(video);
+      const cancel = button(c.cancel);
+      act(() => cancel.focus());
+      if (method === 'escape') fireEvent.keyDown(cancel, { key: 'Escape' });
+      else fireEvent.click(cancel);
+      expect(button(strings.series.next)).toHaveFocus();
+      video.parentElement!.focus();
+      await elapse(5000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(readPreferences(ALICE.id).autoNext).toBe(true);
+      fireEvent.play(video);
+      await end(video);
+      expect(button(c.now)).toBeVisible();
+    });
+
+    it.each(['native', 'custom'])('guards Escape during the timer and request in %s', async mode => {
+      vi.stubEnv('VITE_PLAYER_CONTROLS', mode);
+      // Exercise the shared D8 path independently of the current Settings rollout.
+      vi.spyOn(autoNext, 'countdownEnabled').mockReturnValue(true);
+      const { video } = await run();
+      const root = video.parentElement!;
+      await end(video);
+      root.focus();
+      fireEvent.keyDown(root, { key: 'Escape', shiftKey: true });
+      expect(button(c.now)).toBeVisible();
+      fireEvent.keyDown(root, { key: 'Escape' });
+      expect(button(strings.series.next)).toBeVisible();
+      fireEvent.play(video);
+      const { read, signal } = await pendingCheck(video);
+      fireEvent.keyDown(root, { key: 'Escape' });
+      expect(signal.aborted).toBe(true);
+      read.resolve(jsonResponse(info));
+      await settle();
+      expect(location()).toBe('/');
+    });
+
+    it.each(['seeking', 'play', 'pagehide', 'storage', 'fatal', 'logout', 'unmount'])(
+      'aborts the request on %s and ignores its late answer', async event => {
+        const { video, unmount } = await run();
+        const { read, signal } = await pendingCheck(video);
+        if (event === 'storage') {
+          writePreference(ALICE.id, 'autoNext', false);
+          fireEvent(window, new StorageEvent('storage', { key: preferenceKey }));
+        } else if (event === 'logout') {
+          vi.spyOn(authApi, 'logout').mockResolvedValue(undefined);
+          fireEvent.click(button(strings.auth.signOut));
+        } else if (event === 'fatal') emitError(fatalNetworkError(SEGMENT_URL, 503));
+        else if (event === 'unmount') unmount();
+        else fireEvent(event === 'pagehide' ? window : video, new Event(event));
+        await settle();
+        expect(signal.aborted).toBe(true);
+        read.resolve(jsonResponse(info));
+        await settle();
+        if (event !== 'unmount') expect(location()).toBe('/');
+      }
+    );
+
+    it.each(['continue', 'stop', 'finale', 'wheel', 'pointerdown', 'keydown', 'click'])(
+      'counts only uninterrupted switches and handles %s at episode four', async action => {
+        const ids = [MOVIE_ID, ASSET_ID, NEW_ASSET_ID, THIRD_ASSET_ID, 'eb8f1123-acd7-4890-9f10-a210cd9a70ed'];
+        function episode(index: number) {
+          const last = index === 4 || (action === 'finale' && index === 3);
+          return playbackInfo({
+            episodeId: ids[index],
+            nextEpisode: last ? null : { episodeId: ids[index + 1], displayLabel: String(index + 2) }
+          });
+        }
+        function Visit() {
+          const path = useLocation().pathname;
+          const index = ids.indexOf(path.slice(7));
+          const data = episode(index);
+          return <HlsPlayer key={data.episodeId} episodeId={data.episodeId} title={TITLE} playbackInfo={data}
+            reloadPlaybackInfo={async () => data} pendingStartRef={{ current: false }} />;
+        }
+        installCookieSession(createAuthSession(authResponse(ALICE, 'alice-token-1')), window.localStorage);
+        render(<QueryClientProvider client={new QueryClient()}>
+          <AuthProvider redirectToLogin={() => undefined}>
+            <MountedOnceSignedIn>
+              <MemoryRouter initialEntries={['/watch/' + MOVIE_ID]}>
+                <VisitPath />
+                <PlayerFrame series title={TITLE} userId={ALICE.id}><Visit /></PlayerFrame>
+              </MemoryRouter>
+            </MountedOnceSignedIn>
+          </AuthProvider>
+        </QueryClientProvider>);
+        await waitFor(() => expect(FakeHls.instances).toHaveLength(1));
+        const video = FakeHls.latest().media!;
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        for (let index = 0; index < 3; index++) {
+          startPlaying(video, 545);
+          await end(video);
+          fetchMock.mockResolvedValueOnce(jsonResponse(episode(index)));
+          await elapse(3000);
+          expect(location()).toBe('/watch/' + ids[index + 1]);
+          expect(FakeHls.latest().media).toBe(video);
+          expect(FakeHls.instances.filter(run => !run.destroyed)).toHaveLength(1);
+        }
+        startPlaying(video, 545);
+        fireEvent.pointerMove(document.body);
+        const interrupted = ['wheel', 'pointerdown', 'keydown', 'click'].includes(action);
+        if (interrupted) fireEvent(document.body, new Event(action, { bubbles: true }));
+        const saves = progressSaves().length;
+        await end(video);
+        expect(progressSaves()).toHaveLength(saves + 1);
+        if (interrupted) {
+          expect(button(c.now)).toBeVisible();
+          return;
+        }
+        await elapse(5000);
+        expect(location()).toBe('/watch/' + ids[3]);
+        expect(progressSaves()).toHaveLength(saves + 1);
+        if (action === 'finale') {
+          expect(screen.getByText(strings.series.latest)).toBeVisible();
+          expect(screen.queryByText(c.watching)).toBeNull();
+          return;
+        }
+        expect(screen.getByRole('status')).toHaveTextContent(c.watching);
+        expect(within(screen.getByRole('group', { name: strings.series.next })).getByText(c.watching)).toBeVisible();
+        if (action === 'stop') {
+          act(() => button(c.stop).focus());
+          fireEvent.click(button(c.stop));
+          expect(button(strings.series.next)).toHaveFocus();
+        } else {
+          fetchMock.mockResolvedValueOnce(jsonResponse(episode(3)));
+          fireEvent.click(button(c.continue));
+          await settle();
+          expect(location()).toBe('/watch/' + ids[4]);
+        }
+      }
+    );
+
+    it('does not restart the cancelled timer when another tab turns Auto Next back on', async () => {
+      const { video } = await run();
+      await end(video);
+      await elapse(2100);
+      for (const enabled of [false, true]) {
+        writePreference(ALICE.id, 'autoNext', enabled);
+        fireEvent(window, new StorageEvent('storage', { key: preferenceKey }));
+      }
+      await elapse(5000);
+      expect(button(strings.series.next)).toBeVisible();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['timer', 'recheck'])('honors queued cross-tab off/on during the %s', async stage => {
+      const { video } = await run();
+      const pending = stage === 'recheck' ? await pendingCheck(video) : undefined;
+      if (!pending) await end(video);
+
+      // Both writes finish in another tab before either event reaches this player.
+      const events = [false, true].map(enabled => {
+        writePreference(ALICE.id, 'autoNext', enabled);
+        return new StorageEvent('storage', { key: preferenceKey, newValue: localStorage.getItem(preferenceKey) });
+      });
+      for (const event of events) fireEvent(window, event);
+      if (pending) {
+        expect(pending.signal.aborted).toBe(true);
+        pending.read.resolve(jsonResponse(info));
+      }
+      await elapse(5000);
+      expect(location()).toBe('/');
+      expect(fetchMock).toHaveBeenCalledTimes(pending ? 2 : 1);
+      expect(button(strings.series.next)).toBeVisible();
+      fireEvent.play(video);
+      await end(video);
+      expect(button(c.now)).toBeVisible();
+    });
+
+    it('ignores malformed and other viewers’ storage snapshots during the countdown', async () => {
+      const { video } = await run();
+      await end(video);
+      writePreference(BOB.id, 'autoNext', false);
+      for (const newValue of ['{', localStorage.getItem(preferenceKey)]) {
+        fireEvent(window, new StorageEvent('storage', { key: preferenceKey, newValue }));
+      }
+      expect(button(c.now)).toBeVisible();
+    });
+
+    it('keeps an unsuccessful automatic check manual until a viewer retries', async () => {
+      const { video } = await run();
+      const { read } = await pendingCheck(video);
+      read.resolve(jsonResponse({ code: 'SERVICE_UNAVAILABLE', status: 503 }, 503));
+      await settle();
+      await elapse(5000);
+      expect(location()).toBe('/');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      fetchMock.mockResolvedValueOnce(jsonResponse(info));
+      fireEvent.click(button(strings.common.retry));
+      await settle();
+      expect(location()).toBe('/watch/' + successor.episodeId);
+    });
+
+    it('drops the countdown on sign-out', async () => {
+      const { video } = await run();
+      await end(video);
+      vi.spyOn(authApi, 'logout').mockResolvedValue(undefined);
+      fireEvent.click(button(strings.auth.signOut));
+      await settle();
+      await elapse(4000);
+      expect(screen.queryByText(c.now)).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['fatal', 'card'], ['fatal', 'outside'], ['replacement', 'card'], ['replacement', 'outside']
+    ])('preserves keyboard focus on %s with focus in %s', async (reason, target) => {
+      const { video } = await renderPlayer({ start: false, playbackInfo: info,
+        reloadPlaybackInfo: async () => playbackInfo({ nextEpisode: successor, videoAssetId: THIRD_ASSET_ID }) });
+      startPlaying(video, 595);
+      const saveRequest = deferredResponse();
+      fetchMock.mockReturnValueOnce(saveRequest.promise);
+      await end(video);
+      const outside = button('Sign in Bob');
+      act(() => button(c.cancel).focus());
+      if (target === 'outside') act(() => outside.focus());
+      if (reason === 'fatal') {
+        emitError(fatalNetworkError(SEGMENT_URL, 503));
+        saveRequest.resolve(jsonResponse(progressResponse()));
+      } else {
+        saveRequest.resolve(jsonResponse(apiError(409, 'VIDEO_ASSET_NOT_CURRENT'), 409));
+      }
+      await settle();
+      expect(screen.queryByText(c.cancel)).toBeNull();
+      expect(target === 'card' ? video.parentElement : outside).toHaveFocus();
+    });
+
+    it('retires the old run when its finished save receives an asset 409', async () => {
+      const { video } = await renderPlayer({ start: false, playbackInfo: info,
+        reloadPlaybackInfo: async () => playbackInfo({ nextEpisode: successor, videoAssetId: THIRD_ASSET_ID }) });
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      startPlaying(video, 595);
+      fetchMock.mockResolvedValueOnce(jsonResponse(apiError(409, 'VIDEO_ASSET_NOT_CURRENT'), 409));
+      await end(video);
+      await elapse(4000);
+      expect(FakeHls.instances).toHaveLength(2);
+      expect(screen.queryByText(c.now)).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      playbackInfo({ videoAssetId: THIRD_ASSET_ID, nextEpisode: successor }),
+      playbackInfo({ titleId: THIRD_ASSET_ID, nextEpisode: successor }),
+      playbackInfo({ nextEpisode: { episodeId: THIRD_ASSET_ID, displayLabel: '3' } }),
+      playbackInfo({ nextEpisodeUnavailable: true })
+    ])('refuses a changed asset, title or successor %#', async fresh => {
+      const { video } = await run();
+      const { read } = await pendingCheck(video);
+      read.resolve(jsonResponse(fresh));
+      await settle();
+      await elapse(6000);
+      expect(location()).toBe('/');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText(c.now)).toBeNull();
+    });
   });
 
   describe('series manual navigation', () => {
@@ -1192,6 +1599,7 @@ async function renderPlayer({
         <SessionControls />
         <MountedOnceSignedIn>
           <MemoryRouter>
+            <VisitPath />
             <HlsPlayer episodeId={MOVIE_ID} title={TITLE} playbackInfo={info} reloadPlaybackInfo={reloadPlaybackInfo}
               pendingStartRef={start === undefined ? undefined : { current: start }} />
           </MemoryRouter>
@@ -1215,6 +1623,10 @@ function MountedOnceSignedIn({ children }: PropsWithChildren) {
     setMounted(true);
   }
   return mounted ? children : null;
+}
+
+function VisitPath() {
+  return <span data-testid="visit">{useLocation().pathname}</span>;
 }
 
 function SessionControls() {

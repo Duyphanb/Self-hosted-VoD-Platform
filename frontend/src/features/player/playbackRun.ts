@@ -181,6 +181,8 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
       stopSaveTimer();
       memory.endedAt = currentPosition();
       save();
+      // Only the live run can open its end card, after queuing the finished save.
+      video.dispatchEvent(new Event('vod-ended'));
     },
     timeupdate: () => {
       currentPosition();

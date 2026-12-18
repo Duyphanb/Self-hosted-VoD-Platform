@@ -1,4 +1,5 @@
 const paths = {
+  autoNext: 'M4 5l10 7-10 7zM18 5v14',
   play: 'M8 5v14l11-7z',
   pause: 'M8 5V19M16 5V19',
   replay: 'M4 11A8 8 0 1 1 6 17M4 5V11H10',

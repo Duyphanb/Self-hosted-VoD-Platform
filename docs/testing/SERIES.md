@@ -1,7 +1,7 @@
 # Viewer series navigation (#304, S4)
 
 Ship the viewer, backend and V19 together. The [ADR-013 acceptance matrix](../architecture/adr/ADR-013.md#d14-implementation-slices)
-covers the series slice. Auto Next, recommendations and activation are separate changes.
+covers the series slice. [Auto Next](#auto-next-828) builds on S4. Recommendations and activation are separate changes.
 
 ## Verification
 
@@ -36,7 +36,7 @@ The UI uses a placeholder until protected thumbnails ship.
 Use the latest visible progress timestamp, including microseconds, then episode ID to resolve ties.
 For a finished playable anchor the title asks for its immediate successor even when all playable episodes
 are complete. This distinguishes a blocked successor from the end of a part outside Continue Watching.
-Ordinary links open paused. Only the rechecked manual successor action can grant a one-time start.
+Ordinary links open paused. Both manual and automatic starts use the same rechecked successor and one-time grant.
 
 Use the [D13 fence](../architecture/adr/ADR-013.md#d13-migration-cutover-and-rollback). Stop uploads, stop the
 edge and backend, drain the queue and running jobs, then stop the worker. Back up and test restore before
@@ -44,6 +44,32 @@ migration. Keep all writers stopped for checks. On failure restore V18 and valid
 before restarting. On success start backend and worker, then enable the new viewer at the edge. Publish series
 only after the viewer routes are available. After writes reopen use a forward fix to retain new values and
 avoid stranding published series on an older viewer.
+
+## Auto Next (8.28)
+
+[ADR-018 D8–D11](../architecture/adr/ADR-018.md#d8-the-kept-native-path) governs P22 for #304.
+The preference defaults to on per viewer on this device. Custom controls offer the toggle before playback.
+The default native build offers it on the end card and waits for “Phát ngay”. Settings (#131, Issue 8.40)
+must provide an opt-out before playback before enabling the native countdown in `countdownEnabled`.
+Update the native gate assertions at that point. P22 changes no API, migration or deployment default.
+
+| Acceptance check | Evidence to run |
+|---|---|
+| Only a current run's ended event opens the card after the finished save is queued. No trigger at 90%. | `HlsPlayer.test.tsx` Auto Next and series cases, Chrome with uploaded HLS |
+| Three visible seconds, keyboard hold, Escape, one-time cancellation, device preference | Fake timers, `PlayerFrame.test.tsx`, P22 Playwright with reduced motion, keyboard, axe and 320 px reflow |
+| Hide, PiP, standard or WebKit video fullscreen, focus during a pending read, seek, replay, pagehide, sign-out, fatal error, Retry or asset replacement | Fake timers and delayed responses. Native Escape also runs with the future Settings gate simulated. Chrome covers video fullscreen with real media. |
+| Recheck the current episode and asset. Never skip an unavailable or changed successor or cross parts. | D9 tests for reordered, unavailable, replaced and failed reads. Chrome moves an unready episode ahead of the old successor. |
+| One start, one media element and at most one live Hls. Ordinary navigation and Retry stay paused. | `episodeStart.test.ts`, HlsPlayer blocked play and session tests, Chrome Back, Forward, reload, deep link, Retry and fullscreen |
+| Pause after three automatic advances, with no extra save. No question at the finale. | Four-episode timer scenarios include interaction resets, both answers and pointer movement. Completion uses fresh positive and equal playable and completed counts after the save settles. |
+
+Run `npm test` and `npm run lint` in `frontend`. With each of `VITE_PLAYER_CONTROLS=native` and
+`VITE_PLAYER_CONTROLS=custom`, run `npm run build` and
+`npm run test:e2e -- player.spec.ts shell.spec.ts --grep "P22|M7 panel|S4 |player.spec.ts"`.
+The Chromium and Firefox fixtures dispatch media events. They do not decode the series video.
+Run `python deploy/tests/chrome-playback-smoke.py` from the root and repeat with `--custom` for real Chrome.
+Each run builds its own isolated Compose stack. The native scenario waits past three seconds and presses Enter.
+The custom scenario lets the countdown switch after exiting video fullscreen. Browser-specific PiP and
+WebKit events in unit tests are simulations. This evidence does not change the #249 manual keyboard gate.
 
 ## Episode list performance
 

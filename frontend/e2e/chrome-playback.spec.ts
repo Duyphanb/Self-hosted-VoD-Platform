@@ -399,6 +399,8 @@ test('Chrome publishes a series and checks the immediate successor before starti
   const second = fixtureId('VOD_CHROME_SECOND');
   const third = fixtureId('VOD_CHROME_THIRD');
   const video = page.locator('video');
+  const custom = process.env.VOD_CHROME_PLAYER_MODE === 'custom';
+  const labelledPlayer = custom ? page.locator('.vod-frame') : video;
   const next = page.getByRole('button', { name: /Tập tiếp theo · Tập 2/ });
   const capture = async (screen: string) => {
     report({ seriesScreen: screen });
@@ -460,7 +462,7 @@ test('Chrome publishes a series and checks the immediate successor before starti
     await page.getByRole('link', { name: /Khởi hành/ }).press('Enter');
     await readyPaused();
     await expect(next).toBeVisible();
-    await expect(video).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 1');
+    await expect(labelledPlayer).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 1');
     await expect(page.getByRole('link', { name: /Qua đèo/ })).toContainText(/0:1[89]/);
     const current = page.locator('li a[aria-current="page"][href="/watch/' + first + '"]');
     await expect(current).toContainText('✓');
@@ -493,7 +495,7 @@ test('Chrome publishes a series and checks the immediate successor before starti
     await expect.poll(async () => (await media(video)).seconds, { timeout: 22_000 }).toBeGreaterThan(1);
     expect(await frame!.evaluate(element => element === document.querySelector('video'))).toBe(true);
     await expect(video).toHaveAttribute('data-plays', '1');
-    await expect(video).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 2');
+    await expect(labelledPlayer).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 2');
     await expect(page.getByText(strings.series.blocked, { exact: true })).toBeVisible();
     expect(await page.locator('.vod-frame').evaluate(root => root === document.fullscreenElement)).toBe(true);
     await page.evaluate(() => document.exitFullscreen());
@@ -501,22 +503,22 @@ test('Chrome publishes a series and checks the immediate successor before starti
   await checkpoint('Back returns to the paused first episode', async () => {
     await page.goBack();
     await expect(page).toHaveURL(new RegExp('/watch/' + first + '$'));
-    await expect(video).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 1');
+    await expect(labelledPlayer).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 1');
     await readyPaused();
   });
   await checkpoint('Forward returns to the paused second episode', async () => {
     await page.goForward();
     await expect(page).toHaveURL(new RegExp('/watch/' + second + '$'));
-    await expect(video).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 2');
+    await expect(labelledPlayer).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 2');
     await readyPaused();
   });
   await checkpoint('Reload and direct episode selection stay paused', async () => {
     await page.reload();
-    await expect(video).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 2');
+    await expect(labelledPlayer).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 2');
     await readyPaused();
     await page.getByRole('link', { name: /Khởi hành/ }).press('Enter');
     await expect(page).toHaveURL(new RegExp('/watch/' + first + '$'));
-    await expect(video).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 1');
+    await expect(labelledPlayer).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 1');
     await readyPaused();
   });
   await checkpoint('Deep link and Retry stay paused after a failed start', async () => {
@@ -532,6 +534,68 @@ test('Chrome publishes a series and checks the immediate successor before starti
     await retry.press('Enter');
     await readyPaused();
     await page.getByRole('link', { name: /Khởi hành/ }).press('Enter');
+    await readyPaused();
+  });
+  await checkpoint('Episode one is ready after returning from Retry', async () => {
+    await expect(page).toHaveURL(new RegExp('/watch/' + first + '$'));
+    await expect(labelledPlayer).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 1');
+    await expect(next).toBeVisible();
+    await expect.poll(async () => (await media(video)).ready, { timeout: 22_000 }).toBeGreaterThanOrEqual(3);
+    await readyPaused();
+  });
+  await checkpoint('Episode one reaches ended in video fullscreen', async () => {
+    await video.evaluate(async element => {
+      const media = element as HTMLVideoElement;
+      await media.requestFullscreen();
+      media.currentTime = media.duration - 1.5;
+      await media.play();
+    });
+    await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).ended),
+      { timeout: 20_000 }).toBe(true);
+  });
+  await checkpoint('Video fullscreen holds Auto Next until the end card can be seen', async () => {
+    await page.waitForTimeout(3300);
+    await expect(page).toHaveURL(new RegExp('/watch/' + first + '$'));
+    expect(await video.evaluate(element => document.fullscreenElement === element)).toBe(true);
+    // This document was reloaded after the earlier manual switch. Count only starts after episode one ended.
+    await video.evaluate(element => {
+      element.setAttribute('data-successor-plays', '0');
+      element.addEventListener('play', () => {
+        element.setAttribute('data-successor-plays', String(Number(element.getAttribute('data-successor-plays')) + 1));
+      });
+    });
+    await page.evaluate(() => document.exitFullscreen());
+  });
+  await checkpoint('Visible end card respects the native Settings gate', async () => {
+    const card = page.locator('.vod-end');
+    const now = card.getByRole('button', { name: 'Phát ngay' });
+    await expect(now).toBeVisible();
+    const toggle = page.getByRole('button', { name: 'Tự động phát tập tiếp theo' });
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    if (custom) {
+      await expect(card.getByRole('button', { name: 'Hủy' })).toBeVisible();
+    } else {
+      await page.waitForTimeout(3300);
+      await expect(page).toHaveURL(new RegExp('/watch/' + first + '$'));
+      await now.press('Enter');
+    }
+  });
+  await checkpoint('Episode two starts once and advances beyond resume after ended', async () => {
+    await expect(page).toHaveURL(new RegExp('/watch/' + second + '$'), { timeout: 10_000 });
+    await expect(labelledPlayer).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 2');
+    await expect.poll(async () => (await media(video)).paused, { timeout: 22_000 }).toBe(false);
+    const resumed = (await media(video)).seconds;
+    await expect.poll(async () => {
+      const sample = await media(video);
+      return !sample.paused && sample.seconds > resumed + 0.5;
+    }, { timeout: 10_000 }).toBe(true);
+    await expect(video).toHaveAttribute('data-successor-plays', '1');
+    report({ seriesStep: custom ? 'D10 ended and automatic start' : 'D8 native fullscreen ended and manual start',
+      successorPlays: 1, resumed, advancedTo: (await media(video)).seconds });
+  });
+  await checkpoint('Back after ended returns to the paused first episode', async () => {
+    await page.goBack();
+    await expect(labelledPlayer).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 1');
     await readyPaused();
   });
   await checkpoint('Reordered unready successor blocks a stale switch', async () => {
