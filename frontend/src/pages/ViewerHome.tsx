@@ -1,4 +1,5 @@
 import { TitleRail } from '../components/TitleRail';
+import { HomeAvailability } from '../features/movies/components/HomeAvailability';
 import { DiscoveryShelf } from '../features/movies/components/DiscoveryShelf';
 import { Action } from '../features/library/Controls';
 import { More } from '../features/library/More';
@@ -11,7 +12,7 @@ import { AuthenticationSupersededError } from '../lib/api/client';
 import { vietnameseStrings as strings } from '../strings/vi';
 
 // ADR-015 D14. Only register shelves with a served eligibility contract.
-const rows = [Watching, DiscoveryShelf];
+const rows = [Watching, DiscoveryShelf, HomeAvailability];
 
 export function ViewerHome() {
   return <div className="grid min-w-0 grid-cols-1 gap-8">

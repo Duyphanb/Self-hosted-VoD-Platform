@@ -44,6 +44,7 @@ async function fixtures(page: Page) {
     const responses: Record<string, unknown> = {
       '/api/v1/titles': listing,
       '/api/v1/me/continue-watching': [],
+      '/api/v1/home/availability': { items: [] },
       '/api/v1/me/recommendations': { seed: null, items: [] },
       '/api/v1/admin/titles': listing,
       '/api/v1/admin/genres': [],
@@ -69,6 +70,11 @@ async function fixtures(page: Page) {
   });
 }
 
+function homeBrowse(page: Page) {
+  // The empty availability panel has its own Browse link.
+  return page.getByRole('link', { name: strings.viewer.browse, exact: true }).and(page.locator('h1 + a'));
+}
+
 async function signIn(page: Page) {
   await fixtures(page);
   await page.goto('/login');
@@ -79,7 +85,7 @@ async function signIn(page: Page) {
   // The fixtures' bootstrap refresh can sign in before the form is sent, so the menu may show while the login request
   // still runs. Its navigation then moves focus to the new page, so keyboard steps wait for that first.
   await expect(page).toHaveURL(/\/home$/);
-  await page.getByRole("link", {name: "Duyệt phim", exact: true}).click();
+  await homeBrowse(page).click();
   await expect(page).toHaveURL(/\/titles$/);
   await expect(page.getByRole('heading', { name: strings.catalog.titles, level: 1 })).toBeFocused();
 }
@@ -1187,7 +1193,7 @@ test('P20b Home, Anime and M3 retain server order and recover independently', as
   });
   await page.goto('/home');
   await expect(page.getByRole('alert')).toBeVisible();
-  await expect(page.getByRole('link',{name:'Duyệt phim'})).toBeVisible();
+  await expect(homeBrowse(page)).toBeVisible();
   failed = false;
   await page.getByRole('button',{name:strings.common.retry}).click();
   const resume = page.locator('main a[href^="/watch/"]');
@@ -1972,4 +1978,153 @@ test('Discovery handles a single next part, long explanations and a long series'
     await expect(page.locator('header').first()).toBeInViewport();
     if (width === 1440) await page.screenshot({ path: info.outputPath('series-top.png'), fullPage: true });
   }
+});
+
+test('Home availability keeps both tabs accessible and links to the selected episode and list', async ({ page }) => {
+  await fixtures(page);
+  const series = { ...title, contentType: 'TV_SEASON', episodeCount: 6, playableEpisodeCount: 6,
+    availability: 'PLAYABLE' };
+  const calls: string[] = [];
+  await page.route('**/home/availability?*', route => {
+    const selected = new URL(route.request().url()).searchParams.get('tab')!;
+    calls.push(selected);
+    const episodes = ['6.5', '5', '4'].map((displayLabel, i) => ({ episodeId: episodeId.slice(0, -1) + i, displayLabel }));
+    return route.fulfill({ json: { items: selected === 'added' ? []
+      : [{ title: series, episodes, remainingEpisodeCount: 2 }] } });
+  });
+  await page.route('**/titles/' + titleId, route => route.fulfill({ json: { ...detail, ...series, episode: null } }));
+  await page.route('**/titles/' + titleId + '/episodes*', route => route.fulfill({ json: {
+    items: [{ ...episode, videoStatus: 'READY' }], page: onePage
+  } }));
+  await page.route('**/titles/' + titleId + '/similar', route => route.fulfill({ json: { items: [] } }));
+  await page.goto('/home');
+  const copy = strings.homeAvailability;
+  await expect(page.getByText(copy.added.empty)).toBeVisible();
+  expect(calls).toEqual(['added']);
+  await page.getByRole('tab', { selected: true }).press('ArrowRight');
+  const selected = page.getByRole('tab', { name: copy.episodes.label });
+  await expect(selected).toBeFocused();
+  const panel = page.getByRole('tabpanel');
+  await expect(panel.getByText('Tập 6.5')).toHaveAttribute('href', '/watch/' + episodeId);
+  expect(calls).toEqual(['added', 'episodes']);
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 820 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await scan(page);
+  }
+  await selected.press('Tab');
+  await expect(panel).toBeFocused();
+  await panel.getByText('+2 tập').click();
+  await expect(page.locator('#danh-sach-tap')).toBeFocused();
+  await expect(page).toHaveURL('/titles/' + titleId + '#danh-sach-tap');
+});
+
+test('Home tab selection survives blur, forced colors and 200% text with responsive scroll controls',
+  async ({ page }) => {
+    await fixtures(page);
+    const copy = strings.homeAvailability;
+    await page.route('**/home/availability?*', route => {
+      const added = route.request().url().endsWith('tab=added');
+      const items = Array.from({ length: 8 }, (_, i) => ({
+        title: { ...title, id: titleId.slice(0, -1) + i, title: 'Phim ' + i, contentType: 'TV_SEASON',
+          availability: 'PLAYABLE', playableEpisodeCount: 1 },
+        episodes: added ? [] : [{ episodeId: episodeId.slice(0, -1) + i, displayLabel: '6.5' }],
+        remainingEpisodeCount: 0
+      }));
+      return route.fulfill({ json: { items } });
+    });
+    await page.goto('/home');
+    const panel = page.getByRole('tabpanel');
+    const selected = page.getByRole('tab', { selected: true });
+    const indicator = selected.locator('[aria-hidden=true]');
+    for (const tab of [copy.added, copy.episodes]) {
+      await expect(selected).toHaveText(tab.label);
+      await expect(selected).toHaveAttribute('tabindex', '0');
+      await expect(page.getByRole('tab', { selected: false })).toHaveAttribute('tabindex', '-1');
+      await expect(panel.getByRole('listitem')).toHaveCount(8);
+      await panel.focus();
+      await expect(selected).toHaveCSS('background-color', 'rgb(58, 20, 40)');
+      await expect(indicator).toHaveCSS('border-top-color', 'rgb(236, 72, 153)');
+      const right = page.getByRole('button', { name: strings.discovery.right(tab.label) });
+      for (const width of [1440, 390, 320]) {
+        await page.setViewportSize({ width, height: 840 });
+        for (const forcedColors of ['none', 'active'] as const) {
+          await page.emulateMedia({ forcedColors });
+          await expect(indicator).toHaveCSS('border-top-width', '2px');
+          await expect(indicator).toHaveCSS('border-top-style', 'solid');
+          await expect(panel).toBeFocused();
+          for (const size of ['100%', '200%']) {
+            await page.evaluate(value => document.documentElement.style.fontSize = value, size);
+            await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+            const tabs = page.getByRole('tablist');
+            if (width === 320) {
+              await expect(right).toHaveCount(0);
+              const list = panel.getByRole('list');
+              expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+              expect((await list.boundingBox())!.y).toBe((await panel.boundingBox())!.y);
+            } else {
+              await expect(right).toBeVisible();
+              const buttons = (await right.boundingBox())!;
+              const row = (await tabs.boundingBox())!;
+              if (width === 1440) expect(buttons.y).toBeLessThan(row.y + row.height);
+              expect(buttons.y >= row.y + row.height || buttons.x >= row.x + row.width).toBe(true);
+            }
+          }
+          await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+        }
+        await page.emulateMedia({ forcedColors: 'none' });
+      }
+      await selected.press('ArrowRight');
+      await expect(selected).toBeFocused();
+    }
+    await expect(selected).toHaveText(copy.added.label);
+  });
+
+test('Home keeps episode focus on reconnect and transfers it locally on failure, retry and empty', async ({ page }) => {
+  await fixtures(page);
+  const copy = strings.homeAvailability;
+  let state = 'ready';
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/home/availability?*', async route => {
+    if (route.request().url().endsWith('tab=added')) return route.fulfill({ json: { items: [] } });
+    if (state === 'pending') await gate;
+    if (state === 'error') return route.fulfill({ status: 503, json: {} });
+    const item = { title: { ...title, contentType: 'TV_SEASON', availability: 'PLAYABLE', playableEpisodeCount: 1 },
+      episodes: [{ episodeId, displayLabel: '6.5' }], remainingEpisodeCount: 0 };
+    return route.fulfill({ json: { items: state === 'empty' ? [] : [item] } });
+  });
+  async function reconnect() {
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('offline'));
+      window.dispatchEvent(new Event('online'));
+    });
+  }
+  await page.goto('/home');
+  await page.getByRole('tab', { selected: true }).press('End');
+  const panel = page.getByRole('tabpanel');
+  const link = panel.getByText('Tập 6.5');
+  await link.focus();
+  state = 'pending';
+  await reconnect();
+  await expect(panel).toHaveAttribute('aria-busy', 'true');
+  await expect(link).toBeFocused();
+  release();
+  await expect(panel).toHaveAttribute('aria-busy', 'false');
+  await expect(link).toBeFocused();
+  state = 'error';
+  await reconnect();
+  await expect(panel.getByText(copy.episodes.failed)).toBeVisible();
+  await expect(panel).toBeFocused();
+  state = 'ready';
+  await panel.getByRole('button', { name: strings.common.retry }).press('Enter');
+  await expect(link).toBeVisible();
+  await expect(panel).toBeFocused();
+  await link.focus();
+  state = 'empty';
+  await reconnect();
+  await expect(panel.getByText(copy.episodes.empty)).toBeVisible();
+  await expect(panel).toBeFocused();
 });

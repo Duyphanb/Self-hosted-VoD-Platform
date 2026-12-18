@@ -1,20 +1,33 @@
-import { type ReactNode, type PropsWithChildren, useEffect, useId, useRef, useState } from 'react';
+import { type PropsWithChildren, type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { vietnameseStrings as strings } from '../strings/vi';
 import { Button } from './Button';
 
-export function TitleRail({ children, label, action }: PropsWithChildren<{ label: string; action?: ReactNode }>) {
+interface RailProps {
+  label: string;
+  action?: ReactNode;
+  /** Place scroll buttons beside external tabs instead of rendering a second header. */
+  controlsHost?: HTMLElement | null;
+}
+
+export function TitleRail({ children, label, action, controlsHost }: PropsWithChildren<RailProps>) {
   const heading = useId();
   const id = useId();
   const list = useRef<HTMLUListElement>(null);
   const [left, setLeft] = useState(false);
   const [right, setRight] = useState(false);
 
-  function measure() {
+  const measure = useCallback(() => {
     const strip = list.current;
     if (!strip) return;
-    setLeft(strip.scrollLeft >= 2);
-    setRight(strip.scrollWidth - strip.clientWidth - strip.scrollLeft >= 2);
-  }
+    const canGoLeft = strip.scrollLeft >= 2;
+    const canGoRight = strip.scrollWidth - strip.clientWidth - strip.scrollLeft >= 2;
+    if (!canGoLeft && !canGoRight && controlsHost?.contains(document.activeElement)) {
+      strip.closest<HTMLElement>('[role="tabpanel"]')?.focus();
+    }
+    setLeft(canGoLeft);
+    setRight(canGoRight);
+  }, [controlsHost]);
 
   useEffect(() => {
     measure();
@@ -23,7 +36,7 @@ export function TitleRail({ children, label, action }: PropsWithChildren<{ label
     observer.observe(list.current!);
     if (list.current?.firstElementChild) observer.observe(list.current.firstElementChild);
     return () => observer.disconnect();
-  }, [children]);
+  }, [children, measure]);
 
   function scroll(direction: number) {
     const strip = list.current!;
@@ -31,21 +44,26 @@ export function TitleRail({ children, label, action }: PropsWithChildren<{ label
   }
 
   const control = 'aria-disabled:cursor-not-allowed aria-disabled:border-line aria-disabled:text-disabled-text';
+  const buttons = (left || right) && <div className="flex gap-1">
+    <Button variant="ghost" className={control} aria-controls={id}
+      aria-label={strings.discovery.left(label)}
+      aria-disabled={!left} onClick={() => left && scroll(-1)}>←</Button>
+    <Button variant="ghost" className={control} aria-controls={id}
+      aria-label={strings.discovery.right(label)}
+      aria-disabled={!right} onClick={() => right && scroll(1)}>→</Button>
+  </div>;
+
   return <section aria-labelledby={heading} className="title-rail grid min-w-0 grid-cols-1 gap-3">
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+    {controlsHost === undefined ? <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <h2 id={heading} className="mr-auto min-w-0 grow basis-40 text-2xl font-semibold [overflow-wrap:anywhere]">
         {label}
       </h2>
       {action}
-      {(left || right) && <div className="flex gap-1">
-        <Button variant="ghost" className={control} aria-controls={id}
-          aria-label={strings.discovery.left(label)}
-          aria-disabled={!left} onClick={() => left && scroll(-1)}>←</Button>
-        <Button variant="ghost" className={control} aria-controls={id}
-          aria-label={strings.discovery.right(label)}
-          aria-disabled={!right} onClick={() => right && scroll(1)}>→</Button>
-      </div>}
-    </div>
+      {buttons}
+    </div> : <>
+      <h2 id={heading} className="sr-only">{label}</h2>
+      {controlsHost && createPortal(buttons, controlsHost)}
+    </>}
     <ul id={id} ref={list} onScroll={measure}
       className="grid grid-cols-2 gap-4 p-1 min-[321px]:grid-flow-col min-[321px]:grid-cols-none min-[321px]:snap-x
         min-[321px]:scroll-p-1 min-[321px]:overflow-x-auto"
