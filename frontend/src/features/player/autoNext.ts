@@ -1,10 +1,5 @@
 import { playerKey } from './playerKeys';
 
-// ADR-018 D8: change this gate when the viewer can opt out before playback in Settings (#131).
-export function countdownEnabled(custom: boolean) {
-  return custom;
-}
-
 export function fullscreenElement() {
   const doc = document as Document & { webkitFullscreenElement?: Element };
   return doc.fullscreenElement ?? doc.webkitFullscreenElement;

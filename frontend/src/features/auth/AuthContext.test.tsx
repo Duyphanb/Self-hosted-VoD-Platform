@@ -44,6 +44,58 @@ describe('cookie-backed memory session', () => {
     vi.unstubAllGlobals();
   });
 
+  it('updates only the current profile without clearing the cache or writing storage', async () => {
+    knownUser();
+    const { result, cache } = setup();
+    await waitFor(() => expect(result.current.auth.user).toEqual(user));
+    const { generation } = result.current.client.getAuthenticationSnapshot()!;
+    const before = JSON.stringify(localStorage);
+    cache.setQueryData(['kept'], 42);
+    act(() => {
+      expect(result.current.auth.updateUser({ ...user, id: 'other' }, generation)).toBe(false);
+      expect(result.current.auth.updateUser({ ...user, displayName: 'Updated' }, generation)).toBe(true);
+    });
+    expect(result.current.auth.user?.displayName).toBe('Updated');
+    expect(cache.getQueryData(['kept'])).toBe(42);
+    expect(JSON.stringify(localStorage)).toBe(before);
+  });
+
+  it('keeps a profile saved while a previous refresh is pending', async () => {
+    knownUser();
+    const { result } = setup();
+    await waitFor(() => expect(result.current.auth.user).toEqual(user));
+    const { generation } = result.current.client.getAuthenticationSnapshot()!;
+    let finish!: (value: typeof response) => void;
+    refresh.mockImplementationOnce(() => new Promise(resolve => {
+      finish = resolve;
+    }));
+    const pending = result.current.auth.refreshTokens();
+    await waitFor(() => expect(finish).toBeDefined());
+    await act(async () => {
+      result.current.auth.updateUser({ ...user, displayName: 'Saved' }, generation);
+      finish(response);
+      await pending;
+    });
+    expect(result.current.auth.user?.displayName).toBe('Saved');
+  });
+
+  it.each(['logout', 'same', 'different'])('ignores a late profile after %s', async change => {
+    knownUser();
+    const { result } = setup();
+    await waitFor(() => expect(result.current.auth.user).toEqual(user));
+    const { generation } = result.current.client.getAuthenticationSnapshot()!;
+    const apply = result.current.auth.updateUser;
+    await act(async () => {
+      await result.current.auth.logout();
+      if (change === 'logout') return;
+      if (change === 'different') login.mockResolvedValue({ ...response, user: { ...user, id: 'other' } });
+      await result.current.auth.login({ email: user.email, password: 'fixture' });
+    });
+    const current = result.current.auth.user;
+    act(() => expect(apply({ ...user, displayName: 'Late' }, generation)).toBe(false));
+    expect(result.current.auth.user).toBe(current);
+  });
+
   it('skips bootstrap for an explicitly signed-out marker', async () => {
     const { result } = setup();
     await waitFor(() => expect(result.current.auth.isInitializing).toBe(false));

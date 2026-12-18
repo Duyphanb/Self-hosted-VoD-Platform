@@ -784,7 +784,7 @@ function persist(user: UserProfile, prefix = '') {
   writeAuthSession(createAuthSession(response), window.localStorage);
 }
 function chooseAccountAction(name: string) {
-  fireEvent.click(screen.getByRole('button', { name: strings.layout.accountMenu }));
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(strings.layout.accountMenu) }));
   fireEvent.click(screen.getByRole('menuitem', { name }));
 }
 

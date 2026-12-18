@@ -1482,21 +1482,16 @@ test('P22 end card holds, cancels once and respects the device preference', asyn
   await video.dispatchEvent('ended');
   await expect(now).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  const custom = process.env.VITE_PLAYER_CONTROLS === 'custom';
-  if (custom) {
-    await now.focus();
-    await page.keyboard.press('Tab');
-    await expect(card.getByRole('button', { name: controls.cancel })).toBeFocused();
-  }
+  await now.focus();
+  await page.keyboard.press('Tab');
+  await expect(card.getByRole('button', { name: controls.cancel })).toBeFocused();
   await scan(page);
   await page.waitForTimeout(3200);
   await expect(now).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  if (custom) {
-    await page.keyboard.press('Escape');
-    await expect(next).toBeFocused();
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  }
+  await page.keyboard.press('Escape');
+  await expect(next).toBeFocused();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await toggle.press('Enter');
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await page.reload();
@@ -1509,7 +1504,7 @@ test('P22 end card holds, cancels once and respects the device preference', asyn
   await video.dispatchEvent('seeking');
   await video.dispatchEvent('ended');
   await expect(now).toBeVisible();
-  if (!custom) await now.press('Enter');
+  await now.press('Enter');
   await expect(page).toHaveURL(new RegExp('/watch/' + items[1].id + '$'), { timeout: 8000 });
 });
 
@@ -1653,3 +1648,165 @@ test('S4 detail uses real counts, private progress and compact controls across w
   await expect(page.getByText(t.noEpisodes)).toBeVisible();
   await expect(page.getByRole('progressbar')).toHaveCount(0);
 });
+
+test('M11 profile mutation, keyboard, reset, axe and narrow layout', async ({ page }, info) => {
+  await signIn(page);
+  const t = strings.settings;
+  await page.evaluate(id => localStorage.setItem('vod.player.preferences.v1', JSON.stringify({
+    version: 1, users: {
+      [id]: { volume: 0.35, muted: true, theater: true, playbackRate: 8, autoNext: 'bad' },
+      other: { autoNext: false, playbackRate: 2 }
+    }
+  })), titleId);
+  const trigger = page.getByRole('button', { name: strings.layout.accountMenu });
+  await trigger.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  const name = page.getByRole('textbox', { name: strings.auth.displayName });
+  for (const section of [t.profile, t.player]) {
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: section, exact: true })).toBeFocused();
+  }
+  await page.keyboard.press('Tab');
+  await expect(name).toBeFocused();
+  await expect(page.getByRole('textbox', { name: strings.auth.email })).toHaveAttribute('readonly', '');
+  const before = await page.evaluate(() => JSON.stringify(localStorage));
+  let attempts = 0;
+  await page.route('**/api/v1/users/me', route => {
+    expect(route.request().method()).toBe('PUT');
+    expect(route.request().postDataJSON()).toEqual({ displayName: 'Minh An' });
+    if (++attempts === 1) return route.fulfill({ status: 503 });
+    return route.fulfill({ json: {
+      id: titleId, displayName: 'Minh An', email: 'admin@example.test', roles: ['ROLE_ADMIN']
+    } });
+  });
+  await name.fill(' x ');
+  await expect(page.getByRole('button', { name: t.save })).toBeDisabled();
+  await name.fill(' Minh An ');
+  await name.press('Enter');
+  await expect(page.getByText(t.failed)).toBeVisible();
+  await name.press('Enter');
+  await expect(page.getByText(t.saved)).toBeVisible();
+  await expect(trigger).toHaveText('Minh An');
+  await expect(trigger).toHaveAccessibleName(strings.layout.accountMenu + ' Minh An');
+  await expect(name).toHaveValue('Minh An');
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(before);
+  const reset = page.getByRole('button', { name: t.reset });
+  const toggle = page.getByRole('switch');
+  await expect(reset).toBeDisabled();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAccessibleDescription(t.delay);
+  await expect(page.getByText(t.on, { exact: true })).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByText(t.off, { exact: true })).toBeVisible();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('combobox', { name: t.speed })).toHaveAccessibleDescription(t.speedHelp);
+  await expect(page.getByRole('combobox', { name: t.speed })).toHaveValue('1.25');
+  await reset.press('Enter');
+  await expect(reset).toBeDisabled();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('combobox', { name: t.speed })).toHaveValue('1');
+  const records = await page.evaluate(() => JSON.parse(localStorage.getItem('vod.player.preferences.v1')!).users);
+  expect(records[titleId]).toMatchObject({ volume: 0.35, muted: true, theater: true, autoNext: true, playbackRate: 1 });
+  expect(records.other).toEqual({ autoNext: false, playbackRate: 2 });
+  await expect(page.getByText(t.on, { exact: true })).toBeVisible();
+  const sections = page.getByRole('navigation', { name: t.sections });
+  for (const width of [1280, 1024, 1023, 768, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect(sections).toHaveCSS('position', width >= 1024 ? 'sticky' : 'static');
+    await expect(sections).toHaveCSS('flex-direction', width >= 1024 ? 'column' : 'row');
+    for (const [id, label] of [['player', t.player], ['profile', t.profile]]) {
+      await sections.getByRole('link', { name: label }).click();
+      await expect(page).toHaveURL(new RegExp('#' + id + '$'));
+      const heading = page.getByRole('heading', { name: label });
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => heading.evaluate(element => {
+        const bottom = document.querySelector('header')!.getBoundingClientRect().bottom;
+        return element.getBoundingClientRect().top >= Math.max(0, bottom);
+      })).toBe(true);
+      if (width >= 1024) await expect(sections).toBeInViewport({ ratio: 1 });
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await scan(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath('settings-' + width + '.png'), fullPage: true });
+  }
+});
+
+test('M11 disables the running countdown from another tab', async ({ page }) => {
+  await seriesFixture(page);
+  const settings = await page.context().newPage();
+  await fixtures(settings);
+  await settings.goto('/account');
+  await expect(settings.getByRole('switch')).toBeChecked();
+  await page.bringToFront();
+  await page.goto('/watch/' + episodeId);
+  await expect(page.locator('.vod-next button')).toBeVisible();
+  await page.locator('.vod-frame video').dispatchEvent('ended');
+  await expect(page.getByRole('button', { name: controls.now })).toBeVisible();
+  await settings.getByRole('switch').press('Enter');
+  await expect(page.locator('.vod-end').getByRole('button', { name: strings.series.next, exact: true })).toBeVisible();
+  await page.bringToFront();
+  await page.waitForTimeout(3200);
+  await expect(page).toHaveURL(new RegExp('/watch/' + episodeId + '$'));
+});
+
+test('M11 serializes saves across visits to Settings', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/account');
+  let release!: () => void;
+  const first = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const names: string[] = [];
+  await page.route('**/api/v1/users/me', async route => {
+    const { displayName } = route.request().postDataJSON();
+    names.push(displayName);
+    if (names.length === 1) await first;
+    await route.fulfill({ json: { id: titleId, displayName, email: 'admin@example.test', roles: ['ROLE_ADMIN'] } });
+  });
+  const name = page.getByRole('textbox', { name: strings.auth.displayName });
+  await name.fill('First');
+  await name.press('Enter');
+  await expect.poll(() => names).toEqual(['First']);
+  await page.getByRole('link', { name: strings.library.nav }).click();
+  await expect(page).toHaveURL(/\/library/);
+  const menu = page.getByRole('button', { name: strings.layout.accountMenu });
+  await menu.click();
+  await page.getByRole('menuitem', { name: strings.common.account }).click();
+  await name.fill('Second');
+  await name.press('Enter');
+  await expect(name).toHaveJSProperty('readOnly', true);
+  expect(names).toEqual(['First']);
+  release();
+  await expect(menu).toHaveText('Second');
+  await expect(name).toHaveValue('Second');
+  expect(names).toEqual(['First', 'Second']);
+});
+
+for (const method of ['getItem', 'setItem'] as const) {
+  test('M11 reports tab-only preferences on failed ' + method, async ({ page }) => {
+    await signIn(page);
+    await page.addInitScript(key => {
+      const original = Storage.prototype[key];
+      Object.defineProperty(Storage.prototype, key, {
+        value(this: Storage, name: string, value: string) {
+          if (name === 'vod.player.preferences.v1') throw new Error('Storage blocked');
+          return Reflect.apply(original, this, [name, value]);
+        }
+      });
+    }, method);
+    await page.goto('/account');
+    const toggle = page.getByRole('switch');
+    await expect(toggle).toBeChecked();
+    if (method === 'getItem') await expect(page.getByText(strings.settings.temporary)).toBeVisible();
+    await toggle.press('Space');
+    await expect(toggle).not.toBeChecked();
+    await expect(page.getByText(strings.settings.temporary)).toBeVisible();
+    await expect(page.getByText(strings.settings.device, { exact: true })).toHaveCount(0);
+  });
+}

@@ -66,7 +66,7 @@ export function validateDisplayName(value: string): string | null {
     return strings.auth.displayNameMaximum(DISPLAY_NAME_MAX_LENGTH);
   }
   // Inspect raw input so trimming cannot hide a control character at either end.
-  if (/\p{Cc}/u.test(value)) return strings.auth.displayNameControl;
+  if (/[\p{Cc}\p{Cs}]/u.test(value)) return strings.auth.displayNameControl;
   const length = [...trimDisplayName(value)].length;
   if (length === 0) return strings.auth.displayNameRequired;
   if (length < DISPLAY_NAME_MIN_LENGTH) return strings.auth.displayNameMinimum(DISPLAY_NAME_MIN_LENGTH);

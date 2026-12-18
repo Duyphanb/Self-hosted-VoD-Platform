@@ -1,4 +1,3 @@
-import * as autoNext from './autoNext';
 import { controls as c } from '../../strings/playerControls';
 import { preferenceKey, readPreferences, writePreference } from './preferences';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -67,7 +66,7 @@ describe('HlsPlayer', () => {
     vi.restoreAllMocks();
   });
 
-  describe('Auto Next at the end of a series episode', () => {
+  describe.each(['native', 'custom'])('Auto Next at the end of a series episode in %s', controlsMode => {
     const successor = { episodeId: NEW_ASSET_ID, displayLabel: '2' };
     const info = playbackInfo({ nextEpisode: successor });
     const button = (name: string) => screen.getByRole('button', { name });
@@ -75,7 +74,7 @@ describe('HlsPlayer', () => {
 
     beforeEach(() => {
       localStorage.removeItem(preferenceKey);
-      vi.stubEnv('VITE_PLAYER_CONTROLS', 'custom');
+      vi.stubEnv('VITE_PLAYER_CONTROLS', controlsMode);
     });
 
     afterEach(() => {
@@ -135,13 +134,24 @@ describe('HlsPlayer', () => {
       expect(location()).toBe('/watch/' + successor.episodeId);
     });
 
-    it('keeps native untimed until Settings ships and persists the toggle per viewer', async () => {
-      vi.stubEnv('VITE_PLAYER_CONTROLS', 'native');
+    it('automatically requests the next episode at three seconds without a play-now click', async () => {
       const { video } = await run();
       await end(video);
-      await elapse(6000);
-      expect(button(c.now)).toBeVisible();
-      expect(screen.queryByText(c.cancel)).toBeNull();
+      const saves = fetchMock.mock.calls.length;
+      fetchMock.mockResolvedValueOnce(jsonResponse(info));
+      await elapse(2999);
+      expect(fetchMock).toHaveBeenCalledTimes(saves);
+      expect(location()).toBe('/');
+      await elapse(1);
+      expect(fetchMock).toHaveBeenCalledTimes(saves + 1);
+      expect(location()).toBe('/watch/' + successor.episodeId);
+    });
+
+    it('starts countdown and persists the toggle per viewer', async () => {
+      const { video } = await run();
+      await end(video);
+      await elapse(2999);
+      expect(button(c.cancel)).toBeVisible();
       fireEvent.click(button(c.autoNext));
       expect(button(c.autoNext)).toHaveAttribute('aria-pressed', 'false');
       expect(readPreferences(ALICE.id).autoNext).toBe(false);
@@ -230,10 +240,7 @@ describe('HlsPlayer', () => {
       expect(button(c.now)).toBeVisible();
     });
 
-    it.each(['native', 'custom'])('guards Escape during the timer and request in %s', async mode => {
-      vi.stubEnv('VITE_PLAYER_CONTROLS', mode);
-      // Exercise the shared D8 path independently of the current Settings rollout.
-      vi.spyOn(autoNext, 'countdownEnabled').mockReturnValue(true);
+    it('guards Escape during the timer and request', async () => {
       const { video } = await run();
       const root = video.parentElement!;
       await end(video);
@@ -721,6 +728,7 @@ describe('HlsPlayer', () => {
 
   describe('controls and accessibility (ADR-011 D6, D7)', () => {
     it('renders a native video with controls and playsinline, labelled with the movie title', async () => {
+      vi.stubEnv('VITE_PLAYER_CONTROLS', 'native');
       const { video } = await renderPlayer();
 
       expect(video).toHaveAttribute('aria-label', TITLE);
@@ -1600,8 +1608,10 @@ async function renderPlayer({
         <MountedOnceSignedIn>
           <MemoryRouter>
             <VisitPath />
-            <HlsPlayer episodeId={MOVIE_ID} title={TITLE} playbackInfo={info} reloadPlaybackInfo={reloadPlaybackInfo}
-              pendingStartRef={start === undefined ? undefined : { current: start }} />
+            <PlayerFrame title={TITLE} userId={ALICE.id} series={!!info.nextEpisode}>
+              <HlsPlayer episodeId={MOVIE_ID} title={TITLE} playbackInfo={info} reloadPlaybackInfo={reloadPlaybackInfo}
+                pendingStartRef={start === undefined ? undefined : { current: start }} />
+            </PlayerFrame>
           </MemoryRouter>
         </MountedOnceSignedIn>
       </AuthProvider>

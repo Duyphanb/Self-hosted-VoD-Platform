@@ -81,7 +81,7 @@ function decodeAuthResponse(value: unknown): AuthResponse {
   };
 }
 
-function decodeUserProfile(value: unknown): UserProfile {
+export function decodeUserProfile(value: unknown): UserProfile {
   const user = tryDecodeUserProfile(value);
   if (!user) {
     throw new InvalidAuthResponseError('UserProfile');

@@ -45,30 +45,45 @@ before restarting. On success start backend and worker, then enable the new view
 only after the viewer routes are available. After writes reopen use a forward fix to retain new values and
 avoid stranding published series on an older viewer.
 
+## Settings (8.40)
+
+Open Cài đặt from the account menu at `/account`. The M11 tests in `shell.spec.ts` use fixture APIs.
+For a real profile check, point `VOD_E2E_BASE_URL` at the Nginx origin of a fresh disposable Compose
+stack with Spring Boot and PostgreSQL. Run `npx playwright test stack.spec.ts` from `frontend`.
+This creates test accounts. The M11 case verifies two PUTs, the header, session refresh on reload,
+account isolation after switching back and the four-field marker as the only localStorage entry.
+The Chrome media smoke exercises actual uploads and playback.
+
+| Acceptance check | Evidence to run |
+|---|---|
+| US-019, F-023 | M11 in shell.spec.ts checks read-only email, PUT payload, retry, header, trimmed value and unchanged storage. authForm.test.ts covers Unicode bounds and controls. |
+| ADR-012 | AuthContext.test.tsx checks the unchanged marker and cache, logout, account change, same-user login and concurrent refresh. Other tabs learn the new name on refresh. |
+| F-044 | M11 checks keyboard navigation, axe, reflow and anchor visibility across the 1024 px breakpoint, invalid preferences, reset preserving hidden fields and another account, and a second tab disabling Auto Next. PlayerFrame.test.tsx covers unavailable storage. |
+| #304 | The Auto Next group in HlsPlayer.test.tsx runs in both modes, including queued off/on events during the countdown and during a pending recheck. |
+
 ## Auto Next (8.28)
 
 [ADR-018 D8–D11](../architecture/adr/ADR-018.md#d8-the-kept-native-path) governs P22 for #304.
 The preference defaults to on per viewer on this device. Custom controls offer the toggle before playback.
-The default native build offers it on the end card and waits for “Phát ngay”. Settings (#131, Issue 8.40)
-must provide an opt-out before playback before enabling the native countdown in `countdownEnabled`.
-Update the native gate assertions at that point. P22 changes no API, migration or deployment default.
+[Settings](#settings-840) offers the same opt-out before playback in both modes. Native remains the default
+and keeps its end-card toggle. Both modes start a three-second countdown when eligible.
 
 | Acceptance check | Evidence to run |
 |---|---|
 | Only a current run's ended event opens the card after the finished save is queued. No trigger at 90%. | `HlsPlayer.test.tsx` Auto Next and series cases, Chrome with uploaded HLS |
 | Three visible seconds, keyboard hold, Escape, one-time cancellation, device preference | Fake timers, `PlayerFrame.test.tsx`, P22 Playwright with reduced motion, keyboard, axe and 320 px reflow |
-| Hide, PiP, standard or WebKit video fullscreen, focus during a pending read, seek, replay, pagehide, sign-out, fatal error, Retry or asset replacement | Fake timers and delayed responses. Native Escape also runs with the future Settings gate simulated. Chrome covers video fullscreen with real media. |
+| Hide, PiP, standard or WebKit video fullscreen, focus during a pending read, seek, replay, pagehide, sign-out, fatal error, Retry or asset replacement | Fake timers and delayed responses. Both modes run the timer and pending Escape cases. Chrome covers video fullscreen with real media. |
 | Recheck the current episode and asset. Never skip an unavailable or changed successor or cross parts. | D9 tests for reordered, unavailable, replaced and failed reads. Chrome moves an unready episode ahead of the old successor. |
 | One start, one media element and at most one live Hls. Ordinary navigation and Retry stay paused. | `episodeStart.test.ts`, HlsPlayer blocked play and session tests, Chrome Back, Forward, reload, deep link, Retry and fullscreen |
 | Pause after three automatic advances, with no extra save. No question at the finale. | Four-episode timer scenarios include interaction resets, both answers and pointer movement. Completion uses fresh positive and equal playable and completed counts after the save settles. |
 
 Run `npm test` and `npm run lint` in `frontend`. With each of `VITE_PLAYER_CONTROLS=native` and
 `VITE_PLAYER_CONTROLS=custom`, run `npm run build` and
-`npm run test:e2e -- player.spec.ts shell.spec.ts --grep "P22|M7 panel|S4 |player.spec.ts"`.
+`npm run test:e2e -- player.spec.ts shell.spec.ts --grep "M11|P22|M7 panel|S4 |player.spec.ts"`.
 The Chromium and Firefox fixtures dispatch media events. They do not decode the series video.
 Run `python deploy/tests/chrome-playback-smoke.py` from the root and repeat with `--custom` for real Chrome.
-Each run builds its own isolated Compose stack. The native scenario waits past three seconds and presses Enter.
-The custom scenario lets the countdown switch after exiting video fullscreen. Browser-specific PiP and
+Each run builds its own isolated Compose stack. Both scenarios let the countdown switch after exiting video fullscreen
+without pressing “Phát ngay”. P22 in shell.spec.ts separately activates that button with Enter. Browser-specific PiP and
 WebKit events in unit tests are simulations. This evidence does not change the #249 manual keyboard gate.
 
 ## Episode list performance

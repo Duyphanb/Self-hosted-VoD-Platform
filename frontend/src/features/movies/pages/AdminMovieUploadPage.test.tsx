@@ -675,7 +675,7 @@ function serve(get?: () => Response | Promise<Response>, onLogout?: () => void) 
 }
 
 function requestSignOut() {
-  const trigger = screen.getByRole('button', { name: strings.layout.accountMenu });
+  const trigger = screen.getByRole('button', { name: new RegExp(strings.layout.accountMenu) });
   fireEvent.click(trigger);
   fireEvent.click(screen.getByRole('menuitem', { name: strings.auth.signOut }));
   return trigger;
