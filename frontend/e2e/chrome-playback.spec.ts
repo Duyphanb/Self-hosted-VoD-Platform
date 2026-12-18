@@ -536,7 +536,14 @@ test('Chrome publishes a series and checks the immediate successor before starti
     await page.getByRole('link', { name: /Khởi hành/ }).press('Enter');
     await readyPaused();
   });
-  await checkpoint('Video fullscreen holds Auto Next until the end card can be seen', async () => {
+  await checkpoint('Episode one is ready after returning from Retry', async () => {
+    await expect(page).toHaveURL(new RegExp('/watch/' + first + '$'));
+    await expect(labelledPlayer).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 1');
+    await expect(next).toBeVisible();
+    await expect.poll(async () => (await media(video)).ready, { timeout: 22_000 }).toBeGreaterThanOrEqual(3);
+    await readyPaused();
+  });
+  await checkpoint('Episode one reaches ended in video fullscreen', async () => {
     await video.evaluate(async element => {
       const media = element as HTMLVideoElement;
       await media.requestFullscreen();
@@ -545,6 +552,8 @@ test('Chrome publishes a series and checks the immediate successor before starti
     });
     await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).ended),
       { timeout: 20_000 }).toBe(true);
+  });
+  await checkpoint('Video fullscreen holds Auto Next until the end card can be seen', async () => {
     await page.waitForTimeout(3300);
     await expect(page).toHaveURL(new RegExp('/watch/' + first + '$'));
     expect(await video.evaluate(element => document.fullscreenElement === element)).toBe(true);
@@ -556,6 +565,8 @@ test('Chrome publishes a series and checks the immediate successor before starti
       });
     });
     await page.evaluate(() => document.exitFullscreen());
+  });
+  await checkpoint('Visible end card respects the native Settings gate', async () => {
     const card = page.locator('.vod-end');
     const now = card.getByRole('button', { name: 'Phát ngay' });
     await expect(now).toBeVisible();
@@ -568,6 +579,8 @@ test('Chrome publishes a series and checks the immediate successor before starti
       await expect(page).toHaveURL(new RegExp('/watch/' + first + '$'));
       await now.press('Enter');
     }
+  });
+  await checkpoint('Episode two starts once and advances beyond resume after ended', async () => {
     await expect(page).toHaveURL(new RegExp('/watch/' + second + '$'), { timeout: 10_000 });
     await expect(labelledPlayer).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 2');
     await expect.poll(async () => (await media(video)).paused, { timeout: 22_000 }).toBe(false);
@@ -579,7 +592,10 @@ test('Chrome publishes a series and checks the immediate successor before starti
     await expect(video).toHaveAttribute('data-successor-plays', '1');
     report({ seriesStep: custom ? 'D10 ended and automatic start' : 'D8 native fullscreen ended and manual start',
       successorPlays: 1, resumed, advancedTo: (await media(video)).seconds });
+  });
+  await checkpoint('Back after ended returns to the paused first episode', async () => {
     await page.goBack();
+    await expect(labelledPlayer).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 1');
     await readyPaused();
   });
   await checkpoint('Reordered unready successor blocks a stale switch', async () => {

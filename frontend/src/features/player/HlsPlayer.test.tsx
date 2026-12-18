@@ -384,6 +384,29 @@ describe('HlsPlayer', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+      ['fatal', 'card'], ['fatal', 'outside'], ['replacement', 'card'], ['replacement', 'outside']
+    ])('preserves keyboard focus on %s with focus in %s', async (reason, target) => {
+      const { video } = await renderPlayer({ start: false, playbackInfo: info,
+        reloadPlaybackInfo: async () => playbackInfo({ nextEpisode: successor, videoAssetId: THIRD_ASSET_ID }) });
+      startPlaying(video, 595);
+      const saveRequest = deferredResponse();
+      fetchMock.mockReturnValueOnce(saveRequest.promise);
+      await end(video);
+      const outside = button('Sign in Bob');
+      act(() => button(c.cancel).focus());
+      if (target === 'outside') act(() => outside.focus());
+      if (reason === 'fatal') {
+        emitError(fatalNetworkError(SEGMENT_URL, 503));
+        saveRequest.resolve(jsonResponse(progressResponse()));
+      } else {
+        saveRequest.resolve(jsonResponse(apiError(409, 'VIDEO_ASSET_NOT_CURRENT'), 409));
+      }
+      await settle();
+      expect(screen.queryByText(c.cancel)).toBeNull();
+      expect(target === 'card' ? video.parentElement : outside).toHaveFocus();
+    });
+
     it('retires the old run when its finished save receives an asset 409', async () => {
       const { video } = await renderPlayer({ start: false, playbackInfo: info,
         reloadPlaybackInfo: async () => playbackInfo({ nextEpisode: successor, videoAssetId: THIRD_ASSET_ID }) });

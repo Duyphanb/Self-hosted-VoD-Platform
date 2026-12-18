@@ -197,7 +197,24 @@
 }
 .vod-auto[aria-pressed=true] { background: #3a1428; color: #f9a8d4; }
 @container (max-width: 599px) {
-  .vod-frame:not(:fullscreen) .vod-end { position: relative; inset: auto; max-height: none; }
+  .vod-frame:not(:fullscreen) .vod-end:not(.vod-blocked-start) {
+    position: relative;
+    inset: auto;
+    max-height: none;
+  }
+  /* Keep the rejected-start action over the video, above the controls in either mode. */
+  .vod-blocked-start {
+    top: min(6cqw, 1rem);
+    padding: .5rem;
+    max-height: none;
+  }
+  .vod-blocked-start [role=status] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 .vod-watch-info .vod-next { padding: 0; background: transparent; }
 .vod-frame:fullscreen .vod-next { inset: 1rem 1rem auto auto; max-height: 45%; }

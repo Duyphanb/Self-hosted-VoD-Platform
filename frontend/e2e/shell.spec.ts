@@ -1435,6 +1435,38 @@ async function seriesFixture(page: Page) {
   return items;
 }
 
+test('P22 blocked start places the manual play button over the video at 320 px', async ({ page }) => {
+  const items = await seriesFixture(page);
+  const second = items[1].id;
+  await page.route('**/api/v1/episodes/' + second, route => route.fulfill({ json: {
+    episode: items[1], title: { ...title, contentType: 'TV_SEASON', availability: 'PLAYABLE',
+      episodeCount: items.length, playableEpisodeCount: items.length }, synopsis: null
+  } }));
+  await page.route('**/api/v1/episodes/' + second + '/playback', route => route.fulfill({ json: {
+    episodeId: second, titleId, videoAssetId: second, hlsManifestUrl: '/hls/video-assets/' + second + '/master.m3u8',
+    progressGeneration: 0, nextEpisodeUnavailable: true, nextEpisode: null
+  } }));
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/watch/' + episodeId);
+  const video = page.locator('.vod-frame video');
+  await expect(page.locator('.vod-next button')).toBeVisible();
+  await video.evaluate(element => {
+    (element as HTMLVideoElement).play = () => Promise.reject(new DOMException('Blocked', 'NotAllowedError'));
+  });
+  await page.locator('.vod-next button').press('Enter');
+  await expect(page.locator('.vod-next')).toHaveText(strings.series.blocked);
+  await video.dispatchEvent('canplay');
+  const play = page.locator('.vod-end').getByRole('button', { name: strings.series.play, exact: true });
+  await expect(play).toBeVisible();
+  await play.click({ trial: true });
+  const buttonBox = (await play.boundingBox())!;
+  const videoBox = (await video.boundingBox())!;
+  expect(buttonBox.x).toBeGreaterThanOrEqual(videoBox.x);
+  expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(videoBox.x + videoBox.width);
+  expect(buttonBox.y).toBeGreaterThanOrEqual(videoBox.y);
+  expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(videoBox.y + videoBox.height);
+});
+
 test('P22 end card holds, cancels once and respects the device preference', async ({ page }) => {
   const items = await seriesFixture(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });

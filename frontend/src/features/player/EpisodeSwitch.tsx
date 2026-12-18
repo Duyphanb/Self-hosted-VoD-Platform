@@ -79,10 +79,15 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
 
   useLayoutEffect(() => {
     const video = videoRef.current!;
+    const root = video.parentElement!;
     video.addEventListener('vod-auto-off', dismiss);
     return () => {
       video.removeEventListener('vod-auto-off', dismiss);
       retire();
+      // A fatal error or asset replacement removes the entire card before its next layout effect.
+      if (root.querySelector('.vod-end')?.contains(document.activeElement)) {
+        root.focus({ preventScroll: true });
+      }
     };
   }, [dismiss, retire, videoRef]);
 
@@ -263,7 +268,7 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
     };
   }, [mode, next, videoRef, announce, dismiss, retire]);
 
-  if (blocked) return <div className="vod-end">
+  if (blocked) return <div className="vod-end vod-blocked-start">
     <span role="status">{t.playBlocked}</span>
     <button ref={manualPlay} type="button" className={primaryButtonClass}
       onClick={() => void videoRef.current?.play().catch(() => setBlocked(true))}>{t.play}</button>
