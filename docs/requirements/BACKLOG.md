@@ -1590,8 +1590,8 @@ cover the ranking and visibility rules below, text reasons, snapshot consistency
 
 ### Issue 8.14: "Vì bạn đã xem X" Home Row
 
-**GitHub:** [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305); planned contract in
-[ADR-015 D13](../architecture/adr/ADR-015.md#d13-the-personal-row-rc-2-backlog-issue-814).
+**GitHub:** [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305); [RC-2 backend verification](../testing/RECOMMENDATIONS.md).
+The Home UI remains planned. The API follows [ADR-015 D13](../architecture/adr/ADR-015.md#d13-the-personal-row-rc-2-backlog-issue-814).
 
 **Description:**  
 Choose one visible title rated `>= 8.0` by the caller, ordered by rating update time, or fall back to the

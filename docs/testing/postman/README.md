@@ -183,6 +183,9 @@ asset, so visible-franchise exclusion cannot mask a playability regression. Post
 [SimilarTitlesApiIntegrationTests](../../../backend/common/src/test/java/com/vodplatform/search/SimilarTitlesApiIntegrationTests.java)
 cover populated responses, ranking, franchise visibility, the statement count and concurrent changes.
 
+The [RC-2 checks](../RECOMMENDATIONS.md) require authentication for the personal row and verify that a fresh
+viewer receives a null seed, empty items and `Cache-Control: no-store` through Nginx.
+
 Run the entire collection against a disposable Compose project with a loopback edge listed in
 `CORS_ALLOWED_ORIGINS`. The collection creates its own catalog fixtures through the admin API, and registers a
 fresh viewer on every run. The admin franchise check reads the first 100 entries sorted by name. If a reused

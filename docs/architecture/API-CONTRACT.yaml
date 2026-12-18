@@ -41,7 +41,7 @@ info:
     and returns SearchHit items (a TitleSummary and matchedName) with an
     approximate flag. SR-3 serves POST /api/v1/search/suggestions ({q} body) returning at most five typed
     title suggestions.
-    RC-1 serves GET /api/v1/titles/{titleId}/similar and RC-2 will add
+    RC-1 serves GET /api/v1/titles/{titleId}/similar and RC-2 serves
     GET /api/v1/me/recommendations (Cache-Control no-store). Search,
     suggestions, similar titles and recommendations list only PUBLISHED
     titles, for every role; only the admin's own values and AniList-origin
@@ -449,6 +449,36 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/me/recommendations:
+    get:
+      tags: [Search]
+      summary: Get the caller's personal recommendations
+      description: >
+        ADR-015 D13. Use the latest visible rating of at least 8.0 or fall back to the latest
+        visible episode completion on a visible title without a rating of 6.0 or less.
+        Break signal time ties by title UUID ascending. Completion of the last visible episode
+        permits one later MAIN part first in visible franchise viewing order. Append D12 matches.
+        Exclude started, rated and DROPPED titles before franchise deduplication and limiting.
+        All roles use viewer visibility. Return a null seed and empty items without a seed or
+        with fewer than three items and no next part.
+      responses:
+        "200":
+          description: Caller-only row computed on request
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecommendationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
 
@@ -3764,6 +3794,55 @@ components:
           description: >
             Original text of the alias, or of the title's visible franchise name (tier 7), that gave the best
             match; null when the display title won or the match came from full text.
+
+    RecommendationResponse:
+      type: object
+      additionalProperties: false
+      required: [seed, items]
+      properties:
+        seed:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [titleId, displayTitle, reason]
+          properties:
+            titleId:
+              type: string
+              format: uuid
+            displayTitle:
+              type: string
+            reason:
+              type: string
+              enum: [RATED, WATCHED]
+        items:
+          type: array
+          maxItems: 12
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, title, reasons]
+            properties:
+              kind:
+                type: string
+                enum: [NEXT_PART, SIMILAR]
+              title:
+                $ref: "#/components/schemas/TitleSummary"
+              reasons:
+                type: object
+                description: Empty arrays for NEXT_PART. SIMILAR includes at least one shared genre.
+                additionalProperties: false
+                required: [genres, people]
+                properties:
+                  genres:
+                    type: array
+                    maxItems: 2
+                    items:
+                      type: string
+                  people:
+                    type: array
+                    maxItems: 2
+                    items:
+                      type: string
 
     SimilarTitlesResponse:
       type: object
