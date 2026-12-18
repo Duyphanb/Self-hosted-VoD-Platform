@@ -20,10 +20,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class SearchController {
     private final TitleSearchService search;
     private final SimilarTitlesService similarTitles;
+    private final RecommendationService recommendations;
 
-    public SearchController(TitleSearchService search, SimilarTitlesService similarTitles) {
+    public SearchController(TitleSearchService search, SimilarTitlesService similarTitles,
+            RecommendationService recommendations) {
         this.search = search;
         this.similarTitles = similarTitles;
+        this.recommendations = recommendations;
+    }
+
+    @GetMapping("/api/v1/me/recommendations")
+    public ResponseEntity<RecommendationResponse> recommendations(Authentication authentication) {
+        var viewer = UUID.fromString(authentication.getName());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(recommendations.find(viewer));
     }
 
     @GetMapping("/api/v1/titles/{titleId}/similar")

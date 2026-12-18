@@ -4560,6 +4560,57 @@
       ]
     },
     {
+      "name": "Personal recommendations",
+      "item": [
+        {
+          "name": "Require sign-in for personal recommendations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Error is UNAUTHORIZED', () => pm.expect(pm.response.json().code).to.equal('UNAUTHORIZED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/me/recommendations"
+          },
+          "protocolProfileBehavior": { "disableCookies": true }
+        },
+        {
+          "name": "No personal row for a fresh viewer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Empty personal row', () => pm.expect(pm.response.json()).to.deep.equal({seed: null, items: []}));",
+                  "pm.test('Personal row is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.equal('no-store'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{viewerToken}}", "type": "string" }]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/me/recommendations"
+          },
+          "protocolProfileBehavior": { "disableCookies": true }
+        }
+      ]
+    },
+    {
       "name": "Similar titles on viewer routes",
       "item": [
         {
