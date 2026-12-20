@@ -1154,6 +1154,30 @@ test('M13 bulk preview, focus, draft confirmation, keyboard and reflow', async (
   await expect(page.getByText('Thư cũ')).toBeVisible();
 });
 
+test('Home keeps the availability tabs in place when Continue Watching fails', async ({ page }) => {
+  await signIn(page);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/me/continue-watching', async route => {
+    await pending;
+    await route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
+  });
+  await page.goto('/home');
+  await expect(page.getByText(strings.progress.loading)).toBeAttached();
+  await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByText(strings.discovery.loadingPersonal)).toHaveCount(0);
+  const tabs = page.getByRole('tablist');
+  await expect(tabs).toBeVisible();
+  const top = () => tabs.evaluate(el => el.getBoundingClientRect().top);
+  const loadingTop = await top();
+  release();
+  await expect(page.getByRole('alert')).toContainText(strings.viewer.cwFailed);
+  await expect(page.getByRole('button', { name: strings.common.retry })).toBeEnabled();
+  expect(await top()).toBe(loadingTop);
+});
+
 test('P20b Home, Anime and M3 retain server order and recover independently', async ({page}, info) => {
   test.setTimeout(120000);
   await signIn(page);
