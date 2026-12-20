@@ -480,13 +480,13 @@ Minimum security evidence:
 
 ## Protected artwork (#303)
 
-[ADR-020 D3](adr/ADR-020.md#d3-planned-reads-and-display-authority) extends catalog checks to all image reads
+[ADR-020 D3](adr/ADR-020.md#d3-reads-and-display-authority) extends catalog checks to all image reads
 and grant batches. Require fresh session and role state even on viewer grants. Keep no-store through edge errors.
 Check current tuple before storage and again before delivery. Future PR3 admin reads include current DRAFT and ARCHIVED
 title derivatives only on admin paths. Source bytes, EXIF and staging stay private. Never log request keys,
 filenames, raw storage paths or bodies. Scope Blob lifetimes by identity and permission, including bfcache.
 
-Use [separate prefixes](INFRASTRUCTURE.md#planned-image-storage). For frame insertion and title publication
+Use [separate prefixes](INFRASTRUCTURE.md#image-storage). For frame insertion and title publication
 grant the worker execution only on narrow functions owned by a fixed non-login role with schema-qualified
 objects, a trusted search_path, PUBLIC revoked and no general catalog UPDATE. Validate claim, incarnation,
 attempt, ownership, dimensions, complete manifest and allowed transitions inside the boundary. Preserve READY

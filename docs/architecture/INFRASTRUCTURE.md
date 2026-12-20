@@ -147,7 +147,7 @@ Resource notation below uses the configured bucket names; default raw/HLS bucket
 |---|---|---|
 | Backend raw writer/compensation | `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` | `arn:aws:s3:::<raw>/*` |
 | Backend HLS reader | `s3:GetObject` | `arn:aws:s3:::<hls>/video-assets/*/attempt-*/*` |
-| Backend image reader | `s3:GetObject` | Individual kind and filename patterns in [image storage](#planned-image-storage) |
+| Backend image reader | `s3:GetObject` | Individual kind and filename patterns in [image storage](#image-storage) |
 | Worker raw reader | `s3:GetObject` | `arn:aws:s3:::<raw>/*` |
 | Worker attempt writer/cleanup | `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` | `arn:aws:s3:::<hls>/video-assets/*/attempt-*/*` |
 | Both identities (explicit Deny) | `admin:CreateServiceAccount`, `admin:ChangeMyPassword` | Self-service operations, denied without a resource restriction |
@@ -372,9 +372,11 @@ Deferred until MVP is stable:
 - autoscaling
 - multi-node deployment
 
-## Planned image storage
+<a id="planned-image-storage"></a>
 
-[ADR-020 D3–D6](adr/ADR-020.md) uses private vod-thumbnails. PR1 grants the backend only the two derivative GET families below.
+## Image storage
+
+[ADR-020 D3–D6](adr/ADR-020.md) uses private vod-thumbnails. PR1 (#373) grants the backend only the two derivative GET families below.
 Each slice adds only the following object permissions. IDs and versions are canonical server UUIDs, n is the
 positive decimal attempt without padding, kind and variant are closed D2 enums. Derive keys from validated DB
 records. Use separate object patterns per kind and allowed filename, never bucket-wide read.
