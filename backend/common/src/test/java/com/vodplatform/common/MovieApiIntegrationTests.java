@@ -180,7 +180,8 @@ class MovieApiIntegrationTests implements PostgresTestDatabase {
             String caller = bearerToken(role);
             perform(MOVIES + "?page=0&size=2", caller)
                     .andExpect(status().isOk())
-                    .andExpect(content().json(viewerPage(0, 2, 3, 2, coldRain(), appleStory()), JsonCompareMode.STRICT));
+                    .andExpect(content().json(viewerPage(0, 2, 3, 2, coldRain(), appleStory()),
+                            JsonCompareMode.STRICT));
             perform(MOVIES + "?page=1&size=2", caller)
                     .andExpect(status().isOk())
                     .andExpect(content().json(viewerPage(1, 2, 3, 2, brightDays()), JsonCompareMode.STRICT));
