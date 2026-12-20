@@ -25,7 +25,13 @@ public interface VideoStatusLookup {
 
     record SourceStream(int index, String type, String codec, String language, String outcome, String reason) {}
 
-    record Availability(int episodes, int playableEpisodes, boolean processing) {
+    /** Count episodes before joining poster sizes so summaries still cost one batch, including empty titles. */
+    record Availability(int episodes, int playableEpisodes, boolean processing,
+                        com.vodplatform.catalog.dto.ImageDescriptor poster) {
+        public Availability(int episodes, int playableEpisodes, boolean processing) {
+            this(episodes, playableEpisodes, processing, null);
+        }
+
         public static final Availability EMPTY = new Availability(0, 0, false);
 
         public static Availability singleEpisode(String videoStatus) {

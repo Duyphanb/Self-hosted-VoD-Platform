@@ -27,8 +27,11 @@ export function ViewerHome() {
 function Watching() {
   const { data, error, refetch, isFetching } = useContinueWatching();
   if (error && !(error instanceof AuthenticationSupersededError)) {
-    return <ErrorState title={strings.viewer.cwFailed} error={error}
-      isRetrying={isFetching} onRetry={() => void refetch()} />;
+    // Keep the skeleton's space through failure and retry. Longer errors can still expand.
+    return <div className="grid min-h-64 grid-cols-1 items-center">
+      <ErrorState title={strings.viewer.cwFailed} error={error}
+        isRetrying={isFetching} onRetry={() => void refetch()} />
+    </div>;
   }
   if (!data) return <LoadingState label={strings.progress.loading}>
     <div className="h-64 rounded-panel bg-surface" />

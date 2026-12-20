@@ -218,6 +218,7 @@ export function WatchPage() {
         </div>
       ) : state.kind !== 'notFound' && <BackLink to="/titles">{strings.catalog.backToTitles}</BackLink>}
       {series && 'movie' in state && <EpisodeList titleId={state.movie.id} current={episodeId}
+        backdrop={state.movie.backdropImage}
         duration={state.kind === 'ready' ? state.playbackInfo.durationSeconds : null} />}
       {series && 'movie' in state && <MovieDescription movie={state.movie} />}
       </div>

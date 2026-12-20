@@ -1,3 +1,4 @@
+import { ProtectedImage } from './ProtectedImage';
 import { DiscoveryShelf } from './DiscoveryShelf';
 import { useEffect, useRef, useState } from 'react';
 import { EpisodeList, SeriesAction } from '../EpisodeList';
@@ -51,7 +52,10 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
     <article aria-labelledby="movie-title"
       className="grid min-w-0 grid-cols-1 items-start gap-6 [overflow-wrap:anywhere]
         md:grid-rows-[auto_1fr] md:grid-cols-[clamp(180px,19vw,280px)_minmax(0,1fr)]">
-      <header className="grid min-w-0 grid-cols-1 gap-4 md:col-start-2 md:row-start-1">
+      <header className="relative isolate grid min-w-0 grid-cols-1 gap-4 md:col-start-2 md:row-start-1">
+        {movie.backdropImage && <div aria-hidden="true" className="absolute inset-0 -z-10 opacity-15">
+          <ProtectedImage art={movie.backdropImage} />
+        </div>}
         <h1 className="text-3xl font-semibold text-text md:text-4xl" id="movie-title">{movie.title}</h1>
         {movie.description && <section aria-labelledby="movie-description-heading">
           <h2 className="text-lg font-semibold text-white" id="movie-description-heading">{strings.catalog.description}</h2>
@@ -114,7 +118,7 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
           <FranchiseParts id={movie.franchise.id} current={movie.id} />
         </div>}
         {series && <div ref={episodes} id="danh-sach-tap" tabIndex={-1} className="scroll-mt-28 min-w-0">
-          <EpisodeList titleId={movie.id} />
+          <EpisodeList titleId={movie.id} backdrop={movie.backdropImage} />
         </div>}
         {!!movie.people.length && <div id="e-kip" tabIndex={-1} className="scroll-mt-28 flex flex-wrap gap-x-12 gap-y-4 [overflow-wrap:anywhere]">
             <Credits credits={directors} heading={strings.catalog.directors} id="movie-directors-heading" />

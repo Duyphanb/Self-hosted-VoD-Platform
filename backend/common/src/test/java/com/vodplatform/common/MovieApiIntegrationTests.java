@@ -180,21 +180,22 @@ class MovieApiIntegrationTests implements PostgresTestDatabase {
             String caller = bearerToken(role);
             perform(MOVIES + "?page=0&size=2", caller)
                     .andExpect(status().isOk())
-                    .andExpect(content().json(page(0, 2, 3, 2, coldRain(), appleStory()), JsonCompareMode.STRICT));
+                    .andExpect(content().json(viewerPage(0, 2, 3, 2, coldRain(), appleStory()),
+                            JsonCompareMode.STRICT));
             perform(MOVIES + "?page=1&size=2", caller)
                     .andExpect(status().isOk())
-                    .andExpect(content().json(page(1, 2, 3, 2, brightDays()), JsonCompareMode.STRICT));
+                    .andExpect(content().json(viewerPage(1, 2, 3, 2, brightDays()), JsonCompareMode.STRICT));
             perform(MOVIES, caller)
                     .andExpect(status().isOk())
-                    .andExpect(content().json(page(0, 20, 3, 1, coldRain(), appleStory(), brightDays()),
+                    .andExpect(content().json(viewerPage(0, 20, 3, 1, coldRain(), appleStory(), brightDays()),
                             JsonCompareMode.STRICT));
             perform(MOVIES + "?page=5", caller)
                     .andExpect(status().isOk())
-                    .andExpect(content().json(page(5, 20, 3, 1), JsonCompareMode.STRICT));
+                    .andExpect(content().json(viewerPage(5, 20, 3, 1), JsonCompareMode.STRICT));
             // The list declares no status parameter: an undeclared parameter is ignored, never a filter.
             perform(MOVIES + "?status=DRAFT", caller)
                     .andExpect(status().isOk())
-                    .andExpect(content().json(page(0, 20, 3, 1, coldRain(), appleStory(), brightDays()),
+                    .andExpect(content().json(viewerPage(0, 20, 3, 1, coldRain(), appleStory(), brightDays()),
                             JsonCompareMode.STRICT));
         }
     }
@@ -209,7 +210,7 @@ class MovieApiIntegrationTests implements PostgresTestDatabase {
         perform(MOVIES + "?sort=title", user)
                 .andExpect(jsonPath("$.items[*].id").value(contains(ids(APPLE_STORY, BRIGHT_DAYS, COLD_RAIN))));
         perform(MOVIES + "?sort=title&size=1&page=2", user)
-                .andExpect(content().json(page(2, 1, 3, 3, coldRain()), JsonCompareMode.STRICT));
+                .andExpect(content().json(viewerPage(2, 1, 3, 3, coldRain()), JsonCompareMode.STRICT));
     }
 
     @Test
@@ -221,7 +222,7 @@ class MovieApiIntegrationTests implements PostgresTestDatabase {
                 .andExpect(jsonPath("$.items[*].id").value(contains(ids(APPLE_STORY, BRIGHT_DAYS))));
         // The draft movie is in the genre too, but the list holds published movies only.
         perform(MOVIES + "?genre=  HÀNH   động ", user)
-                .andExpect(content().json(page(0, 20, 1, 1, brightDays()), JsonCompareMode.STRICT));
+                .andExpect(content().json(viewerPage(0, 20, 1, 1, brightDays()), JsonCompareMode.STRICT));
         perform(MOVIES + "?genre=hanh-dong", bearerToken("ROLE_ADMIN"))
                 .andExpect(jsonPath("$.items[*].id").value(contains(ids(BRIGHT_DAYS))));
         perform(MOVIES + "?year=2023", user)
@@ -229,10 +230,10 @@ class MovieApiIntegrationTests implements PostgresTestDatabase {
         perform(MOVIES + "?genre=hai&year=2024&sort=title", user)
                 .andExpect(jsonPath("$.items[*].id").value(contains(ids(BRIGHT_DAYS))));
         perform(MOVIES + "?genre=Hành Động&year=2023", user)
-                .andExpect(content().json(page(0, 20, 0, 0), JsonCompareMode.STRICT));
+                .andExpect(content().json(viewerPage(0, 20, 0, 0), JsonCompareMode.STRICT));
         perform(MOVIES + "?genre=Kinh dị", user)
                 .andExpect(status().isOk())
-                .andExpect(content().json(page(0, 20, 0, 0), JsonCompareMode.STRICT));
+                .andExpect(content().json(viewerPage(0, 20, 0, 0), JsonCompareMode.STRICT));
     }
 
     // ---- admin list ----
@@ -336,6 +337,8 @@ class MovieApiIntegrationTests implements PostgresTestDatabase {
                           "description": "First of three",
                           "releaseYear": 2024,
                           "posterUrl": null,
+                          "posterImage": null,
+                          "backdropImage": null,
                           "genres": ["Hài", "Hành Động"],
                           "status": "PUBLISHED",
                           "contentType": "MOVIE",
@@ -508,6 +511,11 @@ class MovieApiIntegrationTests implements PostgresTestDatabase {
                   "playableEpisodeCount": 0, "availability": "UNAVAILABLE"
                 }
                 """.formatted(id, title, slug, description, releaseYear, genres);
+    }
+
+    private static String viewerPage(int page, int size, long totalElements, int totalPages, String... items) {
+        return page(page, size, totalElements, totalPages, items)
+                .replace("\"posterUrl\": null", "\"posterUrl\": null, \"posterImage\": null");
     }
 
     private static String page(int page, int size, long totalElements, int totalPages, String... items) {

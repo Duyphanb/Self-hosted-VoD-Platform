@@ -84,6 +84,8 @@ class NginxUploadEdgeTests(unittest.TestCase):
         cls.http, = select(cls.tree, "http")
         cls.server, = select(cls.http.children, "server")
         cls.api, = select(cls.server.children, "location", ("/api/v1/",))
+        cls.images, = select(cls.api.children, "location",
+                             ("~", "^/api/v1/((titles|episodes)/[^/]+/images/|images/grants$)"))
         cls.upload, = select(cls.api.children, "location", ("~", UPLOAD_PATTERN))
         cls.catalog, = select(cls.api.children, "location", ("=", "/api/v1/titles"))
 
@@ -91,9 +93,14 @@ class NginxUploadEdgeTests(unittest.TestCase):
         self.assertEqual(select(nodes, name), [Directive(name, tuple(arguments))])
 
     def test_only_exact_upload_path_has_the_large_unbuffered_nested_location(self):
-        self.assertEqual(select(self.api.children, "location"), [self.catalog, self.upload])
+        self.assertEqual(select(self.api.children, "location"), [self.catalog, self.images, self.upload])
         self.require_directive(self.catalog.children, "proxy_pass", "http://backend_upstream/api/v1/titles")
         self.require_directive(self.catalog.children, "gzip", "off")
+        self.require_directive(self.images.children, "proxy_cache", "off")
+        self.require_directive(self.images.children, "max_ranges", "0")
+        self.assertIn(Directive("add_header", ("Cache-Control", "no-store", "always")), self.images.children)
+        self.assertEqual(select(self.images.children, "proxy_set_header")[:10],
+                         select(self.api.children, "proxy_set_header"))
         shared, = select(self.catalog.children, "if", ("($shared_browse)",))
         self.require_directive(shared.children, "gzip", "on")
         self.require_directive(self.catalog.children, "gzip_types", "application/json")
@@ -156,6 +163,7 @@ class NginxUploadEdgeTests(unittest.TestCase):
             Directive("add_header", ("X-Request-ID", "$request_id", "always")),
             Directive("add_header", ("X-Content-Type-Options", "nosniff", "always")),
             Directive("add_header", ("X-Frame-Options", "DENY", "always")),
+            Directive("add_header", ("Content-Security-Policy", "img-src 'self' blob:", "always")),
             Directive("add_header", ("Referrer-Policy", "no-referrer", "always")),
             Directive("add_header", ("Cache-Control", "$edge_error_cache", "always")),
         ])

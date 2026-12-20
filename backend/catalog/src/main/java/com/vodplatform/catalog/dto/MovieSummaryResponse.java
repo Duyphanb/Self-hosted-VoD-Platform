@@ -11,7 +11,7 @@ import java.util.UUID;
  * A movie list item as the API returns it ({@code MovieSummary} in the API contract): the catalog
  * fields of a {@link MovieSummary} plus the fields owned by other modules.
  *
- * @param posterUrl     always null: posters are deferred (ERD {@code poster_object_key})
+ * @param posterUrl     always null: legacy field (ERD {@code poster_object_key})
  * @param genres        genre names ordered by genre slug
  * @param videoStatus   READY if a READY asset exists, otherwise the newest asset's status by
  *                      {@code (created_at, id)}; null when the movie has no video asset
@@ -23,6 +23,7 @@ public record MovieSummaryResponse(
         String description,
         Integer releaseYear,
         String posterUrl,
+        @com.fasterxml.jackson.annotation.JsonUnwrapped MovieSummary.Artwork artwork,
         List<String> genres,
         MovieStatus status,
         ContentType contentType,
@@ -50,6 +51,7 @@ public record MovieSummaryResponse(
                 summary.description(),
                 summary.releaseYear(),
                 null,
+                summary.artwork(),
                 summary.genres(),
                 summary.status(),
                 summary.contentType(),

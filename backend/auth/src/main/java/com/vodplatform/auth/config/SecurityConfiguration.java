@@ -64,6 +64,12 @@ public class SecurityConfiguration {
             get("/actuator/health/**")
     );
 
+    public static final String IMAGE_DEADLINE = SecurityConfiguration.class.getName() + ".imageDeadline";
+    public static final RequestMatcher IMAGE_ENDPOINTS = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern("/api/v1/titles/{id}/images/**"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/episodes/{id}/images/**"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/images/grants"));
+
     /**
      * Admin operations are authorized by URL before argument resolution and validation run, so a
      * non-admin caller gets 403 even for an invalid body or a missing target.
@@ -99,6 +105,30 @@ public class SecurityConfiguration {
         var adminProvider = new JwtAuthenticationProvider(decoder);
         adminProvider.setJwtAuthenticationConverter(authenticationConverter::convertAdmin);
 
+        // MVC synthesizes HEAD and OPTIONS. Enforce the image methods after bearer authorization.
+        http.addFilterAfter((request, response, chain) -> {
+            var input = (jakarta.servlet.http.HttpServletRequest) request;
+            if (IMAGE_ENDPOINTS.matches(input)) {
+                String allowed = PathPatternRequestMatcher.pathPattern("/api/v1/images/grants")
+                        .matches(input) ? "POST" : "GET";
+                if (!allowed.equals(input.getMethod())) {
+                    var output = (jakarta.servlet.http.HttpServletResponse) response;
+                    output.setStatus(405);
+                    output.setHeader("Allow", allowed);
+                    return;
+                }
+                if (input.getContentType() != null
+                        && input.getContentType().stripLeading().regionMatches(true, 0, "multipart/", 0, 10)) {
+                    var output = (jakarta.servlet.http.HttpServletResponse) response;
+                    output.setStatus(400);
+                    output.setContentType("application/json");
+                    mapper.writeValue(output.getOutputStream(), errors.create(org.springframework.http.HttpStatus
+                            .BAD_REQUEST, "MALFORMED_REQUEST", "Unsupported multipart body", List.of()));
+                    return;
+                }
+            }
+            chain.doFilter(request, response);
+        }, org.springframework.security.web.access.intercept.AuthorizationFilter.class);
         http.authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(ADMIN_ENDPOINTS).hasRole("ADMIN")
                         .anyRequest().authenticated())
@@ -107,8 +137,18 @@ public class SecurityConfiguration {
                         .accessDeniedHandler(accessDeniedHandler))
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .authenticationEntryPoint(authenticationEntryPoint)
-                        .authenticationManagerResolver(request -> ADMIN_ENDPOINTS.matches(request)
-                                ? adminProvider::authenticate : bearerProvider::authenticate));
+                        .authenticationManagerResolver(request -> {
+                            if (IMAGE_ENDPOINTS.matches(request)) {
+                                long deadline = request.getAttribute(IMAGE_DEADLINE) instanceof Long end
+                                        ? end : System.nanoTime() + 5_000_000_000L;
+                                var images = new JwtAuthenticationProvider(decoder);
+                                images.setJwtAuthenticationConverter(jwt ->
+                                        authenticationConverter.convertImage(jwt, deadline));
+                                return images::authenticate;
+                            }
+                            return ADMIN_ENDPOINTS.matches(request) ? adminProvider::authenticate
+                                    : bearerProvider::authenticate;
+                        }));
         return http.build();
     }
 

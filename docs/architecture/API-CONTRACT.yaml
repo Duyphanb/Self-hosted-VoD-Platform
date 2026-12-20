@@ -5,9 +5,8 @@ info:
   version: 1.0.0-frozen
   description: >
     Frozen MVP public contract for the modular monolith plus worker architecture.
-    ADR-020 D3 and D5 specify planned image reads, display grants, projection
-    fields and admin upload for #303. These operations enter paths and schemas
-    only with their implementation slices. Existing posterUrl remains null.
+    ADR-020 D3 viewer image reads and display grants are available. Admin image
+    operations remain planned for PR3. Existing posterUrl remains null.
     Browser traffic enters through Nginx. JSON APIs use /api/v1/*.
     String fields in JSON bodies, including list elements and nested properties, reject
     JSON numbers and booleans with 400 MALFORMED_REQUEST rather than coercing them to text.
@@ -94,6 +93,86 @@ tags:
   - name: Admin
 
 paths:
+  /api/v1/titles/{titleId}/images/{kind}/{version}/{variant}:
+    get:
+      tags: [Movies]
+      operationId: getTitleImage
+      parameters:
+        - {name: titleId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: kind, in: path, required: true, schema: {type: string, enum: [poster, backdrop]}}
+        - {name: version, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: variant, in: path, required: true, schema: {type: string, enum: [p192, p384, p576, w320, w640, w960, w1440, w1920]}}
+      responses:
+        "200":
+          description: Complete authenticated WebP. No range or conditional responses.
+          headers:
+            Cache-Control: {schema: {type: string, enum: [no-store]}}
+            Content-Length: {schema: {type: integer}}
+            X-Content-Type-Options: {schema: {type: string, enum: [nosniff]}}
+          content:
+            image/webp:
+              schema: {type: string, format: binary}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/ImageUnavailable"}
+  /api/v1/episodes/{episodeId}/images/frame/{version}/{variant}:
+    get:
+      tags: [Movies]
+      operationId: getEpisodeImage
+      parameters:
+        - {name: episodeId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: version, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: variant, in: path, required: true, schema: {type: string, enum: [w320, w640, w960]}}
+      responses:
+        "200":
+          description: Complete authenticated WebP. No range or conditional responses.
+          headers:
+            Cache-Control: {schema: {type: string, enum: [no-store]}}
+            Content-Length: {schema: {type: integer}}
+            X-Content-Type-Options: {schema: {type: string, enum: [nosniff]}}
+          content:
+            image/webp:
+              schema: {type: string, format: binary}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/ImageUnavailable"}
+  /api/v1/images/grants:
+    post:
+      tags: [Movies]
+      operationId: grantViewerImages
+      description: Fresh viewer proof for distinct title artwork or episode frames. Maximum 16384 bytes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              maxItems: 64
+              uniqueItems: true
+              items:
+                type: object
+                additionalProperties: false
+                required: [ownerType, ownerId, kind, version]
+                properties:
+                  ownerType: {type: string, enum: [title, episode]}
+                  ownerId: {type: string, format: uuid}
+                  kind: {type: string, enum: [poster, backdrop, frame]}
+                  version: {type: string, format: uuid}
+      responses:
+        "200":
+          description: One boolean per input in request order. False discloses no replacement.
+          content:
+            application/json:
+              schema: {type: array, minItems: 1, maxItems: 64, items: {type: boolean}}
+        "400":
+          description: Malformed or duplicate tuple
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApiError"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "413": {$ref: "#/components/responses/PayloadTooLarge"}
+        "503": {$ref: "#/components/responses/ImageUnavailable"}
   /api/v1/health:
     get:
       tags: [Health]
@@ -2879,6 +2958,18 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ApiError"
+    ImageUnavailable:
+      description: >
+        AUTH_STATE_UNAVAILABLE when fresh authentication state cannot be read,
+        SERVICE_UNAVAILABLE for catalog or image read failure, deadline or overload,
+        or UPSTREAM_UNAVAILABLE when the edge cannot reach an available backend.
+        The viewer may retry with fresh proof. Keep the session.
+      headers:
+        Cache-Control: {schema: {type: string, enum: [no-store]}}
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
     UpstreamUnavailable:
       description: UPSTREAM_UNAVAILABLE - edge could not reach an available backend (502 or 503)
       content:
@@ -3196,6 +3287,28 @@ components:
           type: array
           items: { $ref: "#/components/schemas/AdminEpisode" }
         page: { $ref: "#/components/schemas/PageMeta" }
+    ImageDescriptor:
+      type: object
+      nullable: true
+      additionalProperties: false
+      required: [version, variants]
+      properties:
+        version: {type: string, format: uuid}
+        variants:
+          type: array
+          description: Unique IDs in increasing width order for this kind. Paths are relative to /api/v1.
+          minItems: 1
+          maxItems: 5
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, width, height, byteLength, path]
+            properties:
+              id: {type: string, enum: [p192, p384, p576, w320, w640, w960, w1440, w1920]}
+              width: {type: integer, minimum: 192, maximum: 1920}
+              height: {type: integer, minimum: 180, maximum: 1080}
+              byteLength: {type: integer, minimum: 1, maximum: 460800}
+              path: {type: string, pattern: '^/(titles|episodes)/[0-9a-f-]+/images/(poster|backdrop|frame)/[0-9a-f-]+/[pw][0-9]+$'}
     TitleSummary:
       type: object
       required: [id, title, slug, description, releaseYear, posterUrl, genres, status,
@@ -3217,6 +3330,10 @@ components:
           nullable: true
           minimum: 1888
           maximum: 2100
+        posterImage:
+          $ref: "#/components/schemas/ImageDescriptor"
+        backdropImage:
+          $ref: "#/components/schemas/ImageDescriptor"
         posterUrl:
           type: string
           nullable: true
@@ -4454,6 +4571,8 @@ components:
           type: string
           nullable: true
           enum: [UPLOADED, QUEUED, PROCESSING, READY, FAILED, null]
+        frameImage:
+          $ref: "#/components/schemas/ImageDescriptor"
         durationSeconds:
           description: Current asset duration on viewer episode pages and detail, independent of progress (ADR-020 D3).
           type: integer

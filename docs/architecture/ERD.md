@@ -602,11 +602,15 @@ adds the `video_assets` column. Each regenerates the snapshot. The tables have n
 - New `video_assets.source_streams` jsonb null: at most 32 stream entries written in the finish transaction, as the
   `SourceStream` schema of the API contract ([ADR-016 D9](adr/ADR-016.md#d9-two-stage-probe-and-stream-selection)).
 
-## Planned image manifests (#303)
+## Image manifests (#303)
 
 [ADR-020](adr/ADR-020.md) adds the following relational model with the owning slices. Existing nullable
 poster_object_key columns stay untouched. Rows without a manifest use fallback. Never import unverified keys.
 
+- V20 (8.19) exposes only the read-only viewer_image_variants view to the backend. The migration owner
+  provisions private fixtures. Neither application role can modify manifests. Deferred constraint triggers
+  compare the selected IDs with the entire variant inventory at commit. Keys are generated from parent-bound
+  identity and variant columns. A frame must match the current READY asset and its exact master path.
 - 8.19 adds title_image_sets (UUID version PK, title FK, poster/backdrop kind, current flag, publication and
   supersession times, purge tombstone) with partial uniqueness on current (title_id, kind). A current set cannot
   be retired. asset_frame_sets has a UUID version PK and unique composite FK (video_asset_id, attempt) to

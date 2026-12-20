@@ -81,6 +81,11 @@ public class SessionStateReader {
 
     /** Reads and waits at most {@link #timeout()}; a read that is still queued then never runs. */
     public Optional<SessionState> read(UUID id, boolean readAdminRole) {
+        return read(id, readAdminRole, timeout.toNanos());
+    }
+
+    public Optional<SessionState> read(UUID id, boolean readAdminRole, long remainingNanos) {
+        if (remainingNanos <= 0) throw new AuthStateUnavailableException(null);
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             // The caller already holds a connection and may read its own uncommitted rows, which another
             // thread could not see. The security filter runs before any transaction, so requests never get here.
@@ -88,7 +93,7 @@ public class SessionStateReader {
         }
         CompletableFuture<Optional<SessionState>> pending = readAsync(id, readAdminRole);
         try {
-            return pending.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
+            return pending.get(Math.min(timeout.toNanos(), remainingNanos), TimeUnit.NANOSECONDS);
         } catch (TimeoutException slow) {
             pending.cancel(false);
             throw new AuthStateUnavailableException(slow);

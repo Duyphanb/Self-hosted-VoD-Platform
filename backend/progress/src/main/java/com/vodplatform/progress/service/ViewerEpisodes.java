@@ -2,6 +2,8 @@ package com.vodplatform.progress.service;
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.vodplatform.catalog.dto.EpisodeSummary;
+import com.vodplatform.catalog.dto.ImageDescriptor;
+import com.vodplatform.catalog.service.ImageCatalog;
 import com.vodplatform.catalog.dto.MovieSummaryResponse;
 import com.vodplatform.catalog.dto.PageMeta;
 import com.vodplatform.catalog.exception.EpisodeNotFoundException;
@@ -12,6 +14,7 @@ import com.vodplatform.encoding.persistence.VideoAssetRepository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -30,26 +33,33 @@ public class ViewerEpisodes {
     private final EpisodeService episodes;
     private final MovieService titles;
     private final JdbcClient jdbc;
+    private final ImageCatalog images;
 
-    public ViewerEpisodes(EpisodeService episodes, MovieService titles, JdbcClient jdbc) {
+    public ViewerEpisodes(EpisodeService episodes, MovieService titles, JdbcClient jdbc, ImageCatalog images) {
+        this.images = images;
         this.episodes = episodes;
         this.titles = titles;
         this.jdbc = jdbc;
     }
 
-    public record ViewerEpisode(@JsonUnwrapped EpisodeSummary summary, Integer durationSeconds) {
+    public record ViewerEpisode(@JsonUnwrapped EpisodeSummary summary, Integer durationSeconds,
+                                ImageDescriptor frameImage) {
     }
 
     public record EpisodePage(List<ViewerEpisode> items, PageMeta page) {
     }
 
-    public record EpisodeDetail(ViewerEpisode episode, MovieSummaryResponse title, String synopsis) {
+    public record ParentTitle(@JsonUnwrapped MovieSummaryResponse summary, ImageDescriptor backdropImage) {}
+
+    public record EpisodeDetail(ViewerEpisode episode, ParentTitle title, String synopsis) {
     }
 
     public EpisodePage list(UUID titleId, UUID userId, int page, int size) {
         var found = episodes.visibleEpisodes(titleId, PageRequest.of(page, size));
-        var views = projections(found.map(episode -> episode.getId()).getContent(), userId);
-        return new EpisodePage(found.stream().map(episode -> views.get(episode.getId()).viewerEpisode()).toList(),
+        var ids = found.map(episode -> episode.getId()).getContent();
+        var views = projections(ids, userId);
+        return new EpisodePage(found.stream().map(episode ->
+                views.get(episode.getId()).viewerEpisode()).toList(),
                 PageMeta.of(found));
     }
 
@@ -58,8 +68,10 @@ public class ViewerEpisodes {
         var title = titles.summaries(List.of(episode.getTitle().getId()), MovieVisibility.PUBLISHED_ONLY).stream()
                 .findFirst().orElseThrow(EpisodeNotFoundException::new);
         var view = projections(List.of(episodeId), userId).get(episodeId);
-        return new EpisodeDetail(view.viewerEpisode(),
-                MovieSummaryResponse.of(title), episode.getSynopsis());
+        var artwork = images.project(List.of(title.id()), "backdrop");
+        var parent = new ParentTitle(MovieSummaryResponse.of(title),
+                artwork.get(new ImageCatalog.Slot(title.id(), "backdrop")));
+        return new EpisodeDetail(view.viewerEpisode(), parent, episode.getSynopsis());
     }
 
     Map<UUID, EpisodeSummary> summaries(List<UUID> episodeIds, UUID userId) {
@@ -68,7 +80,8 @@ public class ViewerEpisodes {
     }
 
     private record View(UUID episodeId, UUID titleId, int ordinal, String displayLabel, String name,
-                        String videoStatus, EpisodeSummary.Progress progress, Integer currentDuration) {
+                        String videoStatus, EpisodeSummary.Progress progress, Integer currentDuration,
+                        ImageDescriptor frame) {
         EpisodeSummary summary() {
             return new EpisodeSummary(episodeId, titleId, ordinal, displayLabel, name, videoStatus, progress);
         }
@@ -76,7 +89,7 @@ public class ViewerEpisodes {
         ViewerEpisode viewerEpisode() {
             // ADR-020 D3 and ADR-010 D26. Never substitute a stale duration from a viewer's progress.
             return new ViewerEpisode(summary(), currentDuration != null && currentDuration > 0
-                    && currentDuration <= 10_800 ? currentDuration : null);
+                    && currentDuration <= 10_800 ? currentDuration : null, frame);
         }
     }
 
@@ -89,18 +102,24 @@ public class ViewerEpisodes {
                        coalesce(episode.display_label, CAST(episode.ordinal AS varchar(50))) AS display_label,
                 """ + VideoAssetRepository.EPISODE_VIDEO_STATUS + """
                 AS video_status, current_asset.duration_seconds AS current_duration,
+                   frame.version, frame.variant, frame.width, frame.height, frame.byte_length,
                    progress.current_seconds, progress.duration_seconds, progress.finished, progress.last_played_at
                 FROM episodes episode
                 LEFT JOIN current_episode_assets current_asset ON current_asset.episode_id = episode.id
                 LEFT JOIN playback_progress progress ON progress.episode_id = episode.id AND progress.user_id = :userId
+                LEFT JOIN viewer_image_variants frame ON frame.owner_id = episode.id AND frame.kind = 'frame'
                 WHERE episode.id IN (:episodeIds)
+                ORDER BY episode.id, frame.width
                 """)
                 .param("userId", userId)
                 .param("episodeIds", episodeIds)
                 .query((row, index) -> view(row))
                 .list()
                 .stream()
-                .collect(Collectors.toMap(View::episodeId, Function.identity()));
+                .collect(Collectors.toMap(View::episodeId, Function.identity(), (first, next) -> {
+                    first.frame().variants().addAll(next.frame().variants());
+                    return first;
+                }));
     }
 
     /** The caller's progress is normalized against the episode's current asset, as GET /progress does. */
@@ -119,8 +138,17 @@ public class ViewerEpisodes {
                 .map(normalized -> new EpisodeSummary.Progress(id, normalized.currentSeconds(),
                         normalized.durationSeconds(), normalized.finished(), normalized.lastPlayedAt()))
                 .orElse(null);
+        UUID version = row.getObject("version", UUID.class);
+        ImageDescriptor frame = null;
+        if (version != null) {
+            String variant = row.getString("variant");
+            String path = "/episodes/" + id + "/images/frame/" + version + "/" + variant;
+            frame = new ImageDescriptor(version, new ArrayList<>());
+            frame.variants().add(new ImageDescriptor.Variant(variant, row.getInt("width"),
+                    row.getInt("height"), row.getInt("byte_length"), path));
+        }
         return new View(id, row.getObject("title_id", UUID.class), row.getInt("ordinal"),
                 row.getString("display_label"), row.getString("name"), row.getString("video_status"),
-                progress, currentDuration);
+                progress, currentDuration, frame);
     }
 }

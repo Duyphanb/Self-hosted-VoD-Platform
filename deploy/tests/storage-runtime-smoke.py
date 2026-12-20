@@ -24,6 +24,7 @@ SBOMS = (
 )
 
 SCRIPT_CHECKS = {
+    "image-get", "image-denied", "image-delete-denied", "image-worker-denied", "image-list-denied",
     "backend-raw-put", "worker-raw-get", "worker-hls-put", "backend-hls-get",
     "backend-raw-read-denied", "worker-raw-delete-denied", "backend-hls-delete-denied",
     "backend-hls-write-denied", "outside-attempt-write-denied", "thumbnail-write-denied",
@@ -118,13 +119,21 @@ def statement_key(statement):
 def expected_policies(init_environment):
     raw_objects = "arn:aws:s3:::" + init_environment["MINIO_BUCKET_RAW"] + "/*"
     hls_attempts = "arn:aws:s3:::" + init_environment["MINIO_BUCKET_HLS"] + "/video-assets/*/attempt-*/*"
+    bucket = "arn:aws:s3:::" + init_environment["MINIO_BUCKET_THUMBNAILS"]
+    images = {bucket + "/titles/*/poster/*/" + name + ".webp" for name in ("p192", "p384", "p576")}
+    images.update(bucket + "/titles/*/backdrop/*/" + name + ".webp"
+                  for name in ("w320", "w640", "w960", "w1440", "w1920"))
+    images.update(bucket + "/video-assets/*/attempt-*/frames/*/" + name + ".webp"
+                  for name in ("w320", "w640", "w960"))
     deny = ("Deny", frozenset(SELF_CREDENTIAL_ACTIONS), frozenset(), frozenset())
 
     def allow(actions, resource):
-        return ("Allow", frozenset(actions), frozenset({resource}), frozenset())
+        return ("Allow", frozenset(actions), as_set(resource), frozenset())
 
     return {
-        "vod-backend": frozenset({deny, allow(WRITE_ACTIONS, raw_objects), allow({"s3:GetObject"}, hls_attempts)}),
+        "vod-backend": frozenset({
+            deny, allow(WRITE_ACTIONS, raw_objects), allow({"s3:GetObject"}, images | {hls_attempts})
+        }),
         "vod-worker": frozenset({deny, allow({"s3:GetObject"}, raw_objects), allow(WRITE_ACTIONS, hls_attempts)}),
     }
 
@@ -230,6 +239,18 @@ backend() { curl -sS --aws-sigv4 aws:amz:us-east-1:s3 --user "$MINIO_BACKEND_ACC
 worker() { curl -sS --aws-sigv4 aws:amz:us-east-1:s3 --user "$MINIO_WORKER_ACCESS_KEY:$MINIO_WORKER_SECRET_KEY" -o /dev/null -w '%{http_code}' "$@"; }
 raw="http://minio:9000/$MINIO_BUCKET_RAW/ci-smoke/scoped.mp4"
 hls="http://minio:9000/$MINIO_BUCKET_HLS/video-assets/ci-smoke/attempt-1/master.m3u8"
+art="http://minio:9000/$MINIO_BUCKET_THUMBNAILS"
+for key in titles/a/poster/v/p192.webp titles/a/backdrop/v/w1920.webp video-assets/a/attempt-10/frames/v/w320.webp; do
+ mc cp -q /tmp/scope "local/$MINIO_BUCKET_THUMBNAILS/$key" >/dev/null
+ expect "$(backend "$art/$key")" 200 image-get
+ expect "$(worker "$art/$key")" 403 image-worker-denied
+ expect "$(backend -X DELETE "$art/$key")" 403 image-delete-denied
+ mc rm -q "local/$MINIO_BUCKET_THUMBNAILS/$key" >/dev/null
+done
+for key in sources/title-images/a/poster/v/source staging/title-images/a/source titles/a/poster/v/w320.webp video-assets/a/attempt-1/frames/v/w1920.webp; do
+ expect "$(backend "$art/$key")" 403 image-denied
+done
+expect "$(backend "$art?list-type=2")" 403 image-list-denied
 expect "$(backend -X PUT --data-binary @/tmp/scope "$raw")" 200 backend-raw-put
 expect "$(worker "$raw")" 200 worker-raw-get
 expect "$(worker -X PUT --data-binary @/tmp/scope "$hls")" 200 worker-hls-put

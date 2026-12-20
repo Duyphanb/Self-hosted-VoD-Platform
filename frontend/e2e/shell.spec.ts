@@ -1154,6 +1154,30 @@ test('M13 bulk preview, focus, draft confirmation, keyboard and reflow', async (
   await expect(page.getByText('Thư cũ')).toBeVisible();
 });
 
+test('Home keeps the availability tabs in place when Continue Watching fails', async ({ page }) => {
+  await signIn(page);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/me/continue-watching', async route => {
+    await pending;
+    await route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
+  });
+  await page.goto('/home');
+  await expect(page.getByText(strings.progress.loading)).toBeAttached();
+  await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByText(strings.discovery.loadingPersonal)).toHaveCount(0);
+  const tabs = page.getByRole('tablist');
+  await expect(tabs).toBeVisible();
+  const top = () => tabs.evaluate(el => el.getBoundingClientRect().top);
+  const loadingTop = await top();
+  release();
+  await expect(page.getByRole('alert')).toContainText(strings.viewer.cwFailed);
+  await expect(page.getByRole('button', { name: strings.common.retry })).toBeEnabled();
+  expect(await top()).toBe(loadingTop);
+});
+
 test('P20b Home, Anime and M3 retain server order and recover independently', async ({page}, info) => {
   test.setTimeout(120000);
   await signIn(page);
@@ -2127,4 +2151,124 @@ test('Home keeps episode focus on reconnect and transfers it locally on failure,
   await reconnect();
   await expect(panel.getByText(copy.episodes.empty)).toBeVisible();
   await expect(panel).toBeFocused();
+});
+
+test('P11 private WebP loads in reserved boxes and cannot survive pagehide or missed logout', async ({ page }) => {
+  await signIn(page);
+  const webp = Buffer.from(await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 192;
+    canvas.height = 288;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#762042';
+    context.fillRect(0, 0, 192, 288);
+    context.fillStyle = '#ffd683';
+    context.fillRect(24, 24, 144, 80);
+    return canvas.toDataURL('image/webp').split(',')[1];
+  }), 'base64');
+  expect(webp.toString('ascii', 8, 12)).toBe('WEBP');
+  const path = `/titles/${titleId}/images/poster/${episodeId}/p192`;
+  const posterImage = { version: episodeId,
+    variants: [{ id: 'p192', width: 192, height: 288, byteLength: webp.length, path }] };
+  let count = 0;
+  let renewals = 0;
+  let resolveRead!: () => void;
+  const ready = new Promise<void>(resolve => {
+    resolveRead = resolve;
+  });
+  await page.route('**/api/v1/titles?*', route => route.fulfill({
+    json: { ...listing, items: [{ ...title, posterImage }] }
+  }));
+  await page.route('**/api/v1' + path, async route => {
+    count++;
+    expect(Boolean(route.request().headers().authorization)).toBeTruthy();
+    await ready;
+    await route.fulfill({ contentType: 'image/webp', body: webp, headers: { 'Cache-Control': 'no-store' } });
+  });
+  await page.route('**/api/v1/images/grants', route => {
+    renewals++;
+    return route.fulfill({ json: [true] });
+  });
+  await page.goto('/titles');
+  const image = page.locator('main img[alt=""]').first();
+  await expect.poll(() => count).toBe(1);
+  const before = await image.locator('..').boundingBox();
+  resolveRead();
+  await expect.poll(() => image.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBe(192);
+  expect(await image.locator('..').boundingBox()).toEqual(before);
+  const url = await image.getAttribute('src');
+  expect(url).toMatch(/^blob:/);
+  console.log('P11 WebP bytes', webp.length, 'box', before);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+  await expect(image).not.toHaveAttribute('src');
+  expect(await page.evaluate(src => fetch(src!).then(() => false, () => true), url)).toBeTruthy();
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect(image).toHaveAttribute('src', /^blob:/);
+  expect(await image.getAttribute('src')).not.toBe(url);
+  expect(renewals).toBe(1);
+  expect(count).toBe(1);
+  await page.evaluate(() => {
+    localStorage.setItem('vod.auth.marker.v2', JSON.stringify({
+      version: 2, generation: 999, userId: null, logoutPending: true
+    }));
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(page.locator('img[src^="blob:"]')).toHaveCount(0);
+});
+
+test('P11 Home retry keeps the image box stable with a delayed private WebP', async ({ page }) => {
+  await signIn(page);
+  const { readFile } = await import('node:fs/promises');
+  const webp = await readFile('../backend/common/src/test/resources/p11/poster.webp');
+  const path = `/titles/${titleId}/images/poster/${episodeId}/p192`;
+  const posterImage = { version: episodeId,
+    variants: [{ id: 'p192', width: 192, height: 288, byteLength: webp.length, path }] };
+  await page.addInitScript(() => {
+    if (!PerformanceObserver.supportedEntryTypes.includes('layout-shift')) return;
+    new PerformanceObserver(list => {
+      for (const entry of list.getEntries() as (PerformanceEntry & { hadRecentInput: boolean; value: number })[]) {
+        if (!entry.hadRecentInput) document.documentElement.dataset.shifts =
+          String(Number(document.documentElement.dataset.shifts ?? 0) + entry.value);
+      }
+    }).observe({ type: 'layout-shift', buffered: true });
+  });
+  let failed = true;
+  await page.route('**/api/v1/me/continue-watching', route => {
+    if (failed) return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
+    const progress = { episodeId, currentSeconds: 58, durationSeconds: 200, finished: false };
+    return route.fulfill({ json: [{ kind: 'RESUME',
+      title: { ...title, availability: 'PLAYABLE', playableEpisodeCount: 1, posterImage },
+      episode: { ...episode, videoStatus: 'READY', progress }, progress }] });
+  });
+  let send!: () => void;
+  const gate = new Promise<void>(resolve => {
+    send = resolve;
+  });
+  await page.route('**/api/v1' + path, async route => {
+    await gate;
+    await route.fulfill({ contentType: 'image/webp', body: webp, headers: { 'Cache-Control': 'no-store' } });
+  });
+  await page.goto('/home');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(homeBrowse(page)).toBeVisible();
+  failed = false;
+  await page.getByRole('button', { name: strings.common.retry }).click();
+  const resume = page.locator('main a[href^="/watch/"]');
+  await expect(resume).toHaveAttribute('href', '/watch/' + episodeId);
+  const image = resume.locator('img');
+  const shifts = () => page.evaluate(() => Number(document.documentElement.dataset.shifts ?? 0));
+  await page.waitForTimeout(650);
+  const box = await image.locator('..').boundingBox();
+  const before = await shifts();
+  send();
+  await expect.poll(() => image.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBe(192);
+  await page.waitForTimeout(250);
+  const after = await shifts();
+  console.log('P11 home before/after WebP', before, after);
+  expect(after - before).toBe(0);
+  expect(await image.locator('..').boundingBox()).toEqual(box);
+  await page.route('**/api/v1/auth/logout', route => route.fulfill({ status: 204 }));
+  await page.getByRole('button', { name: strings.layout.accountMenu }).click();
+  await page.getByRole('menuitem', { name: strings.auth.signOut }).click();
+  await expect(page.locator('img[src^="blob:"]')).toHaveCount(0);
 });

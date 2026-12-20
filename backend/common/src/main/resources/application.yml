@@ -76,6 +76,7 @@ storage:
   connect-timeout-ms: ${MINIO_CONNECT_TIMEOUT_MS:10000}
   read-timeout-ms: ${MINIO_READ_TIMEOUT_MS:60000}
   write-timeout-ms: ${MINIO_WRITE_TIMEOUT_MS:60000}
+  thumbnails-bucket: ${MINIO_BUCKET_THUMBNAILS:vod-thumbnails}
   hls-bucket: ${MINIO_BUCKET_HLS:vod-hls}
 
 disk:

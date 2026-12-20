@@ -29,10 +29,11 @@ public interface AuthSessionRepository extends JpaRepository<AuthSessionEntity, 
     @QueryHints(@QueryHint(name = "jakarta.persistence.query.timeout", value = "20000"))
     @Query("""
             select new com.vodplatform.auth.persistence.SessionState(
-                u.id, u.status, u.authEpoch, s.expiresAt, s.revokedAt, admin.name
+                u.id, u.status, u.authEpoch, s.expiresAt, s.revokedAt, admin.name, viewer.name
             )
             from AuthSessionEntity s join UserEntity u on u.id = s.userId
             left join u.roles admin on :readAdminRole = true and admin.name = 'ROLE_ADMIN'
+            left join u.roles viewer on :readAdminRole = true and viewer.name = 'ROLE_USER'
             where s.id = :id
             """)
     Optional<SessionState> readState(UUID id, boolean readAdminRole);

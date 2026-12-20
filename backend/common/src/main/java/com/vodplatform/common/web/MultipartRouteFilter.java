@@ -1,5 +1,6 @@
 package com.vodplatform.common.web;
 
+import com.vodplatform.auth.config.SecurityConfiguration;
 import com.vodplatform.shared.error.ApiErrorFactory;
 import com.vodplatform.shared.web.RequestIds;
 
@@ -55,6 +56,14 @@ public final class MultipartRouteFilter extends OncePerRequestFilter {
     protected void doFilterInternal(
             HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        if (SecurityConfiguration.IMAGE_ENDPOINTS.matches(request)) {
+            request.setAttribute(SecurityConfiguration.IMAGE_DEADLINE, System.nanoTime() + 5_000_000_000L);
+            response.setHeader("Cache-Control", "no-store");
+            response.setHeader("X-Content-Type-Options", "nosniff");
+            // Image methods and multipart are rejected after bearer validation, before MVC.
+            chain.doFilter(request, response);
+            return;
+        }
         if (isUpload(request)) {
             request.setAttribute(UPLOAD_REQUEST, Boolean.TRUE);
             RequestIds.resolve(request);

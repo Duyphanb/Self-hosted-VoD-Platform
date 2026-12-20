@@ -28,7 +28,8 @@ final class MovieMapper {
      * @param genres the genres assigned to the movie, in any order
      */
     static MovieSummary toSummary(Movie movie, Collection<Genre> genres,
-                                  VideoStatusLookup.Availability availability, FranchiseReference franchise) {
+                                  VideoStatusLookup.Availability availability, FranchiseReference franchise,
+                                  MovieSummary.Artwork artwork) {
         return new MovieSummary(
                 movie.getId(),
                 movie.getTitle(),
@@ -40,7 +41,7 @@ final class MovieMapper {
                 movie.getContentType(),
                 movie.getPartLabel(),
                 availability,
-                franchise
+                franchise, artwork
         );
     }
 

@@ -25,13 +25,17 @@ public record MovieSummary(
         ContentType contentType,
         String partLabel,
         Availability availability,
-        FranchiseReference franchise
+        FranchiseReference franchise,
+        Artwork artwork
 ) {
+    /** Absent for unprojected admin responses. A projected viewer poster may itself be null. */
+    public record Artwork(ImageDescriptor posterImage) {}
 
     public MovieSummary(UUID id, String title, String slug, String description, Integer releaseYear,
                         List<String> genres, MovieStatus status, ContentType contentType, String partLabel,
                         Availability availability) {
-        this(id, title, slug, description, releaseYear, genres, status, contentType, partLabel, availability, null);
+        this(id, title, slug, description, releaseYear, genres, status, contentType, partLabel,
+                availability, null, new Artwork(availability.poster()));
     }
 
     public MovieSummary {

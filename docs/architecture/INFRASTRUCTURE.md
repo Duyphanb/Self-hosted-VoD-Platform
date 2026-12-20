@@ -107,7 +107,7 @@ PGSTY Silo provides this contract under the existing `minio` service name; see t
 |---|---|---|
 | `vod-raw` | Original uploaded files | Private |
 | `vod-hls` | HLS playlists and `.ts` segments | Private, read by backend HLS proxy |
-| `vod-thumbnails` | Future poster/thumbnail objects | Private, deferred until thumbnail feature |
+| `vod-thumbnails` | Title artwork and attempt frames | Private, viewer read only in PR1 |
 
 Key layout: raw `{movieId}/{videoAssetId}.{ext}`; HLS `video-assets/{videoAssetId}/attempt-{n}/master.m3u8` and `.../segments/*.ts`. Backend derives the private attempt prefix from the READY asset's stored master key; public HLS paths are unchanged. In media keys, `{videoAssetId}` is the lowercase canonical UUID text, `{n}` is `encoding_jobs.attempt` in decimal without padding, and an attempt prefix is `video-assets/{videoAssetId}/attempt-{n}/`, including the final `/`. `master.m3u8` is a single VOD media playlist with MPEG-TS segments (ADR-010 D27). Retention/compensation follows [ADR-010](adr/ADR-010.md#hls-objects-and-cleanup-d22-d23); manual purge/orphan audit follows the [runbook](../deployment/README.md#media-purge-and-orphan-audit). Buckets remain private.
 
@@ -147,11 +147,12 @@ Resource notation below uses the configured bucket names; default raw/HLS bucket
 |---|---|---|
 | Backend raw writer/compensation | `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` | `arn:aws:s3:::<raw>/*` |
 | Backend HLS reader | `s3:GetObject` | `arn:aws:s3:::<hls>/video-assets/*/attempt-*/*` |
+| Backend image reader | `s3:GetObject` | Individual kind and filename patterns in [image storage](#image-storage) |
 | Worker raw reader | `s3:GetObject` | `arn:aws:s3:::<raw>/*` |
 | Worker attempt writer/cleanup | `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` | `arn:aws:s3:::<hls>/video-assets/*/attempt-*/*` |
 | Both identities (explicit Deny) | `admin:CreateServiceAccount`, `admin:ChangeMyPassword` | Self-service operations, denied without a resource restriction |
 
-Only object ARNs are needed for these operations; no bare bucket ARN is present. No ListBucket, GetBucketLocation, bucket creation, anonymous policy, general IAM administration, thumbnail access, backend raw GET, backend HLS write/delete, or worker raw write/delete is granted. The self-service service-account/password actions require the explicit Deny above because Silo otherwise permits them for the caller's own identity. Silo cannot block a regular user's STS AssumeRole through policy; incident revocation must remove the parent user, as the [runbook](../deployment/README.md#incident-response-and-retired-users) describes. The fixed SDK region `us-east-1` avoids bucket-region discovery permissions; path-style access uses `MINIO_ENDPOINT` (default `http://minio:9000`). These policies scope worker output to attempt-shaped paths, not per-job ownership; trusted DB keys and application access checks remain required.
+Only object ARNs are needed for these operations; no bare bucket ARN is present. No ListBucket, GetBucketLocation, bucket creation, anonymous policy, general IAM administration, thumbnail writes, backend raw GET, backend HLS write/delete, or worker raw write/delete is granted. The self-service service-account/password actions require the explicit Deny above because Silo otherwise permits them for the caller's own identity. Silo cannot block a regular user's STS AssumeRole through policy; incident revocation must remove the parent user, as the [runbook](../deployment/README.md#incident-response-and-retired-users) describes. The fixed SDK region `us-east-1` avoids bucket-region discovery permissions; path-style access uses `MINIO_ENDPOINT` (default `http://minio:9000`). These policies scope worker output to attempt-shaped paths, not per-job ownership; trusted DB keys and application access checks remain required.
 
 Without listing, worker exact-attempt cleanup is supported by Silo's DeleteObject extension `x-minio-force-delete: true` on `video-assets/{id}/attempt-{n}/`. The trailing `/` is required: deleting `attempt-1/` must retain sibling `attempt-10/`; broader prefixes such as `video-assets/` are denied. This is a Silo extension, not portable AWS S3 behavior. A future AWS S3 adapter would need an explicitly approved prefix-conditioned `s3:ListBucket` permission and list/delete implementation. Issue 5.7 implements this mechanism through a dedicated attempt-prefix delete that validates the prefix and sends `x-minio-force-delete: true`, never the generic object delete (which deletes nothing for a prefix). Its tests verify absence through a backend or root reader identity, because the worker cannot read or list HLS and a 204 does not prove deletion. #169 pins this policy behavior in smoke without adding ListBucket. Root operator purge/audit with listing is a separate [runbook procedure](../deployment/README.md#media-purge-and-orphan-audit).
 
@@ -371,9 +372,11 @@ Deferred until MVP is stable:
 - autoscaling
 - multi-node deployment
 
-## Planned image storage
+<a id="planned-image-storage"></a>
 
-[ADR-020 D3–D6](adr/ADR-020.md) uses private vod-thumbnails. Today's policies grant no thumbnail access.
+## Image storage
+
+[ADR-020 D3–D6](adr/ADR-020.md) uses private vod-thumbnails. PR1 (#373) grants the backend only the two derivative GET families below.
 Each slice adds only the following object permissions. IDs and versions are canonical server UUIDs, n is the
 positive decimal attempt without padding, kind and variant are closed D2 enums. Derive keys from validated DB
 records. Use separate object patterns per kind and allowed filename, never bucket-wide read.

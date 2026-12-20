@@ -1673,7 +1673,7 @@ Images served by an authenticated GET to a Blob URL with `no-store`, following t
 
 **Acceptance Criteria:**
 - DRAFT or hidden image 404, signed-out 401; no Blob URL survives sign-out or an identity switch
-- Test [ADR-020 D3](../architecture/adr/ADR-020.md#d3-planned-reads-and-display-authority) with late Silo completions after timeout and disconnect. Count physical reads including retries, assert at most 16 live reads, discard late results and recover each permit only after the call and reader stop.
+- Test [ADR-020 D3](../architecture/adr/ADR-020.md#d3-reads-and-display-authority) with late Silo completions after timeout and disconnect. Count physical reads including retries, assert at most 16 live reads, discard late results and recover each permit only after the call and reader stop.
 - Exercise grant expiry without stacked session TTLs, bounded reader and pinned cache limits, negative IAM, edge errors, legacy decoding and page-size independent query counts
 
 **Dependencies:** ADR-020 merged (#199), Issue 7.2

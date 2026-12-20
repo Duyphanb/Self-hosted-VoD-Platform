@@ -545,7 +545,8 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
             for (int size : List.of(1, 24, 100)) {
                 var recorder = new JdbcStatementRecorder();
                 var client = JdbcClient.create(recorder.wrap(jdbc.getDataSource()));
-                var service = new ViewerEpisodes(viewerEpisodes, movieService, client);
+                var service = new ViewerEpisodes(viewerEpisodes, movieService, client,
+                        new com.vodplatform.catalog.service.ImageCatalog(client));
                 long before = statistics.getPrepareStatementCount();
                 service.list(series, UUID.randomUUID(), 0, size);
                 long statements = statistics.getPrepareStatementCount() - before;

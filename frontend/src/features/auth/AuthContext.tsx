@@ -1,3 +1,4 @@
+import { invalidateImages, revalidateImages } from '../movies/imageCache';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { Banner } from '../../components/Primitives';
 import { Button } from '../../components/Button';
@@ -79,16 +80,22 @@ export function AuthProvider({ children, storage, redirectToLogin = defaultRedir
     refreshAccessToken: () => actions.current.refresh(),
     onAuthenticationFailure: (failure) => actions.current.fail(failure)
   }));
+  useEffect(() => queryClient.getMutationCache().subscribe(event => {
+    if (event.type === 'updated' && event.action.type === 'success') revalidateImages(client);
+  }), [client, queryClient]);
+  useEffect(() => () => invalidateImages(client), [client]);
   const readSession = useCallback(() => sessionRef.current, []);
   useSupersededQueryRecovery(queryClient, session, readSession);
   const commit = useCallback((next: AuthSession | null) => {
     if (sessionRef.current?.user.id !== next?.user.id
       || sessionRef.current?.authGeneration !== next?.authGeneration) {
+      invalidateImages(client);
       queryClient.clear();
     }
+    if (sessionRef.current?.user.roles.join() !== next?.user.roles.join()) invalidateImages(client);
     sessionRef.current = next;
     setSession(next);
-  }, [queryClient]);
+  }, [client, queryClient]);
   const publish = useCallback((marker: SessionMarker) => {
     const result = store.write(marker);
     setStorageAvailable(result.available);

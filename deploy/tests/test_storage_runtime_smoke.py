@@ -96,10 +96,17 @@ class StorageFailureDiagnosticsTests(unittest.TestCase):
 
 INIT_ENVIRONMENT = {
     "MINIO_BUCKET_RAW": "vod-raw",
+    "MINIO_BUCKET_THUMBNAILS": "vod-thumbnails",
     "MINIO_BUCKET_HLS": "vod-hls",
     "MINIO_BACKEND_ACCESS_KEY": "fixture-backend",
     "MINIO_WORKER_ACCESS_KEY": "fixture-worker",
 }
+ART = ["arn:aws:s3:::vod-thumbnails/" + prefix + variant + ".webp"
+       for prefix, variants in [
+           ("titles/*/poster/*/", ["p192", "p384", "p576"]),
+           ("titles/*/backdrop/*/", ["w320", "w640", "w960", "w1440", "w1920"]),
+           ("video-assets/*/attempt-*/frames/*/", ["w320", "w640", "w960"])]
+       for variant in variants]
 HLS_ATTEMPTS = "arn:aws:s3:::vod-hls/video-assets/*/attempt-*/*"
 SELF_CREDENTIAL_DENY = {"Effect": "Deny", "Action": ["admin:CreateServiceAccount", "admin:ChangeMyPassword"]}
 
@@ -116,7 +123,7 @@ def backend_statements():
         dict(SELF_CREDENTIAL_DENY),
         {"Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"],
          "Resource": ["arn:aws:s3:::vod-raw/*"]},
-        {"Effect": "Allow", "Action": ["s3:GetObject"], "Resource": [HLS_ATTEMPTS]},
+        {"Effect": "Allow", "Action": ["s3:GetObject"], "Resource": [HLS_ATTEMPTS, *ART]},
     ]
 
 

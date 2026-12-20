@@ -373,10 +373,12 @@ public class MovieService {
                         ));
         var availability = movies.isEmpty() ? Map.<UUID, VideoStatusLookup.Availability>of()
                 : videoStatusLookup.titleAvailability(movieIds, visibility.statuses());
-        return movies.map(movie -> MovieMapper.toSummary(
-                movie, genresByMovie.getOrDefault(movie.getId(), List.of()),
-                availability.getOrDefault(movie.getId(), VideoStatusLookup.Availability.EMPTY),
-                reference(movie, franchises)));
+        return movies.map(movie -> {
+            var counts = availability.getOrDefault(movie.getId(), VideoStatusLookup.Availability.EMPTY);
+            return MovieMapper.toSummary(movie, genresByMovie.getOrDefault(movie.getId(), List.of()),
+                    counts, reference(movie, franchises),
+                    visibility == MovieVisibility.PUBLISHED_ONLY ? new MovieSummary.Artwork(counts.poster()) : null);
+        });
     }
 
     /**

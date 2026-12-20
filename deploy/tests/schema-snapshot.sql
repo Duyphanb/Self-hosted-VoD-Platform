@@ -2,6 +2,45 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
 
 COMMENT ON EXTENSION pg_trgm IS 'text similarity measurement and index searching based on trigrams';
 
+CREATE FUNCTION public.check_image_selection() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+    chosen text[];
+    actual text[];
+    target uuid := coalesce(NEW.version, OLD.version);
+BEGIN
+    -- Never move a variant between sets or mutate a published digest in place.
+    IF TG_OP = 'UPDATE' THEN
+        IF TG_TABLE_NAME <> 'title_image_sets' THEN
+            RAISE EXCEPTION 'Immutable image version' USING ERRCODE = '23514';
+        END IF;
+        IF (to_jsonb(NEW) - ARRAY['is_current','superseded_at','purged_at']) IS DISTINCT FROM
+           (to_jsonb(OLD) - ARRAY['is_current','superseded_at','purged_at']) OR
+           (NOT OLD.is_current AND NEW.is_current) OR
+           (OLD.superseded_at IS NOT NULL AND NEW.superseded_at IS DISTINCT FROM OLD.superseded_at) OR
+           (OLD.purged_at IS NOT NULL AND NEW.purged_at IS DISTINCT FROM OLD.purged_at) THEN
+            RAISE EXCEPTION 'Immutable image version' USING ERRCODE = '23514';
+        END IF;
+    END IF;
+    IF TG_TABLE_NAME LIKE 'title%' THEN
+        SELECT selected INTO chosen FROM public.title_image_sets WHERE version = target;
+        SELECT array_agg(variant ORDER BY variant) INTO actual FROM public.title_image_variants WHERE version = target;
+    ELSE
+        SELECT selected INTO chosen FROM public.asset_frame_sets WHERE version = target;
+        SELECT array_agg(variant ORDER BY variant) INTO actual FROM public.asset_frame_variants WHERE version = target;
+    END IF;
+    -- Checking only the final IDs would allow DELETE + INSERT to replace bytes under a live version.
+    IF TG_OP = 'DELETE' AND chosen IS NOT NULL THEN
+        RAISE EXCEPTION 'Immutable image version' USING ERRCODE = '23514';
+    END IF;
+    IF chosen IS NOT NULL AND actual IS DISTINCT FROM ARRAY(SELECT unnest(chosen) ORDER BY 1) THEN
+        RAISE EXCEPTION 'Incomplete image set' USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+END $$;
+
 CREATE FUNCTION public.disk_fence(p_role text, p_owner uuid) RETURNS void
     LANGUAGE plpgsql
     AS $$
@@ -275,6 +314,43 @@ BEGIN
 END
 $$;
 
+CREATE TABLE public.asset_frame_sets (
+    version uuid NOT NULL,
+    video_asset_id uuid NOT NULL,
+    attempt integer NOT NULL,
+    segment integer NOT NULL,
+    anchor_pts bigint NOT NULL,
+    frame_pts bigint NOT NULL,
+    time_base_num integer NOT NULL,
+    time_base_den integer NOT NULL,
+    requested_us bigint NOT NULL,
+    actual_us bigint NOT NULL,
+    algorithm text NOT NULL,
+    selected text[] NOT NULL,
+    CONSTRAINT asset_frame_sets_actual_us_check CHECK ((actual_us >= 0)),
+    CONSTRAINT asset_frame_sets_algorithm_check CHECK ((btrim(algorithm) <> ''::text)),
+    CONSTRAINT asset_frame_sets_requested_us_check CHECK ((requested_us >= 0)),
+    CONSTRAINT asset_frame_sets_segment_check CHECK ((segment >= 0)),
+    CONSTRAINT asset_frame_sets_selected_check CHECK (('w320'::text = ANY (selected))),
+    CONSTRAINT asset_frame_sets_time_base_den_check CHECK ((time_base_den > 0)),
+    CONSTRAINT asset_frame_sets_time_base_num_check CHECK ((time_base_num > 0))
+);
+
+CREATE TABLE public.asset_frame_variants (
+    version uuid NOT NULL,
+    video_asset_id uuid NOT NULL,
+    attempt integer NOT NULL,
+    variant text NOT NULL,
+    width integer NOT NULL,
+    height integer NOT NULL,
+    byte_length integer NOT NULL,
+    sha256 bytea NOT NULL,
+    object_key text GENERATED ALWAYS AS ((((((((('video-assets/'::text || (video_asset_id)::text) || '/attempt-'::text) || (attempt)::text) || '/frames/'::text) || (version)::text) || '/'::text) || variant) || '.webp'::text)) STORED,
+    CONSTRAINT asset_frame_variants_byte_length_check CHECK ((byte_length > 0)),
+    CONSTRAINT asset_frame_variants_check CHECK ((((variant = 'w320'::text) AND (width = 320) AND (height = 180) AND (byte_length <= (40 * 1024))) OR ((variant = 'w640'::text) AND (width = 640) AND (height = 360) AND (byte_length <= (100 * 1024))) OR ((variant = 'w960'::text) AND (width = 960) AND (height = 540) AND (byte_length <= (180 * 1024))))),
+    CONSTRAINT asset_frame_variants_sha256_check CHECK ((octet_length(sha256) = 32))
+);
+
 CREATE TABLE public.auth_sessions (
     id uuid NOT NULL,
     user_id uuid NOT NULL,
@@ -519,6 +595,45 @@ CREATE TABLE public.title_genres (
     genre_id uuid NOT NULL
 );
 
+CREATE TABLE public.title_image_sets (
+    version uuid NOT NULL,
+    title_id uuid NOT NULL,
+    kind text NOT NULL,
+    is_current boolean NOT NULL,
+    published_at timestamp with time zone NOT NULL,
+    superseded_at timestamp with time zone,
+    purged_at timestamp with time zone,
+    selected text[] NOT NULL,
+    CONSTRAINT title_image_sets_check CHECK ((is_current = (superseded_at IS NULL))),
+    CONSTRAINT title_image_sets_check1 CHECK ((superseded_at >= published_at)),
+    CONSTRAINT title_image_sets_check2 CHECK (((purged_at IS NULL) OR ((NOT is_current) AND (purged_at >= superseded_at)))),
+    CONSTRAINT title_image_sets_check3 CHECK ((
+CASE kind
+    WHEN 'poster'::text THEN 'p192'::text
+    ELSE 'w320'::text
+END = ANY (selected))),
+    CONSTRAINT title_image_sets_kind_check CHECK ((kind = ANY (ARRAY['poster'::text, 'backdrop'::text])))
+);
+
+CREATE TABLE public.title_image_variants (
+    version uuid NOT NULL,
+    title_id uuid NOT NULL,
+    kind text NOT NULL,
+    variant text NOT NULL,
+    width integer NOT NULL,
+    height integer NOT NULL,
+    byte_length integer NOT NULL,
+    sha256 bytea NOT NULL,
+    object_key text GENERATED ALWAYS AS ((((((((('titles/'::text || (title_id)::text) || '/'::text) || kind) || '/'::text) || (version)::text) || '/'::text) || variant) || '.webp'::text)) STORED,
+    CONSTRAINT title_image_variants_byte_length_check CHECK ((byte_length > 0)),
+    CONSTRAINT title_image_variants_check CHECK (
+CASE
+    WHEN (kind = 'poster'::text) THEN (((variant = 'p192'::text) AND (width = 192) AND (height = 288) AND (byte_length <= (36 * 1024))) OR ((variant = 'p384'::text) AND (width = 384) AND (height = 576) AND (byte_length <= (80 * 1024))) OR ((variant = 'p576'::text) AND (width = 576) AND (height = 864) AND (byte_length <= (144 * 1024))))
+    ELSE (((variant = 'w320'::text) AND (width = 320) AND (height = 180) AND (byte_length <= (40 * 1024))) OR ((variant = 'w640'::text) AND (width = 640) AND (height = 360) AND (byte_length <= (100 * 1024))) OR ((variant = 'w960'::text) AND (width = 960) AND (height = 540) AND (byte_length <= (180 * 1024))) OR ((variant = 'w1440'::text) AND (width = 1440) AND (height = 810) AND (byte_length <= (300 * 1024))) OR ((variant = 'w1920'::text) AND (width = 1920) AND (height = 1080) AND (byte_length <= (450 * 1024))))
+END),
+    CONSTRAINT title_image_variants_sha256_check CHECK ((octet_length(sha256) = 32))
+);
+
 CREATE TABLE public.title_search_documents (
     title_id uuid NOT NULL,
     document tsvector NOT NULL,
@@ -584,6 +699,37 @@ CREATE TABLE public.users (
     CONSTRAINT users_status_check CHECK (((status)::text = ANY ((ARRAY['ACTIVE'::character varying, 'DISABLED'::character varying])::text[])))
 );
 
+CREATE VIEW public.viewer_image_variants AS
+ SELECT t.id AS owner_id,
+    v.kind,
+    v.version,
+    v.variant,
+    v.width,
+    v.height,
+    v.byte_length,
+    v.sha256,
+    v.object_key
+   FROM ((public.titles t
+     JOIN public.title_image_sets s ON ((s.title_id = t.id)))
+     JOIN public.title_image_variants v ON ((v.version = s.version)))
+  WHERE (((t.status)::text = 'PUBLISHED'::text) AND s.is_current)
+UNION ALL
+ SELECT e.id AS owner_id,
+    'frame'::text AS kind,
+    v.version,
+    v.variant,
+    v.width,
+    v.height,
+    v.byte_length,
+    v.sha256,
+    v.object_key
+   FROM ((((public.episodes e
+     JOIN public.titles t ON ((t.id = e.title_id)))
+     JOIN public.current_episode_assets c ON ((c.episode_id = e.id)))
+     JOIN public.video_assets a ON ((a.id = c.asset_id)))
+     JOIN public.asset_frame_variants v ON (((v.video_asset_id = a.id) AND ((a.hls_master_object_key)::text = (((('video-assets/'::text || a.id) || '/attempt-'::text) || v.attempt) || '/master.m3u8'::text)))))
+  WHERE (((e.status)::text = 'PUBLISHED'::text) AND ((t.status)::text = 'PUBLISHED'::text));
+
 CREATE TABLE public.watch_history (
     id uuid NOT NULL,
     user_id uuid NOT NULL,
@@ -594,6 +740,21 @@ CREATE TABLE public.watch_history (
 );
 
 ALTER TABLE ONLY public.roles ALTER COLUMN id SET DEFAULT nextval('public.roles_id_seq'::regclass);
+
+ALTER TABLE ONLY public.asset_frame_sets
+    ADD CONSTRAINT asset_frame_sets_pkey PRIMARY KEY (version);
+
+ALTER TABLE ONLY public.asset_frame_sets
+    ADD CONSTRAINT asset_frame_sets_version_video_asset_id_attempt_key UNIQUE (version, video_asset_id, attempt);
+
+ALTER TABLE ONLY public.asset_frame_sets
+    ADD CONSTRAINT asset_frame_sets_video_asset_id_attempt_key UNIQUE (video_asset_id, attempt);
+
+ALTER TABLE ONLY public.asset_frame_variants
+    ADD CONSTRAINT asset_frame_variants_object_key_key UNIQUE (object_key);
+
+ALTER TABLE ONLY public.asset_frame_variants
+    ADD CONSTRAINT asset_frame_variants_pkey PRIMARY KEY (version, variant);
 
 ALTER TABLE ONLY public.auth_sessions
     ADD CONSTRAINT auth_sessions_pkey PRIMARY KEY (id);
@@ -657,6 +818,18 @@ ALTER TABLE ONLY public.title_credits
 
 ALTER TABLE ONLY public.title_genres
     ADD CONSTRAINT title_genres_pkey PRIMARY KEY (title_id, genre_id);
+
+ALTER TABLE ONLY public.title_image_sets
+    ADD CONSTRAINT title_image_sets_pkey PRIMARY KEY (version);
+
+ALTER TABLE ONLY public.title_image_sets
+    ADD CONSTRAINT title_image_sets_version_title_id_kind_key UNIQUE (version, title_id, kind);
+
+ALTER TABLE ONLY public.title_image_variants
+    ADD CONSTRAINT title_image_variants_object_key_key UNIQUE (object_key);
+
+ALTER TABLE ONLY public.title_image_variants
+    ADD CONSTRAINT title_image_variants_pkey PRIMARY KEY (version, variant);
 
 ALTER TABLE ONLY public.title_search_documents
     ADD CONSTRAINT title_search_documents_pkey PRIMARY KEY (title_id);
@@ -779,6 +952,8 @@ CREATE INDEX ix_video_assets_status ON public.video_assets USING btree (status);
 
 CREATE INDEX ix_watch_history_user_recent ON public.watch_history USING btree (user_id, last_watched_at DESC, episode_id DESC);
 
+CREATE UNIQUE INDEX one_current_title_image ON public.title_image_sets USING btree (title_id, kind) WHERE is_current;
+
 CREATE UNIQUE INDEX ux_custom_lists_user_name ON public.custom_lists USING btree (user_id, lower((name)::text));
 
 CREATE UNIQUE INDEX ux_users_email_identity ON public.users USING btree (lower((email)::text));
@@ -791,11 +966,25 @@ CREATE TRIGGER asset_transition BEFORE UPDATE ON public.video_assets FOR EACH RO
 
 CREATE TRIGGER episode_published AFTER UPDATE OF status ON public.episodes FOR EACH ROW WHEN ((((new.status)::text = 'PUBLISHED'::text) AND ((old.status)::text <> (new.status)::text) AND (new.first_playable_at IS NULL))) EXECUTE FUNCTION public.record_first_playable();
 
+CREATE CONSTRAINT TRIGGER frame_completeness AFTER INSERT OR DELETE OR UPDATE ON public.asset_frame_variants DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_image_selection();
+
+CREATE CONSTRAINT TRIGGER frame_selection AFTER INSERT OR UPDATE ON public.asset_frame_sets DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_image_selection();
+
 CREATE TRIGGER job_ready AFTER UPDATE OF status ON public.encoding_jobs FOR EACH ROW WHEN ((((new.status)::text = 'READY'::text) AND ((old.status)::text = 'PROCESSING'::text))) EXECUTE FUNCTION public.record_first_playable();
 
 CREATE TRIGGER job_transition BEFORE UPDATE ON public.encoding_jobs FOR EACH ROW EXECUTE FUNCTION public.guard_encoding_transition();
 
+CREATE CONSTRAINT TRIGGER title_completeness AFTER INSERT OR DELETE OR UPDATE ON public.title_image_variants DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_image_selection();
+
 CREATE TRIGGER title_published AFTER UPDATE OF status ON public.titles FOR EACH ROW WHEN ((((new.status)::text = 'PUBLISHED'::text) AND ((old.status)::text <> (new.status)::text))) EXECUTE FUNCTION public.record_first_playable();
+
+CREATE CONSTRAINT TRIGGER title_selection AFTER INSERT OR UPDATE ON public.title_image_sets DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_image_selection();
+
+ALTER TABLE ONLY public.asset_frame_sets
+    ADD CONSTRAINT asset_frame_sets_video_asset_id_attempt_fkey FOREIGN KEY (video_asset_id, attempt) REFERENCES public.encoding_jobs(video_asset_id, attempt);
+
+ALTER TABLE ONLY public.asset_frame_variants
+    ADD CONSTRAINT asset_frame_variants_version_video_asset_id_attempt_fkey FOREIGN KEY (version, video_asset_id, attempt) REFERENCES public.asset_frame_sets(version, video_asset_id, attempt);
 
 ALTER TABLE ONLY public.auth_sessions
     ADD CONSTRAINT auth_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
@@ -868,6 +1057,12 @@ ALTER TABLE ONLY public.title_genres
 
 ALTER TABLE ONLY public.title_genres
     ADD CONSTRAINT title_genres_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.title_image_sets
+    ADD CONSTRAINT title_image_sets_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id);
+
+ALTER TABLE ONLY public.title_image_variants
+    ADD CONSTRAINT title_image_variants_version_title_id_kind_fkey FOREIGN KEY (version, title_id, kind) REFERENCES public.title_image_sets(version, title_id, kind);
 
 ALTER TABLE ONLY public.title_search_documents
     ADD CONSTRAINT title_search_documents_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE CASCADE;

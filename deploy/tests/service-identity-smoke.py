@@ -218,15 +218,19 @@ class Smoke:
         owner, backend, worker = (self.env["POSTGRES_OWNER_USER"], self.env["POSTGRES_BACKEND_USER"],
                                   self.env["POSTGRES_WORKER_USER"])
         rows = dict(line.split(":", 1) for line in self._psql(OWNERSHIP_QUERY, "ownership query").splitlines())
-        if "flyway_schema_history" not in rows or "encoding_jobs" not in rows:
+        image_tables = {"title_image_sets", "title_image_variants", "asset_frame_sets", "asset_frame_variants"}
+        required = {"flyway_schema_history", "encoding_jobs", "viewer_image_variants"} | image_tables
+        if not required.issubset(rows):
             raise SmokeError("Check failed: migrated-schema-present")
         dml = backend + "=DELETE+INSERT+SELECT+UPDATE"
         for relation, entry in rows.items():
             relation_owner, grants = entry.split(":", 1)
             if relation_owner != owner:
                 raise SmokeError("Check failed: owner-owns-every-public-relation")
-            if relation == "flyway_schema_history":
+            if relation == "flyway_schema_history" or relation in image_tables:
                 expected = ""
+            elif relation == "viewer_image_variants":
+                expected = backend + "=SELECT"
             elif relation == "roles_id_seq":
                 expected = backend + "=SELECT+USAGE"
             elif relation == "disk_domains":
@@ -241,6 +245,16 @@ class Smoke:
                 expected = dml
             if grants != expected:
                 raise SmokeError("Check failed: exact-application-grants")
+
+        trigger = f"""
+            SELECT proowner = '{owner}'::regrole AND NOT prosecdef
+               AND NOT EXISTS (
+                   SELECT FROM aclexplode(coalesce(proacl, acldefault('f', proowner))) a
+                   WHERE a.grantee <> proowner)
+              FROM pg_proc WHERE oid = 'public.check_image_selection()'::regprocedure;
+        """
+        if self._psql(trigger, "image trigger").strip() != "t":
+            raise SmokeError("Check failed: image-trigger-owner-and-acl")
 
     def lifecycle_checks(self):
         worker = self.env["POSTGRES_WORKER_USER"]
