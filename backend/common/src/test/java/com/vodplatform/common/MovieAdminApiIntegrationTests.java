@@ -278,6 +278,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                 .andExpect(content().json(expected, JsonCompareMode.STRICT));
         // Episode status and the admin detail's role are absent on the viewer route (ADR-013 D11).
         String viewerExpected = expected.replace(", \"franchiseRole\": null", ", \"completedPlayableEpisodeCount\": 0")
+                .replace("\"posterUrl\": null", "\"posterUrl\": null, \"posterImage\": null, \"backdropImage\": null")
                 .replace("\"progress\": null, \"status\": \"PUBLISHED\"", "\"progress\": null");
         perform(get(VIEWER_TITLES + "/" + movieId), bearerToken("ROLE_USER"))
                 .andExpect(status().isOk())
