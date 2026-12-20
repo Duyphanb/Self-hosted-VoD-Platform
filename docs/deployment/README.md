@@ -1016,3 +1016,12 @@ Resume with the owner role after maintenance.
 ```sql
 UPDATE disk_domains SET mode='OPEN', updated_at=now() WHERE name='media' RETURNING mode;
 ```
+
+## Protected viewer images (8.19)
+
+Apply V20 and the matching afterMigrate callback before enabling the new backend. Reconcile both Silo identities
+with the matching minio-init script and confirm the [policy inventory](../architecture/INFRASTRUCTURE.md#planned-image-storage).
+Check an authenticated fixture through the edge and a revoked session. Require no-store for both. No data backfill
+is required. Production without a manifest continues to render placeholders. Do not import legacy keys or grant
+upload, list, source or worker access. For rollback restore the previous application and edge together, reconcile
+the preceding IAM policies, and retain the additive schema and private objects. See [tests](../testing/IMAGES.md).

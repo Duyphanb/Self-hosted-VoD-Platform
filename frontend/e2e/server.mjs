@@ -323,6 +323,8 @@ const server = http.createServer(async (request, response) => {
       file = resolve(root, request.headers['x-fixture-app'] === '1' ? 'index.html' : 'e2e/harness.html');
       data = await readFile(file);
     }
+    // Match the edge policy on the document that controls image, MediaSource and worker loading.
+    if (extname(file) === '.html') response.setHeader('Content-Security-Policy', "img-src 'self' blob:");
     const contentTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
     response.writeHead(200, { 'Content-Type': contentTypes[extname(file)] ?? 'application/octet-stream' });
     response.end(data);

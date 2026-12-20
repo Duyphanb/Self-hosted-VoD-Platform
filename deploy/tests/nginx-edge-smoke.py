@@ -26,7 +26,8 @@ ROOT = Path(__file__).resolve().parents[2]
 UPLOAD = "/api/v1/admin/episodes/11111111-1111-1111-1111-111111111111/video"
 MIB = 1024 * 1024
 SECURITY_HEADERS = {"x-content-type-options": "nosniff", "x-frame-options": "DENY",
-                    "referrer-policy": "no-referrer"}
+                    "referrer-policy": "no-referrer",
+                    "content-security-policy": "img-src 'self' blob:"}
 
 
 def docker(*arguments, check=True, timeout=180):
@@ -188,6 +189,14 @@ def exercise_compression(port):
 
 def exercise(port):
     exercise_compression(port)
+    for path in ("/api/v1/titles/t/images/poster/v/p192", "/api/v1/episodes/e/images/frame/v/w320",
+                 "/api/v1/images/grants"):
+        status, headers, body = request(port, path, headers={"Range": "bytes=0-1", "If-None-Match": "*"})
+        assert_security(headers)
+        assert status == 200 and len(body) > 2 and headers["cache-control"] == "no-store"
+        status, headers, _ = header_only_request(port, path, MIB + 1)
+        assert status == 413 and headers["cache-control"] == "no-store"
+    print("PASS image and grant no-store at edge, including local errors", flush=True)
     for authority, host, browser_port in ((f"localhost:{port}", "localhost", port),
                                            ("localhost", "localhost", 80),
                                            ("[2001:db8::1]:8088", "[2001:db8::1]", 8088),

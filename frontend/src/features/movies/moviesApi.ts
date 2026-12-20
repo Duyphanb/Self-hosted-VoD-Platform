@@ -1,3 +1,4 @@
+import { decodeArt, type Artwork } from './artwork';
 import type { ApiClient, AuthenticationSnapshot } from '../../lib/api/client';
 import type { PageMeta } from '../../lib/api/types';
 import { isCanonicalUuid } from '../../lib/uuid';
@@ -33,7 +34,9 @@ export interface MovieSummary {
   slug: string;
   description: string;
   releaseYear: number | null;
-  /** Always null until a poster delivery path exists; render `PosterArt` instead. */
+  posterImage?: Artwork | null;
+  backdropImage?: Artwork | null;
+  /** The legacy URL never authorizes a read. */
   posterUrl: string | null;
   genres: string[];
   status: MovieStatus | UnknownEnumValue;
@@ -60,6 +63,7 @@ export interface PlaybackProgress {
 }
 
 export interface EpisodeSummary {
+  frameImage?: Artwork | null;
   durationSeconds?: number | null;
   id: string;
   titleId: string;
@@ -211,6 +215,9 @@ export function decodeMovieSummary(value: unknown): MovieSummary | null {
     description: value.description,
     releaseYear: value.releaseYear as number | null,
     posterUrl: value.posterUrl,
+    ...(value.posterImage === undefined ? {} : { posterImage: decodeArt(value.posterImage, value.id, 'poster') }),
+    ...(value.backdropImage === undefined ? {}
+      : { backdropImage: decodeArt(value.backdropImage, value.id, 'backdrop') }),
     genres: [...value.genres] as string[],
     status: knownOrUnknown(MOVIE_STATUSES, value.status),
     contentType: knownOrUnknown(CONTENT_TYPES, value.contentType),
@@ -287,6 +294,7 @@ export function decodeEpisodeSummary(value: unknown): EpisodeSummary | null {
     id: value.id,
     titleId: value.titleId,
     ordinal: value.ordinal,
+    ...(value.frameImage === undefined ? {} : { frameImage: decodeArt(value.frameImage, value.id, 'frame') }),
     ...(duration === undefined ? {} : { durationSeconds: duration }),
     displayLabel: value.displayLabel,
     name: value.name,

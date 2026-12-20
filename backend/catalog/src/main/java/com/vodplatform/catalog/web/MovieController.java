@@ -1,6 +1,8 @@
 package com.vodplatform.catalog.web;
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.vodplatform.catalog.dto.ImageDescriptor;
+import com.vodplatform.catalog.service.ImageCatalog;
 import com.vodplatform.catalog.dto.GenreResponse;
 import com.vodplatform.catalog.dto.MovieDetail;
 import com.vodplatform.catalog.dto.MovieDetailResponse;
@@ -59,9 +61,11 @@ public class MovieController {
     private final EpisodeProgressLookup progress;
     private final TitleLibraryState library;
     private final BrowseService browse;
+    private final ImageCatalog images;
 
     public MovieController(MovieService movieService, EpisodeProgressLookup progress,
-                           TitleLibraryState library, BrowseService browse) {
+                           TitleLibraryState library, BrowseService browse, ImageCatalog images) {
+        this.images = images;
         this.movieService = movieService;
         this.progress = progress;
         this.library = library;
@@ -102,8 +106,11 @@ public class MovieController {
         try {
             var saved = episode == null ? null : progress.find(viewer, episode.id());
             var detail = MovieDetailResponse.of(title, saved, library.find(viewer, titleId));
+            var art = images.project(java.util.List.of(titleId), "poster", "backdrop");
             return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                    .body(new ViewerTitleDetail(detail, progress.completedPlayable(viewer, titleId)));
+                    .body(new ViewerTitleDetail(detail, progress.completedPlayable(viewer, titleId),
+                            art.get(new ImageCatalog.Slot(titleId, "poster")),
+                            art.get(new ImageCatalog.Slot(titleId, "backdrop"))));
         } catch (EpisodeNotFoundException hiddenMeanwhile) {
             // The title was hidden after it was read: answer as the title endpoint does.
             throw new MovieNotFoundException();
@@ -116,7 +123,8 @@ public class MovieController {
         return adminDetail(movieService.getMovie(titleId, MovieVisibility.ANY_STATUS), authentication);
     }
 
-    public record ViewerTitleDetail(@JsonUnwrapped MovieDetailResponse detail, int completedPlayableEpisodeCount) {
+    public record ViewerTitleDetail(@JsonUnwrapped MovieDetailResponse detail, int completedPlayableEpisodeCount,
+                                    ImageDescriptor posterImage, ImageDescriptor backdropImage) {
     }
 
     public record AdminTitleDetail(@JsonUnwrapped MovieDetailResponse detail, FranchiseRole franchiseRole) {

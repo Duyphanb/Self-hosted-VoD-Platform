@@ -1,10 +1,12 @@
 package com.vodplatform.encoding.service;
 
+import com.vodplatform.catalog.dto.ImageDescriptor;
 import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.service.VideoStatusLookup;
 import com.vodplatform.encoding.persistence.VideoAssetRepository;
 import com.vodplatform.encoding.persistence.VideoAssetStatus;
 import java.util.Collection;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -64,9 +66,18 @@ public class EncodingVideoStatusLookup implements VideoStatusLookup {
             return Map.of();
         }
         Map<UUID, Availability> result = new HashMap<>();
-        for (Object[] row : assets.findTitleAvailability(titleIds, statuses.stream().map(Enum::name).toList())) {
-            result.put(UUID.fromString(row[0].toString()), new Availability(((Number) row[1]).intValue(),
-                    ((Number) row[2]).intValue(), ((Number) row[3]).longValue() > 0));
+        boolean viewer = statuses.size() == 1 && statuses.contains(MovieStatus.PUBLISHED);
+        var names = statuses.stream().map(Enum::name).toList();
+        for (Object[] row : assets.findTitleAvailability(titleIds, names, viewer)) {
+            UUID id = UUID.fromString(row[0].toString());
+            var summary = result.computeIfAbsent(id, ignored -> new Availability(((Number) row[1]).intValue(),
+                    ((Number) row[2]).intValue(), ((Number) row[3]).longValue() > 0,
+                    row[4] == null ? null : new ImageDescriptor(UUID.fromString((String) row[4]), new ArrayList<>())));
+            if (summary.poster() != null) {
+                String path = "/titles/" + id + "/images/poster/" + row[4] + "/" + row[5];
+                summary.poster().variants().add(new ImageDescriptor.Variant((String) row[5],
+                        (Integer) row[6], (Integer) row[7], (Integer) row[8], path));
+            }
         }
         return Map.copyOf(result);
     }

@@ -54,6 +54,34 @@ public class AccessTokenAuthenticationConverter implements Converter<Jwt, Abstra
         return UsernamePasswordAuthenticationToken.authenticated(principal, null, authorities);
     }
 
+    /** No positive cache for a display proof. Bind the second check to this same signed identity. */
+    public AbstractAuthenticationToken convertImage(Jwt jwt, long deadline) {
+        Claims claims = parseClaims(jwt);
+        Runnable recheck = () -> {
+            var session = reader.read(claims.sessionId(), true, deadline - System.nanoTime())
+                    .orElseThrow(this::invalidToken);
+            var now = clock.instant();
+            if (!session.accepts(claims.userId(), claims.epoch(), now)
+                    || jwt.getExpiresAt() == null || !jwt.getExpiresAt().isAfter(now)
+                    || claims.roles().contains("ROLE_ADMIN") != (session.adminRole() != null)
+                    || claims.roles().contains("ROLE_USER") != (session.userRole() != null)) {
+                throw invalidToken();
+            }
+        };
+        recheck.run();
+        var principal = new AuthenticatedUserPrincipal(claims.userId(), claims.email(), claims.roles());
+        var token = UsernamePasswordAuthenticationToken.authenticated(principal, null,
+                claims.roles().stream().map(SimpleGrantedAuthority::new).toList());
+        token.setDetails(new ImageProof(deadline, recheck));
+        return token;
+    }
+
+    public record ImageProof(long deadline, Runnable recheck) {
+        public long remaining() {
+            return deadline - System.nanoTime();
+        }
+    }
+
     private Claims parseClaims(Jwt jwt) {
         try {
             String subject = requiredClaim(jwt.getSubject());

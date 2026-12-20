@@ -1,3 +1,4 @@
+import { ProtectedImage } from './ProtectedImage';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import type { MovieSummary } from '../moviesApi';
 
@@ -10,7 +11,7 @@ const POSTER_GRADIENTS = [
 ] as const;
 
 interface PosterArtProps {
-  movie: Pick<MovieSummary, 'id' | 'title' | 'genres' | 'releaseYear'>;
+  movie: Pick<MovieSummary, 'id' | 'title' | 'genres' | 'releaseYear' | 'posterImage'>;
   className?: string;
   showTitle?: boolean;
 }
@@ -25,7 +26,7 @@ export function PosterArt({ movie, className = '', showTitle = true }: PosterArt
   return (
     <div
       aria-hidden="true"
-      className={`flex aspect-[2/3] w-full flex-col justify-between overflow-hidden bg-gradient-to-br p-3 ${posterGradient(movie.id)} ${className}`}
+      className={`relative flex aspect-[2/3] w-full flex-col justify-between overflow-hidden bg-gradient-to-br p-3 ${posterGradient(movie.id)} ${className}`}
     >
       <span className="truncate text-xs font-medium uppercase tracking-wide text-white">
         {firstGenre ?? ''}
@@ -36,6 +37,7 @@ export function PosterArt({ movie, className = '', showTitle = true }: PosterArt
       <span className="text-xs font-medium text-white">
         {movie.releaseYear === null ? '' : strings.common.formatYear(movie.releaseYear)}
       </span>
+      {movie.posterImage && <ProtectedImage art={movie.posterImage} />}
     </div>
   );
 }

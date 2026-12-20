@@ -80,9 +80,10 @@ public interface VideoAssetRepository extends JpaRepository<VideoAsset, UUID> {
     List<Object[]> findAdminEpisodeVideoRows(Collection<UUID> episodeIds);
 
     @Query(value = """
-            SELECT CAST(rows.title_id AS varchar(36)), count(*),
-                   count(CASE WHEN rows.video_status = 'READY' THEN 1 END),
-                   count(CASE WHEN rows.video_status IN ('UPLOADED', 'QUEUED', 'PROCESSING') THEN 1 END)
+            WITH counts AS (
+            SELECT rows.title_id, count(*) AS episodes,
+                   count(CASE WHEN rows.video_status = 'READY' THEN 1 END) AS playable,
+                   count(CASE WHEN rows.video_status IN ('UPLOADED', 'QUEUED', 'PROCESSING') THEN 1 END) AS processing
             FROM (
                 SELECT episode.title_id,
             """ + EPISODE_VIDEO_STATUS + """
@@ -92,6 +93,16 @@ public interface VideoAssetRepository extends JpaRepository<VideoAsset, UUID> {
                 WHERE episode.title_id IN (:titleIds) AND episode.status IN (:statuses)
             ) rows
             GROUP BY rows.title_id
+            )
+            SELECT CAST(t.id AS varchar(36)), coalesce(c.episodes, 0), coalesce(c.playable, 0),
+                   coalesce(c.processing, 0), CAST(p.version AS varchar(36)),
+                   p.variant, p.width, p.height, p.byte_length
+            FROM titles t
+            LEFT JOIN counts c ON c.title_id = t.id
+            LEFT JOIN viewer_image_variants p ON p.owner_id = t.id AND p.kind = 'poster' AND :projectPoster
+            WHERE t.id IN (:titleIds)
+            ORDER BY t.id, p.width
             """, nativeQuery = true)
-    List<Object[]> findTitleAvailability(Collection<UUID> titleIds, Collection<String> statuses);
+    List<Object[]> findTitleAvailability(Collection<UUID> titleIds, Collection<String> statuses,
+                                         boolean projectPoster);
 }

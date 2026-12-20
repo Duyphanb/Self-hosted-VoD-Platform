@@ -1,3 +1,4 @@
+import { ProtectedImage } from './components/ProtectedImage';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -69,7 +70,8 @@ export function SeriesAction({ movie, controls }: {
   </div>;
 }
 
-export function EpisodeList({ titleId, current, duration }: {
+export function EpisodeList({ titleId, current, duration, backdrop }: {
+  backdrop?: MovieDetail['backdropImage'];
   titleId: string; current?: string; duration?: number | null;
 }) {
   const query = useEpisodes(titleId);
@@ -87,13 +89,14 @@ export function EpisodeList({ titleId, current, duration }: {
     {!items.length ? <p>{t.noEpisodes}</p> :
       <ol className={current ? 'grid content-start gap-3 p-1'
         : 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3'}>
-        {items.map(item => <EpisodeRow key={item.id} item={item} compact={!!current}
+        {items.map(item => <EpisodeRow key={item.id} item={item} backdrop={backdrop} compact={!!current}
           active={item.id === current} duration={item.id === current ? duration : undefined} />)}
       </ol>}
   </section>;
 }
 
-function EpisodeRow({ item, compact, active, duration }: {
+function EpisodeRow({ item, compact, active, duration, backdrop }: {
+  backdrop?: MovieDetail['backdropImage'];
   item: EpisodeSummary; compact: boolean; active: boolean; duration?: number | null;
 }) {
   const apiClient = useApiClient();
@@ -118,6 +121,8 @@ function EpisodeRow({ item, compact, active, duration }: {
       <span className="relative flex aspect-video items-center justify-center rounded-lg
         bg-gradient-to-br from-rose-900 to-zinc-950 font-semibold text-white">
         <span aria-hidden="true">{ready ? '▶' : '—'}</span>
+        {item.frameImage ? <ProtectedImage art={item.frameImage} fallback={backdrop} />
+          : backdrop && <ProtectedImage art={backdrop} />}
         {compact && ready && !!seconds && <span className="absolute bottom-1 right-1 rounded bg-black/90
           px-1 text-xs tabular-nums">{formatPlaybackPosition(seconds)}</span>}
       </span>

@@ -70,6 +70,49 @@ export class UploadAuthenticationSupersededError extends AuthenticationSupersede
   }
 }
 
+export interface BoundedRead {
+  identity: AuthenticationSnapshot;
+  signal: AbortSignal;
+  timeoutMs: number;
+  mediaType: string;
+  limit: number;
+  length?: number;
+  grants?: readonly unknown[];
+}
+
+async function boundedBody(response: Response, options: BoundedRead, signal: AbortSignal) {
+  const { limit, length, mediaType } = options;
+  const header = response.headers.get('Content-Length');
+  const declared = header === null ? undefined : Number(header);
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('Missing body');
+  const cancel = () => void reader.cancel().catch(() => undefined);
+  signal.addEventListener('abort', cancel);
+  try {
+    if (response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== mediaType
+      || (header !== null && !/^\d+$/.test(header))
+      || (declared !== undefined && (declared > limit || (length !== undefined && length !== declared)))) {
+      throw new Error('Invalid response metadata');
+    }
+    const bytes = new Uint8Array(length ?? declared ?? limit);
+    let used = 0;
+    while (true) {
+      signal.throwIfAborted();
+      const part = await reader.read();
+      signal.throwIfAborted();
+      if (part.done) break;
+      if (used + part.value.byteLength > bytes.length) throw new Error('Body exceeds limit');
+      bytes.set(part.value, used);
+      used += part.value.byteLength;
+    }
+    if (used === 0 || used !== (length ?? declared ?? used)) throw new Error('Truncated body');
+    return bytes.subarray(0, used);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    cancel();
+  }
+}
+
 export class ApiClient {
   private readonly baseUrl: string;
   private readonly authController: AuthRequestController;
@@ -122,6 +165,66 @@ export class ApiClient {
       this.assertCurrentIdentity(initialAuthentication);
     }
     return payload;
+  }
+
+  /** GET for protected media, or the fixed read-only grant operation. Never replays arbitrary writes. */
+  async readBounded(path: string, options: BoundedRead): Promise<Uint8Array> {
+    const { identity, timeoutMs, limit, length, grants } = options;
+    const url = new URL(this.url(path), location.origin);
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2147483647
+      || url.origin !== location.origin || (grants && path !== '/images/grants')
+      || !Number.isSafeInteger(limit) || limit <= 0
+      || (length !== undefined && (!Number.isSafeInteger(length) || length <= 0 || length > limit))) {
+      throw new Error('Invalid read');
+    }
+    options.signal.throwIfAborted();
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, options.signal]);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const read = async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        signal.throwIfAborted();
+        this.assertCurrentIdentity(identity);
+        const current = this.getAuthenticationSnapshot();
+        if (!current || !sameIdentity(identity, current)) throw new AuthenticationSupersededError();
+        const response = await this.send(path, {
+          signal, cache: 'no-store', redirect: 'error', credentials: 'omit',
+          method: grants ? 'POST' : 'GET', json: grants
+        }, current.accessToken);
+        if (response.status !== 200 || response.redirected || signal.aborted) {
+          void response.body?.cancel().catch(() => undefined);
+          signal.throwIfAborted();
+          this.assertCurrentIdentity(identity);
+          if (response.status === 401 && !response.redirected && attempt === 0) {
+            await this.recoverAuthentication(current);
+            continue;
+          }
+          const error = new ApiRequestError(response.status, null);
+          if (response.status === 401) this.rejectAuthentication(current, error);
+          throw error;
+        }
+        if (!sameIdentity(identity, this.getAuthenticationSnapshot())) {
+          void response.body?.cancel().catch(() => undefined);
+          throw new AuthenticationSupersededError();
+        }
+        const bytes = await boundedBody(response, options, signal);
+        this.assertCurrentIdentity(identity);
+        return bytes;
+      }
+      throw new AuthenticationSupersededError();
+    };
+    signal.throwIfAborted();
+    let abort: () => void;
+    const canceled = new Promise<never>((_, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort);
+    });
+    try {
+      return await Promise.race([read(), canceled]);
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort!);
+    }
   }
 
   /** The authentication a request sent now must use; null when signed out or while the session changes. */

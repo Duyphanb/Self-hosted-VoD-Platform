@@ -1,0 +1,56 @@
+{
+  "info": {
+    "name": "VoD Sprint 8 protected viewer images",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Signed out image",
+      "event": [
+        {"listen":"prerequest","script":{"exec":[
+          "pm.variables.set('owner', pm.environment.get('fixtureOwner') || pm.variables.replaceIn('{{$guid}}'));",
+          "pm.variables.set('version', pm.variables.replaceIn('{{$guid}}'));",
+          "pm.variables.set('pw', 'Pw1!' + pm.variables.replaceIn('{{$guid}}'));"
+        ]}},
+        {"listen":"test","script":{"exec":[
+          "pm.test('Unauthorized and private', () => { pm.response.to.have.status(401); pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store'); });"
+        ]}}
+      ],
+      "request":{"method":"GET","url":"{{baseUrl}}/api/v1/titles/{{owner}}/images/poster/{{version}}/p192"}
+    },
+    {
+      "name":"Create disposable viewer",
+      "request":{"method":"POST","url":"{{baseUrl}}/api/v1/auth/register",
+        "header":[{"key":"Content-Type","value":"application/json"},{"key":"Origin","value":"{{origin}}"}],
+        "body":{"mode":"raw","raw":"{\"email\":\"image-{{owner}}@example.com\",\"password\":\"{{pw}}\",\"displayName\":\"Image viewer\"}"}},
+      "event":[{"listen":"test","script":{"exec":["pm.test('Registered', () => pm.response.to.have.status(201));"]}}]
+    },
+    {
+      "name":"Authenticate disposable viewer",
+      "request":{"method":"POST","url":"{{baseUrl}}/api/v1/auth/login",
+        "header":[{"key":"Content-Type","value":"application/json"},{"key":"Origin","value":"{{origin}}"}],
+        "body":{"mode":"raw","raw":"{\"email\":\"image-{{owner}}@example.com\",\"password\":\"{{pw}}\"}"}},
+      "event":[{"listen":"test","script":{"exec":[
+        "pm.test('Signed in', () => pm.response.to.have.status(200));",
+        "pm.variables.set('viewer', pm.response.json().accessToken);"
+      ]}}]
+    },
+    {
+      "name":"Missing title and frame grants",
+      "request":{"method":"POST","url":"{{baseUrl}}/api/v1/images/grants",
+        "header":[{"key":"Content-Type","value":"application/json"},{"key":"Authorization","value":"Bearer {{viewer}}"}],
+        "body":{"mode":"raw","raw":"[{\"ownerType\":\"title\",\"ownerId\":\"{{owner}}\",\"kind\":\"poster\",\"version\":\"{{version}}\"},{\"ownerType\":\"episode\",\"ownerId\":\"{{owner}}\",\"kind\":\"frame\",\"version\":\"{{version}}\"}]"}},
+      "event":[{"listen":"test","script":{"exec":[
+        "pm.test('Positional and private', () => { pm.response.to.have.status(200); pm.expect(pm.response.json()).to.eql([false,false]); pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store'); });"
+      ]}}]
+    },
+    {
+      "name":"Missing episode image",
+      "request":{"method":"GET","url":"{{baseUrl}}/api/v1/episodes/{{owner}}/images/frame/{{version}}/w320",
+        "header":[{"key":"Authorization","value":"Bearer {{viewer}}"}]},
+      "event":[{"listen":"test","script":{"exec":[
+        "pm.test('Uniform private absence', () => { pm.response.to.have.status(404); pm.expect(pm.response.json().code).to.eql('EPISODE_NOT_FOUND'); pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store'); });"
+      ]}}]
+    }
+  ]
+}
