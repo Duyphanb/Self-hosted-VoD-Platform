@@ -230,12 +230,14 @@ def main():
         return [item["id"] for item in page["items"]], {item["status"] for item in page["items"]}
 
     def as_viewer_sees(admin_detail):
-        """Remove the two admin-only fields from this standalone movie detail (ADR-013 D11)."""
+        """Project the standalone fixture without artwork onto the viewer detail (ADR-013 D11, ADR-020 D3)."""
         episode = dict(admin_detail["episode"])
         assert episode.pop("status") == "PUBLISHED", "The admin detail must carry the film episode's status"
         detail = dict(admin_detail, episode=episode)
         assert detail.pop("franchiseRole") is None, "Unexpected franchise role on a standalone movie"
         detail["completedPlayableEpisodeCount"] = 0
+        detail["posterImage"] = None
+        detail["backdropImage"] = None
         return detail
 
     assert call(f"{VIEWER_TITLES}/{published_id}", token=viewer) == (200, as_viewer_sees(published))
