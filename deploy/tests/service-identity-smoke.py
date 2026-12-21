@@ -219,8 +219,9 @@ class Smoke:
                                   self.env["POSTGRES_WORKER_USER"])
         rows = dict(line.split(":", 1) for line in self._psql(OWNERSHIP_QUERY, "ownership query").splitlines())
         image_tables = {"title_image_sets", "title_image_variants", "asset_frame_sets", "asset_frame_variants",
-                        "image_version_history"}
-        required = {"flyway_schema_history", "encoding_jobs", "viewer_image_variants"} | image_tables
+                        "image_version_history", "image_promotions", "title_image_sources"}
+        required = {"flyway_schema_history", "encoding_jobs", "viewer_image_variants",
+                    "admin_image_variants", "image_jobs"} | image_tables
         if not required.issubset(rows):
             raise SmokeError("Check failed: migrated-schema-present")
         dml = backend + "=DELETE+INSERT+SELECT+UPDATE"
@@ -230,7 +231,7 @@ class Smoke:
                 raise SmokeError("Check failed: owner-owns-every-public-relation")
             if relation == "flyway_schema_history" or relation in image_tables:
                 expected = ""
-            elif relation == "viewer_image_variants":
+            elif relation in ("viewer_image_variants", "admin_image_variants", "image_jobs"):
                 expected = backend + "=SELECT"
             elif relation == "roles_id_seq":
                 expected = backend + "=SELECT+USAGE"
@@ -244,9 +245,9 @@ class Smoke:
                 expected = ",".join(sorted([dml, worker + "=SELECT"]))
             else:
                 expected = dml
-            if relation in ("asset_frame_sets", "asset_frame_variants", "image_version_history"):
+            if relation in image_tables:
                 expected = "vod_frame_writer=INSERT+SELECT"
-            if relation in ("video_assets", "encoding_jobs", "disk_reservations", "disk_ledger_holders"):
+            if relation in ("video_assets", "encoding_jobs", "disk_reservations", "disk_ledger_holders", "image_jobs"):
                 expected = ",".join(sorted([*expected.split(","), "vod_frame_writer=SELECT"]))
             if grants != expected:
                 raise SmokeError("Check failed: exact-application-grants")

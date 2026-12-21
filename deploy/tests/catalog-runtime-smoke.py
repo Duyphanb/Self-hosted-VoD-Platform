@@ -32,7 +32,7 @@ ADMIN_TITLES = "/api/v1/admin/titles"
 SUMMARY_KEYS = {"id", "title", "slug", "description", "releaseYear", "posterUrl", "genres",
                 "status", "contentType", "partLabel", "episodeCount", "playableEpisodeCount", "availability"}
 ADMIN_DETAIL_KEYS = SUMMARY_KEYS | {"maturityRating", "people", "userRating", "libraryStatus", "episode",
-                                    "franchiseRole", "expectedEpisodeCount"}
+                                    "franchiseRole", "expectedEpisodeCount", "posterImage", "backdropImage"}
 CONTROL = "must not contain control characters"
 SLUG_PATTERN = 'must match "^[a-z0-9]+(-[a-z0-9]+)*$"'
 AMBIGUOUS_NAME = "is required because more than one person has this name"
@@ -109,6 +109,7 @@ def main():
     def create(body, token):
         status, created = call(ADMIN_TITLES, body, token)
         assert status == 201 and set(created) == ADMIN_DETAIL_KEYS, "Create did not return an AdminTitleDetail"
+        assert created["posterImage"] is None and created["backdropImage"] is None, "Unexpected artwork on create"
         assert created["expectedEpisodeCount"] is None, "An omitted episode plan must remain null"
         assert created["franchiseRole"] is None, "A standalone movie must have a null franchise role"
         assert created["libraryStatus"] is None, "Create exposed a viewer tracking status"
@@ -236,8 +237,7 @@ def main():
         detail = dict(admin_detail, episode=episode)
         assert detail.pop("franchiseRole") is None, "Unexpected franchise role on a standalone movie"
         detail["completedPlayableEpisodeCount"] = 0
-        detail["posterImage"] = None
-        detail["backdropImage"] = None
+        assert detail["posterImage"] is None and detail["backdropImage"] is None, "Unexpected fixture artwork"
         return detail
 
     assert call(f"{VIEWER_TITLES}/{published_id}", token=viewer) == (200, as_viewer_sees(published))
