@@ -39,7 +39,7 @@ for secret in "${POSTGRES_PASSWORD:-}" "${POSTGRES_OWNER_PASSWORD:-}" "${POSTGRE
 do
   not_blank "$secret"
 done
-distinct "$bootstrap_user" "$owner_user" "$backend_user" "$worker_user"
+distinct "$bootstrap_user" "$owner_user" "$backend_user" "$worker_user" vod_frame_writer
 distinct "$POSTGRES_PASSWORD" "$POSTGRES_OWNER_PASSWORD" "$POSTGRES_BACKEND_PASSWORD" "$POSTGRES_WORKER_PASSWORD"
 
 export PGHOST="${POSTGRES_HOST:-postgres}" PGPORT="${POSTGRES_PORT:-5432}" PGDATABASE="$POSTGRES_DB"
@@ -136,9 +136,14 @@ SELECT format('ALTER FUNCTION %s OWNER TO %I', p.oid::regprocedure, :'owner_user
         to_regprocedure('public.finish_ready(uuid,uuid,integer,text,text,integer,integer,integer,text,integer,jsonb)'),
         to_regprocedure('public.guard_encoding_transition()'),
         to_regprocedure('public.record_first_playable()'),
-        to_regprocedure('public.check_image_selection()'))
+        to_regprocedure('public.check_image_selection()'),
+        to_regprocedure('public.remember_image_version()'),
+        to_regprocedure('public.reserve_frame(uuid,uuid,integer,uuid)'),
+        to_regprocedure('public.publish_frame(uuid,uuid,integer,uuid,jsonb)'),
+        to_regprocedure('public.frame_discardable(uuid,uuid)'))
    AND p.proowner <> (SELECT oid FROM pg_roles WHERE rolname = :'owner_user')
  ORDER BY p.oid \gexec
+\i /init/frame-identity.sql
 COMMIT;
 \echo VOD_STEP:complete
 SQL

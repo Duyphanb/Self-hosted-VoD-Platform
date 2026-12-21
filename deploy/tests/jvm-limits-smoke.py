@@ -110,7 +110,7 @@ def new_environment():
                 "MAX_UPLOAD_SIZE_MB": "2048", "CORS_ALLOWED_ORIGINS": "https://jvm-fixture.example.com", "AUTH_COOKIE_SECURE": "true"})
     # Disposable JVM fixture only. Production media deadlines await #124.
     env.update({"WORKER_FFPROBE_TIMEOUT_SECONDS": "15", "WORKER_FFMPEG_TIMEOUT_MIN_SECONDS": "60",
-                "WORKER_FFMPEG_TIMEOUT_FACTOR": "8"})
+                "WORKER_FFMPEG_TIMEOUT_FACTOR": "8", "WORKER_POST_ENCODE_TIMEOUT_SECONDS": "20"})
     env.update(disposable_proxy_environment())
     return env
 

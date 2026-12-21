@@ -23,6 +23,7 @@ import io.minio.PutObjectArgs;
 import io.minio.StatObjectArgs;
 import io.minio.errors.ErrorResponseException;
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -30,6 +31,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.Timestamp;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +39,7 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -48,6 +51,7 @@ import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.MapPropertySource;
+import org.springframework.util.FileSystemUtils;
 
 /** Runs only on a fresh s5w7 orchestration smoke project, with the real worker runtime tools. */
 @EnabledIfEnvironmentVariable(named = "WORKER_ORCHESTRATION_TEST", matches = "true")
@@ -59,6 +63,24 @@ class WorkerOrchestrationIntegrationTests {
     private static final String HLS = "vod-hls";
     private static final String MINIO = "http://minio:9000";
     private static final long MIB = 1024L * 1024L;
+
+    private static String childClasspath;
+
+    // Three crash tests start independent JVMs. Read the Surefire classpath once from the
+    // host mounts, in order, so each child loads the same classes from the local fixture volume.
+    @BeforeAll
+    static void copyChildClasspath(@TempDir Path directory) throws IOException {
+        String paths = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+        var copies = new ArrayList<String>();
+        for (String entry : paths.split(File.pathSeparator)) {
+            var source = Path.of(entry);
+            var folder = Files.createDirectory(directory.resolve(Integer.toString(copies.size())));
+            var copy = folder.resolve(source.getFileName());
+            FileSystemUtils.copyRecursively(source, copy);
+            copies.add(copy.toString());
+        }
+        childClasspath = String.join(File.pathSeparator, copies);
+    }
 
     @TempDir Path sandbox;
     private Path scratch;
@@ -102,7 +124,9 @@ class WorkerOrchestrationIntegrationTests {
         // The real encode runs under prlimit --fsize=0. Count invocations without extending a file.
         encodeCalls = Files.createDirectory(sandbox.resolve("encode-calls"));
         String counter = "mktemp -d " + quote(encodeCalls.resolve("call-XXXXXXXX")) + " >/dev/null || exit 1";
-        ffmpeg = script("count-ffmpeg", counter
+        // Preserve the existing split/encode count. D10 uses a forced MPEG-TS input only for reads.
+        String reads = "case \" $* \" in *' -f mpegts -i '*) exec /usr/bin/ffmpeg \"$@\";; esac\n";
+        ffmpeg = script("count-ffmpeg", reads + counter
                 + "\nexec /usr/bin/ffmpeg \"$@\"\n");
         media = new MediaFixtures(MediaTools.fromEnvironment(), sandbox.resolve("generated"));
     }
@@ -198,6 +222,7 @@ class WorkerOrchestrationIntegrationTests {
                 assertThat(faults.readyCalls()).isEqualTo(before + 1);
                 assertThat(launchTime(committed)).isEqualTo(launch);
                 assertStoredHls(committed);
+                assertStoredFrames(committed);
                 assertNoJobDirectories();
             } finally {
                 faults.resume();
@@ -271,6 +296,72 @@ class WorkerOrchestrationIntegrationTests {
             assertThat(ready(QUEUE + ".dlq")).isEqualTo(initialDlq);
         }
         assertNothingRequeuedAfterClosingWorker();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(OrchestrationPostgresFaults.Cut.class)
+    void crashWithLostReadyReplyRecoversOnlyUncommittedFrames(OrchestrationPostgresFaults.Cut cut)
+            throws Exception {
+        var job = seed(media.path(H264_AAC_MP4), 1);
+        var config = settings("ffprobe", reserve());
+        config.put("WORKER_JDBC_CONNECT_TIMEOUT_SECONDS", "5");
+        config.put("WORKER_JDBC_READ_TIMEOUT_SECONDS", "10");
+        config.put("WORKER_JDBC_STATEMENT_TIMEOUT_MS", "5000");
+        UUID version;
+        try (var faults = new OrchestrationPostgresFaults()) {
+            var child = startChild(config, faults.port());
+            try {
+                await("child ready", Duration.ofSeconds(90), () -> consumers() == 1);
+                faults.cutCommit(cut, 1); // Skip the claim, cut the finish and refuse any readback.
+                publish(job);
+                await("READY reply lost after all PUTs", Duration.ofSeconds(90), () -> faults.droppedCommits() == 1);
+                version = faults.frameVersion();
+                assertThat(version).isNotNull();
+                assertThat(faults.readyCalls()).isOne();
+                assertThat(framePresent(job.prefix(), version, "w320")).isTrue();
+                assertThat(framePresent(job.prefix(), version, "w640")).isTrue();
+            } finally {
+                killChild(child);
+            }
+        }
+        await("broker requeued after crash", () -> ready(QUEUE) == 1 && consumers() == 0);
+        boolean committed = cut == OrchestrationPostgresFaults.Cut.AFTER_COMMIT;
+        assertThat(state(job).ready()).isEqualTo(committed);
+        assertThat(state(job).processing()).isEqualTo(!committed);
+        String sibling = "video-assets/" + job.asset() + "/attempt-10/";
+        byte[] marker = {1, 2, 3};
+        workerStorage.putObject(PutObjectArgs.builder().bucket("vod-thumbnails")
+                .object(sibling + "frames/" + version + "/w320.webp")
+                .stream(new ByteArrayInputStream(marker), (long) marker.length, -1L).build());
+        try (var worker = startWorker(config, null)) {
+            await("restart acknowledges the terminal delivery", () -> ready(QUEUE) == 0 && consumers() == 1);
+            assertThat(calls()).isOne();
+            if (committed) {
+                assertThat(state(job).ready()).isTrue();
+                assertStoredFrames(job);
+                assertStoredHls(job);
+            } else {
+                assertThat(state(job).failed("WORKER_INTERRUPTED")).isTrue();
+                assertMissingHls(job.prefix() + "master.m3u8");
+                assertThat(framePresent(job.prefix(), version, "w320")).isFalse();
+                assertThat(framePresent(job.prefix(), version, "w640")).isFalse();
+            }
+            assertThat(framePresent(sibling, version, "w320")).isTrue();
+            assertRawRetained(job);
+            assertNoJobDirectories();
+        }
+        assertNothingRequeuedAfterClosingWorker();
+    }
+
+    private boolean framePresent(String prefix, UUID version, String variant) throws Exception {
+        var request = GetObjectArgs.builder().bucket("vod-thumbnails")
+                .object(prefix + "frames/" + version + "/" + variant + ".webp").build();
+        try (var response = backendStorage.getObject(request)) {
+            return response.read() != -1;
+        } catch (ErrorResponseException error) {
+            if ("NoSuchKey".equals(error.errorResponse().code())) return false;
+            throw error;
+        }
     }
 
     @Test
@@ -606,6 +697,33 @@ class WorkerOrchestrationIntegrationTests {
         assertThat(HlsOutputCheck.d27Violations(hls, MediaFixtures.sourceSeconds(H264_AAC_MP4))).isEmpty();
     }
 
+    private void assertStoredFrames(Job job) throws Exception {
+        try (var connection = database.getConnection();
+                var statement = connection.prepareStatement("""
+                    SELECT v.variant, v.object_key, v.byte_length, v.sha256
+                    FROM viewer_image_variants v JOIN video_assets a ON a.episode_id = v.owner_id
+                    WHERE a.id = ? AND v.kind = 'frame' ORDER BY v.width
+                    """)) {
+            statement.setObject(1, job.asset());
+            var variants = new java.util.ArrayList<String>();
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    String key = rows.getString(2);
+                    variants.add(rows.getString(1));
+                    assertThat(key.startsWith(job.prefix() + "frames/")).isTrue();
+                    var request = GetObjectArgs.builder().bucket("vod-thumbnails").object(key).build();
+                    try (var response = backendStorage.getObject(request)) {
+                        byte[] bytes = response.readAllBytes();
+                        assertThat(bytes.length).isEqualTo(rows.getInt(3));
+                        var digest = java.security.MessageDigest.getInstance("SHA-256");
+                        assertThat(digest.digest(bytes)).isEqualTo(rows.getBytes(4));
+                    }
+                }
+            }
+            assertThat(variants).containsExactly("w320", "w640");
+        }
+    }
+
     private byte[] readHls(String key) throws Exception {
         try (var response = backendStorage.getObject(GetObjectArgs.builder().bucket(HLS).object(key).build())) {
             return response.readAllBytes();
@@ -651,6 +769,8 @@ class WorkerOrchestrationIntegrationTests {
                 Map.entry("MINIO_ENDPOINT", MINIO),
                 Map.entry("MINIO_ACCESS_KEY", required("MINIO_WORKER_ACCESS_KEY")),
                 Map.entry("MINIO_SECRET_KEY", required("MINIO_WORKER_SECRET_KEY")),
+                Map.entry("MINIO_BUCKET_THUMBNAILS", "vod-thumbnails"),
+                Map.entry("WORKER_POST_ENCODE_TIMEOUT_SECONDS", "20"),
                 Map.entry("MINIO_BUCKET_RAW", RAW), Map.entry("MINIO_BUCKET_HLS", HLS),
                 Map.entry("MINIO_CONNECT_TIMEOUT_MS", "1000"), Map.entry("MINIO_READ_TIMEOUT_MS", "5000"),
                 Map.entry("MINIO_WRITE_TIMEOUT_MS", "5000"),
@@ -674,14 +794,25 @@ class WorkerOrchestrationIntegrationTests {
 
     private static ConfigurableApplicationContext startWorker(Map<String, String> settings,
             OrchestrationPostgresFaults faults) {
+        return launchFixture(settings, faults == null ? null : faults.port());
+    }
+
+    /** Separate JVM so the test can kill the real worker before it can read back a lost COMMIT. */
+    public static void main(String[] args) {
+        launchFixture(Map.of(), Integer.parseInt(args[0]));
+    }
+
+    private static ConfigurableApplicationContext launchFixture(Map<String, String> settings, Integer proxyPort) {
         return new SpringApplicationBuilder(VodWorkerApplication.class).web(WebApplicationType.NONE)
                 .registerShutdownHook(false).initializers(context -> {
                     context.getEnvironment().getPropertySources().addFirst(
                             new MapPropertySource("orchestration-fixture", new LinkedHashMap<>(settings)));
-                    if (faults != null) context.getBeanFactory().addBeanPostProcessor(new BeanPostProcessor() {
+                    if (proxyPort != null) context.getBeanFactory().addBeanPostProcessor(new BeanPostProcessor() {
                         @Override
                         public Object postProcessBeforeInitialization(Object bean, String beanName) {
-                            if (bean instanceof PGSimpleDataSource source) faults.route(source);
+                            if (bean instanceof PGSimpleDataSource source) {
+                                OrchestrationPostgresFaults.route(source, proxyPort);
+                            }
                             return bean;
                         }
                     });
@@ -689,9 +820,14 @@ class WorkerOrchestrationIntegrationTests {
     }
 
     private Process startChild(Map<String, String> settings) throws IOException {
+        return startChild(settings, null);
+    }
+
+    private Process startChild(Map<String, String> settings, Integer proxyPort) throws IOException {
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-        String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
-        var command = new ProcessBuilder(java, "-cp", classpath, VodWorkerApplication.class.getName());
+        var command = proxyPort == null
+                ? new ProcessBuilder(java, "-cp", childClasspath, VodWorkerApplication.class.getName())
+                : new ProcessBuilder(java, "-cp", childClasspath, getClass().getName(), proxyPort.toString());
         command.environment().putAll(settings);
         return command.redirectErrorStream(true).redirectOutput(sandbox.resolve("worker-child.log").toFile()).start();
     }

@@ -56,6 +56,22 @@ public final class WorkerObjectStorage {
     }
 
     public void putHls(String key, InputStream source, long size, String contentType) throws IOException {
+        put(properties.hlsBucket(), key, source, size, contentType);
+    }
+
+    void putFrame(String bucket, String key, byte[] data) throws IOException {
+        put(bucket, key, new java.io.ByteArrayInputStream(data), data.length, "image/webp");
+    }
+
+    void deleteFrame(String bucket, String key) throws IOException {
+        try {
+            client.removeObject(RemoveObjectArgs.builder().bucket(bucket).object(key).build());
+        } catch (MinioException ignored) {
+            throw new IOException("Frame deletion failed");
+        }
+    }
+
+    private void put(String bucket, String key, InputStream source, long size, String contentType) throws IOException {
         if (size < 0) throw new IllegalArgumentException("Object length must be known and non-negative");
         Objects.requireNonNull(source);
         Objects.requireNonNull(contentType);
@@ -64,7 +80,7 @@ public final class WorkerObjectStorage {
             // Keep per-host dispatcher slots free for the multipart abort joined by the SDK callback.
             acquired = putPermits.tryAcquire(properties.connectTimeoutMs(), TimeUnit.MILLISECONDS);
             if (!acquired) throw new IOException("Object storage PUT failed");
-            client.putObject(PutObjectArgs.builder().bucket(properties.hlsBucket()).object(key)
+            client.putObject(PutObjectArgs.builder().bucket(bucket).object(key)
                     .stream(source, size, PART_SIZE).contentType(contentType).build());
         } catch (MinioException ignored) {
             throw new IOException("Object storage PUT failed");

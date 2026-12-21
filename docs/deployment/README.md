@@ -1023,5 +1023,35 @@ Apply V20 and the matching afterMigrate callback before enabling the new backend
 with the matching minio-init script and confirm the [policy inventory](../architecture/INFRASTRUCTURE.md#image-storage).
 Check an authenticated fixture through the edge and a revoked session. Require no-store for both. No data backfill
 is required. Production without a manifest continues to render placeholders. Do not import legacy keys or grant
-upload, list, source or worker access. For rollback restore the previous application and edge together, reconcile
+upload, list, source or worker access on an 8.19-only deployment. For rollback restore the previous application and edge together, reconcile
 the preceding IAM policies, and retain the additive schema and private objects. See [tests](../testing/IMAGES.md).
+
+### Worker frames (8.20 and 8.32)
+
+Drain the worker and fence all writers before the upgrade. Reconcile the V20 DB and object inventory, including
+previously deleted UUIDs from any operator records. V21 can backfill live versions only. Do not resume with
+unresolved historical ownership. Run the matching postgres-init, Flyway and minio-init before starting the worker.
+The fixed NOLOGIN role vod_frame_writer owns the frame_api entry points. Neither runtime login is a member.
+Only the worker can call them. Check the [IAM inventory](../architecture/INFRASTRUCTURE.md#image-storage)
+and run the [image tests](../testing/IMAGES.md) on isolated resources. Set WORKER_POST_ENCODE_TIMEOUT_SECONDS
+to a positive number of seconds (local trial 20). Check separate private buckets and the existing single media slot.
+After a crash, fence the old worker and settle outstanding Silo requests before starting its replacement.
+Startup requests exact D2 key deletion only for unpublished versions of the interrupted pair after confirmed
+FAILED. A late write, cleanup failure or second crash can still leave private orphans. Reconcile unpublished
+history against job status, manifests and the cold inventory during the manual orphan audit. Keep ambiguous
+objects and all version tombstones. Never sweep thumbnail prefixes.
+A missing winner does not fail READY. Investigate persistent TIMEOUT, PROCESS_FAILED, OUTPUT_LIMIT, WATCHDOG
+or UPLOAD_FAILED warnings separately from required ENCODE_FAILED or ENCODE_TIMEOUT.
+
+For a backup, follow [ADR-020 D6](../architecture/adr/ADR-020.md#d6-retention-restore-and-qualification).
+Fence API, relay, consumers, cleanup and all other writers. Settle PROCESSING, uncertain commits, multipart
+uploads and storage tails. Keep one cut across pg_dump and the cold Silo copy with clients and Silo stopped.
+Back up the entire private thumbnails bucket and image_version_history alongside raw, HLS and sidecars.
+Inventory every asset_frame_sets selection against asset_frame_variants by version, asset and attempt, including
+hidden rows. Record each key, byte_length and SHA-256 under separate operator control. Keep independent copies.
+Restore to fresh isolated storage with writers fenced. Reconcile IAM, previous credentials, ledger and dispatch
+state. Check every object against the inventory and verify active selections, prior-attempt exclusion, archive
+hiding and queue bindings before allowing access. Block on missing, extra unexplained or corrupted data.
+Never replay terminal jobs. Review reserved, unpublished versions separately with the exact-key dry run and
+operator approval. Do not purge automatically. To roll back, drain and stop the new writer, retain additive
+schema and objects, then restore the preceding worker and scoped IAM. Existing viewers keep their fallbacks.

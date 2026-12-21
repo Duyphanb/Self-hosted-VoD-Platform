@@ -79,9 +79,79 @@ def check():
     sql("UPDATE asset_frame_sets SET selected=ARRAY['w320','w640']", "23514")
     sql("UPDATE video_assets SET hls_master_object_key='video-assets/'||id||'/attempt-10/master.m3u8'")
     assert sql(count) == "0"
+    old = sql("SELECT version FROM asset_frame_sets LIMIT 1")
+    bootstrap = (schema["ROOT"] / "deploy/frame-identity.sql").read_text(encoding="utf-8")
+    sql("\\set worker_user fixture_worker\nBEGIN;\n" + bootstrap + "\nCOMMIT;")
+    migrate("21")
+    assert sql(count) == "0"
     sql("BEGIN; DELETE FROM asset_frame_variants; DELETE FROM asset_frame_sets; COMMIT;")
+    sql(f"""INSERT INTO asset_frame_sets
+        SELECT '{old}',id,1,0,0,0,1,90000,0,0,'fixture',ARRAY['w320'] FROM video_assets LIMIT 1""", "23505")
+    frame_publication()
+
     print("PASS V19 to V20, 100 titles, incomplete set, backend/worker isolation and attempt 1 to 10")
     print("PASS immutable live variant on delete and reinsert, complete fixture teardown")
+
+
+def frame_publication():
+    import hashlib
+    import json
+
+    for role in ("fixture_backend", "fixture_worker"):
+        sql(f"SET ROLE {role}; SELECT * FROM image_version_history", "42501")
+        sql(f"SET ROLE {role}; INSERT INTO asset_frame_sets DEFAULT VALUES", "42501")
+        sql(f"SET ROLE {role}; SELECT public.reserve_frame(NULL,NULL,1,NULL)", "42501")
+    sql("SET ROLE fixture_backend; SELECT frame_api.reserve_frame(NULL,NULL,1,NULL)", "42501")
+    asset, job, reservation = sql("""
+        SELECT video_asset_id, id, gen_random_uuid() FROM encoding_jobs WHERE attempt=10 LIMIT 1
+    """).split("|")
+    sql(f"""
+        UPDATE video_assets SET status='PROCESSING',hls_master_object_key=NULL WHERE id='{asset}';
+        UPDATE encoding_jobs SET status='PROCESSING' WHERE id='{job}';
+        INSERT INTO disk_ledger_holders VALUES ('WORKER','media',gen_random_uuid(),1000000000,1000,false,now());
+        INSERT INTO disk_reservations
+        SELECT '{reservation}','media','ENCODE_JOB','WORKER',incarnation,'{job}',10000000,0,now(),now()
+        FROM disk_ledger_holders WHERE role='WORKER';
+    """)
+    worker = "SET ROLE fixture_worker; "
+    reserve = f"SELECT frame_api.reserve_frame('{asset}','{job}',10,'{reservation}')"
+    assert sql(worker + reserve.replace(",10,", ",1,")) == ""
+    assert sql(worker + reserve.replace(job, asset)) == ""
+    token = sql(worker + reserve)
+    assert token
+    abandoned = f"SELECT * FROM frame_api.abandoned_frames('{asset}','{job}',10)"
+    sql("SET ROLE fixture_backend; " + abandoned, "42501")
+    assert sql(worker + abandoned) == ""
+    # The database stores inventory only. The offline restore rehearsal verifies the corresponding bytes.
+    import os
+    path = os.getenv("P12_RESTORE_WEBP")
+    payload = Path(path).read_bytes() if path else b"fixture-frame-inventory"
+    variant = dict(id="w320", width=320, height=180, length=len(payload), sha256=hashlib.sha256(payload).hexdigest())
+    body = json.dumps(dict(segment=1, anchor=126000, pts=129600, requestedUs=6040000, actualUs=6040000,
+                           variants=[variant]))
+    publish = f"SELECT frame_api.publish_frame('{asset}','{job}',10,'{token}','{body}'::jsonb);"
+    finish = f"""SELECT outcome FROM finish_ready('{asset}','{job}',10,'vod-hls',
+        'video-assets/{asset}/attempt-10/master.m3u8',60,640,360,'h264',NULL,NULL);"""
+    sql(worker + publish, "23514")
+    sql(worker + "BEGIN;" + finish + publish.replace(job, asset), "23514")
+    sql(worker + "BEGIN;" + finish + publish.replace('"width": 320', '"width": 321'), "23514")
+    assert sql(worker + "BEGIN;" + finish + publish + "COMMIT;").strip() == "COMPLETED"
+    assert sql(worker + f"SELECT frame_api.frame_discardable('{job}','{token}')") == "f"
+    sql(worker + publish, "23514")
+    assert sql(worker + reserve) == ""
+    assert sql(worker + abandoned) == ""
+    inventory = "SELECT object_key,byte_length,encode(sha256,'hex') FROM viewer_image_variants WHERE kind='frame'"
+    expected = f"video-assets/{asset}/attempt-10/frames/{token}/w320.webp|{len(payload)}|{variant['sha256']}"
+    assert sql(inventory) == expected
+    print("PASS V20 to V21, deleted UUID rejected, fenced claim, cross-job denial, exact READY manifest")
+    started = time.monotonic()
+    docker("exec", name, "pg_dump", "-U", "fixture", "-Fc", "-f", "/tmp/cut.dump", "fixture")
+    docker("exec", name, "createdb", "-U", "fixture", "restored")
+    docker("exec", name, "pg_restore", "-U", "fixture", "-e", "-d", "restored", "/tmp/cut.dump")
+    restored = docker("exec", name, "psql", "-XqAt", "-U", "fixture", "-d", "restored", "-c", inventory)
+    assert restored.stdout.strip() == expected
+    size = docker("exec", name, "stat", "-c", "%s", "/tmp/cut.dump").stdout.strip()
+    print(f"PASS isolated DB restore and inventory, dump {size} bytes, {time.monotonic()-started:.2f}s")
 
 
 if __name__ == "__main__":

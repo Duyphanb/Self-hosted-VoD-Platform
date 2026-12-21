@@ -41,9 +41,14 @@ final class OrchestrationPostgresFaults implements AutoCloseable {
         threads.submit(this::acceptConnections);
     }
 
-    void route(PGSimpleDataSource source) {
+    private volatile java.util.UUID frameVersion;
+
+    int port() { return listener.getLocalPort(); }
+    java.util.UUID frameVersion() { return frameVersion; }
+
+    static void route(PGSimpleDataSource source, int port) {
         source.setServerNames(new String[]{"127.0.0.1"});
-        source.setPortNumbers(new int[]{listener.getLocalPort()});
+        source.setPortNumbers(new int[]{port});
         source.setSslMode("disable");
         source.setGssEncMode("disable");
         source.setPreferQueryMode(PreferQueryMode.SIMPLE);
@@ -128,6 +133,15 @@ final class OrchestrationPostgresFaults implements AutoCloseable {
                 byte[] body = readBody(source);
                 if (type == 'Q') {
                     String sql = new String(body, StandardCharsets.UTF_8);
+                    if (sql.contains("frame_api.publish_frame(")) {
+                        // The simple-query fixture binds asset, job, attempt and then the immutable version.
+                        // Keep only that UUID. Never retain or log a query, manifest or wire payload.
+                        var ids = java.util.regex.Pattern.compile("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+                                .matcher(sql);
+                        if (ids.find() && ids.find() && ids.find()) {
+                            frameVersion = java.util.UUID.fromString(ids.group());
+                        }
+                    }
                     if (sql.contains("public.finish_ready(")) {
                         readyCalls.incrementAndGet();
                         try {

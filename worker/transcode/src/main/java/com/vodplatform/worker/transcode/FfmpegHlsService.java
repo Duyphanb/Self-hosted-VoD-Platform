@@ -145,7 +145,8 @@ public final class FfmpegHlsService {
         // Only counts and times are logged: FFmpeg's own lines can quote paths and media metadata (SECURITY.md).
         String encoded = progress.outTime().map(time -> time.toMillis() + " ms").orElse("no");
         try {
-            HlsOutput output = interpret(result, hls, metadata.duration());
+            HlsOutput output = interpret(result, hls, metadata.duration()).bind(sink.writtenFiles());
+            new SegmentIntegrity(settings, runner).verify(output.timeline(), metadata.duration(), cancelled);
             log.info("FFmpeg encoded {} of {} ms of media into {} segment(s) in {} ms", encoded,
                     metadata.duration().toMillis(), output.segments().size(), elapsed.toMillis());
             return output;
@@ -155,6 +156,15 @@ public final class FfmpegHlsService {
                     errorLines.get());
             throw e;
         }
+    }
+
+    public FrameStage.Result frames(HlsOutput output, Duration timeout, BooleanSupplier cancelled,
+                                    BooleanSupplier stopping) {
+        long start = System.nanoTime();
+        var result = new FrameStage(settings, runner, timeout, cancelled).run(output, stopping);
+        log.info("Frame stage elapsedMs={} selected={}", (System.nanoTime() - start) / 1_000_000,
+                result.winner() != null);
+        return result;
     }
 
     private MediaProcessRunner.Result runEncode(HlsEncodeSink sink, TrustedDemuxer demuxer, Path input,

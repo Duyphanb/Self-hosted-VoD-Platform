@@ -127,6 +127,10 @@ final class WorkerDiskAdmission implements AutoCloseable {
             reporting = true;
         }
 
+        UUID reservationId() {
+            return id;
+        }
+
         synchronized void uploading() {
             reporting = true;
             wrote = true;
@@ -134,6 +138,10 @@ final class WorkerDiskAdmission implements AutoCloseable {
 
         synchronized void stored(long bytes) {
             uploaded = Math.addExact(uploaded, bytes);
+        }
+
+        synchronized long uploadedBytes() {
+            return uploaded;
         }
 
         synchronized void storageEnded() {

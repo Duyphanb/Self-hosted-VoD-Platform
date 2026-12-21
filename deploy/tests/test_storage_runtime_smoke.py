@@ -133,6 +133,7 @@ def worker_statements():
         {"Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::vod-raw/*"},
         {"Effect": "Allow", "Action": ["s3:AbortMultipartUpload", "s3:DeleteObject", "s3:PutObject"],
          "Resource": [HLS_ATTEMPTS]},
+        {"Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ART[-3:]},
     ]
 
 

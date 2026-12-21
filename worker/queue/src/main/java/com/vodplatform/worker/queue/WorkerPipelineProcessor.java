@@ -62,6 +62,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
     private final WorkerDiskAdmission admission;
     private final Runnable haltWorker;
     private final MediaSlot slot;
+    private final FramePublication frames;
     private volatile boolean stopping;
 
     WorkerPipelineProcessor(WorkerJobStatus status, JobWorkspace workspace, WorkerDiskBudget disk,
@@ -76,6 +77,15 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             WorkerObjectStorage storage, StreamSelector probe, FfmpegHlsService transcode,
             HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket, WorkerDiskAdmission admission,
             Runnable haltWorker, MediaSlot slot) {
+        this(status, workspace, disk, storage, probe, transcode, upload, cleanup, rawBucket, admission,
+                haltWorker, slot, new FramePublication(status, upload, disk, "vod-thumbnails", 20));
+    }
+
+    WorkerPipelineProcessor(WorkerJobStatus status, JobWorkspace workspace, WorkerDiskBudget disk,
+            WorkerObjectStorage storage, StreamSelector probe, FfmpegHlsService transcode,
+            HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket, WorkerDiskAdmission admission,
+            Runnable haltWorker, MediaSlot slot, FramePublication frames) {
+        this.frames = frames;
         this.slot = slot;
         this.admission = admission;
         this.haltWorker = haltWorker;
@@ -148,8 +158,10 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
     }
 
     private void complete(Attempt attempt, RawObject raw, long bytes, Reservation reservation) {
-        Completion completion = processMedia(attempt, raw, bytes, reservation);
+        var pending = frames.new Pending(attempt);
+        Completion completion = processMedia(attempt, raw, bytes, reservation, pending);
         Finish finished = finish(attempt, completion);
+        pending.afterFinish(reservation);
         if (finished.outcome() == FinishOutcome.LOST) {
             log.warn("Encoding job {} for video asset {} attempt {} lost its conditional finish to a newer state",
                     attempt.jobId(), attempt.assetId(), attempt.number());
@@ -241,7 +253,8 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
         }
     }
 
-    private Completion processMedia(Attempt attempt, RawObject raw, long rawBytes, Reservation reservation) {
+    private Completion processMedia(Attempt attempt, RawObject raw, long rawBytes, Reservation reservation,
+                                    FramePublication.Pending pending) {
         Path job = null;
         List<StreamSelection.SourceStream> report = null;
         try {
@@ -329,6 +342,8 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             reservation.report(sidecars + output);
             Files.delete(input);
             requireRunning();
+            var winner = frames.select(attempt, transcode, hls, job, sidecars, metadata.duration(), () -> stopping);
+            requireRunning();
             var watch = disk.watchUpload(job, sidecars, metadata.duration(), upload::cancelActiveUpload);
             HlsUploadService.UploadedHls result;
             try (watch) {
@@ -349,8 +364,10 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             }
             watch.check();
             requireRunning();
+            var frame = pending.store(winner, job, sidecars, metadata.duration(), reservation, () -> stopping);
+            requireRunning();
             return new Ready(new HlsObject(result.bucket(), result.masterObjectKey()), metadata,
-                    selection.report(true));
+                    selection.report(true), frame);
         } catch (FfmpegHlsService.SinkDidNotStop | StreamSelector.WriterDidNotStop fatal) {
             // An output writer may still own an open file. Leave the workspace for startup recovery.
             job = null;

@@ -218,7 +218,8 @@ class Smoke:
         owner, backend, worker = (self.env["POSTGRES_OWNER_USER"], self.env["POSTGRES_BACKEND_USER"],
                                   self.env["POSTGRES_WORKER_USER"])
         rows = dict(line.split(":", 1) for line in self._psql(OWNERSHIP_QUERY, "ownership query").splitlines())
-        image_tables = {"title_image_sets", "title_image_variants", "asset_frame_sets", "asset_frame_variants"}
+        image_tables = {"title_image_sets", "title_image_variants", "asset_frame_sets", "asset_frame_variants",
+                        "image_version_history"}
         required = {"flyway_schema_history", "encoding_jobs", "viewer_image_variants"} | image_tables
         if not required.issubset(rows):
             raise SmokeError("Check failed: migrated-schema-present")
@@ -243,6 +244,10 @@ class Smoke:
                 expected = ",".join(sorted([dml, worker + "=SELECT"]))
             else:
                 expected = dml
+            if relation in ("asset_frame_sets", "asset_frame_variants", "image_version_history"):
+                expected = "vod_frame_writer=INSERT+SELECT"
+            if relation in ("video_assets", "encoding_jobs", "disk_reservations", "disk_ledger_holders"):
+                expected = ",".join(sorted([*expected.split(","), "vod_frame_writer=SELECT"]))
             if grants != expected:
                 raise SmokeError("Check failed: exact-application-grants")
 

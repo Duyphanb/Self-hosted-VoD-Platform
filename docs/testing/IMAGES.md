@@ -23,5 +23,21 @@ Use JDK 21 and the project Node toolchain. No new dependency is required.
   Set `VOD_TEST_IMAGE_NEWMAN=true` and include `ImageNewmanTests` in the Maven selector to run automatically.
   For manual tests set baseUrl to a disposable local base and origin to its allowed browser origin. Run only on isolated data.
 
-Admin reads, worker generation and upload remain future slices. Never use a bearer URL or record response bytes,
+Admin reads and upload remain future slices. Never use a bearer URL or record response bytes,
 storage keys, session markers or credentials in diagnostics.
+
+## Post-encode integrity and variants (8.20 and 8.32)
+
+- Run the worker unit suite with JDK 21 and deploy/tests/worker-ffmpeg-tests.sh on an isolated Docker daemon.
+  PostEncodeFfmpegTests covers packet loss, a decodable VFR cut, black openings and the recheck.
+  WorkerPipelineProcessorTests also has a tagged pipeline case for corruption outside the six targets.
+- Run image-migration-smoke.py for the V19 to V21 upgrade, attempt and privilege denials, deleted UUID,
+  atomic publication and isolated DB restore. P12_RESTORE_WEBP optionally identifies a generated local w320
+  fixture for the inventory. The default is a byte-length and digest fixture, not an image decoder test.
+- Use fresh projects for service-identity-smoke.py, storage-runtime-smoke.py and worker-orchestration-smoke.py.
+  Follow their project guards and teardown requirements. Reconcile the stored WebP hashes after a lost READY
+  response. Rehearse the [offline restore](../deployment/README.md#worker-frames-820-and-832) independently.
+- T1-v1 uses the first eligible 10/20/35/50/65/80 percent presentation. Reject at least 95 percent black
+  (full-range luma up to 16) or white (245 or above) before padding. Use the pinned decoder and retained HLS
+  for reproduction. Keep T1 pending blinded D4 evidence. The D2 quality trials and D6 browser, media and
+  cost gates remain distinct from a successful worker build.

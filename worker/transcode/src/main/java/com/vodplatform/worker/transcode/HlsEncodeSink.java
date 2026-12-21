@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -75,8 +76,22 @@ final class HlsEncodeSink {
         requests = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(8),
                 Thread.ofPlatform().daemon().name("hls-put").factory());
         server.createContext("/", this::handle);
+        // A low-bitrate encode can send more than eight PUTs during one fsync. Backpressure
+        // the HTTP dispatcher instead of dropping a segment or running a second writer.
+        requests.setRejectedExecutionHandler(this::awaitCapacity);
         server.setExecutor(requests);
         server.start();
+    }
+
+    private void awaitCapacity(Runnable task, ThreadPoolExecutor pool) {
+        try {
+            while (!closing && !pool.isShutdown()) {
+                if (pool.getQueue().offer(task, 50, TimeUnit.MILLISECONDS)) return;
+            }
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
+        throw new RejectedExecutionException("HLS sink is stopping");
     }
 
     String baseUrl() {

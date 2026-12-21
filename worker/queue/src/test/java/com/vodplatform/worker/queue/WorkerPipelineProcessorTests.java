@@ -45,6 +45,9 @@ import com.vodplatform.worker.storage.WorkerObjectStorage;
 import com.vodplatform.worker.transcode.EncodeByteBudget;
 import com.vodplatform.worker.transcode.FfmpegHlsService;
 import com.vodplatform.worker.transcode.HlsOutput;
+import com.vodplatform.worker.transcode.FrameStage;
+import com.vodplatform.worker.transcode.TranscodeSettings;
+import com.vodplatform.worker.testsupport.MediaTools;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
@@ -87,6 +90,8 @@ class WorkerPipelineProcessorTests {
 
     @BeforeEach
     void admitAttempt() throws Exception {
+        when(transcode.frames(any(), any(), any(), any()))
+                .thenReturn(new FrameStage.Result(null, null));
         when(status.inspect(attempt)).thenReturn(new Claim(ClaimOutcome.RETRY, raw));
         when(probe.inventory(any(), any(), any())).thenReturn(selection);
         when(selection.report(anyBoolean())).thenReturn(null);
@@ -613,6 +618,183 @@ class WorkerPipelineProcessorTests {
                 resume.countDown();
             }
         }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(FrameStage.Reason.class)
+    @ExtendWith(OutputCaptureExtension.class)
+    void everyOptionalFailureKeepsRequiredUploadsAndReady(FrameStage.Reason reason, CapturedOutput output)
+            throws Exception {
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        var hls = mock(HlsOutput.class);
+        var location = new HlsObject("vod-hls", HlsUploadService.attemptPrefix(attempt.assetId(), 1) + "master.m3u8");
+        var version = UUID.randomUUID();
+        prepareSource(new byte[3], metadata);
+        when(transcode.transcode(any(), any(), eq("mp4"), eq(metadata), any())).thenReturn(hls);
+        when(upload.upload(eq(attempt.assetId()), eq(1), eq(hls), eq(List.of()), any(), any()))
+                .thenReturn(new UploadedHls(location.bucket(), location.masterKey()));
+        if (reason == FrameStage.Reason.UPLOAD_FAILED) {
+            var variant = new FrameStage.Variant("w320", 320, 180, new byte[30]);
+            var winner = new FrameStage.Winner(0, 9000, 9000, 0, 0, List.of(variant));
+            when(transcode.frames(eq(hls), any(), any(), any())).thenReturn(new FrameStage.Result(winner, null));
+            when(status.reserveFrame(eq(attempt), any())).thenReturn(version);
+            when(reservation.uploadedBytes()).thenReturn(4096L);
+            org.mockito.Mockito.doThrow(new IOException("injected")).when(upload)
+                    .uploadFrames(any(), any(), eq(1), eq(version), any(), any(), any());
+            when(status.discardable(attempt, version)).thenReturn(true);
+        } else {
+            when(transcode.frames(eq(hls), any(), any(), any())).thenReturn(new FrameStage.Result(null, reason));
+        }
+        var ready = new Ready(location, metadata);
+        when(status.finish(attempt, ready)).thenReturn(new Finish(FinishOutcome.COMPLETED, location));
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
+            processor(workspace, disk).process(message);
+        }
+        var order = inOrder(upload, status, reservation);
+        order.verify(upload).upload(eq(attempt.assetId()), eq(1), eq(hls), eq(List.of()), any(), any());
+        if (reason == FrameStage.Reason.UPLOAD_FAILED) {
+            order.verify(reservation).uploadedBytes();
+            order.verify(upload).uploadFrames(any(), any(), eq(1), eq(version), any(), any(), any());
+        }
+        order.verify(status).finish(attempt, ready);
+        if (reason == FrameStage.Reason.UPLOAD_FAILED) {
+            order.verify(status).discardable(attempt, version);
+            order.verify(reservation).report(4096L);
+            order.verify(upload).deleteFrame("vod-thumbnails", attempt.assetId(), 1, version, "w320");
+        }
+        assertThat(output.getOut()).containsOnlyOnce("reason=" + reason).contains("persisted as READY")
+                .doesNotContain("injected");
+    }
+
+    @Test
+    void rejectedManifestKeepsStoredHlsBytesThroughCleanupAndStorageTail() throws Exception {
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        var hls = mock(HlsOutput.class);
+        var version = UUID.randomUUID();
+        var key = HlsUploadService.attemptPrefix(attempt.assetId(), 1) + "master.m3u8";
+        var location = new HlsObject("vod-hls", key);
+        var variant = new FrameStage.Variant("w320", 320, 180, new byte[30]);
+        var winner = new FrameStage.Winner(0, 9000, 9000, 0, 0, List.of(variant));
+        prepareSource(new byte[3], metadata);
+        when(transcode.transcode(any(), any(), eq("mp4"), eq(metadata), any())).thenReturn(hls);
+        when(transcode.frames(eq(hls), any(), any(), any())).thenReturn(new FrameStage.Result(winner, null));
+        when(upload.upload(eq(attempt.assetId()), eq(1), eq(hls), eq(List.of()), any(), any()))
+                .thenReturn(new UploadedHls(location.bucket(), location.masterKey()));
+        when(status.reserveFrame(eq(attempt), any())).thenReturn(version);
+        when(reservation.uploadedBytes()).thenReturn(4096L);
+        doAnswer(call -> {
+            call.<java.util.function.LongConsumer>getArgument(6).accept(30);
+            return null;
+        }).when(upload).uploadFrames(any(), any(), eq(1), eq(version), any(), any(), any());
+        when(status.finish(eq(attempt), any(Ready.class))).thenReturn(new Finish(FinishOutcome.COMPLETED, location));
+        when(status.discardable(attempt, version)).thenReturn(true);
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
+            processor(workspace, disk).process(message);
+        }
+        var order = inOrder(reservation, status, upload);
+        order.verify(reservation).uploadedBytes();
+        order.verify(reservation).stored(30);
+        order.verify(reservation).beforeWorkspaceRemoval();
+        order.verify(status).finish(eq(attempt), any(Ready.class));
+        order.verify(status).discardable(attempt, version);
+        order.verify(reservation).report(4096L);
+        order.verify(upload).deleteFrame("vod-thumbnails", attempt.assetId(), 1, version, "w320");
+        order.verify(reservation).storageEnded();
+        order.verify(reservation).release();
+        verifyNoInteractions(cleanup);
+    }
+
+    private void prepareSource(byte[] source, MediaMetadata media) throws Exception {
+        when(status.claim(attempt)).thenReturn(new Claim(ClaimOutcome.ACQUIRED, raw));
+        when(storage.rawSize(raw.objectKey())).thenReturn((long) source.length);
+        when(storage.downloadRaw(eq(raw.objectKey()), any())).thenAnswer(call -> {
+            call.<OutputStream>getArgument(1).write(source);
+            return (long) source.length;
+        });
+        when(probe.probe(any(), eq("mp4"), any(), eq(selection))).thenReturn(media);
+    }
+
+    @Test
+    @org.junit.jupiter.api.Tag(MediaTools.FFMPEG_TAG)
+    void frameLaunchFailureAfterIntegrityKeepsReadyWithoutAnotherDecode() throws Exception {
+        Path input = temp.resolve("fixture.mp4");
+        var generated = MediaTools.fromEnvironment().ffmpeg(List.of("-nostdin", "-loglevel", "error",
+                "-f", "lavfi", "-i", "testsrc2=s=320x180:r=12:d=1", "-c:v", "libx264", "-threads", "1",
+                input.toString()));
+        assertThat(generated.exitCode()).isZero();
+        prepareSource(Files.readAllBytes(input), metadata);
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        var runner = org.mockito.Mockito.spy(new MediaProcessRunner());
+        var checked = new AtomicBoolean();
+        var launchFailed = new AtomicBoolean();
+        doAnswer(call -> {
+            List<String> command = call.getArgument(0);
+            if (command.contains("explode")) {
+                assertThat(launchFailed.get()).as("no recheck without a child process").isFalse();
+                checked.set(true);
+            } else if (command.contains("showinfo=checksum=0")) {
+                assertThat(checked.get()).isTrue();
+                launchFailed.set(true);
+                throw new IOException("fixture launch failure");
+            }
+            return call.callRealMethod();
+        }).when(runner).run(any(), any(), any(), any(), any());
+        var settings = new TranscodeSettings(System.getenv("FFMPEG_PATH"), 60, java.math.BigDecimal.TEN,
+                2, 720, 4000, 1, 8);
+        var encoder = FfmpegHlsService.forWorkspace(settings, runner, new EncodeByteBudget(5000), workspace.root());
+        String key = HlsUploadService.attemptPrefix(attempt.assetId(), 1) + "master.m3u8";
+        var location = new HlsObject("vod-hls", key);
+        when(upload.upload(eq(attempt.assetId()), eq(1), any(), eq(List.of()), any(), any()))
+                .thenReturn(new UploadedHls(location.bucket(), location.masterKey()));
+        var ready = new Ready(location, metadata);
+        when(status.finish(attempt, ready)).thenReturn(new Finish(FinishOutcome.COMPLETED, location));
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
+            new WorkerPipelineProcessor(status, workspace, disk, storage, probe, encoder, upload, cleanup,
+                    raw.bucket(), admission, slot).process(message);
+        }
+        assertThat(launchFailed.get()).isTrue();
+        verify(status).finish(attempt, ready);
+        verify(status, times(0)).reserveFrame(any(), any());
+    }
+
+    @Test
+    @org.junit.jupiter.api.Tag(MediaTools.FFMPEG_TAG)
+    void corruptedUnsampledFinalSegmentReachesFailedWithoutAnyStoragePut() throws Exception {
+        Path input = temp.resolve("fixture.mp4");
+        var generated = MediaTools.fromEnvironment().ffmpeg(List.of("-nostdin", "-loglevel", "error",
+                "-f", "lavfi", "-i", "testsrc2=s=320x180:r=12:d=12", "-c:v", "libx264", "-threads", "1",
+                input.toString()));
+        assertThat(generated.exitCode()).isZero();
+        prepareSource(Files.readAllBytes(input), new MediaMetadata(Duration.ofSeconds(12), 320, 180,
+                0, false, "h264", null));
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        var damaged = new AtomicBoolean();
+        var runner = org.mockito.Mockito.spy(new MediaProcessRunner());
+        doAnswer(call -> {
+            List<String> command = call.getArgument(0);
+            if (command.contains("explode") && !damaged.get()) {
+                Path first = Path.of(command.get(command.indexOf("-i") + 1).substring("file:".length()));
+                assertThat(first.getFileName().toString()).isEqualTo("seg_00000.ts");
+                // T1 ends at 9.6 s. Sequence 5 covers [10,12) and is never sampled.
+                Path last = first.resolveSibling("seg_00005.ts");
+                assertThat(last).isRegularFile();
+                Files.write(last, new byte[Math.toIntExact(Files.size(last))]);
+                damaged.set(true);
+            }
+            return call.callRealMethod();
+        }).when(runner).run(any(), any(), any(), any(), any());
+        var settings = new TranscodeSettings(System.getenv("FFMPEG_PATH"), 60, java.math.BigDecimal.TEN,
+                2, 720, 4000, 1, 8);
+        var encoder = FfmpegHlsService.forWorkspace(settings, runner, new EncodeByteBudget(5000), workspace.root());
+        var failed = new Failed(ENCODE_FAILED);
+        when(status.finish(eq(attempt), any())).thenReturn(new Finish(FinishOutcome.COMPLETED, null));
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
+            new WorkerPipelineProcessor(status, workspace, disk, storage, probe, encoder, upload, cleanup,
+                    raw.bucket(), admission, slot).process(message);
+        }
+        assertThat(damaged).isTrue();
+        verify(status).finish(attempt, failed);
+        verifyNoInteractions(upload);
     }
 
     private WorkerPipelineProcessor processor(JobWorkspace workspace, WorkerDiskBudget disk) {

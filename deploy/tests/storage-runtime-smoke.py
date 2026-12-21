@@ -24,6 +24,8 @@ SBOMS = (
 )
 
 SCRIPT_CHECKS = {
+    "invalid-frame-denied", "worker-image-list-denied", "title-write-denied", "frame-put",
+    "frame-delete", "sibling-retained", "frame-absent",
     "image-get", "image-denied", "image-delete-denied", "image-worker-denied", "image-list-denied",
     "backend-raw-put", "worker-raw-get", "worker-hls-put", "backend-hls-get",
     "backend-raw-read-denied", "worker-raw-delete-denied", "backend-hls-delete-denied",
@@ -123,8 +125,9 @@ def expected_policies(init_environment):
     images = {bucket + "/titles/*/poster/*/" + name + ".webp" for name in ("p192", "p384", "p576")}
     images.update(bucket + "/titles/*/backdrop/*/" + name + ".webp"
                   for name in ("w320", "w640", "w960", "w1440", "w1920"))
-    images.update(bucket + "/video-assets/*/attempt-*/frames/*/" + name + ".webp"
-                  for name in ("w320", "w640", "w960"))
+    frames = {bucket + "/video-assets/*/attempt-*/frames/*/" + name + ".webp"
+              for name in ("w320", "w640", "w960")}
+    images.update(frames)
     deny = ("Deny", frozenset(SELF_CREDENTIAL_ACTIONS), frozenset(), frozenset())
 
     def allow(actions, resource):
@@ -134,7 +137,8 @@ def expected_policies(init_environment):
         "vod-backend": frozenset({
             deny, allow(WRITE_ACTIONS, raw_objects), allow({"s3:GetObject"}, images | {hls_attempts})
         }),
-        "vod-worker": frozenset({deny, allow({"s3:GetObject"}, raw_objects), allow(WRITE_ACTIONS, hls_attempts)}),
+        "vod-worker": frozenset({deny, allow({"s3:GetObject"}, raw_objects), allow(WRITE_ACTIONS, hls_attempts),
+                                 allow({"s3:PutObject", "s3:DeleteObject"}, frames)}),
     }
 
 
@@ -249,8 +253,19 @@ for key in titles/a/poster/v/p192.webp titles/a/backdrop/v/w1920.webp video-asse
 done
 for key in sources/title-images/a/poster/v/source staging/title-images/a/source titles/a/poster/v/w320.webp video-assets/a/attempt-1/frames/v/w1920.webp; do
  expect "$(backend "$art/$key")" 403 image-denied
+ expect "$(worker -X PUT --data-binary @/tmp/scope "$art/$key")" 403 invalid-frame-denied
 done
 expect "$(backend "$art?list-type=2")" 403 image-list-denied
+expect "$(worker "$art?list-type=2")" 403 worker-image-list-denied
+expect "$(worker -X PUT --data-binary @/tmp/scope "$art/titles/a/poster/v/p192.webp")" 403 title-write-denied
+for n in 1 10; do
+ key="video-assets/a/attempt-$n/frames/v/w320.webp"
+ expect "$(worker -X PUT --data-binary @/tmp/scope "$art/$key")" 200 frame-put
+done
+expect "$(worker -X DELETE "$art/video-assets/a/attempt-1/frames/v/w320.webp")" 204 frame-delete
+expect "$(backend "$art/video-assets/a/attempt-10/frames/v/w320.webp")" 200 sibling-retained
+expect "$(backend "$art/video-assets/a/attempt-1/frames/v/w320.webp")" 404 frame-absent
+mc rm -q "local/$MINIO_BUCKET_THUMBNAILS/video-assets/a/attempt-10/frames/v/w320.webp" >/dev/null
 expect "$(backend -X PUT --data-binary @/tmp/scope "$raw")" 200 backend-raw-put
 expect "$(worker "$raw")" 200 worker-raw-get
 expect "$(worker -X PUT --data-binary @/tmp/scope "$hls")" 200 worker-hls-put

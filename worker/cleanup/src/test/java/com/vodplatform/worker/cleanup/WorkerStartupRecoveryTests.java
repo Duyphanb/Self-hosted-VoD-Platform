@@ -33,7 +33,9 @@ class WorkerStartupRecoveryTests {
     private final JobWorkspace workspace = mock(JobWorkspace.class);
     private final WorkerJobStatus status = mock(WorkerJobStatus.class);
     private final AttemptPrefixCleanup cleanup = mock(AttemptPrefixCleanup.class);
-    private final WorkerStartupRecovery recovery = new WorkerStartupRecovery(workspace, status, cleanup);
+    private final HlsUploadService uploads = mock(HlsUploadService.class);
+    private final WorkerStartupRecovery recovery =
+            new WorkerStartupRecovery(workspace, status, cleanup, uploads, "thumbnails");
 
     @Test
     void sweepsAndResolvesAnAmbiguousFinishBeforeRequestingCleanup() throws Exception {
@@ -42,14 +44,21 @@ class WorkerStartupRecoveryTests {
         when(status.readFinishAfterUnknownCommit(attempt, INTERRUPTED))
                 .thenReturn(new Finish(FinishOutcome.COMPLETED, null));
 
+        UUID version = UUID.randomUUID();
+        when(status.abandonedFrames(attempt)).thenReturn(List.of(version));
+        doThrow(new IOException()).when(uploads).deleteFrame("thumbnails", attempt.assetId(), 1, version, "w320");
         recovery.recover();
 
-        var order = inOrder(workspace, status, cleanup);
+        var order = inOrder(workspace, status, cleanup, uploads);
         order.verify(workspace).sweep();
         order.verify(status).processingAttempts();
         order.verify(status).finish(attempt, INTERRUPTED);
         order.verify(status).readFinishAfterUnknownCommit(attempt, INTERRUPTED);
         order.verify(cleanup).deleteUnreferenced(attempt, null);
+        order.verify(status).abandonedFrames(attempt);
+        for (String id : List.of("w320", "w640", "w960")) {
+            order.verify(uploads).deleteFrame("thumbnails", attempt.assetId(), 1, version, id);
+        }
         order.verify(status).processingAttempts();
     }
 
@@ -62,6 +71,7 @@ class WorkerStartupRecoveryTests {
         assertEquals("Worker startup database recovery could not complete", error.getMessage());
         assertNull(error.getCause());
         verify(cleanup, never()).deleteUnreferenced(attempt, null);
+        verify(status, never()).abandonedFrames(attempt);
     }
 
     @Test

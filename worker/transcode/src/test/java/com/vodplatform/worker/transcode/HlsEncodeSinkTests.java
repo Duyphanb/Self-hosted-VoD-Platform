@@ -182,6 +182,26 @@ class HlsEncodeSinkTests {
     }
 
     @Test
+    void queuesABurstOfSmallSegmentsBehindAnIncompletePutWithoutLosingThePlaylist() throws Exception {
+        start(32 * BLOCK, BLOCK);
+        var burst = new java.util.ArrayList<Socket>();
+        try (var first = partialPut(SEGMENT, 2)) {
+            awaitTemporary();
+            for (int i = 1; i <= 10; i++) burst.add(partialPut("segments/seg_%05d.ts".formatted(i), 1));
+            burst.add(partialPut(PLAYLIST, 1));
+            first.getOutputStream().write('y');
+            assertThat(status(first)).isEqualTo(201);
+            for (var socket : burst) assertThat(status(socket)).isEqualTo(201);
+            assertThat(sink.awaitPlaylist(WAIT)).isTrue();
+            assertThat(sink.close(WAIT)).isTrue();
+            assertThat(sink.writtenFiles()).hasSize(12).containsKey(PLAYLIST);
+            sink = null;
+        } finally {
+            for (var socket : burst) socket.close();
+        }
+    }
+
+    @Test
     void closingUnblocksTheSocketAndRetainsTheRecordedFailure() throws Exception {
         start(16 * BLOCK, 2 * BLOCK);
         try (Socket ignored = partialPut(SEGMENT, 10)) {

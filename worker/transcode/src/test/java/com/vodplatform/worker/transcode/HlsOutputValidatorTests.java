@@ -49,6 +49,14 @@ class HlsOutputValidatorTests {
     }
 
     @Test
+    void rejectsUnmappableExtinfAndDiscontinuitiesOutsideTheEncoderProfile() throws IOException {
+        playlist(FFMPEG_PLAYLIST.replace("#EXTINF:1.000000,", "#EXTINF:0,"));
+        assertInvalid(() -> HlsOutputValidator.validate(hls, MEDIA), "EXTINF");
+        playlist(FFMPEG_PLAYLIST.replace("#EXTINF:1.", "#EXT-X-DISCONTINUITY\n#EXTINF:1."));
+        assertInvalid(() -> HlsOutputValidator.validate(hls, MEDIA), "continuous");
+    }
+
+    @Test
     void ffmpegOutputPassesAndIsReturnedInPlaylistOrder() throws IOException {
         playlist(FFMPEG_PLAYLIST);
 

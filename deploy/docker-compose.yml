@@ -91,6 +91,7 @@ services:
       POSTGRES_WORKER_PASSWORD: ${POSTGRES_WORKER_PASSWORD:-change-me-db-worker}
     volumes:
       - ./postgres-init.sh:/init/postgres-init.sh:ro
+      - ./frame-identity.sql:/init/frame-identity.sql:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -248,6 +249,7 @@ services:
       WORKER_DISK_WAIT_SECONDS: ${WORKER_DISK_WAIT_SECONDS:-1800}
       # Provisional local deadlines from the arm64 runner measurement (#124); production sets its own.
       WORKER_FFPROBE_TIMEOUT_SECONDS: ${WORKER_FFPROBE_TIMEOUT_SECONDS:-15}
+      WORKER_POST_ENCODE_TIMEOUT_SECONDS: ${WORKER_POST_ENCODE_TIMEOUT_SECONDS:-20}
       WORKER_FFMPEG_TIMEOUT_MIN_SECONDS: ${WORKER_FFMPEG_TIMEOUT_MIN_SECONDS:-60}
       WORKER_FFMPEG_TIMEOUT_FACTOR: ${WORKER_FFMPEG_TIMEOUT_FACTOR:-8}
       SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:postgresql://${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-vod_platform}}
