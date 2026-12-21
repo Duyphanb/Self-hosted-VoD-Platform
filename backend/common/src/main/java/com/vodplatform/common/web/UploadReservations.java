@@ -67,6 +67,10 @@ public final class UploadReservations {
         }
     }
 
+    UUID incarnation() {
+        return ledger.incarnation();
+    }
+
     Request reserve(long bodyBytes) {
         if (!registered) throw new UploadCapacityException();
         Request request = new Request();
@@ -96,6 +100,14 @@ public final class UploadReservations {
         private boolean releasing;
         private Long lastCall;
         private long storedBytes;
+
+        UUID id() {
+            return id;
+        }
+
+        UUID incarnation() {
+            return ledger.incarnation();
+        }
 
         @Override
         public void spooled(UUID assetId, long bytes) {

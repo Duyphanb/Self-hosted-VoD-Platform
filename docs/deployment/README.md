@@ -1055,3 +1055,36 @@ hiding and queue bindings before allowing access. Block on missing, extra unexpl
 Never replay terminal jobs. Review reserved, unpublished versions separately with the exact-key dry run and
 operator approval. Do not purge automatically. To roll back, drain and stop the new writer, retain additive
 schema and objects, then restore the preceding worker and scoped IAM. Existing viewers keep their fallbacks.
+
+### Admin poster and backdrop operations (#303 PR3)
+
+Build the worker first and include `deploy/docker-compose.sandbox.yml` with the local base file for artwork
+processing. This overlay also supplies `ARTWORK_PROCESSING_CONFIGURED=true` to the backend. Without it
+new uploads fail with 503 before parser admission. Bound replays and status remain available.
+Keep ingress closed during provisioning. Apply the role
+bootstrap (including `frame-identity.sql`), Flyway through V25 with the grant callback, then the scoped Silo
+policies. Check the supervisor generation, worker registration, exchange mount and an isolated DRAFT canary
+before allowing uploads. Stop the previous supervisor and worker before replacement. A missing terminal
+fences image dispatch until supervisor restart. Inspect queued age and counts by state, cleanup_pending,
+staging bytes, source bytes, retained derivative bytes and remaining disk headroom. Investigate continued
+growth or failed compensation. Do not reset fences, remove quota rows or replay a POST automatically.
+
+Keep `WORKER_IMAGE_LANE_ENABLED=false`. The runtime rejects an enabled extra slot with the sandbox overlay
+until #232 instrumentation and #233 A1 qualification. The local two-slot fixture only checks arbitration.
+Keep #350 capture and interactive crop outside this deployment.
+
+For the cold cut above, also fence the artwork servlet, backend recovery and worker poller. Settle STAGING
+and PROCESSING, uncertain writes, exchanges, pending cleanup and both reservation tails. Keep every accepted
+QUEUED row and staged source, including a lost 202. Inventory `image_jobs` by job, actor, title, kind, request
+key and state. For QUEUED verify staged_key, byte_length and sha256. Include image_promotions, version history,
+all title_image_sets and the corresponding title_image_sources and title_image_variants, including superseded
+and archived versions. Record exact keys and hashes under independent operator authority. Never expose
+originals or EXIF to the API or the browser. Exclude the transient exchange and caches.
+
+Restore into isolated storage with consumers stopped. Block opening on a missing or unexplained key,
+mismatched length or SHA-256, ambiguous outcome, incomplete set or inconsistent binding. Verify current
+selection, DRAFT and archive hiding, admin scope and negative IAM. Reconcile old ledger and dispatch state.
+Release one registered worker and check each accepted job gets one conditional claim. Never requeue terminal
+jobs. Roll back by fencing ingress and polling, settling writers and preserving additive schema, tombstones
+and private objects. No automatic purge. The migration smoke uses synthetic bytes for inventory and a real
+PostgreSQL dump. It does not certify an operator cold-volume backup or A1 capacity.

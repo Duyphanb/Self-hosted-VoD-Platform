@@ -85,7 +85,9 @@ class NginxUploadEdgeTests(unittest.TestCase):
         cls.server, = select(cls.http.children, "server")
         cls.api, = select(cls.server.children, "location", ("/api/v1/",))
         cls.images, = select(cls.api.children, "location",
-                             ("~", "^/api/v1/((titles|episodes)/[^/]+/images/|images/grants$)"))
+                             ("~", "^/api/v1/((titles|episodes)/[^/]+/images/|(admin/)?images/grants$|admin/titles/[^/]+/images/[^/]+/[^/]+/[^/]+$)"))
+        cls.artwork, = select(cls.api.children, "location",
+                              ("~", "^/api/v1/admin/titles/[^/]+/images/(poster|backdrop)$"))
         cls.upload, = select(cls.api.children, "location", ("~", UPLOAD_PATTERN))
         cls.catalog, = select(cls.api.children, "location", ("=", "/api/v1/titles"))
 
@@ -93,7 +95,10 @@ class NginxUploadEdgeTests(unittest.TestCase):
         self.assertEqual(select(nodes, name), [Directive(name, tuple(arguments))])
 
     def test_only_exact_upload_path_has_the_large_unbuffered_nested_location(self):
-        self.assertEqual(select(self.api.children, "location"), [self.catalog, self.images, self.upload])
+        self.assertEqual(select(self.api.children, "location"), [self.catalog, self.images, self.artwork, self.upload])
+        self.require_directive(self.artwork.children, "client_max_body_size", "8454144")
+        self.require_directive(self.artwork.children, "proxy_request_buffering", "off")
+        self.require_directive(self.artwork.children, "proxy_pass", "http://backend_upstream")
         self.require_directive(self.catalog.children, "proxy_pass", "http://backend_upstream/api/v1/titles")
         self.require_directive(self.catalog.children, "gzip", "off")
         self.require_directive(self.images.children, "proxy_cache", "off")
@@ -114,9 +119,10 @@ class NginxUploadEdgeTests(unittest.TestCase):
         all_nodes = list(descend(self.tree))
         self.assertEqual(select(all_nodes, "client_max_body_size"),
                          [Directive("client_max_body_size", ("1m",)),
+                          Directive("client_max_body_size", ("8454144",)),
                           Directive("client_max_body_size", ("2048m",))])
         self.assertEqual(select(all_nodes, "proxy_request_buffering"),
-                         [Directive("proxy_request_buffering", ("off",))])
+                         [Directive("proxy_request_buffering", ("off",))] * 2)
         # No more-specific prefix may steal upload requests from this nested regex.
         for location in select(self.server.children, "location"):
             self.assertFalse(any(argument.startswith("/api/v1/") and argument != "/api/v1/"
@@ -145,6 +151,7 @@ class NginxUploadEdgeTests(unittest.TestCase):
         for forbidden in ("proxy_set_header", "add_header", "error_page", "proxy_http_version",
                           "client_body_timeout", "send_timeout", "proxy_send_timeout"):
             self.assertEqual(select(self.upload.children, forbidden), [], forbidden)
+            self.assertEqual(select(self.artwork.children, forbidden), [], forbidden)
         for name in ("client_body_timeout", "send_timeout", "proxy_send_timeout"):
             # An absent directive uses the frozen 60s default; explicit values must agree.
             for directive in select(list(descend(self.tree)), name):

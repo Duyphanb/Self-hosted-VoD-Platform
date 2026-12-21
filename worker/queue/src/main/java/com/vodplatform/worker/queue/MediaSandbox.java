@@ -4,6 +4,7 @@ import static com.vodplatform.worker.queue.SandboxExchange.*;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
+import com.vodplatform.worker.transcode.WebpVariants;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
@@ -107,7 +108,7 @@ final class MediaSandbox implements HealthIndicator, AutoCloseable {
         log.error("Media sandbox unavailable. Retaining exchange files until supervisor restart");
     }
 
-    private synchronized boolean available() {
+    synchronized boolean available() {
         if (fencedGeneration == null) return true;
         UUID current = generation();
         if (current.equals(CONTROL) || current.equals(fencedGeneration)) return false;
@@ -134,21 +135,65 @@ final class MediaSandbox implements HealthIndicator, AutoCloseable {
         if (job.equals(CONTROL) || rgb.length != SandboxOperation.INPUT_BYTES) {
             throw new IllegalArgumentException("Invalid test frame");
         }
-        return slot.sandbox(() -> dispatch(job, rgb));
+        return slot.sandbox(() -> dispatch(job, rgb, SandboxOperation.CHECK_FRAME, () ->
+                SandboxOperation.CHECK_FRAME.validate(files.read(job, OUTPUT, SandboxOperation.OUTPUT_BYTES))));
     }
 
-    private byte[] dispatch(UUID job, byte[] rgb) throws IOException, InterruptedException {
+    record Artwork(int width, int height, int orientation, int cropWidth, int cropHeight,
+                   List<WebpVariants.Image> images) {}
+
+    Artwork artwork(UUID job, byte[] original, String kind, String type) throws IOException, InterruptedException {
+        if (job.equals(CONTROL) || original.length < 1 || original.length > 8388608) {
+            throw new IOException("Invalid artwork dispatch");
+        }
+        var operation = SandboxOperation.artwork(kind, type);
+        return slot.sandbox(() -> dispatch(job, original, operation, () -> collect(job, operation)));
+    }
+
+    private Artwork collect(UUID job, SandboxOperation operation) throws IOException {
+        byte[] metadata = files.read(job, SandboxArtwork.INFO, 20);
+        if (metadata.length != 20) throw new IOException("Invalid artwork metadata");
+        var info = ByteBuffer.wrap(metadata);
+        int width = info.getInt();
+        int height = info.getInt();
+        int orientation = info.getInt();
+        int cropWidth = info.getInt();
+        int cropHeight = info.getInt();
+        if (width <= 0 || height <= 0 || width > 4096 || height > 4096 || (long) width * height > 12000000
+                || orientation < 1 || orientation > 8) throw new IOException("Invalid artwork dimensions");
+        boolean poster = operation.kind() == WebpVariants.Kind.POSTER;
+        int x = poster ? 2 : 16;
+        int y = poster ? 3 : 9;
+        int scale = Math.min((orientation >= 5 ? height : width) / x, (orientation >= 5 ? width : height) / y);
+        if (cropWidth != scale * x || cropHeight != scale * y) throw new IOException("Invalid artwork crop");
+        var sizes = WebpVariants.sizes(operation.kind());
+        var images = new java.util.ArrayList<WebpVariants.Image>();
+        for (int i = 0; i < sizes.size(); i++) {
+            var size = sizes.get(i);
+            String leaf = "out-" + i;
+            if (i > 0 && !files.exists(job, leaf)) continue;
+            byte[] data = files.read(job, leaf, size.kib() * 1024);
+            if (size.width() > cropWidth || !WebpVariants.valid(data, size)) {
+                throw new IOException("Invalid artwork derivative");
+            }
+            images.add(new WebpVariants.Image(size, data));
+        }
+        return new Artwork(width, height, orientation, cropWidth, cropHeight, List.copyOf(images));
+    }
+
+    private <T> T dispatch(UUID job, byte[] rgb, SandboxOperation operation, MediaSlot.SandboxWork<T> collect)
+            throws IOException, InterruptedException {
         if (!available()) throw new IOException("Media sandbox fenced");
         if (!files.jobs().isEmpty()) throw new IOException("Unexpected sandbox job");
         try (FileChannel armed = files.reserveFence()) {
-            return runArmed(job, rgb, armed);
+            return runArmed(job, rgb, armed, operation, collect);
         }
     }
 
-    private byte[] runArmed(UUID job, byte[] rgb, FileChannel armed) throws IOException, InterruptedException {
+    private <T> T runArmed(UUID job, byte[] rgb, FileChannel armed, SandboxOperation operation,
+                           MediaSlot.SandboxWork<T> collect) throws IOException, InterruptedException {
         boolean sent = false;
         boolean terminal = false;
-        var operation = SandboxOperation.CHECK_FRAME;
         try {
             files.create(job, INPUT, rgb);
             files.publish(job, REQUEST, operation.request());
@@ -159,9 +204,15 @@ final class MediaSandbox implements HealthIndicator, AutoCloseable {
             if (result != SandboxStatus.DONE) throw new IOException("Sandbox job failed");
             for (String name : files.entries()) {
                 if (!name.startsWith(job + ".")) continue;
-                if (!FILES.contains(name.substring(37))) throw new IOException("Unexpected sandbox result");
+                String leaf = name.substring(37);
+                if (FILES.contains(leaf)) continue;
+                if (operation != SandboxOperation.CHECK_FRAME && (leaf.equals(SandboxArtwork.INFO)
+                        || leaf.matches(operation.kind() == WebpVariants.Kind.POSTER ? "out-[1-2]" : "out-[1-4]"))) {
+                    continue;
+                }
+                throw new IOException("Unexpected sandbox result");
             }
-            return operation.validate(files.read(job, OUTPUT, SandboxOperation.OUTPUT_BYTES));
+            return collect.run();
         } finally {
             if (sent && !terminal) {
                 cancelAndWait(job, armed);

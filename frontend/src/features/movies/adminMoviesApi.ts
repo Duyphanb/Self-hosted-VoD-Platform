@@ -7,6 +7,7 @@ import {
   type CONTENT_TYPES, type CreditRole, type MaturityRating, type MovieDetail, type MoviePage, type MovieSort,
   type MovieStatus, type UnknownEnumValue, type VideoAssetStatus
 } from './moviesApi';
+import { decodeArt } from './artwork';
 import { partRoles, type PartRole } from './catalogAdminApi';
 
 export type AdminTitleDetail = MovieDetail & { franchiseRole: PartRole | null };
@@ -142,7 +143,13 @@ function requireMovie(value: unknown): AdminTitleDetail {
   const role = isRecord(value) ? value.franchiseRole : null;
   const franchiseRole = partRoles.find(candidate => candidate === role) ?? null;
   if (movie.franchise && !franchiseRole) throw new InvalidMovieResponseError('Invalid franchise role');
-  return { ...movie, franchiseRole };
+  return {
+    ...movie, franchiseRole,
+    ...(isRecord(value) && value.posterImage !== undefined
+      ? { posterImage: decodeArt(value.posterImage, movie.id, 'poster', 'admin') } : {}),
+    ...(isRecord(value) && value.backdropImage !== undefined
+      ? { backdropImage: decodeArt(value.backdropImage, movie.id, 'backdrop', 'admin') } : {})
+  };
 }
 
 function requireCatalogEntry(value: unknown): CatalogEntry {

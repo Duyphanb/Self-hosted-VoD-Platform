@@ -38,6 +38,38 @@ it('rejects cross-owner paths, cap overflow and wrong shapes and chooses stable 
   expect(choose(art, 97, 145, 2).id).toBe('p384');
 });
 
+it('keeps viewer and admin paths, bytes and renewal proofs separate for the same tuple', async () => {
+  const path = `/titles/${id}/images/poster/${id}/p192`;
+  const variant = { id: 'p192', width: 192, height: 288, path: '/admin' + path, byteLength: 3 };
+  const raw = { version: id, variants: [variant] };
+  expect(decodeArt(raw, id, 'poster')).toBeNull();
+  const admin = decodeArt(raw, id, 'poster', 'admin')!;
+  const read = vi.spyOn(client, 'readBounded').mockImplementation(async url =>
+    url.endsWith('/grants') ? new TextEncoder().encode('[true]') : new Uint8Array(3));
+  const cache = images(client)!;
+  cache.subscribe(grant, { ...size, path }, vi.fn());
+  cache.subscribe(admin.grant, admin.variants[0], vi.fn());
+  await vi.advanceTimersByTimeAsync(21000);
+  expect(read).toHaveBeenCalledWith('/images/grants', expect.objectContaining({ grants: [grant] }));
+  expect(read).toHaveBeenCalledWith('/admin/images/grants', expect.objectContaining({ grants: [grant] }));
+  expect(create).toHaveBeenCalledTimes(2);
+});
+
+it.each(['/images/grants', '/admin/images/grants'])('isolates a denial from %s', async denied => {
+  const path = `/titles/${id}/images/poster/${id}/p192`;
+  vi.spyOn(client, 'readBounded').mockImplementation(async url =>
+    url.endsWith('/grants') ? new TextEncoder().encode(JSON.stringify([url !== denied])) : new Uint8Array(3));
+  const cache = images(client)!;
+  const viewer = vi.fn();
+  const admin = vi.fn();
+  cache.subscribe(grant, { ...size, path }, viewer);
+  cache.subscribe(grant, { ...size, path: '/admin' + path }, admin);
+  await vi.advanceTimersByTimeAsync(21000);
+  const [blocked, allowed] = denied.startsWith('/admin/') ? [admin, viewer] : [viewer, admin];
+  expect(blocked).toHaveBeenLastCalledWith(null, 'denied');
+  expect(allowed).toHaveBeenLastCalledWith('blob:fixture');
+});
+
 it('pins a single transfer until last release and refuses denied reuse', async () => {
   const read = vi.spyOn(client, 'readBounded').mockResolvedValueOnce(new Uint8Array(3))
     .mockResolvedValue(new TextEncoder().encode('[false]'));

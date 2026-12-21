@@ -68,7 +68,9 @@ public class SecurityConfiguration {
     public static final RequestMatcher IMAGE_ENDPOINTS = new OrRequestMatcher(
             PathPatternRequestMatcher.pathPattern("/api/v1/titles/{id}/images/**"),
             PathPatternRequestMatcher.pathPattern("/api/v1/episodes/{id}/images/**"),
-            PathPatternRequestMatcher.pathPattern("/api/v1/images/grants"));
+            PathPatternRequestMatcher.pathPattern("/api/v1/images/grants"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/admin/images/grants"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/admin/titles/{id}/images/{kind}/{version}/{variant}"));
 
     /**
      * Admin operations are authorized by URL before argument resolution and validation run, so a
@@ -110,6 +112,7 @@ public class SecurityConfiguration {
             var input = (jakarta.servlet.http.HttpServletRequest) request;
             if (IMAGE_ENDPOINTS.matches(input)) {
                 String allowed = PathPatternRequestMatcher.pathPattern("/api/v1/images/grants")
+                        .matches(input) || PathPatternRequestMatcher.pathPattern("/api/v1/admin/images/grants")
                         .matches(input) ? "POST" : "GET";
                 if (!allowed.equals(input.getMethod())) {
                     var output = (jakarta.servlet.http.HttpServletResponse) response;
@@ -161,6 +164,12 @@ public class SecurityConfiguration {
         configuration.setAllowCredentials(false);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        var artwork = new CorsConfiguration(configuration);
+        artwork.setAllowedMethods(List.of(HttpMethod.POST.name()));
+        artwork.setAllowedHeaders(java.util.stream.Stream.concat(
+                CORS_ALLOWED_HEADERS.stream(), java.util.stream.Stream.of("Idempotency-Key")).toList());
+        source.registerCorsConfiguration("/api/v1/admin/titles/*/images/poster", artwork);
+        source.registerCorsConfiguration("/api/v1/admin/titles/*/images/backdrop", artwork);
         source.registerCorsConfiguration("/api/v1/**", configuration);
         source.registerCorsConfiguration("/hls/**", configuration);
         return source;

@@ -119,6 +119,7 @@ public class MovieController {
 
     @GetMapping("/api/v1/admin/titles/{titleId}")
     @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AdminTitleDetail adminGet(@PathVariable UUID titleId, Authentication authentication) {
         return adminDetail(movieService.getMovie(titleId, MovieVisibility.ANY_STATUS), authentication);
     }
@@ -127,23 +128,26 @@ public class MovieController {
                                     ImageDescriptor posterImage, ImageDescriptor backdropImage) {
     }
 
-    public record AdminTitleDetail(@JsonUnwrapped MovieDetailResponse detail, FranchiseRole franchiseRole) {
+    public record AdminTitleDetail(@JsonUnwrapped MovieDetailResponse detail, FranchiseRole franchiseRole,
+                                   ImageDescriptor posterImage, ImageDescriptor backdropImage) {
     }
 
     private AdminTitleDetail adminDetail(MovieDetail detail, Authentication authentication) {
-        if (detail.status() != MovieStatus.PUBLISHED) {
-            return new AdminTitleDetail(MovieDetailResponse.of(detail), detail.franchiseRole());
-        }
-        UUID viewer = UUID.fromString(authentication.getName());
-        var response = MovieDetailResponse.forAdmin(detail, library.find(viewer, detail.id()));
-        return new AdminTitleDetail(response, detail.franchiseRole());
+        var response = detail.status() == MovieStatus.PUBLISHED
+                ? MovieDetailResponse.forAdmin(detail,
+                        library.find(UUID.fromString(authentication.getName()), detail.id()))
+                : MovieDetailResponse.of(detail);
+        var art = images.adminArtwork(detail.id());
+        return new AdminTitleDetail(response, detail.franchiseRole(),
+                art.get(new ImageCatalog.Slot(detail.id(), "poster")),
+                art.get(new ImageCatalog.Slot(detail.id(), "backdrop")));
     }
 
     @PostMapping("/api/v1/admin/titles")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<AdminTitleDetail> create(@RequestBody UpsertMovieRequest request) {
         var detail = movieService.create(request);
-        var response = new AdminTitleDetail(MovieDetailResponse.of(detail), detail.franchiseRole());
+        var response = new AdminTitleDetail(MovieDetailResponse.of(detail), detail.franchiseRole(), null, null);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 

@@ -32,6 +32,12 @@ BEGIN
     RETURN public.frame_discardable($1, $2);
 END $$;
 
+CREATE OR REPLACE FUNCTION frame_api.artwork_step(text, uuid, uuid, bigint, uuid, jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    RETURN public.artwork_step($1, $2, $3, $4, $5, $6);
+END $$;
+
 -- Startup has no in-memory manifest after a crash. Only a terminal failed attempt may
 -- reclaim its own unpublished namespace. Never expose other jobs or enumerate the bucket.
 CREATE OR REPLACE FUNCTION frame_api.abandoned_frames(uuid, uuid, integer)
@@ -56,6 +62,7 @@ BEGIN
         EXECUTE format('REVOKE ALL ON SCHEMA frame_api FROM %I', old_role);
     END LOOP;
     FOREACH signature IN ARRAY ARRAY[
+        'frame_api.artwork_step(text,uuid,uuid,bigint,uuid,jsonb)'::regprocedure,
         'frame_api.reserve_frame(uuid,uuid,integer,uuid)'::regprocedure,
         'frame_api.publish_frame(uuid,uuid,integer,uuid,jsonb)'::regprocedure,
         'frame_api.abandoned_frames(uuid,uuid,integer)'::regprocedure,
@@ -71,5 +78,6 @@ END $$;
 GRANT USAGE ON SCHEMA frame_api TO :"worker_user";
 GRANT EXECUTE ON FUNCTION frame_api.reserve_frame(uuid,uuid,integer,uuid),
     frame_api.abandoned_frames(uuid,uuid,integer), frame_api.publish_frame(uuid,uuid,integer,uuid,jsonb),
-    frame_api.frame_discardable(uuid,uuid) TO :"worker_user";
+    frame_api.frame_discardable(uuid,uuid), frame_api.artwork_step(text,uuid,uuid,bigint,uuid,jsonb)
+    TO :"worker_user";
 RESET ROLE;

@@ -33,6 +33,17 @@ public class WorkerPipelineConfiguration {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "MEDIA_SANDBOX_DIR")
+    ArtworkProcessor artworkProcessor(DataSource source, WorkerDiskAdmission admission, WorkerObjectStorage storage,
+                                      Environment environment, MediaSlot slot, MediaSandbox sandbox) {
+        if (!"false".equals(environment.getProperty("WORKER_IMAGE_LANE_ENABLED", "false"))) {
+            throw new IllegalArgumentException("Image lane requires qualification");
+        }
+        return new ArtworkProcessor(source, admission, storage, required(environment, "MINIO_BUCKET_THUMBNAILS"),
+                slot, sandbox);
+    }
+
+    @Bean
     StreamSelector workerProbe(Environment environment) {
         return new StreamSelector(ProbeSettings.from(name -> setting(environment, name)),
                 positive(environment, "WORKER_MAX_INPUT_STREAMS"), positive(environment, "WORKER_MAX_AUDIO_TRACKS"),

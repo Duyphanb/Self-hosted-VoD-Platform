@@ -1571,7 +1571,7 @@ Franchise page with the part strip, title page with the episode grid and part sw
 **GitHub:** [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305).
 [PR #359](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/359) delivers the
 [ADR-015 D12](../architecture/adr/ADR-015.md#d12-similar-titles-rc-1-backlog-issue-813) backend.
-The "Tương tự" title-page shelf awaits S4 and UX-3. In UX-3/RC-1 UI prefer large posters and put a visible title below
+The "Tương tự" title-page shelf shipped in [#369](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/369). In UX-3/RC-1 UI prefer large posters and put a visible title below
 each poster. Both the poster and the name open the corresponding title detail.
 
 [PostgreSQL and API tests](../../backend/common/src/test/java/com/vodplatform/search/SimilarTitlesApiIntegrationTests.java)
@@ -1591,7 +1591,7 @@ cover the ranking and visibility rules below, text reasons, snapshot consistency
 ### Issue 8.14: "Vì bạn đã xem X" Home Row
 
 **GitHub:** [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305); [RC-2 backend verification](../testing/RECOMMENDATIONS.md).
-The Home UI remains planned. The API follows [ADR-015 D13](../architecture/adr/ADR-015.md#d13-the-personal-row-rc-2-backlog-issue-814).
+The RC-2 API shipped in [#368](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/368) and the personal Home row in [#369](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/369). The API follows [ADR-015 D13](../architecture/adr/ADR-015.md#d13-the-personal-row-rc-2-backlog-issue-814).
 
 **Description:**  
 Choose one visible title rated `>= 8.0` by the caller, ordered by rating update time, or fall back to the
@@ -1681,6 +1681,8 @@ Images served by an authenticated GET to a Blob URL with `no-store`, following t
 ---
 
 ### Issue 8.20: Worker Frames and the Post-Encode Stage
+
+[#374](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/374) delivers HLS integrity checks, the optional post-encode frame stage and attempt-scoped WebP publication with READY. [Worker verification](../testing/IMAGES.md#post-encode-integrity-and-variants-820-and-832) records the restore rehearsal and remaining gates. Production backup qualification and blinded D4 evidence remain pending.
 
 **Description:**  
 A post-encode stage with its own timeout, inside the encode's disk reservation, whose own failures never fail READY and are logged with a reason (a damaged HLS segment fails the attempt through the integrity decode of every segment that precedes the stage, ADR-016 D10); WebP frames under the attempt prefix; frames used only on 16:9 surfaces; seek thumbnails reuse the stage later.
@@ -1774,7 +1776,7 @@ Superseded by the owner's decisions of 2026-12-09 and 2026-12-12 ([#327](https:/
 ### Issue 8.26: New Titles and New Episodes Tabs
 
 **GitHub:** [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305). PR [#360](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/360)
-delivers P24a recording for publication and pre-S5 READY (V18). The P24b read and tabs remain planned under
+delivers P24a recording for publication and pre-S5 READY (V18). [#370](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/370) delivers the P24b read and both Home tabs under
 [ADR-015 D20](../architecture/adr/ADR-015.md#d20-first-availability-and-the-home-availability-read).
 
 **Description:**
@@ -1820,6 +1822,8 @@ Admin-managed hero entries at the top of Home, in the admin's order, with a safe
 ### Issue 8.28: Auto Next Episode
 
 **GitHub:** [#304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304) (owner decisions 2026-12-07 and 2026-12-08, #299; moved into scope from `OUT_OF_SCOPE.md`; countdown changed on 2026-12-09 and 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327))
+
+[#366](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/366) delivers cancellable Auto Next. [#367](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/367) enables the native countdown with player Settings. [Auto Next verification](../testing/SERIES.md#auto-next-828) records the tested paths. #304 acceptance remains open.
 
 **Changed (owner, 2026-12-09 and 2026-12-12):** the countdown lasts 3 seconds instead of 10 (2026-12-09); it holds while keyboard focus is inside the end card, and Escape in the player cancels it (2026-12-12). ADR-018 D3 and D10 record this in their amendment of #327; there is no choice of durations, which nobody asked for.
 
@@ -1883,6 +1887,8 @@ Admin poster and backdrop uploads, staged and decoded only in the media sandbox 
 ---
 
 ### Issue 8.32: Image Variants and Loading Budget
+
+[#373](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/373) delivers viewer image loading and [#374](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/374) delivers worker frame variants and their budgets. Integrated UI and D6 browser, media and cost qualification remain pending.
 
 **GitHub:** [#303](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/303) (owner decision 2026-12-07, #299)
 
@@ -2011,6 +2017,8 @@ A franchise page lists its parts in viewing order (the admin's franchise order) 
 ---
 
 ### Issue 8.40: Settings Page
+
+[#367](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/367) delivers the display-name editor, Auto Next and default speed settings. Subtitle and audio settings follow the issues listed below.
 
 **GitHub:** [#131](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/131) (owner decisions 2026-12-09 and 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327))
 

@@ -105,11 +105,20 @@ final class SandboxSupervisor {
         if (interrupted) {
             // CREATE_NEW makes a second interrupted attempt terminal, including a crash before exec.
             files.create(job, RERUN, new byte[0]);
-            files.delete(job, OUTPUT);
+            for (int i = 0; i < 5; i++) files.delete(job, "out-" + i);
+            files.delete(job, SandboxArtwork.INFO);
         }
         var operation = SandboxOperation.parse(files.read(job, REQUEST, 128));
         if (!files.exists(job, INPUT) || files.exists(job, OUTPUT)) return FAILED;
         guardDispatch();
+        if (operation != SandboxOperation.CHECK_FRAME) {
+            try {
+                new SandboxArtwork(files, mount, job, operation, System.nanoTime()).produce();
+                return files.exists(job, CANCEL) ? CANCELLED : DONE;
+            } catch (IOException | IllegalArgumentException | java.awt.color.CMMException rejected) {
+                return files.exists(job, CANCEL) ? CANCELLED : FAILED;
+            }
+        }
         var builder = new ProcessBuilder(operation.command(job)).directory(mount.toFile())
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD);
@@ -149,7 +158,7 @@ final class SandboxSupervisor {
         return System.nanoTime() - start >= SECONDS.toNanos(20);
     }
 
-    private static void stopGroup(Process child) throws InterruptedException {
+    static void stopGroup(Process child) throws InterruptedException {
         // setsid makes the child its own process group leader. Bash supplies kill on trixie-slim.
         // The sole variable is a kernel PID, never any part of a request.
         try {

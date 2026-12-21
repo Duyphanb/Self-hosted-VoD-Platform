@@ -161,7 +161,7 @@ final class SandboxExchange implements AutoCloseable {
             while (data.hasRemaining()) channel.write(data);
         }
         // Both peers use the same group. The sticky root protects worker-owned names from replacement.
-        if (leaf.equals(REQUEST + ".tmp") || leaf.equals(STATUS + ".tmp") || leaf.equals(BOOT)) {
+        if (leaf.equals(INPUT) || leaf.equals(REQUEST + ".tmp") || leaf.equals(STATUS + ".tmp") || leaf.equals(BOOT)) {
             root.getFileAttributeView(file, PosixFileAttributeView.class, NOFOLLOW_LINKS)
                     .setPermissions(PosixFilePermissions.fromString("rw-rw----"));
         }

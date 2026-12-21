@@ -34,6 +34,41 @@ class WorkerDiskAdmissionTests {
     }
 
     @Test
+    void sandboxRetriesWithOneIdAndSharesTheLiveRegistryThroughTheStorageTail() throws Exception {
+        when(ledger.reserveSandbox(any(), eq(job), eq(200L)))
+                .thenThrow(new SQLException("lost reply"))
+                .thenReturn(GRANTED);
+        try (var admission = admission()) {
+            var encode = admission.begin(UUID.randomUUID(), () -> {});
+            var image = admission.beginSandbox(job, () -> {});
+            assertThat(image.admit(200, true)).isTrue();
+            verify(ledger, times(2)).reserveSandbox(image.reservationId(), job, 200L);
+            image.uploading();
+            image.stored(80);
+            image.storageEnded();
+            image.release();
+            doAnswer(call -> {
+                java.util.function.Supplier<UUID[]> snapshot = call.getArgument(0);
+                assertThat(snapshot.get()).containsExactlyInAnyOrder(encode.reservationId(), image.reservationId());
+                return null;
+            }).when(ledger).reconcile(any());
+            now.addAndGet(SECONDS.toNanos(15) - 1);
+            admission.maintain();
+            verify(ledger).reconcile(any());
+            verify(ledger, never()).releaseSandbox(any());
+            doAnswer(call -> {
+                java.util.function.Supplier<UUID[]> snapshot = call.getArgument(0);
+                assertThat(snapshot.get()).containsExactly(encode.reservationId());
+                return null;
+            }).when(ledger).reconcile(any());
+            now.incrementAndGet();
+            admission.maintain();
+            verify(ledger).releaseSandbox(image.reservationId());
+            verify(ledger, never()).release(any(), eq(true));
+        }
+    }
+
+    @Test
     void registrationWaitsFromStartupForThePredecessorsTail() throws Exception {
         try (var admission = admission()) {
             now.set(SECONDS.toNanos(4));

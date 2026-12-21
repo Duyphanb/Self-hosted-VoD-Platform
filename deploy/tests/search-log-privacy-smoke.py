@@ -74,8 +74,14 @@ def verify_configuration(container, *, frontend):
         assert re.findall(r"(?m)^\s*access_log\s+([^;]+);", config) == ["/var/log/nginx/access.log vod_edge"]
         format_match = re.search(r"log_format vod_edge\s+([^;]+);", config)
         assert format_match, "Edge must declare its access log format"
+        redaction = re.findall(r"map\s+\$uri\s+\$logged_uri\s*\{([^}]+)\}", config)
+        assert len(redaction) == 1
+        assert redaction[0].split() == [
+            "default", "$uri;", "~^/api/v1/admin/titles/[^/]+/images/[^/]+/jobs/by-request/",
+            "/api/v1/admin/titles/images/jobs/by-request;",
+        ], "Only the normalized URI or a fixed job lookup label may enter the access log"
         fields = set(re.findall(r"\$\w+", format_match[1]))
-        assert fields == {"$time_iso8601", "$request_method", "$uri", "$status", "$body_bytes_sent",
+        assert fields == {"$time_iso8601", "$request_method", "$logged_uri", "$status", "$body_bytes_sent",
                           "$request_time", "$request_id", "$upstream_addr", "$upstream_status",
                           "$upstream_connect_time", "$upstream_response_time"}, "Unsafe edge log format"
 

@@ -39,6 +39,16 @@ public class ImageController {
     private static final Logger LOG = LoggerFactory.getLogger(ImageController.class);
     private static final Map<String, Integer> CAPS = Map.of("p192", 36, "p384", 80, "p576", 144,
             "w320", 40, "w640", 100, "w960", 180, "w1440", 300, "w1920", 450);
+    private enum Scope {
+        VIEWER("viewer_image_variants"), ADMIN("admin_image_variants");
+
+        private final String view;
+
+        Scope(String view) {
+            this.view = view;
+        }
+    }
+
     private final ExecutorService completions = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1,
             Thread.ofPlatform().daemon().name("image-caller").factory());
@@ -79,6 +89,15 @@ public class ImageController {
 
     @RequestMapping("/api/v1/images/grants")
     public ResponseEntity<?> grants(HttpServletRequest request) throws IOException {
+        return grants(request, Scope.VIEWER);
+    }
+
+    @RequestMapping("/api/v1/admin/images/grants")
+    public ResponseEntity<?> adminGrants(HttpServletRequest request) throws IOException {
+        return grants(request, Scope.ADMIN);
+    }
+
+    private ResponseEntity<?> grants(HttpServletRequest request, Scope scope) throws IOException {
         if (!request.getMethod().equals("POST")) return method("POST");
         if (request.getContentLengthLong() > 16384) return oversized();
         Grant[] items;
@@ -101,6 +120,7 @@ public class ImageController {
         var tuples = new ArrayList<String>();
         for (var item : items) {
             if (item == null || !item.valid() || !distinct.add(item)) return malformed();
+            if (scope == Scope.ADMIN && !item.ownerType().equals("title")) return malformed();
             tuples.add("(?, ?, ?)");
             params.add(UUID.fromString(item.ownerId()));
             params.add(item.kind());
@@ -108,9 +128,9 @@ public class ImageController {
         }
         try {
             var found = jdbc.sql("""
-                    SELECT DISTINCT owner_id, kind, version FROM viewer_image_variants
+                    SELECT DISTINCT owner_id, kind, version FROM %s
                     WHERE (owner_id, kind, version) IN (
-                    """ + String.join(",", tuples) + ")").params(params).query((row, index) ->
+                    """.formatted(scope.view) + String.join(",", tuples) + ")").params(params).query((row, index) ->
                     new Grant("frame".equals(row.getString(2)) ? "episode" : "title",
                             row.getString(1), row.getString(2), row.getString(3))).set();
             return ResponseEntity.ok(java.util.Arrays.stream(items).map(found::contains).toList());
@@ -134,6 +154,18 @@ public class ImageController {
     public DeferredResult<ResponseEntity<?>> image(Authentication authentication, HttpServletRequest request,
             @PathVariable String owners, @PathVariable String id, @PathVariable String kind,
             @PathVariable String version, @PathVariable String variant) {
+        return image(authentication, request, owners, id, kind, version, variant, Scope.VIEWER);
+    }
+
+    @RequestMapping("/api/v1/admin/titles/{id}/images/{kind}/{version}/{variant}")
+    public DeferredResult<ResponseEntity<?>> adminImage(Authentication authentication, HttpServletRequest request,
+            @PathVariable String id, @PathVariable String kind, @PathVariable String version,
+            @PathVariable String variant) {
+        return image(authentication, request, "titles", id, kind, version, variant, Scope.ADMIN);
+    }
+
+    private DeferredResult<ResponseEntity<?>> image(Authentication authentication, HttpServletRequest request,
+            String owners, String id, String kind, String version, String variant, Scope scope) {
         var proof = (ImageProof) authentication.getDetails();
         var result = new DeferredResult<ResponseEntity<?>>(Math.max(1, proof.remaining() / 1_000_000));
         var tuple = new Grant(owners.equals("titles") ? "title" : "episode", id, kind, version);
@@ -155,7 +187,7 @@ public class ImageController {
 
         // A single deadline covers both DB checks, queueing, storage and verification. JDBC stalls
         // cannot keep the servlet waiting. Only ImageReads can return a physical slot.
-        var task = completions.submit(() -> finish.accept(serve(proof, tuple, variant)));
+        var task = completions.submit(() -> finish.accept(serve(proof, tuple, variant, scope)));
         Runnable expire = () -> {
             finish.accept(Outcome.unavailable());
             task.cancel(true);
@@ -172,9 +204,9 @@ public class ImageController {
         return result;
     }
 
-    private Outcome serve(ImageProof proof, Grant tuple, String variant) {
+    private Outcome serve(ImageProof proof, Grant tuple, String variant, Scope scope) {
         try {
-            var before = lookup(tuple, variant);
+            var before = lookup(tuple, variant, scope);
             if (before == null) return Outcome.missing(tuple);
             if (proof.remaining() <= 0 || Thread.currentThread().isInterrupted()) return Outcome.unavailable();
             var pending = reads.fetch(before);
@@ -186,7 +218,7 @@ public class ImageController {
             }
             if (bytes == null) LOG.warn("Missing image version={}", tuple.version());
             proof.recheck().run();
-            var after = lookup(tuple, variant);
+            var after = lookup(tuple, variant, scope);
             if (bytes == null || !before.equals(after)) return Outcome.missing(tuple);
             return new Outcome(HttpStatus.OK, null, bytes);
         } catch (AuthStateUnavailableException outage) {
@@ -202,11 +234,12 @@ public class ImageController {
         }
     }
 
-    private Manifest lookup(Grant tuple, String variant) {
+    private Manifest lookup(Grant tuple, String variant, Scope scope) {
         var manifest = jdbc.sql("""
-                SELECT object_key, byte_length, encode(sha256, 'hex') FROM viewer_image_variants
+                SELECT object_key, byte_length, encode(sha256, 'hex') FROM %s
                 WHERE owner_id = ? AND kind = ? AND version = ? AND variant = ?
-                """).params(UUID.fromString(tuple.ownerId()), tuple.kind(), UUID.fromString(tuple.version()), variant)
+                """.formatted(scope.view))
+                .params(UUID.fromString(tuple.ownerId()), tuple.kind(), UUID.fromString(tuple.version()), variant)
                 .query((row, index) -> new Manifest(row.getString(1), row.getInt(2), row.getString(3)))
                 .optional().orElse(null);
         if (manifest != null && (manifest.length() <= 0 || manifest.length() > CAPS.get(variant) * 1024)) {

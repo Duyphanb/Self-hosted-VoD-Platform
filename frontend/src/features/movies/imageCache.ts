@@ -105,7 +105,7 @@ export class ImageCache {
     if (!this.demand.has(key)) {
       // Conflicting hints cannot establish authority. Stop the old display and recheck all its pins.
       for (const entry of this.entries.values()) {
-        if (this.conflicts(entry.grant, grant)) {
+        if (this.conflicts(entry, { grant, size })) {
           this.detach(entry);
           this.entries.delete(entry.size.path);
         }
@@ -115,7 +115,7 @@ export class ImageCache {
     // hint can be deferred. A pending read of the old version must never reclaim this slot.
     if (!this.demand.has(key) && this.demand.size >= this.limits.entries) {
       for (const [otherKey, other] of [...this.demand]) {
-        if (this.conflicts(other.grant, grant)) this.block(otherKey, 'denied');
+        if (this.conflicts(other, { grant, size })) this.block(otherKey, 'denied');
       }
     }
     if (!this.demand.has(key) && this.demand.size >= this.limits.entries) {
@@ -160,7 +160,10 @@ export class ImageCache {
     };
   }
 
-  private conflicts(a: Grant, b: Grant) {
+  private conflicts(first: Pick<Demand, 'grant' | 'size'>, second: Pick<Demand, 'grant' | 'size'>) {
+    if (first.size.path.startsWith('/admin/') !== second.size.path.startsWith('/admin/')) return false;
+    const a = first.grant;
+    const b = second.grant;
     return a.ownerType === b.ownerType && a.ownerId === b.ownerId && a.kind === b.kind && a.version !== b.version;
   }
 
@@ -249,18 +252,23 @@ export class ImageCache {
     const fetches: Entry[] = [];
     // A new hint supersedes previous pending reads. Prove just one version at a time for each
     // owner and kind. A rejected hint lets the remaining consumers obtain a new proof.
-    const slot = (grant: Grant) => grant.ownerType + '/' + grant.ownerId + '/' + grant.kind;
+    const slot = ({ grant, size }: Demand) => (size.path.startsWith('/admin/') ? 'admin/' : '') +
+      grant.ownerType + '/' + grant.ownerId + '/' + grant.kind;
     const latest = new Map<string, string>();
-    for (const demand of this.demand.values()) latest.set(slot(demand.grant), demand.grant.version);
+    for (const demand of this.demand.values()) latest.set(slot(demand), demand.grant.version);
     for (const [key, demand] of this.demand) {
-      if (latest.get(slot(demand.grant)) !== demand.grant.version) continue;
+      if (latest.get(slot(demand)) !== demand.grant.version) continue;
       const entry = this.entries.get(key) ?? this.reserve(demand);
       if (!entry || entry.pending || entry.retryAt > performance.now()) continue;
       if (entry.proof && elapsed(entry.proof) < 20000) continue;
       if (entry.blob) renew.push(entry);
       else fetches.push(entry);
     }
-    if (renew.length && this.active < this.limits.transfers) this.transfer(renew, true);
+    for (const admin of [false, true]) {
+      if (this.active >= this.limits.transfers) break;
+      const batch = renew.filter(entry => entry.size.path.startsWith('/admin/') === admin);
+      if (batch.length) this.transfer(batch, true);
+    }
     if (performance.now() >= this.roundEnds) {
       this.roundBytes = 0;
       this.roundEnds = performance.now() + 200;
@@ -287,7 +295,8 @@ export class ImageCache {
       const size = batch[0].size;
       const keys = batch.map(entry => JSON.stringify(entry.grant));
       const grants = [...new Map(batch.map((entry, index) => [keys[index], entry.grant])).values()];
-      const bytes = await this.client.readBounded(renewal ? '/images/grants' : size.path, {
+      const grantPath = size.path.startsWith('/admin/') ? '/admin/images/grants' : '/images/grants';
+      const bytes = await this.client.readBounded(renewal ? grantPath : size.path, {
         signal: request.signal, timeoutMs: 8000, identity: this.identity,
         mediaType: renewal ? 'application/json' : 'image/webp',
         limit: renewal ? 1024 : size.cap, length: renewal ? undefined : size.byteLength,
@@ -305,7 +314,7 @@ export class ImageCache {
           continue;
         }
         for (const [key, other] of this.demand) {
-          if (this.conflicts(other.grant, entry.grant)) this.block(key, 'denied');
+          if (this.conflicts(other, entry)) this.block(key, 'denied');
         }
         if (!valid(entry)) continue;
         if (!renewal) {
@@ -360,8 +369,9 @@ export class ImageCache {
 
   private fail(entry: Entry, denied: boolean) {
     if (denied) {
-      // A denial applies to every size, including pending siblings and unmounted private bytes.
-      const same = (item: Demand) => JSON.stringify(item.grant) === JSON.stringify(entry.grant);
+      // A denial applies to every size in this scope, including pending siblings and unmounted private bytes.
+      const same = (item: Demand) => item.size.path.startsWith('/admin/') === entry.size.path.startsWith('/admin/')
+        && JSON.stringify(item.grant) === JSON.stringify(entry.grant);
       for (const [key, item] of this.entries) if (same(item)) this.block(key, 'denied');
       for (const [key, item] of this.demand) {
         if (same(item)) this.block(key, 'denied');

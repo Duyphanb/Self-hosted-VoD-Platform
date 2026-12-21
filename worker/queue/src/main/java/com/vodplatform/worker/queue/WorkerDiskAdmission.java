@@ -40,6 +40,10 @@ final class WorkerDiskAdmission implements AutoCloseable {
         started = clock.getAsLong();
     }
 
+    UUID incarnation() {
+        return ledger.incarnation();
+    }
+
     void register() {
         long remaining;
         while ((remaining = TAIL - (clock.getAsLong() - started)) > 0) sleep(remaining);
@@ -52,7 +56,15 @@ final class WorkerDiskAdmission implements AutoCloseable {
     }
 
     Reservation begin(UUID job, Runnable requireRunning) {
-        var reservation = new Reservation(job, requireRunning);
+        return begin(job, requireRunning, false);
+    }
+
+    Reservation beginSandbox(UUID job, Runnable requireRunning) {
+        return begin(job, requireRunning, true);
+    }
+
+    private Reservation begin(UUID job, Runnable requireRunning, boolean sandbox) {
+        var reservation = new Reservation(job, requireRunning, sandbox);
         live.put(reservation.id, reservation);
         return reservation;
     }
@@ -76,6 +88,7 @@ final class WorkerDiskAdmission implements AutoCloseable {
         private final UUID job;
         private final UUID id = UUID.randomUUID();
         private final Runnable requireRunning;
+        private final boolean sandbox;
         private boolean finalized;
         private boolean releasing;
         private boolean wrote;
@@ -85,7 +98,8 @@ final class WorkerDiskAdmission implements AutoCloseable {
         private long uploaded;
         private boolean reporting;
 
-        private Reservation(UUID job, Runnable requireRunning) {
+        private Reservation(UUID job, Runnable requireRunning, boolean sandbox) {
+            this.sandbox = sandbox;
             this.job = job;
             this.requireRunning = requireRunning;
         }
@@ -94,7 +108,9 @@ final class WorkerDiskAdmission implements AutoCloseable {
             long remaining = waitBudget;
             long elapsed = 0;
             while (true) {
-                var decision = retry(() -> ledger.reserve(id, job, bytes, last));
+                var decision = retry(() -> sandbox
+                        ? ledger.reserveSandbox(id, job, bytes)
+                        : ledger.reserve(id, job, bytes, last));
                 if (decision == GRANTED) {
                     finalized = last;
                     return true;
@@ -175,7 +191,8 @@ final class WorkerDiskAdmission implements AutoCloseable {
         }
 
         private void delete() throws SQLException {
-            ledger.release(id, !finalized);
+            if (sandbox) ledger.releaseSandbox(id);
+            else ledger.release(id, !finalized);
             live.remove(id);
         }
 
@@ -204,7 +221,7 @@ final class WorkerDiskAdmission implements AutoCloseable {
                     if ("P0190".equals(failure.getSQLState())) {
                         log.error("Worker disk ledger incarnation superseded for job {}", job);
                     } else if (delayMillis == 100) {
-                        log.warn("Encoding job {} waiting for disk ledger", job);
+                        log.warn("Worker job {} waiting for disk ledger", job);
                     }
                     sleep(delayMillis * 1_000_000L);
                     delayMillis = Math.min(5000, delayMillis * 2);

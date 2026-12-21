@@ -26,7 +26,10 @@ export interface Artwork {
   variants: Variant[];
 }
 
-export function decodeArt(raw: unknown, ownerId: string, kind: Grant['kind']): Artwork | null {
+export function decodeArt(
+  raw: unknown, ownerId: string, kind: Grant['kind'], scope: 'viewer' | 'admin' = 'viewer'
+): Artwork | null {
+  if (scope === 'admin' && kind === 'frame') return null;
   if (!raw || typeof raw !== 'object' || !isCanonicalUuid(ownerId)) return null;
   const { version, variants: list } = raw as Record<string, unknown>;
   if (!isCanonicalUuid(version) || !Array.isArray(list) || !list.length || list.length > 5) return null;
@@ -35,7 +38,8 @@ export function decodeArt(raw: unknown, ownerId: string, kind: Grant['kind']): A
   for (const item of list) {
     if (!item || typeof item.id !== 'string' || !Object.prototype.hasOwnProperty.call(variants, item.id)) return null;
     const [width, height, kib] = variants[item.id];
-    const path = `/${ownerType}s/${ownerId}/images/${kind}/${version}/${item.id}`;
+    const prefix = scope === 'admin' ? '/admin' : '';
+    const path = `${prefix}/${ownerType}s/${ownerId}/images/${kind}/${version}/${item.id}`;
     if ((kind === 'poster') !== item.id.startsWith('p') || (kind === 'frame' && width > 960)
       || item.width !== width || item.height !== height || item.path !== path
       || !Number.isSafeInteger(item.byteLength) || item.byteLength < 1 || item.byteLength > kib * 1024

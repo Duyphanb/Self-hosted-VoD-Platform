@@ -40,7 +40,7 @@ public final class MultipartRouteFilter extends OncePerRequestFilter {
                     HttpMethod.POST, "/api/v1/admin/episodes/{episodeId}/video");
 
     // This gate runs before FilterChainProxy: preserve its default strict URL rules when deciding
-    // the sole exception. In particular, PathPattern alone ignores semicolon path parameters.
+    // either upload exception. In particular, PathPattern alone ignores semicolon path parameters.
     private final StrictHttpFirewall firewall = new StrictHttpFirewall();
 
     private final ApiErrorFactory errors;
@@ -102,7 +102,7 @@ public final class MultipartRouteFilter extends OncePerRequestFilter {
         try {
             var checked = firewall.getFirewalledRequest(request);
             try {
-                return UPLOAD.matches(checked);
+                return UPLOAD.matches(checked) || ArtworkServlet.matches(checked);
             } finally {
                 checked.reset();
             }

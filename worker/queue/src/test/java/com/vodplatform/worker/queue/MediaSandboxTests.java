@@ -161,6 +161,28 @@ class MediaSandboxTests {
                 .isInstanceOf(IOException.class);
     }
 
+    @Test
+    void forgedArtworkTerminalCannotSubstituteAFileOrPipe() throws Exception {
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            for (String attack : java.util.List.of("symlink", "fifo", "bad", "extra")) {
+                var sandbox = new MediaSandbox(slot, files, SECONDS.toNanos(2), 0);
+                var reply = executor.submit(() -> sandbox.artwork(job, frame, "poster", "image/png"));
+                awaitRequest();
+                files.create(job, SandboxArtwork.INFO, ByteBuffer.allocate(20).putInt(192).putInt(288)
+                        .putInt(1).putInt(192).putInt(288).array());
+                Path path = mount.resolve(job + "." + OUTPUT);
+                switch (attack) {
+                    case "symlink" -> Files.createSymbolicLink(path, mount.resolve(job + "." + INPUT));
+                    case "fifo" -> assertThat(new ProcessBuilder("mkfifo", path.toString()).start().waitFor()).isZero();
+                    case "extra" -> files.create(job, "out-4", frame);
+                    default -> files.create(job, OUTPUT, frame);
+                }
+                files.publish(job, STATUS, DONE.bytes());
+                assertThatThrownBy(() -> reply.get(3, SECONDS)).hasCauseInstanceOf(IOException.class);
+            }
+        }
+    }
+
     private void rejectResult(byte[] result, boolean extra) throws Exception {
         try (var executor = Executors.newSingleThreadExecutor()) {
             var sandbox = new MediaSandbox(slot, files, SECONDS.toNanos(2), 0);

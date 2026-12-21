@@ -5,8 +5,8 @@ info:
   version: 1.0.0-frozen
   description: >
     Frozen MVP public contract for the modular monolith plus worker architecture.
-    ADR-020 D3 viewer image reads and display grants are available. Admin image
-    operations remain planned for PR3. Existing posterUrl remains null.
+    ADR-020 D3 covers viewer and admin image reads and display grants.
+    D5 defines the admin upload and status operations. Existing posterUrl remains null.
     Browser traffic enters through Nginx. JSON APIs use /api/v1/*.
     String fields in JSON bodies, including list elements and nested properties, reject
     JSON numbers and booleans with 400 MALFORMED_REQUEST rather than coercing them to text.
@@ -171,6 +171,124 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/ApiError"}
         "401": {$ref: "#/components/responses/Unauthorized"}
+        "413": {$ref: "#/components/responses/PayloadTooLarge"}
+        "503": {$ref: "#/components/responses/ImageUnavailable"}
+  /api/v1/admin/titles/{titleId}/images/{kind}:
+    post:
+      tags: [Admin]
+      operationId: uploadTitleImage
+      description: One static JPEG, PNG or WebP. File 8 MiB, envelope 64 KiB, total 8454144 bytes.
+      parameters:
+        - {name: titleId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: kind, in: path, required: true, schema: {type: string, enum: [poster, backdrop]}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        "200": {$ref: "#/components/responses/ImageJobSnapshot"}
+        "202":
+          description: Committed QUEUED job
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImageJob"}
+        "400": {$ref: "#/components/responses/ValidationError"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/TitleNotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/PayloadTooLarge"}
+        "415":
+          description: Unsupported transport or image type
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApiError"}
+        "500":
+          description: UPLOAD_OUTCOME_UNKNOWN. Check status before manual retry.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApiError"}
+        "503": {$ref: "#/components/responses/ImageUnavailable"}
+  /api/v1/admin/titles/{titleId}/images/{kind}/jobs/by-request/{requestKey}:
+    get:
+      tags: [Admin]
+      operationId: getTitleImageJob
+      parameters:
+        - {name: titleId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: kind, in: path, required: true, schema: {type: string, enum: [poster, backdrop]}}
+        - {name: requestKey, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {$ref: "#/components/responses/ImageJobSnapshot"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/ImageUnavailable"}
+  /api/v1/admin/titles/{titleId}/images/{kind}/{version}/{variant}:
+    get:
+      tags: [Admin]
+      operationId: getAdminTitleImage
+      parameters:
+        - {name: titleId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: kind, in: path, required: true, schema: {type: string, enum: [poster, backdrop]}}
+        - {name: version, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: variant, in: path, required: true, schema: {type: string, enum: [p192, p384, p576, w320, w640, w960, w1440, w1920]}}
+      responses:
+        "200":
+          description: Complete authenticated WebP. No range or conditional responses.
+          headers:
+            Cache-Control: {schema: {type: string, enum: [no-store]}}
+            Content-Length: {schema: {type: integer}}
+            X-Content-Type-Options: {schema: {type: string, enum: [nosniff]}}
+          content:
+            image/webp:
+              schema: {type: string, format: binary}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/ImageUnavailable"}
+  /api/v1/admin/images/grants:
+    post:
+      tags: [Admin]
+      operationId: grantAdminImages
+      description: Fresh admin proof for current title artwork including DRAFT and ARCHIVED. Maximum 16384 bytes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              maxItems: 64
+              uniqueItems: true
+              items:
+                type: object
+                additionalProperties: false
+                required: [ownerType, ownerId, kind, version]
+                properties:
+                  ownerType: {type: string, enum: [title]}
+                  ownerId: {type: string, format: uuid}
+                  kind: {type: string, enum: [poster, backdrop]}
+                  version: {type: string, format: uuid}
+      responses:
+        "200":
+          description: One boolean per input in request order. False discloses no replacement.
+          content:
+            application/json:
+              schema: {type: array, minItems: 1, maxItems: 64, items: {type: boolean}}
+        "400":
+          description: Malformed or duplicate tuple
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApiError"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
         "413": {$ref: "#/components/responses/PayloadTooLarge"}
         "503": {$ref: "#/components/responses/ImageUnavailable"}
   /api/v1/health:
@@ -2958,6 +3076,11 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ApiError"
+    ImageJobSnapshot:
+      description: Current job state for the original admin and title artwork slot
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ImageJob"}
     ImageUnavailable:
       description: >
         AUTH_STATE_UNAVAILABLE when fresh authentication state cannot be read,
@@ -2988,6 +3111,15 @@ components:
             $ref: "#/components/schemas/ApiError"
 
   schemas:
+    ImageJob:
+      type: object
+      additionalProperties: false
+      required: [jobId, status, statusPath]
+      properties:
+        jobId: {type: string, format: uuid}
+        status: {type: string, enum: [STAGING, QUEUED, PROCESSING, SUCCEEDED, FAILED]}
+        statusPath: {type: string, pattern: '^/admin/titles/[0-9a-f-]+/images/(poster|backdrop)/jobs/by-request/[0-9a-f-]+$'}
+        failureCode: {type: string, nullable: true}
     HealthResponse:
       type: object
       required: [status]
@@ -3308,7 +3440,7 @@ components:
               width: {type: integer, minimum: 192, maximum: 1920}
               height: {type: integer, minimum: 180, maximum: 1080}
               byteLength: {type: integer, minimum: 1, maximum: 460800}
-              path: {type: string, pattern: '^/(titles|episodes)/[0-9a-f-]+/images/(poster|backdrop|frame)/[0-9a-f-]+/[pw][0-9]+$'}
+              path: {type: string, pattern: '^/(titles|episodes|admin/titles)/[0-9a-f-]+/images/(poster|backdrop|frame)/[0-9a-f-]+/[pw][0-9]+$'}
     TitleSummary:
       type: object
       required: [id, title, slug, description, releaseYear, posterUrl, genres, status,

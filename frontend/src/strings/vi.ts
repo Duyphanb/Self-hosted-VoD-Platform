@@ -6,6 +6,25 @@ const clockPart = new Intl.NumberFormat('vi-VN', { useGrouping: false, minimumIn
 
 /** App-authored Vietnamese copy and accessible names. */
 export const vietnameseStrings = {
+  titleArtwork: {
+    heading: 'Ảnh tựa phim', poster: 'Áp phích', backdrop: 'Ảnh nền',
+    posterHint: 'Tỉ lệ 2:3 · Nên dùng 1000 × 1500 px', backdropHint: 'Tỉ lệ 16:9 · Nên dùng 1920 × 1080 px',
+    accepts: 'JPEG, PNG hoặc WebP tĩnh, tối đa 8 MiB. Ảnh được cắt từ tâm và lưu riêng với thông tin tựa phim.',
+    choose: 'Chọn ảnh', replace: 'Thay ảnh', send: 'Tải ảnh lên', check: 'Kiểm tra trạng thái',
+    preview: 'Xem trước phần ảnh sẽ được lưu', current: 'Ảnh hiện tại',
+    invalid: 'Không đọc được ảnh. Hãy chọn tệp JPEG, PNG hoặc WebP tĩnh hợp lệ, tối đa 8 MiB.',
+    dimensions: 'Ảnh quá nhỏ sau khi cắt, vượt 4096 px mỗi chiều hoặc vượt 12 triệu điểm ảnh.',
+    uncertain: 'Chưa xác nhận được kết quả. Kiểm tra trạng thái trước khi thử lại.',
+    missing: 'Chưa tìm thấy yêu cầu. Bạn có thể thử gửi lại cùng ảnh hoặc chọn ảnh mới.',
+    refused: 'Máy chủ chưa nhận ảnh. Bạn có thể gửi lại sau.',
+    sending: 'Đang gửi ảnh…', retry: 'Gửi lại ảnh',
+    STAGING: 'Đang nhận ảnh…', QUEUED: 'Đã xếp hàng xử lý.', PROCESSING: 'Đang xử lý ảnh…',
+    SUCCEEDED: 'Đã cập nhật ảnh.', FAILED: 'Chưa cập nhật được ảnh. Hãy thử lại sau.',
+    disk: 'Máy chủ không đủ dung lượng để lưu ảnh. Hãy thử lại sau khi có thêm dung lượng.',
+    interrupted: 'Quá trình tải hoặc xử lý ảnh bị gián đoạn. Bạn có thể chọn lại ảnh để gửi.',
+    archived: 'Khôi phục tựa phim để thay ảnh.', denied: 'Bạn không có quyền cập nhật ảnh.',
+    conflict: 'Yêu cầu xung đột. Hãy kiểm tra tựa phim và tác vụ đang chạy.'
+  },
   series: {
     breadcrumb: 'Đường dẫn trang phim', rate: 'Chấm điểm', lists: 'Danh sách',
     sections: 'Nội dung trang phim', credits: 'Ê-kíp', viewingActions: 'Lượt xem của bạn',

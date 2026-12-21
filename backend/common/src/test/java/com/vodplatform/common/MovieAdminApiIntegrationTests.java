@@ -254,7 +254,8 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         String expected = """
                 {
                   "id": "%s", "title": "Mắt Biếc", "slug": "mat-biec", "description": "Line one\\n\\tLine two",
-                  "releaseYear": 2019, "posterUrl": null, "genres": ["Hành Động", "Tình Cảm"],
+                  "releaseYear": 2019, "posterUrl": null, "posterImage": null, "backdropImage": null,
+                  "genres": ["Hành Động", "Tình Cảm"],
                   "status": "PUBLISHED", "maturityRating": "T13",
                   "contentType": "MOVIE", "partLabel": null, "episodeCount": 1,
                   "playableEpisodeCount": 0, "availability": "UNAVAILABLE",
@@ -278,7 +279,6 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                 .andExpect(content().json(expected, JsonCompareMode.STRICT));
         // Episode status and the admin detail's role are absent on the viewer route (ADR-013 D11).
         String viewerExpected = expected.replace(", \"franchiseRole\": null", ", \"completedPlayableEpisodeCount\": 0")
-                .replace("\"posterUrl\": null", "\"posterUrl\": null, \"posterImage\": null, \"backdropImage\": null")
                 .replace("\"progress\": null, \"status\": \"PUBLISHED\"", "\"progress\": null");
         perform(get(VIEWER_TITLES + "/" + movieId), bearerToken("ROLE_USER"))
                 .andExpect(status().isOk())
@@ -304,7 +304,8 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch("""
                 {
                   "id": "%s", "title": "Mắt Biếc", "slug": "mat-biec", "description": "A story of first love.",
-                  "releaseYear": null, "posterUrl": null, "genres": ["Tình Cảm"],
+                  "releaseYear": null, "posterUrl": null, "posterImage": null, "backdropImage": null,
+                  "genres": ["Tình Cảm"],
                   "status": "DRAFT", "maturityRating": null, "people": [],
                   "contentType": "MOVIE", "partLabel": null, "episodeCount": 1,
                   "playableEpisodeCount": 0, "availability": "UNAVAILABLE",
@@ -383,7 +384,8 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         String expected = """
                 {
                   "id": "%s", "title": "Mắt Biếc (Bản Đặc Biệt)", "slug": "mat-biec-ban-dac-biet",
-                  "description": "Updated.", "releaseYear": null, "posterUrl": null, "genres": ["Hành Động"],
+                  "description": "Updated.", "releaseYear": null, "posterUrl": null, "posterImage": null, "backdropImage": null,
+                  "genres": ["Hành Động"],
                   "status": "DRAFT", "maturityRating": null,
                   "contentType": "MOVIE", "partLabel": null, "episodeCount": 1,
                   "playableEpisodeCount": 0, "availability": "UNAVAILABLE",

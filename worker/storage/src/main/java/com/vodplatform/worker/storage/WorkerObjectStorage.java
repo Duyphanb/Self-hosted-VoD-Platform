@@ -59,6 +59,44 @@ public final class WorkerObjectStorage {
         put(properties.hlsBucket(), key, source, size, contentType);
     }
 
+    public byte[] readImageSource(String bucket, String key, int length) throws IOException {
+        if (length <= 0 || length > 8388608) throw new IOException("Invalid image source length");
+        try (var response = client.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
+            var data = new byte[length];
+            if (response.readNBytes(data, 0, length) != length || response.read() != -1) {
+                throw new IOException("Unexpected image source length");
+            }
+            return data;
+        } catch (MinioException | IOException failure) {
+            throw new IOException("Image source read failed");
+        }
+    }
+
+    // One original buffer per worker. Compare each readback block against the already hashed input.
+    public void verifyImageSource(String bucket, String key, byte[] expected) throws IOException {
+        try (var response = client.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
+            var block = new byte[8192];
+            for (int offset = 0; offset < expected.length; offset += block.length) {
+                int count = Math.min(block.length, expected.length - offset);
+                if (response.readNBytes(block, 0, count) != count
+                        || !java.util.Arrays.equals(block, 0, count, expected, offset, offset + count)) {
+                    throw new IOException("Image source mismatch");
+                }
+            }
+            if (response.read() != -1) throw new IOException("Unexpected source suffix");
+        } catch (MinioException | IOException failure) {
+            throw new IOException("Image source verification failed");
+        }
+    }
+
+    public void putArtwork(String bucket, String key, byte[] bytes, String type) throws IOException {
+        put(bucket, key, new java.io.ByteArrayInputStream(bytes), bytes.length, type);
+    }
+
+    public void deleteArtwork(String bucket, String key) throws IOException {
+        deleteFrame(bucket, key);
+    }
+
     void putFrame(String bucket, String key, byte[] data) throws IOException {
         put(bucket, key, new java.io.ByteArrayInputStream(data), data.length, "image/webp");
     }

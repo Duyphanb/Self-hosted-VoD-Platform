@@ -22,6 +22,28 @@ BEGIN
             public.asset_frame_sets, public.asset_frame_variants FROM "${backend_role}";
         REVOKE INSERT, UPDATE, DELETE ON public.viewer_image_variants FROM "${backend_role}";
     END IF;
+    IF to_regclass('public.image_jobs') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE, DELETE ON public.image_jobs FROM "${backend_role}";
+        GRANT INSERT (id, request_key, admin_id, title_id, kind, state, upload_reservation_id, writer_incarnation),
+              UPDATE (state, byte_length, sha256, media_type, queued_at, failure_code, cleanup_pending)
+              ON public.image_jobs TO "${backend_role}";
+    END IF;
+    IF to_regclass('public.image_promotions') IS NOT NULL THEN
+        REVOKE ALL ON public.image_promotions, public.title_image_sources FROM "${backend_role}";
+        GRANT SELECT, INSERT ON public.image_promotions, public.title_image_sources,
+            public.title_image_sets, public.title_image_variants TO vod_frame_writer;
+        GRANT UPDATE (is_current, superseded_at) ON public.title_image_sets TO vod_frame_writer;
+        GRANT SELECT, UPDATE (state, worker_incarnation, sandbox_reservation_id, fence, exchange_id,
+            retry_count, retry_after, failure_code, cleanup_pending) ON public.image_jobs TO vod_frame_writer;
+        -- PostgreSQL row locks require UPDATE privilege on at least one column. The non-login
+        -- role exposes only fixed functions and performs no UPDATE of titles or ledger holders.
+        GRANT SELECT (id, status), UPDATE (id) ON public.titles TO vod_frame_writer;
+        GRANT UPDATE (registered_at) ON public.disk_ledger_holders TO vod_frame_writer;
+        GRANT EXECUTE ON FUNCTION public.artwork_step(text,uuid,uuid,bigint,uuid,jsonb) TO vod_frame_writer;
+    END IF;
+    IF to_regclass('public.admin_image_variants') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE, DELETE ON public.admin_image_variants FROM "${backend_role}";
+    END IF;
     IF to_regclass('public.image_version_history') IS NOT NULL THEN
         REVOKE ALL ON public.image_version_history FROM "${backend_role}";
         GRANT SELECT ON public.video_assets, public.encoding_jobs, public.disk_reservations,
@@ -61,6 +83,10 @@ BEGIN
         GRANT EXECUTE ON FUNCTION public.finish_ready(
             uuid, uuid, integer, text, text, integer, integer, integer, text, integer, jsonb
         ) TO "${worker_role}";
+    END IF;
+    IF to_regprocedure('public.disk_reserve_sandbox(uuid,uuid,uuid,bigint,bigint)') IS NOT NULL THEN
+        GRANT EXECUTE ON FUNCTION public.disk_reserve_sandbox(uuid,uuid,uuid,bigint,bigint),
+            public.disk_release_sandbox(uuid,uuid) TO "${worker_role}";
     END IF;
     IF to_regclass('public.disk_domains') IS NOT NULL THEN
         REVOKE INSERT, DELETE, UPDATE ON disk_domains FROM "${backend_role}";

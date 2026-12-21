@@ -19,7 +19,7 @@ Nginx is the only public edge in both local Compose and VPS runtime.
 | `postgres` | PostgreSQL | Source-of-truth database | Internal only |
 | `rabbitmq` | RabbitMQ 4.4 (Docker official alpine image, digest pinned; see Broker runtime image) | Encoding job queue | Internal only |
 | `minio` | PGSTY Silo (MinIO-compatible, digest pinned) | Private object storage | Internal only; console disabled |
-| `media-sandbox` (opt-in, [ADR-016 D8](adr/ADR-016.md#d8-the-media-sandbox-interface)) | The worker image with the sandbox command | Isolated media jobs with no network, IPC or credentials. Image operations remain planned | No network at all |
+| `media-sandbox` (opt-in, [ADR-016 D8](adr/ADR-016.md#d8-the-media-sandbox-interface)) | The worker image with the sandbox command | Isolated media jobs with no network, IPC or credentials. P13 adds admin image operations | No network at all |
 
 ## Public Routing
 
@@ -235,7 +235,7 @@ These are the approved settings to wire into `.env.example`, application configu
 | `MINIO_API_REQUESTS_MAX` | Fixed at 96 on Silo. Immediate 429 at capacity. Both roles retain a 15-second tail and budget 480 MiB in headroom ([ADR-016 D4](adr/ADR-016.md#d4-holders-fencing-and-reclaim)). |
 | `WORKER_MAX_INPUT_STREAMS`, `WORKER_MAX_AUDIO_TRACKS` | 32 input streams and 4 usable audio tracks ([ADR-016 D12](adr/ADR-016.md#d12-settings), #357). |
 | `MEDIA_SANDBOX_DIR`, `MEDIA_SANDBOX_EXCHANGE_MB` | Opt-in sandbox overlay only (#355). The exchange directory defaults to `/media-sandbox` and the tmpfs to 256 MiB. |
-| `WORKER_POST_ENCODE_TIMEOUT_SECONDS` | Planned positive stage timeout (#303). |
+| `WORKER_POST_ENCODE_TIMEOUT_SECONDS` | Positive post-encode stage timeout, delivered in #374. Development Compose defaults to 20 seconds. Production requires an explicit value. |
 
 Media settings have no application defaults: the worker fails startup when one is missing or invalid. The first PR that makes a setting required writes its value into `.env.example` and both Compose files, because CI starts the stack with `--env-file /dev/null`; tests inject explicit test values. The timeouts come from #124, which runs the Issue 5.5 command line in the worker image on arm64 at the product caps with a high-entropy source (ADR-010 D28). Document bounded storage/JDBC waits per operation in Issue 5.7. DB outage at claim/finish holds delivery and retries in-process with capped backoff delays, never FAILED or DLQ; it has no retry-exhaustion shutdown path. Worker `stop_grace_period` is 30s. Before the listener starts: sweep owned temp dirs, conditionally fail orphaned PROCESSING job/asset pairs, delete their attempt prefixes, then start consumption. No backend PROCESSING reconciler or QUEUED age timeout. Recovery assumes one backend relay and one non-overlapping worker.
 
@@ -377,7 +377,7 @@ Deferred until MVP is stable:
 ## Image storage
 
 [ADR-020 D3–D6](adr/ADR-020.md) uses private vod-thumbnails. PR1 (#373) grants the backend only the two derivative GET families below.
-Each slice adds only the following object permissions. IDs and versions are canonical server UUIDs, n is the
+#374 adds worker PutObject and DeleteObject for attempt-scoped frame variants (PR2). P13 implements the PR3 permissions below. IDs and versions are canonical server UUIDs, n is the
 positive decimal attempt without padding, kind and variant are closed D2 enums. Derive keys from validated DB
 records. Use separate object patterns per kind and allowed filename, never bucket-wide read.
 
