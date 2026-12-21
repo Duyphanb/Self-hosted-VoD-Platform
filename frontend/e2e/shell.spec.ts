@@ -2324,6 +2324,7 @@ test('artwork preview, keyboard upload and lost response recovery never replay a
   const preview = poster.getByAltText(copy.preview);
   await expect(preview).toBeVisible();
   await expect(preview).toHaveCSS('object-fit', 'cover');
+  expect(await preview.evaluate(node => node.getAttribute('src')?.startsWith(`blob:${location.origin}/`))).toBe(true);
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     const box = await preview.boundingBox();

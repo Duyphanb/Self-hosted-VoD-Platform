@@ -141,7 +141,8 @@ record SandboxArtwork(SandboxExchange files, Path mount, UUID job, SandboxOperat
         check();
         var command = new ArrayList<>(COMMAND);
         command.addAll(arguments);
-        var builder = new ProcessBuilder(command).directory(mount.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
+        var builder = new ProcessBuilder(command).directory(mount.toFile())
+                .redirectError(ProcessBuilder.Redirect.DISCARD);
         builder.environment().clear();
         var process = builder.start();
         var output = new FutureTask<byte[]>(() -> {

@@ -85,7 +85,8 @@ function ArtworkSlot({ movie, kind, slot }: { movie: MovieDetail; kind: Kind; sl
   const queries = useQueryClient();
   const [key, setKey] = useState(() => savedKey(slot));
   const [file, setFile] = useState<File>();
-  const [preview, setPreview] = useState<string>();
+  const [previewId, setPreview] = useState<string>();
+  const preview = previewId ? `blob:${window.location.origin}/${previewId}` : undefined;
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -169,8 +170,15 @@ function ArtworkSlot({ movie, kind, slot }: { movie: MovieDetail; kind: Kind; sl
     const url = URL.createObjectURL(next);
     const image = new Image();
     let retained = false;
-    image.src = url;
     try {
+      // Retain only the opaque identifier of a local browser-created Blob.
+      const prefix = `blob:${window.location.origin}/`;
+      const blobId = url.slice(prefix.length);
+      if (!url.startsWith(prefix) || !isCanonicalUuid(blobId)) {
+        setMessage(copy.invalid);
+        return;
+      }
+      image.src = url;
       await image.decode();
       if (selection.current !== attempt) return;
       const { naturalWidth: width, naturalHeight: height } = image;
@@ -181,7 +189,7 @@ function ArtworkSlot({ movie, kind, slot }: { movie: MovieDetail; kind: Kind; sl
       }
       setFile(next);
       retained = true;
-      setPreview(url);
+      setPreview(blobId);
     } catch {
       if (selection.current === attempt) setMessage(copy.invalid);
     } finally {
