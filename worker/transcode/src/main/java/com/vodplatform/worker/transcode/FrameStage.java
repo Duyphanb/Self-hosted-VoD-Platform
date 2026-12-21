@@ -27,7 +27,7 @@ public final class FrameStage {
     private final BooleanSupplier cancelled;
     private final long deadline;
     private Segment current;
-    private Segment pendingRead;
+    private Segment failedRead;
 
     FrameStage(TranscodeSettings settings, MediaProcessRunner runner, Duration timeout, BooleanSupplier cancelled) {
         this.settings = settings;
@@ -43,8 +43,8 @@ public final class FrameStage {
             return new Result(winner, null);
         } catch (RuntimeException failure) {
             // Only a failed process needs a recheck. A pre-launch timeout did not read the segment.
-            if (pendingRead != null && !stopping.getAsBoolean()) {
-                new SegmentIntegrity(settings, runner).verify(List.of(pendingRead), pendingRead.duration(), stopping);
+            if (failedRead != null && !stopping.getAsBoolean()) {
+                new SegmentIntegrity(settings, runner).verify(List.of(failedRead), failedRead.duration(), stopping);
             }
             Reason reason = failure instanceof Rejected rejected ? rejected.reason : Reason.PROCESS_FAILED;
             return new Result(null, cancelled.getAsBoolean() ? Reason.WATCHDOG : reason);
@@ -156,18 +156,23 @@ public final class FrameStage {
                 "-f", "mpegts", "-i", "file:" + current.path(), "-map", "0:v:0", "-map_metadata", "-1",
                 "-threads", threads, "-filter_threads", threads));
         args.addAll(output);
+        Duration budget = remaining();
         try {
-            Duration budget = remaining();
-            pendingRead = current;
             var result = runner.run(args, budget, stdout, stderr, cancelled);
             if (result.timedOut()) throw new Rejected(Reason.TIMEOUT);
             if (!result.succeeded()) throw new Rejected(Reason.PROCESS_FAILED);
-            pendingRead = null;
+        } catch (MediaProcessRunner.CancelledBeforeStart failure) {
+            throw new Rejected(Reason.WATCHDOG);
+        } catch (IOException failure) {
+            // MediaProcessRunner reports IOException only when the executable could not start.
+            throw new Rejected(Reason.PROCESS_FAILED);
         } catch (InterruptedException failure) {
+            failedRead = current;
             Thread.currentThread().interrupt();
             throw new Rejected(Reason.PROCESS_FAILED);
-        } catch (IOException failure) {
-            throw new Rejected(Reason.PROCESS_FAILED);
+        } catch (RuntimeException failure) {
+            failedRead = current;
+            throw failure;
         }
     }
 

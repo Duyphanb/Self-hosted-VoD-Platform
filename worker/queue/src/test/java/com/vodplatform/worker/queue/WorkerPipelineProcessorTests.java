@@ -716,6 +716,49 @@ class WorkerPipelineProcessorTests {
 
     @Test
     @org.junit.jupiter.api.Tag(MediaTools.FFMPEG_TAG)
+    void frameLaunchFailureAfterIntegrityKeepsReadyWithoutAnotherDecode() throws Exception {
+        Path input = temp.resolve("fixture.mp4");
+        var generated = MediaTools.fromEnvironment().ffmpeg(List.of("-nostdin", "-loglevel", "error",
+                "-f", "lavfi", "-i", "testsrc2=s=320x180:r=12:d=1", "-c:v", "libx264", "-threads", "1",
+                input.toString()));
+        assertThat(generated.exitCode()).isZero();
+        prepareSource(Files.readAllBytes(input), metadata);
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        var runner = org.mockito.Mockito.spy(new MediaProcessRunner());
+        var checked = new AtomicBoolean();
+        var launchFailed = new AtomicBoolean();
+        doAnswer(call -> {
+            List<String> command = call.getArgument(0);
+            if (command.contains("explode")) {
+                assertThat(launchFailed.get()).as("no recheck without a child process").isFalse();
+                checked.set(true);
+            } else if (command.contains("showinfo=checksum=0")) {
+                assertThat(checked.get()).isTrue();
+                launchFailed.set(true);
+                throw new IOException("fixture launch failure");
+            }
+            return call.callRealMethod();
+        }).when(runner).run(any(), any(), any(), any(), any());
+        var settings = new TranscodeSettings(System.getenv("FFMPEG_PATH"), 60, java.math.BigDecimal.TEN,
+                2, 720, 4000, 1, 8);
+        var encoder = FfmpegHlsService.forWorkspace(settings, runner, new EncodeByteBudget(5000), workspace.root());
+        String key = HlsUploadService.attemptPrefix(attempt.assetId(), 1) + "master.m3u8";
+        var location = new HlsObject("vod-hls", key);
+        when(upload.upload(eq(attempt.assetId()), eq(1), any(), eq(List.of()), any(), any()))
+                .thenReturn(new UploadedHls(location.bucket(), location.masterKey()));
+        var ready = new Ready(location, metadata);
+        when(status.finish(attempt, ready)).thenReturn(new Finish(FinishOutcome.COMPLETED, location));
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
+            new WorkerPipelineProcessor(status, workspace, disk, storage, probe, encoder, upload, cleanup,
+                    raw.bucket(), admission, slot).process(message);
+        }
+        assertThat(launchFailed.get()).isTrue();
+        verify(status).finish(attempt, ready);
+        verify(status, times(0)).reserveFrame(any(), any());
+    }
+
+    @Test
+    @org.junit.jupiter.api.Tag(MediaTools.FFMPEG_TAG)
     void corruptedUnsampledFinalSegmentReachesFailedWithoutAnyStoragePut() throws Exception {
         Path input = temp.resolve("fixture.mp4");
         var generated = MediaTools.fromEnvironment().ffmpeg(List.of("-nostdin", "-loglevel", "error",

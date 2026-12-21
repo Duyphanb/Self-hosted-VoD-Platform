@@ -39,6 +39,15 @@ class PostEncodeFfmpegTests {
                 .isEqualTo(FrameStage.Reason.TIMEOUT);
         assertThat(service.frames(hls, duration, () -> true, () -> false).failure())
                 .isEqualTo(FrameStage.Reason.WATCHDOG);
+        // The watchdog can trip between the budget check and the runner's last pre-launch poll.
+        var polls = new java.util.concurrent.atomic.AtomicInteger();
+        assertThat(service.frames(hls, duration, () -> polls.incrementAndGet() >= 2, () -> false).failure())
+                .isEqualTo(FrameStage.Reason.WATCHDOG);
+        // After launch cancellation still requires an independent integrity verdict.
+        polls.set(0);
+        assertThatThrownBy(() -> service.frames(hls, duration, () -> polls.incrementAndGet() >= 3, () -> false))
+                .isInstanceOfSatisfying(WorkerFailureException.class,
+                        e -> assertThat(e.code()).isEqualTo(ENCODE_FAILED));
     }
 
     @Test

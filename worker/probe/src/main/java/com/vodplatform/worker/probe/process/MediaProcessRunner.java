@@ -79,6 +79,13 @@ public final class MediaProcessRunner {
         return run(command, timeout, (b, n) -> {}, (b, n) -> {}, cancelled, true);
     }
 
+    /** No process exists and no input could have been read. Later cancellation still kills the tree. */
+    public static final class CancelledBeforeStart extends CancellationException {
+        private CancelledBeforeStart() {
+            super("Media process cancelled");
+        }
+    }
+
     public static final class ProcessDidNotStop extends RuntimeException {
         public ProcessDidNotStop() {
             super("Media writer exit could not be confirmed");
@@ -94,7 +101,7 @@ public final class MediaProcessRunner {
         Objects.requireNonNull(stdout, "stdout");
         Objects.requireNonNull(stderr, "stderr");
         Objects.requireNonNull(cancelled, "cancelled");
-        if (cancelled.getAsBoolean()) throw new CancellationException("Media process cancelled");
+        if (cancelled.getAsBoolean()) throw new CancelledBeforeStart();
         ProcessBuilder builder = new ProcessBuilder(arguments);
         builder.environment().clear();
         builder.environment().putAll(environment);
