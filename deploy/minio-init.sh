@@ -59,7 +59,11 @@ cat > /tmp/worker-policy.json <<EOF
 {"Version":"2012-10-17","Statement":[
 {"Effect":"Deny","Action":["admin:CreateServiceAccount","admin:ChangeMyPassword"]},
 {"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::$MINIO_BUCKET_RAW/*"]},
-{"Effect":"Allow","Action":["s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload"],"Resource":["arn:aws:s3:::$MINIO_BUCKET_HLS/video-assets/*/attempt-*/*"]}]}
+{"Effect":"Allow","Action":["s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload"],"Resource":["arn:aws:s3:::$MINIO_BUCKET_HLS/video-assets/*/attempt-*/*"]},
+{"Effect":"Allow","Action":["s3:PutObject","s3:DeleteObject"],"Resource":[
+"arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/video-assets/*/attempt-*/frames/*/w320.webp",
+"arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/video-assets/*/attempt-*/frames/*/w640.webp",
+"arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/video-assets/*/attempt-*/frames/*/w960.webp"]}]}
 EOF
 step="backend user provisioning"
 printf '%s\n' "$MINIO_BACKEND_SECRET_KEY" |

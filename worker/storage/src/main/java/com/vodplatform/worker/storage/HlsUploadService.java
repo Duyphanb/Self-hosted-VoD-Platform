@@ -61,6 +61,32 @@ public final class HlsUploadService {
         }
     }
 
+    public void uploadFrames(String bucket, UUID asset, int attempt, UUID version,
+                             List<com.vodplatform.worker.transcode.FrameStage.Variant> variants,
+                             BooleanSupplier cancelled, LongConsumer stored) throws IOException {
+        writes.begin(cancelled);
+        try {
+            for (var variant : variants) {
+                String key = frameKey(asset, attempt, version, variant.id());
+                HlsWriteGuard.check(cancelled);
+                storage.putFrame(bucket, key, variant.bytes());
+                stored.accept(variant.bytes().length);
+                HlsWriteGuard.check(cancelled);
+            }
+        } finally {
+            writes.end();
+        }
+    }
+
+    public void deleteFrame(String bucket, UUID asset, int attempt, UUID version, String id) throws IOException {
+        storage.deleteFrame(bucket, frameKey(asset, attempt, version, id));
+    }
+
+    static String frameKey(UUID asset, int attempt, UUID version, String id) {
+        if (!List.of("w320", "w640", "w960").contains(id)) throw new IllegalArgumentException("Invalid frame");
+        return attemptPrefix(asset, attempt) + "frames/" + Objects.requireNonNull(version) + "/" + id + ".webp";
+    }
+
     public void cancelActiveUpload() {
         writes.cancelActiveWrites();
     }

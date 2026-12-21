@@ -50,7 +50,16 @@ public final class WorkerJobStatus {
         List<SourceStream> streams();
     }
 
-    public record Ready(HlsObject hls, MediaMetadata metadata, List<SourceStream> streams) implements Completion {
+    public record Derivative(String id, int width, int height, int length, String sha256) {}
+    public record Manifest(UUID version, int segment, long anchor, long pts, long requestedUs, long actualUs,
+                           List<Derivative> variants) {}
+
+    public record Ready(HlsObject hls, MediaMetadata metadata, List<SourceStream> streams, Manifest frame)
+            implements Completion {
+        public Ready(HlsObject hls, MediaMetadata metadata, List<SourceStream> streams) {
+            this(hls, metadata, streams, null);
+        }
+
         public Ready(HlsObject hls, MediaMetadata metadata) {
             this(hls, metadata, null);
         }
@@ -160,6 +169,39 @@ public final class WorkerJobStatus {
         return read(connection -> classifyClaim(lockPair(connection, attempt), true));
     }
 
+    public UUID reserveFrame(Attempt attempt, UUID reservation) throws SQLException {
+        return transaction(connection -> {
+            try (var statement = prepare(connection, "SELECT frame_api.reserve_frame(?, ?, ?, ?)",
+                    attempt.assetId(), attempt.jobId(), attempt.number(), reservation);
+                    var rows = statement.executeQuery()) {
+                if (!rows.next()) throw new SQLException("Missing frame reservation");
+                UUID version = rows.getObject(1, UUID.class);
+                return new WorkResult<>(version, version != null);
+            }
+        });
+    }
+
+    public List<UUID> abandonedFrames(Attempt attempt) throws SQLException {
+        return read(connection -> {
+            try (var statement = prepare(connection, "SELECT * FROM frame_api.abandoned_frames(?, ?, ?)",
+                    attempt.assetId(), attempt.jobId(), attempt.number());
+                    var rows = statement.executeQuery()) {
+                var versions = new ArrayList<UUID>();
+                while (rows.next()) versions.add(rows.getObject(1, UUID.class));
+                return List.copyOf(versions);
+            }
+        });
+    }
+
+    public boolean discardable(Attempt attempt, UUID version) throws SQLException {
+        return read(connection -> {
+            try (var statement = prepare(connection, "SELECT frame_api.frame_discardable(?, ?)", attempt.jobId(), version);
+                    var rows = statement.executeQuery()) {
+                return rows.next() && rows.getBoolean(1);
+            }
+        });
+    }
+
     public Finish finish(Attempt attempt, Completion completion) throws SQLException {
         Objects.requireNonNull(completion, "completion");
         String streams = completion.streams() == null ? null : JSON.writeValueAsString(completion.streams());
@@ -208,8 +250,30 @@ public final class WorkerJobStatus {
                 return new WorkResult<>(new Finish(FinishOutcome.UNRESOLVED, null), false);
             }
             HlsObject referenced = bucket == null ? null : new HlsObject(bucket, master);
+            if (outcome == FinishOutcome.COMPLETED && ready.frame() != null) {
+                publishFrame(connection, attempt, ready.frame());
+            }
             return new WorkResult<>(new Finish(outcome, referenced), outcome == FinishOutcome.COMPLETED);
         }
+    }
+
+    private static void publishFrame(Connection connection, Attempt attempt, Manifest frame) throws SQLException {
+        var savepoint = connection.setSavepoint();
+        try (var statement = prepare(connection, "SELECT frame_api.publish_frame(?, ?, ?, ?, ?::jsonb)",
+                attempt.assetId(), attempt.jobId(), attempt.number(), frame.version(),
+                JSON.writeValueAsString(frame))) {
+            statement.execute();
+        } catch (SQLException failure) {
+            String state = failure.getSQLState();
+            // Bad data, missing grants/functions, local rejection or a statement/lock timeout
+            // affect only the optional statement. Let transaction, connection and deadlock failures
+            // reach the existing retry/readback path. A failed rollback must also abort the pair.
+            if (state == null || !(state.startsWith("22") || state.startsWith("23")
+                    || state.startsWith("42") || "P0001".equals(state)
+                    || "57014".equals(state) || "55P03".equals(state))) throw failure;
+            connection.rollback(savepoint);
+        }
+        connection.releaseSavepoint(savepoint);
     }
 
     public Finish readFinishAfterUnknownCommit(Attempt attempt, Completion completion) throws SQLException {

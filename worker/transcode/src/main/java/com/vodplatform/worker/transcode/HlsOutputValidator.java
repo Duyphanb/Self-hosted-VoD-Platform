@@ -77,12 +77,14 @@ public final class HlsOutputValidator {
         if (Files.size(playlistFile) > MAX_PLAYLIST_BYTES) throw invalid("HLS playlist exceeds its size bound");
         Playlist playlist = Playlist.parse(Files.readAllBytes(playlistFile));
 
+        var timeline = new ArrayList<HlsOutput.Segment>();
         List<Path> segments = new ArrayList<>(playlist.uris().size());
         for (String uri : playlist.uris()) {
             Path segment = hlsDirectory.resolve(uri);
             if (!Files.isRegularFile(segment, LinkOption.NOFOLLOW_LINKS) || Files.size(segment) == 0) {
                 throw invalid("HLS segment is missing or empty");
             }
+            timeline.add(new HlsOutput.Segment(segment, playlist.lengths().get(segments.size()), 0, null));
             segments.add(segment);
         }
         Set<Path> expected = new HashSet<>(segments);
@@ -96,7 +98,7 @@ public final class HlsOutputValidator {
         if (playlist.totalSeconds().subtract(media).abs().compareTo(DURATION_TOLERANCE_SECONDS) > 0) {
             throw invalid("HLS playlist length is not within 1 second of the media duration");
         }
-        return new HlsOutput(hlsDirectory, playlistFile, segments, toDuration(playlist.totalSeconds()));
+        return new HlsOutput(hlsDirectory, playlistFile, segments, toDuration(playlist.totalSeconds()), timeline);
     }
 
     private static BigDecimal seconds(Duration duration) {
@@ -113,7 +115,7 @@ public final class HlsOutputValidator {
     }
 
     /** The parts of a single VOD media playlist the D27 checks need. */
-    private record Playlist(List<String> uris, BigDecimal totalSeconds) {
+    private record Playlist(List<String> uris, List<Duration> lengths, BigDecimal totalSeconds) {
         static Playlist parse(byte[] bytes) {
             String text;
             try {
@@ -129,6 +131,7 @@ public final class HlsOutputValidator {
             BigDecimal pending = null;
             BigDecimal total = BigDecimal.ZERO;
             List<String> uris = new ArrayList<>();
+            var lengths = new ArrayList<Duration>();
             Set<String> seen = new HashSet<>();
             for (int i = 1; i < lines.length; i++) {
                 String line = lines[i].strip();
@@ -141,6 +144,9 @@ public final class HlsOutputValidator {
                     vod = true;
                 } else if (line.equals("#EXT-X-ENDLIST")) {
                     endList = true;
+                } else if (line.startsWith("#EXT-X-DISCONTINUITY")
+                        || line.startsWith("#EXT-X-MEDIA-SEQUENCE:") && !line.equals("#EXT-X-MEDIA-SEQUENCE:0")) {
+                    throw invalid("Unexpected HLS sequence outside the continuous encoder profile");
                 } else if (line.startsWith("#EXT-X-STREAM-INF") || line.startsWith("#EXT-X-I-FRAME-STREAM-INF")
                         || (line.startsWith("#EXT") && RESOURCE_REFERENCE.matcher(line).find())) {
                     throw invalid("HLS playlist references a resource outside the segment profile");
@@ -150,6 +156,7 @@ public final class HlsOutputValidator {
                     if (!SEGMENT_URI.matcher(line).matches()) throw invalid("HLS segment URI is not a relative segments/*.ts name");
                     if (!seen.add(line)) throw invalid("HLS playlist lists a segment twice");
                     uris.add(line);
+                    lengths.add(toDuration(pending));
                     total = total.add(pending);
                     pending = null;
                 }
@@ -158,14 +165,16 @@ public final class HlsOutputValidator {
             if (!vod) throw invalid("HLS playlist is not a VOD playlist");
             if (!endList) throw invalid("HLS playlist has no #EXT-X-ENDLIST");
             if (uris.isEmpty()) throw invalid("HLS playlist lists no segment");
-            return new Playlist(List.copyOf(uris), total);
+            return new Playlist(List.copyOf(uris), lengths, total);
         }
 
         private static BigDecimal extinfSeconds(String value) {
             int comma = value.indexOf(',');
             String seconds = comma < 0 ? value : value.substring(0, comma);
             if (!EXTINF_SECONDS.matcher(seconds).matches()) throw invalid("HLS playlist has an invalid EXTINF duration");
-            return new BigDecimal(seconds);
+            var duration = new BigDecimal(seconds);
+            if (duration.signum() <= 0) throw invalid("HLS playlist has a non-positive EXTINF");
+            return duration;
         }
     }
 }

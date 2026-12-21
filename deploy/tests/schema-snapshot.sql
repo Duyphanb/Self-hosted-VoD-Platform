@@ -235,6 +235,16 @@ BEGIN
 END
 $$;
 
+CREATE FUNCTION public.frame_discardable(job uuid, token uuid) RETURNS boolean
+    LANGUAGE sql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+    SELECT EXISTS (
+        SELECT FROM public.image_version_history v JOIN public.encoding_jobs j ON j.id = v.job_id
+        WHERE v.version = token AND v.job_id = job AND NOT v.published AND j.status IN ('READY', 'FAILED')
+    )
+$$;
+
 CREATE FUNCTION public.guard_encoding_transition() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -259,6 +269,46 @@ BEGIN
             THEN nullif(current_setting('vod.failed_source_streams', true), '')::jsonb END;
     END IF;
     RETURN NEW;
+END
+$$;
+
+CREATE FUNCTION public.publish_frame(asset uuid, job uuid, n integer, token uuid, manifest jsonb) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+    variants jsonb := manifest->'variants';
+    chosen text[];
+BEGIN
+    IF NOT EXISTS (
+        SELECT FROM public.image_version_history v
+        JOIN public.disk_reservations r ON r.id = v.reservation_id AND r.holder_incarnation = v.incarnation
+        JOIN public.disk_ledger_holders h ON h.role = r.holder_role AND h.incarnation = v.incarnation
+        JOIN public.encoding_jobs j ON j.id = v.job_id AND j.id = r.subject_id
+        JOIN public.video_assets a ON a.id = j.video_asset_id
+        WHERE v.version = token AND NOT v.published AND j.id = job AND j.attempt = n AND a.id = asset
+          AND r.kind = 'ENCODE_JOB' AND h.role = 'WORKER' AND j.status = 'READY' AND a.status = 'READY'
+          AND a.xmin = pg_current_xact_id()::xid AND j.xmin = pg_current_xact_id()::xid
+          AND a.hls_master_object_key = 'video-assets/' || asset || '/attempt-' || n || '/master.m3u8'
+          AND NOT EXISTS (SELECT FROM public.encoding_jobs newer
+                          WHERE newer.video_asset_id = asset AND newer.attempt > n)
+    ) THEN
+        RAISE EXCEPTION 'Unfenced frame publication' USING ERRCODE = '23514';
+    END IF;
+    IF (jsonb_typeof(variants) = 'array' AND jsonb_array_length(variants) BETWEEN 1 AND 3) IS NOT TRUE THEN
+        RAISE EXCEPTION 'Invalid frame inventory' USING ERRCODE = '23514';
+    END IF;
+    SELECT array_agg(item->>'id') INTO chosen FROM jsonb_array_elements(variants) item;
+    INSERT INTO public.asset_frame_sets(version, video_asset_id, attempt, segment, anchor_pts, frame_pts,
+        time_base_num, time_base_den, requested_us, actual_us, algorithm, selected)
+    VALUES (token, asset, n, (manifest->>'segment')::integer, (manifest->>'anchor')::bigint,
+        (manifest->>'pts')::bigint, 1, 90000, (manifest->>'requestedUs')::bigint,
+        (manifest->>'actualUs')::bigint, 'T1-v1', chosen);
+    INSERT INTO public.asset_frame_variants(version, video_asset_id, attempt, variant, width, height, byte_length, sha256)
+    SELECT token, asset, n, item->>'id', (item->>'width')::integer, (item->>'height')::integer,
+           (item->>'length')::integer, decode(item->>'sha256', 'hex')
+    FROM jsonb_array_elements(variants) item;
+    SET CONSTRAINTS public.frame_selection, public.frame_completeness IMMEDIATE;
 END
 $$;
 
@@ -311,6 +361,43 @@ BEGIN
         first_playable_group_id = batch_id
     WHERE id = ANY(eligible) AND first_playable_at IS NULL;
     RETURN NULL;
+END
+$$;
+
+CREATE FUNCTION public.remember_image_version() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+    IF TG_TABLE_NAME = 'asset_frame_sets' THEN
+        UPDATE public.image_version_history h SET published = true
+        WHERE h.version = NEW.version AND NOT h.published AND EXISTS (
+            SELECT FROM public.encoding_jobs j WHERE j.id = h.job_id AND j.video_asset_id = NEW.video_asset_id
+                AND j.attempt = NEW.attempt);
+        IF FOUND THEN RETURN NEW; END IF;
+    END IF;
+    INSERT INTO public.image_version_history(version, published) VALUES (NEW.version, true);
+    RETURN NEW;
+END
+$$;
+
+CREATE FUNCTION public.reserve_frame(asset uuid, job uuid, n integer, reservation uuid) RETURNS uuid
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+    token uuid;
+BEGIN
+    INSERT INTO public.image_version_history(version, job_id, reservation_id, incarnation, published)
+    SELECT gen_random_uuid(), job, r.id, r.holder_incarnation, false
+    FROM public.encoding_jobs j JOIN public.video_assets a ON j.video_asset_id = a.id
+    JOIN public.disk_reservations r ON r.subject_id = j.id AND r.kind = 'ENCODE_JOB' AND r.id = reservation
+    JOIN public.disk_ledger_holders h ON h.role = r.holder_role AND h.incarnation = r.holder_incarnation
+    WHERE j.id = job AND j.attempt = n AND a.id = asset AND a.status = 'PROCESSING' AND j.status = 'PROCESSING'
+      AND h.role = 'WORKER' AND NOT EXISTS (
+          SELECT FROM public.encoding_jobs newer WHERE newer.video_asset_id = asset AND newer.attempt > n)
+    RETURNING version INTO token;
+    RETURN token;
 END
 $$;
 
@@ -499,6 +586,15 @@ CREATE TABLE public.genres (
     id uuid NOT NULL,
     name character varying(100) NOT NULL,
     slug character varying(120) NOT NULL
+);
+
+CREATE TABLE public.image_version_history (
+    version uuid NOT NULL,
+    job_id uuid,
+    reservation_id uuid,
+    incarnation uuid,
+    published boolean NOT NULL,
+    CONSTRAINT image_version_history_check CHECK ((published OR ((job_id IS NOT NULL) AND (reservation_id IS NOT NULL) AND (incarnation IS NOT NULL))))
 );
 
 CREATE TABLE public.library_entries (
@@ -789,6 +885,9 @@ ALTER TABLE ONLY public.franchises
 ALTER TABLE ONLY public.genres
     ADD CONSTRAINT genres_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.image_version_history
+    ADD CONSTRAINT image_version_history_pkey PRIMARY KEY (version);
+
 ALTER TABLE ONLY public.library_entries
     ADD CONSTRAINT library_entries_pkey PRIMARY KEY (user_id, title_id);
 
@@ -973,6 +1072,10 @@ CREATE CONSTRAINT TRIGGER frame_selection AFTER INSERT OR UPDATE ON public.asset
 CREATE TRIGGER job_ready AFTER UPDATE OF status ON public.encoding_jobs FOR EACH ROW WHEN ((((new.status)::text = 'READY'::text) AND ((old.status)::text = 'PROCESSING'::text))) EXECUTE FUNCTION public.record_first_playable();
 
 CREATE TRIGGER job_transition BEFORE UPDATE ON public.encoding_jobs FOR EACH ROW EXECUTE FUNCTION public.guard_encoding_transition();
+
+CREATE TRIGGER remember_frame BEFORE INSERT ON public.asset_frame_sets FOR EACH ROW EXECUTE FUNCTION public.remember_image_version();
+
+CREATE TRIGGER remember_title_image BEFORE INSERT ON public.title_image_sets FOR EACH ROW EXECUTE FUNCTION public.remember_image_version();
 
 CREATE CONSTRAINT TRIGGER title_completeness AFTER INSERT OR DELETE OR UPDATE ON public.title_image_variants DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_image_selection();
 
