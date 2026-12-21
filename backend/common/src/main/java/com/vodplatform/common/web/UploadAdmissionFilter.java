@@ -24,10 +24,14 @@ final class UploadAdmissionFilter extends OncePerRequestFilter {
 
     private final UploadReservations reservations;
     private final long limit;
+    private final ArtworkServlet artwork;
+    private final java.util.concurrent.Semaphore spools = new java.util.concurrent.Semaphore(2);
     private final ApiErrorFactory errors;
     private final ObjectMapper mapper;
 
-    UploadAdmissionFilter(UploadReservations reservations, long limit, ApiErrorFactory errors, ObjectMapper mapper) {
+    UploadAdmissionFilter(UploadReservations reservations, long limit, ApiErrorFactory errors, ObjectMapper mapper,
+            ArtworkServlet artwork) {
+        this.artwork = artwork;
         this.reservations = reservations;
         this.limit = limit;
         this.errors = errors;
@@ -38,6 +42,11 @@ final class UploadAdmissionFilter extends OncePerRequestFilter {
     protected void doFilterInternal(
             HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        if (ArtworkServlet.matches(request)
+                && Boolean.TRUE.equals(request.getAttribute(MultipartRouteFilter.UPLOAD_REQUEST))) {
+            uploadArtwork(request, response);
+            return;
+        }
         if (!Boolean.TRUE.equals(request.getAttribute(MultipartRouteFilter.UPLOAD_REQUEST))
                 || !MultipartRouteFilter.isMultipart(request.getContentType())) {
             chain.doFilter(request, response);
@@ -62,6 +71,27 @@ final class UploadAdmissionFilter extends OncePerRequestFilter {
             request.setAttribute(UploadReservation.class.getName(), reservation);
             // The synchronous dispatcher has finished multipart cleanup when it returns.
             chain.doFilter(request, response);
+        }
+    }
+
+    private void uploadArtwork(HttpServletRequest request, HttpServletResponse response)
+            throws IOException, ServletException {
+        response.setHeader("Cache-Control", "no-store");
+        try {
+            if (artwork.replay(request, response)) return;
+            long length = request.getContentLengthLong();
+            long admitted = length < 0 ? ArtworkMultipart.REQUEST : Math.max(1, length);
+            if (!spools.tryAcquire()) throw new com.vodplatform.upload.exception.UploadCapacityException();
+            try (var reservation = reservations.reserve(admitted)) {
+                request.setAttribute(UploadReservation.class.getName(), reservation);
+                request.getServletContext().getNamedDispatcher(ArtworkServlet.NAME).forward(request, response);
+            } finally {
+                spools.release();
+            }
+        } catch (ApiException failure) {
+            artwork.error(request, response, failure);
+        } catch (org.springframework.dao.DataAccessException unavailable) {
+            artwork.error(request, response, new com.vodplatform.upload.exception.UploadCapacityException());
         }
     }
 }

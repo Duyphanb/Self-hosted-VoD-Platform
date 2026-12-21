@@ -95,6 +95,7 @@ import java.util.stream.Stream;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
             "auth.tokens.secret=test-only-secret-with-at-least-32-bytes",
+            "ARTWORK_PROCESSING_CONFIGURED=true",
             "spring.servlet.multipart.max-file-size=8KB",
             "spring.servlet.multipart.max-request-size=8KB"
         })
@@ -189,6 +190,7 @@ class MultipartLifecycleTests implements PostgresTestDatabase, UploadFixture {
 
     @AfterEach
     void removeUploads() {
+        jdbc.update("DELETE FROM image_jobs WHERE title_id=?", MOVIE);
         EpisodeFixtures.removeTitle(jdbc, MOVIE);
     }
 
@@ -256,6 +258,91 @@ class MultipartLifecycleTests implements PostgresTestDatabase, UploadFixture {
                         "securityFilterChainRegistration")) {
             assertThat(order).isLessThan(((Ordered) context.getBean(bean)).getOrder());
         }
+    }
+
+    private static final String POSTER = "/api/v1/admin/titles/" + MOVIE + "/images/poster";
+    private static final String IMAGE_PREFIX = PREFIX.replace("video/mp4", "image/png").replace("test.mp4", "test.png");
+
+    private HttpResponse<String> artwork(String token, UUID key, String payload, boolean chunked) throws Exception {
+        var bytes = payload.getBytes(StandardCharsets.US_ASCII);
+        var body = chunked ? HttpRequest.BodyPublishers.ofInputStream(() -> new java.io.ByteArrayInputStream(bytes))
+                : HttpRequest.BodyPublishers.ofByteArray(bytes);
+        var upload = request(POSTER).header("Authorization", token).header("Content-Type", CONTENT_TYPE)
+                .header("Idempotency-Key", key.toString()).POST(body).build();
+        return client.send(upload, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void artworkReservesTheImageMaximumBeforeChunkedParsingAndReplaysWithoutAnotherPut() throws Exception {
+        String admin = bearer("ROLE_ADMIN");
+        UUID key = UUID.randomUUID();
+        String body = IMAGE_PREFIX + "x".repeat(12000) + "\r\n--audit--\r\n";
+        disk.usable = UploadFixture.Disk.HEADROOM + 2L * 8454144 - 1;
+        assertNoSpool(() -> {
+            assertThat(artwork(bearer("ROLE_USER"), key, body, true).statusCode()).isEqualTo(403);
+            assertThat(artwork(admin, key, body, true).statusCode()).isEqualTo(503);
+        });
+        disk.usable++;
+        var accepted = artwork(admin, key, body, true);
+        assertThat(accepted.statusCode()).isEqualTo(202);
+        assertThat(mapper.readTree(accepted.body()).get("status").asString()).isEqualTo("QUEUED");
+        assertThat(spoolSeenDuringPut).isTrue();
+        assertThat(jdbc.queryForObject("""
+                SELECT reserved_bytes FROM disk_reservations r JOIN image_jobs j ON j.upload_reservation_id=r.id
+                WHERE j.request_key=? AND r.subject_id IS NULL AND j.byte_length=12000
+                """, Long.class, key)).isEqualTo(2L * 8454144);
+        disk.usable = 0;
+        jdbc.update("UPDATE titles SET status='ARCHIVED' WHERE id=?", MOVIE);
+        assertThat(artwork(admin, key, "broken", false).statusCode()).isEqualTo(200);
+        assertThat(artwork(admin, UUID.randomUUID(), "broken", false).statusCode()).isEqualTo(409);
+        assertThat(artwork(bearer("ROLE_ADMIN"), key, "broken", false).statusCode()).isEqualTo(409);
+        String status = POSTER + "/jobs/by-request/" + key;
+        assertThat(client.send(request(status).header("Authorization", admin).build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+        assertThat(client.send(request(status).header("Authorization", bearer("ROLE_ADMIN")).build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(404);
+        verify(storage).put(anyString(), anyString(), any(), anyLong(), anyString());
+        assertEmpty();
+    }
+
+    @Test
+    void artworkRejectsExcessFileOrEnvelopeOnChunkedRequests() throws Exception {
+        String admin = bearer("ROLE_ADMIN");
+        String suffix = "\r\n--audit--\r\n";
+        String body = IMAGE_PREFIX + "x".repeat(8388609) + suffix;
+        assertThat(artwork(admin, UUID.randomUUID(), body, true).statusCode()).isEqualTo(413);
+        assertEmpty();
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void artworkCountsTheEpilogueAgainstTheIndependentEnvelopeBudget() throws Exception {
+        String admin = bearer("ROLE_ADMIN");
+        String suffix = "\r\n--audit--\r\n";
+        String body = IMAGE_PREFIX + "x" + suffix + "z".repeat(65537 - IMAGE_PREFIX.length() - suffix.length());
+        assertThat(artwork(admin, UUID.randomUUID(), body, true).statusCode()).isEqualTo(413);
+        assertEmpty();
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void artworkAcceptsExactFileAndRequestCeilingsWithUnknownLength() throws Exception {
+        String suffix = "\r\n--audit--\r\n";
+        String body = IMAGE_PREFIX + "x".repeat(8388608) + suffix
+                + "z".repeat(65536 - IMAGE_PREFIX.length() - suffix.length());
+        assertThat(body).hasSize(8454144);
+        assertThat(artwork(bearer("ROLE_ADMIN"), UUID.randomUUID(), body, true).statusCode()).isEqualTo(202);
+        assertThat(jdbc.queryForObject("SELECT byte_length FROM image_jobs WHERE title_id=?", Integer.class, MOVIE))
+                .isEqualTo(8388608);
+        assertEmpty();
+    }
+
+    @Test
+    void artworkRejectsSecondPartBeforeStorage() throws Exception {
+        String payload = IMAGE_PREFIX + "x\r\n" + IMAGE_PREFIX + "x\r\n--audit--\r\n";
+        assertThat(artwork(bearer("ROLE_ADMIN"), UUID.randomUUID(), payload, true).statusCode()).isEqualTo(400);
+        verifyNoInteractions(storage);
+        assertEmpty();
     }
 
     @Test

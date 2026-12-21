@@ -5,11 +5,11 @@ import java.util.List;
 import java.util.function.BiFunction;
 
 /** D2 budgets for the existing worker. The input decoder belongs to the caller's isolation boundary. */
-final class WebpVariants {
-    enum Kind { POSTER, BACKDROP, FRAME }
+public final class WebpVariants {
+    public enum Kind { POSTER, BACKDROP, FRAME }
 
-    record Size(String id, int width, int height, int kib) {}
-    record Image(Size size, byte[] bytes) {}
+    public record Size(String id, int width, int height, int kib) {}
+    public record Image(Size size, byte[] bytes) {}
 
     private static final List<Size> POSTER = List.of(new Size("p192", 192, 288, 36),
             new Size("p384", 384, 576, 80), new Size("p576", 576, 864, 144));
@@ -17,7 +17,7 @@ final class WebpVariants {
             new Size("w640", 640, 360, 100), new Size("w960", 960, 540, 180),
             new Size("w1440", 1440, 810, 300), new Size("w1920", 1920, 1080, 450));
 
-    static List<Size> sizes(Kind kind) {
+    public static List<Size> sizes(Kind kind) {
         return switch (kind) {
             case POSTER -> POSTER;
             case BACKDROP -> WIDE;
@@ -25,7 +25,7 @@ final class WebpVariants {
         };
     }
 
-    static List<Image> encode(Kind kind, java.util.function.Predicate<Size> fits,
+    public static List<Image> encode(Kind kind, java.util.function.Predicate<Size> fits,
                               BiFunction<Size, Integer, byte[]> trial) {
         List<Image> result = new ArrayList<>();
         for (Size size : sizes(kind)) {
@@ -43,7 +43,7 @@ final class WebpVariants {
     }
 
     // The fixed libwebp lossy encoder produces one VP8 chunk, without metadata, alpha or animation.
-    static boolean valid(byte[] data, Size size) {
+    public static boolean valid(byte[] data, Size size) {
         if (data.length < 30) return false;
         var bytes = java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN);
         int length = bytes.getInt(16);

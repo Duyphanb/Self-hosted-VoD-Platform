@@ -92,6 +92,16 @@ class CorsSecurityIntegrationTests implements PostgresTestDatabase {
     }
 
     @Test
+    void onlyArtworkPreflightsAcceptTheIdempotencyHeaderOnAnAllowedOrigin() throws Exception {
+        String base = "/api/v1/admin/titles/00000000-0000-0000-0000-000000000001/images/";
+        for (String kind : List.of("poster", "backdrop")) {
+            assertAllowedPreflight(base + kind, "POST", List.of("Authorization", "Content-Type", "Idempotency-Key"));
+            assertRejectedPreflight(base + kind, DISALLOWED_ORIGIN, "POST", "Idempotency-Key");
+        }
+        assertRejectedPreflight("/api/v1/auth/login", ALLOWED_ORIGIN, "POST", "Idempotency-Key");
+    }
+
+    @Test
     void disallowedOriginMethodAndHeaderReceiveNoCorsAuthorization() throws Exception {
         assertRejectedPreflight(
                 "/api/v1/auth/login",
@@ -165,7 +175,7 @@ class CorsSecurityIntegrationTests implements PostgresTestDatabase {
                 .andReturn();
 
         assertThat(csvHeader(result, HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS))
-                .containsExactlyElementsOf(ALLOWED_METHODS);
+                .containsExactlyElementsOf(path.contains("/images/") ? List.of("POST") : ALLOWED_METHODS);
         assertThat(csvHeader(result, HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS))
                 .map(String::toLowerCase)
                 .containsExactlyElementsOf(requestedHeaders.stream()

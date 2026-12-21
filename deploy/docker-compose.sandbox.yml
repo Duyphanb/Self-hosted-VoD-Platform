@@ -1,6 +1,11 @@
 # Opt in with -f docker-compose.yml -f docker-compose.sandbox.yml. Build worker first.
 # Both services use the very same local worker tag. Stop the old supervisor before recreating it.
 services:
+  backend:
+    environment:
+      # Shared-slot processing is present only with this overlay. The extra lane stays off.
+      ARTWORK_PROCESSING_CONFIGURED: "true"
+
   worker:
     environment:
       MEDIA_SANDBOX_DIR: ${MEDIA_SANDBOX_DIR:-/media-sandbox}

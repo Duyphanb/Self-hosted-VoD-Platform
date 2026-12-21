@@ -25,6 +25,7 @@ export interface ApiRequestOptions extends Omit<RequestInit, 'body'> {
 }
 
 export interface UploadOptions {
+  idempotencyKey?: string;
   signal?: AbortSignal;
   onProgress?: (loaded: number, total: number | null) => void;
   onBodySent?: () => void;
@@ -172,7 +173,7 @@ export class ApiClient {
     const { identity, timeoutMs, limit, length, grants } = options;
     const url = new URL(this.url(path), location.origin);
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2147483647
-      || url.origin !== location.origin || (grants && path !== '/images/grants')
+      || url.origin !== location.origin || (grants && path !== '/images/grants' && path !== '/admin/images/grants')
       || !Number.isSafeInteger(limit) || limit <= 0
       || (length !== undefined && (!Number.isSafeInteger(length) || length <= 0 || length > limit))) {
       throw new Error('Invalid read');
@@ -377,6 +378,7 @@ export class ApiClient {
       options.signal?.addEventListener('abort', abort);
       try {
         xhr.open('POST', this.url(path));
+        if (options.idempotencyKey) xhr.setRequestHeader('Idempotency-Key', options.idempotencyKey);
         xhr.timeout = 0;
         xhr.withCredentials = false;
         xhr.setRequestHeader('Authorization', `Bearer ${authentication.accessToken}`);

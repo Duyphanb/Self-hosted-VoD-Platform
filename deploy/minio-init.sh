@@ -41,7 +41,8 @@ done
 cat > /tmp/backend-policy.json <<EOF
 {"Version":"2012-10-17","Statement":[
 {"Effect":"Deny","Action":["admin:CreateServiceAccount","admin:ChangeMyPassword"]},
-{"Effect":"Allow","Action":["s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload"],"Resource":["arn:aws:s3:::$MINIO_BUCKET_RAW/*"]},
+{"Effect":"Allow","Action":["s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload"],"Resource":["arn:aws:s3:::$MINIO_BUCKET_RAW/*",
+"arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/staging/title-images/*/source"]},
 {"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::$MINIO_BUCKET_HLS/video-assets/*/attempt-*/*",
 "arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/titles/*/poster/*/p192.webp",
 "arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/titles/*/poster/*/p384.webp",
@@ -60,7 +61,20 @@ cat > /tmp/worker-policy.json <<EOF
 {"Effect":"Deny","Action":["admin:CreateServiceAccount","admin:ChangeMyPassword"]},
 {"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::$MINIO_BUCKET_RAW/*"]},
 {"Effect":"Allow","Action":["s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload"],"Resource":["arn:aws:s3:::$MINIO_BUCKET_HLS/video-assets/*/attempt-*/*"]},
+{"Effect":"Allow","Action":["s3:GetObject","s3:DeleteObject"],"Resource":[
+"arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/staging/title-images/*/source"]},
+{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload"],"Resource":[
+"arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/sources/title-images/*/poster/*/source",
+"arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/sources/title-images/*/backdrop/*/source"]},
 {"Effect":"Allow","Action":["s3:PutObject","s3:DeleteObject"],"Resource":[
+"arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/titles/*/poster/*/p192.webp",
+"arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/titles/*/poster/*/p384.webp",
+"arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/titles/*/poster/*/p576.webp",
+"arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/titles/*/backdrop/*/w320.webp",
+"arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/titles/*/backdrop/*/w640.webp",
+"arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/titles/*/backdrop/*/w960.webp",
+"arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/titles/*/backdrop/*/w1440.webp",
+"arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/titles/*/backdrop/*/w1920.webp",
 "arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/video-assets/*/attempt-*/frames/*/w320.webp",
 "arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/video-assets/*/attempt-*/frames/*/w640.webp",
 "arn:aws:s3:::$MINIO_BUCKET_THUMBNAILS/video-assets/*/attempt-*/frames/*/w960.webp"]}]}

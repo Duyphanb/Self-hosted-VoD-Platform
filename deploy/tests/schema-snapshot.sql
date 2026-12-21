@@ -2,6 +2,147 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
 
 COMMENT ON EXTENSION pg_trgm IS 'text similarity measurement and index searching based on trigrams';
 
+CREATE FUNCTION public.artwork_step(action text, owner_id uuid, job uuid, expected bigint, token uuid, payload jsonb) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+    current_job public.image_jobs%ROWTYPE;
+    promotion public.image_promotions%ROWTYPE;
+    title_state text;
+    chosen text[];
+    variants jsonb;
+    now_at timestamptz;
+BEGIN
+    PERFORM FROM public.disk_ledger_holders WHERE role='WORKER' AND incarnation=owner_id FOR SHARE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Stale worker' USING ERRCODE='P0190'; END IF;
+
+    IF action='next' THEN
+        SELECT * INTO current_job FROM public.image_jobs
+        WHERE state='QUEUED' AND (retry_after IS NULL OR retry_after <= clock_timestamp())
+        ORDER BY queued_at,id LIMIT 1;
+    ELSIF action='recover' THEN
+        SELECT * INTO current_job FROM public.image_jobs
+        WHERE NOT EXISTS (SELECT FROM public.disk_reservations r WHERE r.id IN (image_jobs.sandbox_reservation_id,image_jobs.upload_reservation_id))
+          AND (state='PROCESSING' OR (cleanup_pending AND worker_incarnation IS NOT NULL
+              AND (retry_after IS NULL OR retry_after <= clock_timestamp())))
+        ORDER BY created_at,id LIMIT 1 FOR UPDATE;
+    ELSE
+        IF action='finish' THEN
+            SELECT t.status INTO title_state FROM public.titles t
+            WHERE t.id=(SELECT title_id FROM public.image_jobs WHERE id=job) FOR UPDATE;
+        END IF;
+        SELECT * INTO current_job FROM public.image_jobs WHERE id=job FOR UPDATE;
+    END IF;
+    IF current_job.id IS NULL THEN RETURN NULL; END IF;
+
+    IF action='short' THEN
+        IF current_job.state <> 'QUEUED' OR current_job.fence IS DISTINCT FROM expected
+           OR EXISTS (SELECT FROM public.disk_reservations WHERE kind='SANDBOX_JOB' AND subject_id=job)
+        THEN RETURN NULL; END IF;
+        UPDATE public.image_jobs SET state='FAILED',failure_code='INSUFFICIENT_DISK',
+            worker_incarnation=owner_id,cleanup_pending=true WHERE id=job;
+        RETURN 'true'::jsonb;
+    END IF;
+    IF action='claim' THEN
+        IF current_job.state='PROCESSING' AND current_job.worker_incarnation=owner_id
+           AND current_job.sandbox_reservation_id=token THEN
+            RETURN jsonb_build_object('fence',current_job.fence);
+        END IF;
+        IF current_job.state<>'QUEUED' OR current_job.fence<>expected OR NOT EXISTS (
+            SELECT FROM public.disk_reservations WHERE id=token AND kind='SANDBOX_JOB'
+              AND holder_role='WORKER' AND holder_incarnation=owner_id AND subject_id=job
+              AND reserved_bytes >= current_job.byte_length +
+                  CASE current_job.kind WHEN 'poster' THEN 266240 ELSE 1095680 END)
+        THEN RETURN NULL; END IF;
+        UPDATE public.image_jobs SET state='PROCESSING',worker_incarnation=owner_id,
+            sandbox_reservation_id=token,fence=fence+1,retry_after=NULL WHERE id=job;
+        RETURN jsonb_build_object('fence',current_job.fence+1);
+    END IF;
+
+    IF action='recover' AND current_job.state='PROCESSING' THEN
+        -- The serial poller calls recover only when it owns no live turn.
+        IF current_job.exchange_id IS NULL AND current_job.retry_count=0 THEN
+            UPDATE public.image_jobs SET state='QUEUED',retry_count=1,retry_after=clock_timestamp()+interval '5 seconds',
+                worker_incarnation=NULL,sandbox_reservation_id=NULL WHERE id=current_job.id;
+            RETURN NULL;
+        END IF;
+        UPDATE public.image_jobs SET state='FAILED',failure_code='IMAGE_PROCESSING_INTERRUPTED',cleanup_pending=true
+            WHERE id=current_job.id RETURNING * INTO current_job;
+    END IF;
+    IF action IN ('next','recover','status') THEN
+        SELECT * INTO promotion FROM public.image_promotions WHERE job_id=current_job.id;
+        RETURN jsonb_build_object('id',current_job.id,'title',current_job.title_id,'kind',current_job.kind,
+            'state',current_job.state,'type',current_job.media_type,'length',current_job.byte_length,
+            'sha256',encode(current_job.sha256,'hex'),'fence',current_job.fence,'version',promotion.version,
+            'manifest',promotion.manifest,'cleanup',current_job.cleanup_pending);
+    END IF;
+    IF current_job.fence IS DISTINCT FROM expected THEN RETURN NULL; END IF;
+    IF action IN ('clean','defer') AND current_job.cleanup_pending AND current_job.worker_incarnation IS NOT NULL THEN
+        UPDATE public.image_jobs SET cleanup_pending=(action='defer'),
+            retry_after=CASE WHEN action='defer' THEN clock_timestamp()+interval '30 seconds' END WHERE id=job;
+        RETURN 'true'::jsonb;
+    END IF;
+    IF current_job.state<>'PROCESSING' OR current_job.worker_incarnation IS DISTINCT FROM owner_id
+        OR NOT EXISTS (SELECT FROM public.disk_reservations WHERE id=current_job.sandbox_reservation_id
+                       AND kind='SANDBOX_JOB' AND subject_id=job AND holder_incarnation=owner_id)
+    THEN RETURN NULL; END IF;
+    IF action='dispatch' AND current_job.exchange_id IS NULL AND token IS NOT NULL THEN
+        UPDATE public.image_jobs SET exchange_id=token WHERE id=job;
+        RETURN 'true'::jsonb;
+    END IF;
+    IF action='reject' THEN
+        UPDATE public.image_jobs SET state='FAILED',failure_code='IMAGE_REJECTED',cleanup_pending=true WHERE id=job;
+        RETURN 'true'::jsonb;
+    END IF;
+    IF current_job.exchange_id IS NULL THEN RETURN NULL; END IF;
+    IF action='prepare' THEN
+        variants := payload->'variants';
+        IF (jsonb_typeof(variants)='array' AND jsonb_array_length(variants) BETWEEN 1 AND 5
+            AND octet_length(payload::text) <= 16384) IS NOT TRUE THEN RETURN NULL; END IF;
+        SELECT array_agg(item->>'id') INTO chosen FROM jsonb_array_elements(variants) item;
+        IF array_position(chosen,NULL) IS NOT NULL OR cardinality(chosen) <>
+            (SELECT count(DISTINCT value) FROM unnest(chosen) value)
+            OR NOT (CASE current_job.kind WHEN 'poster' THEN
+                'p192'=ANY(chosen) AND chosen <@ ARRAY['p192','p384','p576']
+                ELSE 'w320'=ANY(chosen) AND chosen <@ ARRAY['w320','w640','w960','w1440','w1920'] END)
+        THEN RETURN NULL; END IF;
+        IF EXISTS (SELECT FROM public.image_version_history WHERE version=token) THEN RETURN NULL; END IF;
+        INSERT INTO public.image_promotions(job_id,version,fence,manifest) VALUES(job,token,expected,payload);
+        RETURN 'true'::jsonb;
+    END IF;
+    IF action<>'finish' OR title_state IS NULL THEN RETURN NULL; END IF;
+    IF title_state='ARCHIVED' THEN
+        UPDATE public.image_jobs SET state='FAILED',failure_code='TITLE_ARCHIVED',cleanup_pending=true WHERE id=job;
+        RETURN 'false'::jsonb;
+    END IF;
+    SELECT * INTO STRICT promotion FROM public.image_promotions WHERE job_id=job AND version=token AND fence=expected;
+    variants := promotion.manifest->'variants';
+    IF (jsonb_typeof(variants)='array' AND jsonb_array_length(variants) BETWEEN 1 AND 5) IS NOT TRUE THEN
+        RAISE EXCEPTION 'Invalid artwork manifest' USING ERRCODE='23514';
+    END IF;
+    SELECT array_agg(item->>'id') INTO chosen FROM jsonb_array_elements(variants) item;
+    now_at := clock_timestamp();
+    UPDATE public.title_image_sets SET is_current=false,superseded_at=now_at
+        WHERE title_id=current_job.title_id AND kind=current_job.kind AND is_current;
+    INSERT INTO public.title_image_sets(version,title_id,kind,is_current,published_at,selected)
+        VALUES(token,current_job.title_id,current_job.kind,true,now_at,chosen);
+    INSERT INTO public.title_image_sources(version,title_id,kind,job_id,byte_length,sha256,media_type,
+                                           width,height,orientation,crop_width,crop_height)
+        VALUES(token,current_job.title_id,current_job.kind,job,current_job.byte_length,current_job.sha256,
+               current_job.media_type,(promotion.manifest->>'width')::integer,(promotion.manifest->>'height')::integer,
+               (promotion.manifest->>'orientation')::integer,(promotion.manifest->>'cropWidth')::integer,
+               (promotion.manifest->>'cropHeight')::integer);
+    INSERT INTO public.title_image_variants(version,title_id,kind,variant,width,height,byte_length,sha256)
+        SELECT token,current_job.title_id,current_job.kind,item->>'id',(item->>'width')::integer,
+               (item->>'height')::integer,(item->>'length')::integer,decode(item->>'sha256','hex')
+        FROM jsonb_array_elements(variants) item;
+    SET CONSTRAINTS public.title_selection, public.title_completeness IMMEDIATE;
+    UPDATE public.image_jobs SET state='SUCCEEDED',cleanup_pending=true WHERE id=job;
+    RETURN 'true'::jsonb;
+END
+$$;
+
 CREATE FUNCTION public.check_image_selection() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog'
@@ -92,6 +233,17 @@ BEGIN
 END
 $$;
 
+CREATE FUNCTION public.disk_release_sandbox(p_owner uuid, rid uuid) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+BEGIN
+    PERFORM public.disk_fence('WORKER', p_owner);
+    DELETE FROM public.disk_reservations WHERE id = rid AND domain = 'media' AND kind = 'SANDBOX_JOB'
+        AND holder_role = 'WORKER' AND holder_incarnation = p_owner;
+END
+$$;
+
 CREATE FUNCTION public.disk_report(p_role text, p_owner uuid, rid uuid, materialized bigint, subject uuid) RETURNS void
     LANGUAGE plpgsql
     AS $$
@@ -158,6 +310,53 @@ BEGIN
     IF finalized AND p_role = 'WORKER' THEN
         UPDATE disk_ledger_holders SET admission_hold = false WHERE role = p_role AND incarnation = p_owner;
     END IF;
+    RETURN 'GRANTED';
+END
+$$;
+
+CREATE FUNCTION public.disk_reserve_sandbox(p_owner uuid, rid uuid, job uuid, desired bigint, usable bigint) RETURNS text
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+    holder public.disk_ledger_holders%ROWTYPE;
+    existing public.disk_reservations%ROWTYPE;
+    owed numeric;
+BEGIN
+    PERFORM public.disk_fence('WORKER', p_owner);
+    IF rid IS NULL OR job IS NULL OR desired IS NULL OR desired <= 0 THEN
+        RAISE EXCEPTION 'Invalid sandbox reservation' USING ERRCODE = '22023';
+    END IF;
+    SELECT * INTO existing FROM public.disk_reservations WHERE id = rid;
+    IF FOUND THEN
+        IF existing.domain = 'media' AND existing.kind = 'SANDBOX_JOB'
+            AND existing.holder_role = 'WORKER' AND existing.holder_incarnation = p_owner
+            AND existing.subject_id = job AND existing.reserved_bytes = desired THEN
+            RETURN 'GRANTED';
+        END IF;
+        RAISE EXCEPTION 'Conflicting sandbox reservation' USING ERRCODE = '23505';
+    END IF;
+
+    IF (SELECT mode FROM public.disk_domains WHERE name = 'media') = 'PAUSED' THEN
+        RETURN 'PAUSED';
+    END IF;
+    IF EXISTS (SELECT FROM public.disk_ledger_holders WHERE domain = 'media' AND admission_hold) THEN
+        RETURN 'SHORT';
+    END IF;
+    SELECT * INTO STRICT holder FROM public.disk_ledger_holders WHERE role = 'WORKER' AND incarnation = p_owner;
+    IF EXISTS (SELECT FROM public.disk_ledger_holders WHERE domain = 'media'
+               AND (filesystem_bytes <> holder.filesystem_bytes OR headroom_bytes <> holder.headroom_bytes)) THEN
+        RETURN 'MISMATCH';
+    END IF;
+    SELECT coalesce(sum(reserved_bytes - materialized_bytes), 0) INTO owed
+        FROM public.disk_reservations WHERE domain = 'media';
+    IF usable IS NULL OR usable::numeric - holder.headroom_bytes - owed < desired THEN
+        RETURN 'SHORT';
+    END IF;
+
+    INSERT INTO public.disk_reservations (id, domain, kind, holder_role, holder_incarnation, subject_id,
+        reserved_bytes, created_at, updated_at)
+    VALUES (rid, 'media', 'SANDBOX_JOB', 'WORKER', p_owner, job, desired, now(), now());
     RETURN 'GRANTED';
 END
 $$;
@@ -401,6 +600,59 @@ BEGIN
 END
 $$;
 
+CREATE TABLE public.title_image_sets (
+    version uuid NOT NULL,
+    title_id uuid NOT NULL,
+    kind text NOT NULL,
+    is_current boolean NOT NULL,
+    published_at timestamp with time zone NOT NULL,
+    superseded_at timestamp with time zone,
+    purged_at timestamp with time zone,
+    selected text[] NOT NULL,
+    CONSTRAINT title_image_sets_check CHECK ((is_current = (superseded_at IS NULL))),
+    CONSTRAINT title_image_sets_check1 CHECK ((superseded_at >= published_at)),
+    CONSTRAINT title_image_sets_check2 CHECK (((purged_at IS NULL) OR ((NOT is_current) AND (purged_at >= superseded_at)))),
+    CONSTRAINT title_image_sets_check3 CHECK ((
+CASE kind
+    WHEN 'poster'::text THEN 'p192'::text
+    ELSE 'w320'::text
+END = ANY (selected))),
+    CONSTRAINT title_image_sets_kind_check CHECK ((kind = ANY (ARRAY['poster'::text, 'backdrop'::text])))
+);
+
+CREATE TABLE public.title_image_variants (
+    version uuid NOT NULL,
+    title_id uuid NOT NULL,
+    kind text NOT NULL,
+    variant text NOT NULL,
+    width integer NOT NULL,
+    height integer NOT NULL,
+    byte_length integer NOT NULL,
+    sha256 bytea NOT NULL,
+    object_key text GENERATED ALWAYS AS ((((((((('titles/'::text || (title_id)::text) || '/'::text) || kind) || '/'::text) || (version)::text) || '/'::text) || variant) || '.webp'::text)) STORED,
+    CONSTRAINT title_image_variants_byte_length_check CHECK ((byte_length > 0)),
+    CONSTRAINT title_image_variants_check CHECK (
+CASE
+    WHEN (kind = 'poster'::text) THEN (((variant = 'p192'::text) AND (width = 192) AND (height = 288) AND (byte_length <= (36 * 1024))) OR ((variant = 'p384'::text) AND (width = 384) AND (height = 576) AND (byte_length <= (80 * 1024))) OR ((variant = 'p576'::text) AND (width = 576) AND (height = 864) AND (byte_length <= (144 * 1024))))
+    ELSE (((variant = 'w320'::text) AND (width = 320) AND (height = 180) AND (byte_length <= (40 * 1024))) OR ((variant = 'w640'::text) AND (width = 640) AND (height = 360) AND (byte_length <= (100 * 1024))) OR ((variant = 'w960'::text) AND (width = 960) AND (height = 540) AND (byte_length <= (180 * 1024))) OR ((variant = 'w1440'::text) AND (width = 1440) AND (height = 810) AND (byte_length <= (300 * 1024))) OR ((variant = 'w1920'::text) AND (width = 1920) AND (height = 1080) AND (byte_length <= (450 * 1024))))
+END),
+    CONSTRAINT title_image_variants_sha256_check CHECK ((octet_length(sha256) = 32))
+);
+
+CREATE VIEW public.admin_image_variants AS
+ SELECT v.title_id AS owner_id,
+    v.kind,
+    v.version,
+    v.variant,
+    v.width,
+    v.height,
+    v.byte_length,
+    v.sha256,
+    v.object_key
+   FROM (public.title_image_sets s
+     JOIN public.title_image_variants v ON ((v.version = s.version)))
+  WHERE s.is_current;
+
 CREATE TABLE public.asset_frame_sets (
     version uuid NOT NULL,
     video_asset_id uuid NOT NULL,
@@ -588,6 +840,51 @@ CREATE TABLE public.genres (
     slug character varying(120) NOT NULL
 );
 
+CREATE TABLE public.image_jobs (
+    id uuid NOT NULL,
+    request_key uuid NOT NULL,
+    admin_id uuid NOT NULL,
+    title_id uuid NOT NULL,
+    kind text NOT NULL,
+    state text NOT NULL,
+    staged_key text GENERATED ALWAYS AS ((('staging/title-images/'::text || (id)::text) || '/source'::text)) STORED,
+    upload_reservation_id uuid NOT NULL,
+    writer_incarnation uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    queued_at timestamp with time zone,
+    byte_length integer,
+    sha256 bytea,
+    media_type text,
+    failure_code text,
+    cleanup_pending boolean DEFAULT false NOT NULL,
+    worker_incarnation uuid,
+    sandbox_reservation_id uuid,
+    fence bigint DEFAULT 0 NOT NULL,
+    exchange_id uuid,
+    retry_count integer DEFAULT 0 NOT NULL,
+    retry_after timestamp with time zone,
+    CONSTRAINT image_jobs_byte_length_check CHECK (((byte_length >= 1) AND (byte_length <= 8388608))),
+    CONSTRAINT image_jobs_check CHECK (((state = 'FAILED'::text) = (failure_code IS NOT NULL))),
+    CONSTRAINT image_jobs_check1 CHECK (((NOT cleanup_pending) OR (state = ANY (ARRAY['FAILED'::text, 'SUCCEEDED'::text])))),
+    CONSTRAINT image_jobs_check2 CHECK (((state = ANY (ARRAY['STAGING'::text, 'FAILED'::text])) OR ((byte_length IS NOT NULL) AND (sha256 IS NOT NULL) AND (media_type IS NOT NULL) AND (queued_at IS NOT NULL)))),
+    CONSTRAINT image_jobs_check3 CHECK (((state <> 'PROCESSING'::text) OR ((worker_incarnation IS NOT NULL) AND (sandbox_reservation_id IS NOT NULL) AND (fence > 0)))),
+    CONSTRAINT image_jobs_fence_check CHECK ((fence >= 0)),
+    CONSTRAINT image_jobs_kind_check CHECK ((kind = ANY (ARRAY['poster'::text, 'backdrop'::text]))),
+    CONSTRAINT image_jobs_media_type_check CHECK ((media_type = ANY (ARRAY['image/jpeg'::text, 'image/png'::text, 'image/webp'::text]))),
+    CONSTRAINT image_jobs_retry_count_check CHECK (((retry_count >= 0) AND (retry_count <= 1))),
+    CONSTRAINT image_jobs_sha256_check CHECK ((octet_length(sha256) = 32)),
+    CONSTRAINT image_jobs_state_check CHECK ((state = ANY (ARRAY['STAGING'::text, 'QUEUED'::text, 'PROCESSING'::text, 'SUCCEEDED'::text, 'FAILED'::text])))
+);
+
+CREATE TABLE public.image_promotions (
+    job_id uuid NOT NULL,
+    version uuid NOT NULL,
+    fence bigint NOT NULL,
+    manifest jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT image_promotions_fence_check CHECK ((fence > 0))
+);
+
 CREATE TABLE public.image_version_history (
     version uuid NOT NULL,
     job_id uuid,
@@ -691,43 +988,44 @@ CREATE TABLE public.title_genres (
     genre_id uuid NOT NULL
 );
 
-CREATE TABLE public.title_image_sets (
+CREATE TABLE public.title_image_sources (
     version uuid NOT NULL,
     title_id uuid NOT NULL,
     kind text NOT NULL,
-    is_current boolean NOT NULL,
-    published_at timestamp with time zone NOT NULL,
-    superseded_at timestamp with time zone,
-    purged_at timestamp with time zone,
-    selected text[] NOT NULL,
-    CONSTRAINT title_image_sets_check CHECK ((is_current = (superseded_at IS NULL))),
-    CONSTRAINT title_image_sets_check1 CHECK ((superseded_at >= published_at)),
-    CONSTRAINT title_image_sets_check2 CHECK (((purged_at IS NULL) OR ((NOT is_current) AND (purged_at >= superseded_at)))),
-    CONSTRAINT title_image_sets_check3 CHECK ((
-CASE kind
-    WHEN 'poster'::text THEN 'p192'::text
-    ELSE 'w320'::text
-END = ANY (selected))),
-    CONSTRAINT title_image_sets_kind_check CHECK ((kind = ANY (ARRAY['poster'::text, 'backdrop'::text])))
-);
-
-CREATE TABLE public.title_image_variants (
-    version uuid NOT NULL,
-    title_id uuid NOT NULL,
-    kind text NOT NULL,
-    variant text NOT NULL,
-    width integer NOT NULL,
-    height integer NOT NULL,
+    job_id uuid NOT NULL,
     byte_length integer NOT NULL,
     sha256 bytea NOT NULL,
-    object_key text GENERATED ALWAYS AS ((((((((('titles/'::text || (title_id)::text) || '/'::text) || kind) || '/'::text) || (version)::text) || '/'::text) || variant) || '.webp'::text)) STORED,
-    CONSTRAINT title_image_variants_byte_length_check CHECK ((byte_length > 0)),
-    CONSTRAINT title_image_variants_check CHECK (
+    media_type text NOT NULL,
+    width integer NOT NULL,
+    height integer NOT NULL,
+    orientation integer NOT NULL,
+    crop_width integer NOT NULL,
+    crop_height integer NOT NULL,
+    object_key text GENERATED ALWAYS AS ((((((('sources/title-images/'::text || (title_id)::text) || '/'::text) || kind) || '/'::text) || (version)::text) || '/source'::text)) STORED,
+    CONSTRAINT title_image_sources_byte_length_check CHECK (((byte_length >= 1) AND (byte_length <= 8388608))),
+    CONSTRAINT title_image_sources_check CHECK (((width * height) <= 12000000)),
+    CONSTRAINT title_image_sources_check1 CHECK ((crop_width <=
 CASE
-    WHEN (kind = 'poster'::text) THEN (((variant = 'p192'::text) AND (width = 192) AND (height = 288) AND (byte_length <= (36 * 1024))) OR ((variant = 'p384'::text) AND (width = 384) AND (height = 576) AND (byte_length <= (80 * 1024))) OR ((variant = 'p576'::text) AND (width = 576) AND (height = 864) AND (byte_length <= (144 * 1024))))
-    ELSE (((variant = 'w320'::text) AND (width = 320) AND (height = 180) AND (byte_length <= (40 * 1024))) OR ((variant = 'w640'::text) AND (width = 640) AND (height = 360) AND (byte_length <= (100 * 1024))) OR ((variant = 'w960'::text) AND (width = 960) AND (height = 540) AND (byte_length <= (180 * 1024))) OR ((variant = 'w1440'::text) AND (width = 1440) AND (height = 810) AND (byte_length <= (300 * 1024))) OR ((variant = 'w1920'::text) AND (width = 1920) AND (height = 1080) AND (byte_length <= (450 * 1024))))
+    WHEN (orientation >= 5) THEN height
+    ELSE width
+END)),
+    CONSTRAINT title_image_sources_check2 CHECK ((crop_height <=
+CASE
+    WHEN (orientation >= 5) THEN width
+    ELSE height
+END)),
+    CONSTRAINT title_image_sources_check3 CHECK (
+CASE kind
+    WHEN 'poster'::text THEN (((crop_width * 3) = (crop_height * 2)) AND (crop_width >= 192))
+    ELSE (((crop_width * 9) = (crop_height * 16)) AND (crop_width >= 320))
 END),
-    CONSTRAINT title_image_variants_sha256_check CHECK ((octet_length(sha256) = 32))
+    CONSTRAINT title_image_sources_crop_height_check CHECK ((crop_height > 0)),
+    CONSTRAINT title_image_sources_crop_width_check CHECK ((crop_width > 0)),
+    CONSTRAINT title_image_sources_height_check CHECK (((height >= 1) AND (height <= 4096))),
+    CONSTRAINT title_image_sources_media_type_check CHECK ((media_type = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/webp'::text]))),
+    CONSTRAINT title_image_sources_orientation_check CHECK (((orientation >= 1) AND (orientation <= 8))),
+    CONSTRAINT title_image_sources_sha256_check CHECK ((octet_length(sha256) = 32)),
+    CONSTRAINT title_image_sources_width_check CHECK (((width >= 1) AND (width <= 4096)))
 );
 
 CREATE TABLE public.title_search_documents (
@@ -885,6 +1183,27 @@ ALTER TABLE ONLY public.franchises
 ALTER TABLE ONLY public.genres
     ADD CONSTRAINT genres_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.image_jobs
+    ADD CONSTRAINT image_jobs_exchange_id_key UNIQUE (exchange_id);
+
+ALTER TABLE ONLY public.image_jobs
+    ADD CONSTRAINT image_jobs_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.image_jobs
+    ADD CONSTRAINT image_jobs_request_key_key UNIQUE (request_key);
+
+ALTER TABLE ONLY public.image_jobs
+    ADD CONSTRAINT image_jobs_staged_key_key UNIQUE (staged_key);
+
+ALTER TABLE ONLY public.image_jobs
+    ADD CONSTRAINT image_jobs_upload_reservation_id_key UNIQUE (upload_reservation_id);
+
+ALTER TABLE ONLY public.image_promotions
+    ADD CONSTRAINT image_promotions_pkey PRIMARY KEY (job_id);
+
+ALTER TABLE ONLY public.image_promotions
+    ADD CONSTRAINT image_promotions_version_key UNIQUE (version);
+
 ALTER TABLE ONLY public.image_version_history
     ADD CONSTRAINT image_version_history_pkey PRIMARY KEY (version);
 
@@ -923,6 +1242,15 @@ ALTER TABLE ONLY public.title_image_sets
 
 ALTER TABLE ONLY public.title_image_sets
     ADD CONSTRAINT title_image_sets_version_title_id_kind_key UNIQUE (version, title_id, kind);
+
+ALTER TABLE ONLY public.title_image_sources
+    ADD CONSTRAINT title_image_sources_job_id_key UNIQUE (job_id);
+
+ALTER TABLE ONLY public.title_image_sources
+    ADD CONSTRAINT title_image_sources_object_key_key UNIQUE (object_key);
+
+ALTER TABLE ONLY public.title_image_sources
+    ADD CONSTRAINT title_image_sources_pkey PRIMARY KEY (version);
 
 ALTER TABLE ONLY public.title_image_variants
     ADD CONSTRAINT title_image_variants_object_key_key UNIQUE (object_key);
@@ -998,6 +1326,12 @@ ALTER TABLE ONLY public.video_assets
 
 ALTER TABLE ONLY public.watch_history
     ADD CONSTRAINT watch_history_pkey PRIMARY KEY (id);
+
+CREATE UNIQUE INDEX image_job_in_flight ON public.image_jobs USING btree (title_id, kind) WHERE (state = ANY (ARRAY['STAGING'::text, 'QUEUED'::text, 'PROCESSING'::text]));
+
+CREATE INDEX image_pending ON public.image_jobs USING btree (created_at, id) WHERE ((state = ANY (ARRAY['STAGING'::text, 'QUEUED'::text, 'PROCESSING'::text])) OR cleanup_pending);
+
+CREATE INDEX image_queue ON public.image_jobs USING btree (queued_at, id) WHERE (state = 'QUEUED'::text);
 
 CREATE INDEX ix_auth_sessions_ended ON public.auth_sessions USING btree (LEAST(expires_at, revoked_at), id);
 
@@ -1119,6 +1453,15 @@ ALTER TABLE ONLY public.encoding_jobs
 ALTER TABLE ONLY public.episodes
     ADD CONSTRAINT episodes_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE RESTRICT;
 
+ALTER TABLE ONLY public.image_jobs
+    ADD CONSTRAINT image_jobs_admin_id_fkey FOREIGN KEY (admin_id) REFERENCES public.users(id);
+
+ALTER TABLE ONLY public.image_jobs
+    ADD CONSTRAINT image_jobs_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id);
+
+ALTER TABLE ONLY public.image_promotions
+    ADD CONSTRAINT image_promotions_job_id_fkey FOREIGN KEY (job_id) REFERENCES public.image_jobs(id);
+
 ALTER TABLE ONLY public.library_entries
     ADD CONSTRAINT library_entries_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE RESTRICT;
 
@@ -1163,6 +1506,12 @@ ALTER TABLE ONLY public.title_genres
 
 ALTER TABLE ONLY public.title_image_sets
     ADD CONSTRAINT title_image_sets_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id);
+
+ALTER TABLE ONLY public.title_image_sources
+    ADD CONSTRAINT title_image_sources_job_id_fkey FOREIGN KEY (job_id) REFERENCES public.image_promotions(job_id);
+
+ALTER TABLE ONLY public.title_image_sources
+    ADD CONSTRAINT title_image_sources_version_title_id_kind_fkey FOREIGN KEY (version, title_id, kind) REFERENCES public.title_image_sets(version, title_id, kind);
 
 ALTER TABLE ONLY public.title_image_variants
     ADD CONSTRAINT title_image_variants_version_title_id_kind_fkey FOREIGN KEY (version, title_id, kind) REFERENCES public.title_image_sets(version, title_id, kind);

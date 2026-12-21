@@ -13,6 +13,7 @@ import { NotFoundPage } from '../../../pages/NotFoundPage';
 import { useApiClient } from '../../auth/AuthContext';
 import { createMovie, updateMovie, type UpsertMovieRequest } from '../adminMoviesApi';
 import { getAdminMoviesReturnTo } from '../adminMovieNavigation';
+import { TitleArtwork } from '../components/TitleArtwork';
 import { CreditsEditor } from '../components/CreditsEditor';
 import { GenreEditor } from '../components/GenreEditor';
 import { UnsavedMovieChanges } from '../components/UnsavedMovieChanges';
@@ -57,6 +58,7 @@ function EditMovieRequest({ movieId }: { movieId: string }) {
         movieId={movieId}
         initialFranchise={initialMovie.franchise?.name}
       />
+      <TitleArtwork movie={data ?? initialMovie} />
     </div>
   );
 }

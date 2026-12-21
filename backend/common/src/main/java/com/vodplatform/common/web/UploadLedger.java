@@ -23,6 +23,10 @@ class UploadLedger {
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
+    UUID incarnation() {
+        return incarnation;
+    }
+
     List<UUID> register(long total, long headroom) {
         return locked(() -> {
             var orphans = jdbc.queryForList("""

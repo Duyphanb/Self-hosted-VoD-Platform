@@ -9,9 +9,27 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
-/** A fixed 16x16 RGB test card exercises the transport and D25 binary without an image product API. */
+/** Closed operation names carry the requested slot and declared image format. */
 enum SandboxOperation {
-    CHECK_FRAME;
+    CHECK_FRAME,
+    POSTER_JPEG, POSTER_PNG, POSTER_WEBP,
+    BACKDROP_JPEG, BACKDROP_PNG, BACKDROP_WEBP;
+
+    static SandboxOperation artwork(String kind, String type) throws IOException {
+        for (var operation : values()) {
+            if (operation != CHECK_FRAME && operation.kind().name().equalsIgnoreCase(kind)
+                    && operation.type().equals(type)) return operation;
+        }
+        throw new IOException("Unsupported artwork operation");
+    }
+
+    com.vodplatform.worker.transcode.WebpVariants.Kind kind() {
+        return com.vodplatform.worker.transcode.WebpVariants.Kind.valueOf(name().split("_")[0]);
+    }
+
+    String type() {
+        return "image/" + name().split("_")[1].toLowerCase(java.util.Locale.ROOT);
+    }
 
     static final int INPUT_BYTES = 16 * 16 * 3;
     static final int OUTPUT_BYTES = 54 + INPUT_BYTES;

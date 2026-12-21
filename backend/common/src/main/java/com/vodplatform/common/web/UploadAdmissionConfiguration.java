@@ -61,10 +61,29 @@ class UploadAdmissionConfiguration {
         return new UploadReservations(new UploadLedger(jdbc, manager), space, headroomMb, ticker);
     }
 
+    record ArtworkRegistration(ArtworkServlet servlet, MultipartConfigElement config)
+            implements org.springframework.boot.web.servlet.ServletContextInitializer {
+        @Override
+        public void onStartup(jakarta.servlet.ServletContext context) {
+            var registration = context.addServlet(ArtworkServlet.NAME, servlet);
+            registration.setMultipartConfig(config);
+            registration.setLoadOnStartup(1);
+        }
+    }
+
+    @Bean
+    ArtworkRegistration artworkRegistration(ImageJobs jobs, MultipartConfigElement multipart, ObjectMapper mapper,
+                                              ApiErrorFactory errors) {
+        var config = ArtworkMultipart.config(multipart);
+        return new ArtworkRegistration(new ArtworkServlet(jobs, mapper, config, errors), config);
+    }
+
     @Bean
     FilterRegistrationBean<UploadAdmissionFilter> uploadAdmissionFilter(UploadReservations reservations,
-            MultipartConfigElement multipart, ApiErrorFactory errors, ObjectMapper mapper) {
-        var filter = new UploadAdmissionFilter(reservations, multipart.getMaxRequestSize(), errors, mapper);
+            MultipartConfigElement multipart, ApiErrorFactory errors, ObjectMapper mapper,
+            ArtworkRegistration artwork) {
+        var filter = new UploadAdmissionFilter(reservations, multipart.getMaxRequestSize(), errors, mapper,
+                artwork.servlet());
         var registration = new FilterRegistrationBean<>(filter);
         registration.setName("uploadAdmissionFilter");
         registration.setOrder(0); // Boot's security filter chain runs at -100.

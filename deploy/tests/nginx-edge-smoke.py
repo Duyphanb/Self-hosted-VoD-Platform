@@ -23,6 +23,7 @@ import time
 
 
 ROOT = Path(__file__).resolve().parents[2]
+ARTWORK = "/api/v1/admin/titles/11111111-1111-1111-1111-111111111111/images/"
 UPLOAD = "/api/v1/admin/episodes/11111111-1111-1111-1111-111111111111/video"
 MIB = 1024 * 1024
 SECURITY_HEADERS = {"x-content-type-options": "nosniff", "x-frame-options": "DENY",
@@ -102,7 +103,7 @@ def wait_for_bytes(port, token):
     raise AssertionError("Upstream received no body bytes before the client finished: buffering is enabled")
 
 
-def streaming_upload(port, chunked):
+def streaming_upload(port, chunked, path=UPLOAD):
     token = secrets.token_hex(8)
     boundary = "vod-edge-smoke-boundary"
     file_bytes = b"\x00\x00\x00\x18ftyp" + bytes(2 * MIB - 8)
@@ -111,7 +112,7 @@ def streaming_upload(port, chunked):
     first = payload[:64 * 1024]
     framing = "Transfer-Encoding: chunked" if chunked else f"Content-Length: {len(payload)}"
     with socket.create_connection(("127.0.0.1", port), timeout=15) as connection:
-        connection.sendall((f"POST {UPLOAD}?probe=stream HTTP/1.1\r\nHost: localhost\r\n{framing}\r\n"
+        connection.sendall((f"POST {path}?probe=stream HTTP/1.1\r\nHost: localhost\r\n{framing}\r\n"
                             f"X-Smoke-Token: {token}\r\nX-Request-ID: client-id-must-be-replaced\r\n"
                             f"Authorization: Bearer smoke-placeholder\r\nContent-Type: multipart/form-data; boundary={boundary}\r\n"
                             "Connection: close\r\n\r\n").encode("ascii"))
@@ -138,7 +139,7 @@ def streaming_upload(port, chunked):
     assert_security(headers)
     assert result["bytes"] == len(payload) and result["sha256"] == hashlib.sha256(payload).hexdigest(), "Stream body changed"
     assert result["prefix"] == payload[:8].hex(), "Multipart prefix changed"
-    assert result["path"] == UPLOAD + "?probe=stream", "URI-less proxy_pass changed path/query"
+    assert result["path"] == path + "?probe=stream", "URI-less proxy_pass changed path/query"
     assert result["protocol"] == "HTTP/1.1", "Upload did not inherit HTTP/1.1"
     assert result["requestId"] == observed["requestId"] == headers["x-smoke-request-id"], "Request ID inheritance lost"
     assert result["requestId"] != "client-id-must-be-replaced", "Edge did not generate request ID"
@@ -190,7 +191,8 @@ def exercise_compression(port):
 def exercise(port):
     exercise_compression(port)
     for path in ("/api/v1/titles/t/images/poster/v/p192", "/api/v1/episodes/e/images/frame/v/w320",
-                 "/api/v1/images/grants"):
+                 "/api/v1/images/grants", "/api/v1/admin/images/grants",
+                 ARTWORK + "poster/v/p192"):
         status, headers, body = request(port, path, headers={"Range": "bytes=0-1", "If-None-Match": "*"})
         assert_security(headers)
         assert status == 200 and len(body) > 2 and headers["cache-control"] == "no-store"
@@ -225,6 +227,17 @@ def exercise(port):
     assert_security(headers)
     assert_edge_error(header_only_request(port, UPLOAD, 2048 * MIB + 1), 413, "PAYLOAD_TOO_LARGE")
     print("PASS global 1 MiB and upload 2048 MiB limits, exact boundary and route isolation", flush=True)
+
+    for invalid in ("frame", "poster/", "backdrop/extra", "POSTER"):
+        assert_edge_error(header_only_request(port, ARTWORK + invalid, MIB + 1), 413, "PAYLOAD_TOO_LARGE")
+    for kind in ("poster", "backdrop"):
+        path = ARTWORK + kind
+        assert_edge_error(header_only_request(port, path, 8454145), 413, "PAYLOAD_TOO_LARGE")
+        status, _, body = request(port, path, bytes(8454144), method="POST")
+        assert status == 202 and json.loads(body)["bytes"] == 8454144
+        streaming_upload(port, False, path)
+        streaming_upload(port, True, path)
+    print("PASS artwork cap and cap+1, poster/backdrop streaming and route isolation", flush=True)
 
     streaming_upload(port, False)
     streaming_upload(port, True)

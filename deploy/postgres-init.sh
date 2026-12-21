@@ -140,6 +140,9 @@ SELECT format('ALTER FUNCTION %s OWNER TO %I', p.oid::regprocedure, :'owner_user
         to_regprocedure('public.remember_image_version()'),
         to_regprocedure('public.reserve_frame(uuid,uuid,integer,uuid)'),
         to_regprocedure('public.publish_frame(uuid,uuid,integer,uuid,jsonb)'),
+        to_regprocedure('public.artwork_step(text,uuid,uuid,bigint,uuid,jsonb)'),
+        to_regprocedure('public.disk_reserve_sandbox(uuid,uuid,uuid,bigint,bigint)'),
+        to_regprocedure('public.disk_release_sandbox(uuid,uuid)'),
         to_regprocedure('public.frame_discardable(uuid,uuid)'))
    AND p.proowner <> (SELECT oid FROM pg_roles WHERE rolname = :'owner_user')
  ORDER BY p.oid \gexec

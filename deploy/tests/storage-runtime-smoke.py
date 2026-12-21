@@ -24,7 +24,10 @@ SBOMS = (
 )
 
 SCRIPT_CHECKS = {
-    "invalid-frame-denied", "worker-image-list-denied", "title-write-denied", "frame-put",
+    "invalid-frame-denied", "worker-image-list-denied", "title-write", "title-read", "title-delete", "frame-put",
+    "staging-put", "staging-read-denied", "staging-get", "staging-delete",
+    "original-put", "original-read-denied", "original-write-denied", "original-delete-denied",
+    "original-readback", "original-delete",
     "frame-delete", "sibling-retained", "frame-absent",
     "image-get", "image-denied", "image-delete-denied", "image-worker-denied", "image-list-denied",
     "backend-raw-put", "worker-raw-get", "worker-hls-put", "backend-hls-get",
@@ -128,6 +131,8 @@ def expected_policies(init_environment):
     frames = {bucket + "/video-assets/*/attempt-*/frames/*/" + name + ".webp"
               for name in ("w320", "w640", "w960")}
     images.update(frames)
+    staging = bucket + "/staging/title-images/*/source"
+    originals = {bucket + "/sources/title-images/*/" + kind + "/*/source" for kind in ("poster", "backdrop")}
     deny = ("Deny", frozenset(SELF_CREDENTIAL_ACTIONS), frozenset(), frozenset())
 
     def allow(actions, resource):
@@ -135,10 +140,12 @@ def expected_policies(init_environment):
 
     return {
         "vod-backend": frozenset({
-            deny, allow(WRITE_ACTIONS, raw_objects), allow({"s3:GetObject"}, images | {hls_attempts})
+            deny, allow(WRITE_ACTIONS, {raw_objects, staging}), allow({"s3:GetObject"}, images | {hls_attempts})
         }),
         "vod-worker": frozenset({deny, allow({"s3:GetObject"}, raw_objects), allow(WRITE_ACTIONS, hls_attempts),
-                                 allow({"s3:PutObject", "s3:DeleteObject"}, frames)}),
+                                 allow({"s3:GetObject", "s3:DeleteObject"}, staging),
+                                 allow({*WRITE_ACTIONS, "s3:GetObject"}, originals),
+                                 allow({"s3:PutObject", "s3:DeleteObject"}, images)}),
     }
 
 
@@ -251,13 +258,31 @@ for key in titles/a/poster/v/p192.webp titles/a/backdrop/v/w1920.webp video-asse
  expect "$(backend -X DELETE "$art/$key")" 403 image-delete-denied
  mc rm -q "local/$MINIO_BUCKET_THUMBNAILS/$key" >/dev/null
 done
-for key in sources/title-images/a/poster/v/source staging/title-images/a/source titles/a/poster/v/w320.webp video-assets/a/attempt-1/frames/v/w1920.webp; do
+for key in sources/title-images/a/frame/v/source staging/title-images/a/source titles/a/poster/v/w320.webp video-assets/a/attempt-1/frames/v/w1920.webp; do
  expect "$(backend "$art/$key")" 403 image-denied
  expect "$(worker -X PUT --data-binary @/tmp/scope "$art/$key")" 403 invalid-frame-denied
 done
 expect "$(backend "$art?list-type=2")" 403 image-list-denied
 expect "$(worker "$art?list-type=2")" 403 worker-image-list-denied
-expect "$(worker -X PUT --data-binary @/tmp/scope "$art/titles/a/poster/v/p192.webp")" 403 title-write-denied
+stage="$art/staging/title-images/a/source"
+expect "$(backend -X PUT --data-binary @/tmp/scope "$stage")" 200 staging-put
+expect "$(backend "$stage")" 403 staging-read-denied
+expect "$(worker "$stage")" 200 staging-get
+expect "$(worker -X DELETE "$stage")" 204 staging-delete
+for kind in poster backdrop; do
+ original="$art/sources/title-images/a/$kind/v/source"
+ expect "$(worker -X PUT --data-binary @/tmp/scope "$original")" 200 original-put
+ expect "$(backend "$original")" 403 original-read-denied
+ expect "$(backend -X PUT --data-binary @/tmp/scope "$original")" 403 original-write-denied
+ expect "$(backend -X DELETE "$original")" 403 original-delete-denied
+ expect "$(worker "$original")" 200 original-readback
+ expect "$(worker -X DELETE "$original")" 204 original-delete
+done
+for key in titles/a/poster/v/p192.webp titles/a/backdrop/v/w1920.webp; do
+ expect "$(worker -X PUT --data-binary @/tmp/scope "$art/$key")" 200 title-write
+ expect "$(backend "$art/$key")" 200 title-read
+ expect "$(worker -X DELETE "$art/$key")" 204 title-delete
+done
 for n in 1 10; do
  key="video-assets/a/attempt-$n/frames/v/w320.webp"
  expect "$(worker -X PUT --data-binary @/tmp/scope "$art/$key")" 200 frame-put

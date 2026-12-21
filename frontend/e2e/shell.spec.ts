@@ -2272,3 +2272,103 @@ test('P11 Home retry keeps the image box stable with a delayed private WebP', as
   await page.getByRole('menuitem', { name: strings.auth.signOut }).click();
   await expect(page.locator('img[src^="blob:"]')).toHaveCount(0);
 });
+
+test('artwork preview, keyboard upload and lost response recovery never replay a body', async ({ page }) => {
+  await signIn(page);
+  const copy = strings.titleArtwork;
+  let posts = 0;
+  let key = '';
+  const path = `/admin/titles/${titleId}/images/poster`;
+  await page.route('**/api/v1/admin/titles/*/images/**', async route => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      posts++;
+      key = request.headers()['idempotency-key'];
+      expect(key).toMatch(/^[a-f0-9-]{36}$/);
+      expect(request.headers()['content-type']).toContain('multipart/form-data');
+      return route.abort();
+    }
+    const statusPath = path + '/jobs/by-request/' + key;
+    expect(new URL(request.url()).pathname).toBe('/api/v1' + statusPath);
+    return route.fulfill({ json: { statusPath, jobId: episodeId, status: 'SUCCEEDED', failureCode: null } });
+  });
+  await page.goto(`/admin/titles/${titleId}/edit`);
+  const other = await page.context().newPage();
+  await signIn(other);
+  await other.goto(`/admin/titles/${titleId}/edit`);
+  const losing = other.getByRole('group', { name: copy.poster, exact: true });
+  await expect(losing).toBeVisible();
+  let adopted = false;
+  await other.route('**/api/v1/admin/titles/*/images/poster/jobs/by-request/*', route => {
+    expect(route.request().url()).toContain('/jobs/by-request/' + key);
+    adopted = true;
+    return route.fulfill({ json: {
+      statusPath: path + '/jobs/by-request/' + key, jobId: episodeId, status: 'QUEUED', failureCode: null
+    } });
+  });
+  await other.route('**/api/v1/admin/titles/*/images/poster', route => route.fulfill({
+    status: 409, json: { code: 'IMAGE_UPLOAD_CONFLICT' }
+  }));
+  const poster = page.getByRole('group', { name: copy.poster, exact: true });
+  const input = poster.locator('input');
+  await input.setInputFiles({ name: 'fake.png', mimeType: 'image/png', buffer: Buffer.from('fake') });
+  await expect(poster.getByText(copy.invalid)).toBeVisible();
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 480;
+    canvas.getContext('2d')!.fillRect(0, 0, 320, 480);
+    return canvas.toDataURL().split(',')[1];
+  });
+  await input.setInputFiles({ name: 'poster.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  const preview = poster.getByAltText(copy.preview);
+  await expect(preview).toBeVisible();
+  await expect(preview).toHaveCSS('object-fit', 'cover');
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const box = await preview.boundingBox();
+    expect(Math.abs(box!.width * 1.5 - box!.height)).toBeLessThan(1);
+    expect(await poster.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  expect(posts).toBe(0);
+  await input.focus();
+  await page.keyboard.press('Tab');
+  await expect(poster.getByRole('button', { name: copy.send })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(poster.getByText(copy.uncertain)).toBeVisible();
+  // A separate tab may observe a missing key before the first transaction binds it.
+  await other.route('**/jobs/by-request/' + key, route => route.fulfill({
+    status: 404, json: { code: 'IMAGE_JOB_NOT_FOUND' }
+  }), { times: 1 });
+  await other.reload();
+  await expect(losing.getByText(copy.missing)).toBeVisible();
+  await losing.locator('input').setInputFiles({
+    name: 'other.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64')
+  });
+  await other.route('**/api/v1/admin/titles/*/images/poster', route => route.fulfill({
+    status: 503, json: {
+      status: 503, timestamp: '2026-01-01T00:00:00Z', code: 'UPLOAD_CAPACITY_UNAVAILABLE', message: 'Refused'
+    }
+  }), { times: 1 });
+  await losing.getByRole('button', { name: copy.send }).click();
+  await expect(losing.getByText(copy.refused)).toBeVisible();
+  expect(adopted).toBe(false);
+  await losing.getByRole('button', { name: copy.retry }).click();
+  await expect(losing.getByText(copy.QUEUED)).toBeVisible();
+  expect(adopted).toBe(true);
+  await other.close();
+  const absent = '00000000-0000-4000-8000-000000000013';
+  const prefix = `title-image:${titleId}:${titleId}:poster:`;
+  await page.evaluate(({ prefix, absent, key }) => {
+    localStorage.removeItem(prefix + key);
+    localStorage.setItem(prefix + absent, absent);
+    localStorage.setItem(prefix + key, key);
+  }, { prefix, absent, key });
+  await page.route('**/jobs/by-request/' + absent, route => route.fulfill({
+    status: 404, json: { code: 'IMAGE_JOB_NOT_FOUND' }
+  }));
+  await page.reload();
+  await expect.poll(() => page.evaluate(name => localStorage.getItem(name), prefix + key)).toBeNull();
+  await expect(poster.getByText(copy.SUCCEEDED).or(poster.getByText(copy.missing))).toBeVisible();
+  expect(posts).toBe(1);
+});

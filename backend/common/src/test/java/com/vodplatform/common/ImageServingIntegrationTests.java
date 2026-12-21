@@ -136,6 +136,44 @@ class ImageServingIntegrationTests implements PostgresTestDatabase {
     }
 
     @Test
+    void baseWithoutSandboxRefusesNewUploadsBeforeParsing() throws Exception {
+        mvc.perform(post("/api/v1/admin/titles/" + title + "/images/poster")
+                        .header("Authorization", "Bearer " + sessions.token("ROLE_ADMIN"))
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType("multipart/form-data; boundary=fixture").content("not a multipart body"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("UPLOAD_CAPACITY_UNAVAILABLE"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM image_jobs WHERE title_id=?", Integer.class, title))
+                .isZero();
+    }
+
+    @Test
+    void draftAndArchivedDerivativesRequireAdminPathsAndFreshAdminAuthority() throws Exception {
+        String admin = "Bearer " + sessions.token("ROLE_ADMIN");
+        String adminPath = path.replace("/api/v1/", "/api/v1/admin/");
+        when(reads.fetch(any())).thenReturn(CompletableFuture.completedFuture(new byte[]{97}));
+        mvc.perform(get(adminPath).header("Authorization", bearer)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/admin/images/grants").header("Authorization", bearer)
+                .contentType("application/json").content("[" + grant + "]")).andExpect(status().isForbidden());
+        org.mockito.Mockito.verifyNoInteractions(reads);
+        for (String state : java.util.List.of("DRAFT", "ARCHIVED")) {
+            jdbc.update("UPDATE titles SET status=? WHERE id=?", state, title);
+            mvc.perform(get("/api/v1/admin/titles/" + title).header("Authorization", admin))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.posterImage.variants[0].path")
+                            .value(adminPath.substring("/api/v1".length())));
+            var request = mvc.perform(get(adminPath).header("Authorization", admin)).andReturn();
+            mvc.perform(asyncDispatch(request)).andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store"));
+            mvc.perform(post("/api/v1/admin/images/grants").header("Authorization", admin)
+                    .contentType("application/json").content("[" + grant + "]"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$[0]").value(true));
+            mvc.perform(post("/api/v1/images/grants").header("Authorization", admin)
+                    .contentType("application/json").content("[" + grant + "]"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$[0]").value(false));
+        }
+    }
+
+    @Test
     void absenceAndInvalidVersionsAreIndistinguishableEvenToAdmin() throws Exception {
         var admin = "Bearer " + sessions.token("ROLE_ADMIN");
         jdbc.update("UPDATE titles SET status='DRAFT' WHERE id=?", title);

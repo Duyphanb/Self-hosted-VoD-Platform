@@ -51,6 +51,10 @@
       "event":[{"listen":"test","script":{"exec":[
         "pm.test('Uniform private absence', () => { pm.response.to.have.status(404); pm.expect(pm.response.json().code).to.eql('EPISODE_NOT_FOUND'); pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store'); });"
       ]}}]
-    }
+    },
+    {"name":"Viewer denied admin upload","request":{"method":"POST","url":"{{baseUrl}}/api/v1/admin/titles/{{owner}}/images/poster","header":[{"key":"Authorization","value":"Bearer {{viewer}}"},{"key":"Idempotency-Key","value":"{{version}}"}],"body":{"mode":"formdata","formdata":[{"key":"file","type":"text","value":"denied before parsing"}]}},"event":[{"listen":"test","script":{"exec":["pm.test('Admin only', () => pm.response.to.have.status(403));"]}}]},
+    {"name":"Viewer denied admin status","request":{"method":"GET","url":"{{baseUrl}}/api/v1/admin/titles/{{owner}}/images/poster/jobs/by-request/{{version}}","header":[{"key":"Authorization","value":"Bearer {{viewer}}"}]},"event":[{"listen":"test","script":{"exec":["pm.test('Admin only', () => pm.response.to.have.status(403));"]}}]},
+    {"name":"Viewer denied admin derivative","request":{"method":"GET","url":"{{baseUrl}}/api/v1/admin/titles/{{owner}}/images/poster/{{version}}/p192","header":[{"key":"Authorization","value":"Bearer {{viewer}}"}]},"event":[{"listen":"test","script":{"exec":["pm.test('Admin only', () => pm.response.to.have.status(403));"]}}]},
+    {"name":"Viewer denied admin grant","request":{"method":"POST","url":"{{baseUrl}}/api/v1/admin/images/grants","header":[{"key":"Authorization","value":"Bearer {{viewer}}"}]},"event":[{"listen":"test","script":{"exec":["pm.test('Admin only', () => pm.response.to.have.status(403));"]}}]}
   ]
 }

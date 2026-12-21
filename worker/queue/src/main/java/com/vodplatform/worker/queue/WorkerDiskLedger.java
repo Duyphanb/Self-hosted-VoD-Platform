@@ -26,6 +26,10 @@ final class WorkerDiskLedger {
         this.freeSpace = freeSpace;
     }
 
+    UUID incarnation() {
+        return incarnation;
+    }
+
     void register() throws SQLException {
         locked(connection -> query(connection, "SELECT disk_register('WORKER', ?, ?, ?)",
                 incarnation, Files.getFileStore(root).getTotalSpace(), headroom));
@@ -35,6 +39,16 @@ final class WorkerDiskLedger {
         String result = locked(connection -> query(connection, "SELECT disk_reserve('WORKER', ?, ?, ?, ?, ?, ?)",
                 incarnation, id, job, total, freeSpace.bytes(root), finalize));
         return Decision.valueOf(result);
+    }
+
+    Decision reserveSandbox(UUID id, UUID job, long total) throws SQLException {
+        String result = locked(connection -> query(connection, "SELECT public.disk_reserve_sandbox(?, ?, ?, ?, ?)",
+                incarnation, id, job, total, freeSpace.bytes(root)));
+        return Decision.valueOf(result);
+    }
+
+    void releaseSandbox(UUID id) throws SQLException {
+        locked(connection -> query(connection, "SELECT public.disk_release_sandbox(?, ?)", incarnation, id));
     }
 
     void report(UUID id, long bytes) throws SQLException {

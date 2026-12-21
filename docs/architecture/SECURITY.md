@@ -316,7 +316,7 @@ Stream selection ([ADR-016 D9](adr/ADR-016.md#d9-two-stage-probe-and-stream-sele
 
 Image operations and post-encode checks (#303)
 
-HLS checks and the optional frame stage shipped in #374. Admin image jobs in the media sandbox remain planned.
+HLS checks and the optional frame stage shipped in #374. P13 runs admin image jobs in the opt-in media sandbox.
 
 - Untrusted admin images are decoded only in the media sandbox (D8): the worker image without network
   (`network_mode: none`), IPC namespace or `/dev/shm`, with a read-only root, no capabilities, CPU, memory and PID
@@ -484,7 +484,7 @@ Minimum security evidence:
 
 [ADR-020 D3](adr/ADR-020.md#d3-reads-and-display-authority) extends catalog checks to all image reads
 and grant batches. Require fresh session and role state even on viewer grants. Keep no-store through edge errors.
-Check current tuple before storage and again before delivery. Future PR3 admin reads include current DRAFT and ARCHIVED
+Check current tuple before storage and again before delivery. PR3 admin reads include current DRAFT and ARCHIVED
 title derivatives only on admin paths. Source bytes, EXIF and staging stay private. Never log request keys,
 filenames, raw storage paths or bodies. Scope Blob lifetimes by identity and permission, including bfcache.
 

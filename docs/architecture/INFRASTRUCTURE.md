@@ -19,7 +19,7 @@ Nginx is the only public edge in both local Compose and VPS runtime.
 | `postgres` | PostgreSQL | Source-of-truth database | Internal only |
 | `rabbitmq` | RabbitMQ 4.4 (Docker official alpine image, digest pinned; see Broker runtime image) | Encoding job queue | Internal only |
 | `minio` | PGSTY Silo (MinIO-compatible, digest pinned) | Private object storage | Internal only; console disabled |
-| `media-sandbox` (opt-in, [ADR-016 D8](adr/ADR-016.md#d8-the-media-sandbox-interface)) | The worker image with the sandbox command | Isolated media jobs with no network, IPC or credentials. Admin image operations remain planned | No network at all |
+| `media-sandbox` (opt-in, [ADR-016 D8](adr/ADR-016.md#d8-the-media-sandbox-interface)) | The worker image with the sandbox command | Isolated media jobs with no network, IPC or credentials. P13 adds admin image operations | No network at all |
 
 ## Public Routing
 
@@ -377,7 +377,7 @@ Deferred until MVP is stable:
 ## Image storage
 
 [ADR-020 D3–D6](adr/ADR-020.md) uses private vod-thumbnails. PR1 (#373) grants the backend only the two derivative GET families below.
-#374 adds worker PutObject and DeleteObject for attempt-scoped frame variants (PR2). PR3 permissions remain planned. IDs and versions are canonical server UUIDs, n is the
+#374 adds worker PutObject and DeleteObject for attempt-scoped frame variants (PR2). P13 implements the PR3 permissions below. IDs and versions are canonical server UUIDs, n is the
 positive decimal attempt without padding, kind and variant are closed D2 enums. Derive keys from validated DB
 records. Use separate object patterns per kind and allowed filename, never bucket-wide read.
 
