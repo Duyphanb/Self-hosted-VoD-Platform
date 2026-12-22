@@ -4,6 +4,8 @@ Status: Frozen for MVP implementation
 
 ## Scope
 
+> **[ADR-019](adr/ADR-019.md) amendment.** P17 binds the reviewed set and anchors to asset, attempt and revisions. S5 adds activation checks. At #377 store versioned marker drafts and confirmed sets independently with D7 provenance. No existing migration changes.
+
 This ERD is the MVP schema baseline. It supports auth, RBAC, movie metadata, upload, encoding, playback, search, library tracking, history, progress, and rating. Flyway V12 replaced the watchlist with [library tracking statuses](#library-and-tracking-adr-022) under [ADR-022](adr/ADR-022.md).
 
 Out of scope for this ERD:
@@ -628,3 +630,14 @@ poster_object_key columns stay untouched. Rows without a manifest use fallback. 
   Persist attempt versions and expected keys before PUT, keep binding and outcome through purge. Validate job
   transitions under D5, including ambiguous commits. Keep disk reservation IDs as audit references after release.
   Use the new sandbox ledger operation in ADR-016. No Flyway number is reserved.
+
+## Accepted additions pending new Flyway migrations
+
+- [ADR-019 D1](adr/ADR-019.md#d1-asset-and-set-lifetime) defines asset-bound sets, tracks,
+  private canonical payloads, review evidence and revision constraints. Keep decision history
+  separate from viewer projections. Approval cannot follow a carried track to another asset.
+  D6 adds independent per-asset marker sets with ordered chapters and revisioned confirmation.
+- [ADR-021 D1](adr/ADR-021.md#d1-editorial-model) defines editorial_collections, ordered
+  title membership, singleton editorial_home, pins and hero entries. Enforce both position
+  and target uniqueness within each list. Serialize the default pin through the singleton.
+  These are catalog relations, independent of personal lists and franchise membership.

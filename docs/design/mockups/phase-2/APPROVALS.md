@@ -56,7 +56,7 @@ Before the screens' code pull requests start, these contract changes must merge 
 - M13 implementation requires the merged [ADR-013 R5b amendment](../../../architecture/adr/ADR-013.md#d14-implementation-slices).
   P-B1 owns bulk creation and part roles. S4 owns the expected episode count. The M13 revision and its UI decisions
   stay as approved above. The R5b proposal callout in the archived M13 mockup records its state on the approval date.
-- The subtitle menu and served episode thumbnails remain planned under ADR-019 and ADR-020.
+- The original subtitle menu decision is superseded by [ADR-019 D4](../../../architecture/adr/ADR-019.md#d4-always-on-display-and-accessibility). Keep served episode thumbnails under ADR-020.
 
 ## Batch B (R5a-2)
 

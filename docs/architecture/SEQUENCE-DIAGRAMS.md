@@ -256,6 +256,8 @@ Progress is committed to PostgreSQL before the response; there is no Redis buffe
 
 ## Asset Activation and Admin Preview (planned, ADR-013 S5)
 
+> **[ADR-019](adr/ADR-019.md) amendment.** At P17/P18 authorize and audit current READY Preview → fetch protected HLS and draft text → review exact revisions → revalidate before publication. Keep activation at S5. Preview never updates viewer state.
+
 ```mermaid
 sequenceDiagram
     actor Admin

@@ -400,10 +400,9 @@ focus rules of section 4, each screen meets in particular:
 - 4.1.3: status messages announced without moving focus.
 
 This is a design target, not a conformance claim. A claim may only name tested full pages and complete processes (for
-example the whole upload flow), never a single component. The Watch page cannot be claimed yet: captions are out of
-scope in ADR-011 today, so the prerecorded-media criteria that apply to a title stay open for that page, each until
-its own evidence passes: 1.2.2 captions with the subtitle work settled by ADR-019 (planned), 1.2.5 audio description
-with no deliverable planned yet. The shell PRs test the parts of the Watch page they change and record this limit.
+example the whole upload flow), never a single component. The Watch page cannot be claimed yet: ADR-019 dialogue translation alone cannot establish WCAG 1.2.2.
+Check applicable non-speech sounds and speaker identification as well. Keep 1.2.2 captions and
+1.2.5 audio description open until each has its own title-level evidence. The shell PRs test the parts of the Watch page they change and record this limit.
 
 ## 13. Evidence each UI pull request provides
 
@@ -469,3 +468,10 @@ actions together where space permits. Move reset and scoped history deletion int
 disclosure with separate confirmations. Retain touch targets and keyboard focus. Use breadcrumb links to
 Home and the actual Browse context with applied filters. Keep in-page anchors. Limit default underline
 removal to the secondary navigation and franchise link. UX-3 should use large posters with linked titles below.
+
+## Accepted player and Home amendments
+
+[ADR-019](../architecture/adr/ADR-019.md) D4 supersedes the subtitle menu, style and
+language controls in earlier mockups, including M11. Keep shortcut help, audio settings
+and the reset behavior of ADR-018. [ADR-021](../architecture/adr/ADR-021.md) governs
+production collection links, eligible hero targets, system motion handling and fallback.
