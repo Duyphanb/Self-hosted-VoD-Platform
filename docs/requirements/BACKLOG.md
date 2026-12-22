@@ -40,7 +40,7 @@ Metadata and Upload + Sprint 10 (Polish) [may overlap]
 
 Pre-production gate (local work never waits for it); each switch has its own gate:
   1080p default ← G1-G6     source-file release ← R2 drill     image lane ← #233 lane test
-  8 GiB upload limit ← Issue MU.7 + the #180 8 GiB row
+  8 GiB upload target ← new Owner decision on the route and qualification before reconsideration (#379)
   VPS demo ← target-VM evidence, security gates, #136 children, tested recovery, HTTPS
 ```
 
@@ -1314,22 +1314,22 @@ Verified against `main` at `09662df` on 2026-12-12; see the [Sprint 7 closeout e
 
 ## Sprint 8 - Library, Player Core and Viewer UI
 
-**Goal:** Implement the library on titles and episodes ("Thư viện của tôi": tracking statuses with the watchlist as one of them, history with deletion and mark-as-watched, a personal rating from 1.0 to 10.0, hiding from Continue Watching, personal custom lists and basic statistics) and one Settings page; the own player control bar with speed, picture-in-picture, theater mode and Auto Next, and subtitles with a text style; the viewer pages with advanced Browse filters, and the series pages with franchise viewing and release order; the discovery rows, the "Mới thêm" and "Mới cập nhật tập" tabs, editorial collections and the Home hero; bulk episode creation for the admin; protected images with variants and the admin image upload; and the media, image, player, library and collection designs with the disk admission and media sandbox their consumers need.
+**Goal:** Implement the library on titles and episodes ("Thư viện của tôi": tracking statuses with the watchlist as one of them, history with deletion and mark-as-watched, a personal rating from 1.0 to 10.0, hiding from Continue Watching, personal custom lists and basic statistics) and one Settings page; the own player control bar with speed, picture-in-picture, theater mode and Auto Next, and always-on Vietsub; the viewer pages with advanced Browse filters, and the series pages with franchise viewing and release order; the discovery rows, the "Mới thêm" and "Mới cập nhật tập" tabs, editorial collections and the Home hero; bulk episode creation for the admin; protected images with variants and the admin image upload; and the media, image, player, library and collection designs with the disk admission and media sandbox their consumers need.
 
 **Related Stories:** US-005, US-006, US-007, US-010, US-011, US-012, US-013, US-014, US-015, US-019, US-020, US-022, US-023, US-024
 **Related NFRs:** NFR-004, NFR-005, NFR-007, NFR-016
 
-**Scope decisions:** the owner approved this sprint's scope on 2026-11-25/26 (#258) and expanded it on 2026-12-07/08 ([#299](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/299)): one library hub for the watchlist, history, ratings, Continue Watching and tracking statuses on one set of data (Issues 8.21-8.24); Auto Next on by default with a "Bạn vẫn đang xem chứ?" prompt (Issue 8.28); speed, picture-in-picture and theater mode moved here from Issue 10.9 (Issue 8.29); the subtitle text style (Issue 8.30); the Top Rated and new-episodes Home rows (Issues 8.25-8.26); the Home hero (Issue 8.27); the admin image upload moved here from Issue 9.15 (Issue 8.31) and image variants (Issue 8.32); performance and quality evidence (Issue 8.33). The Trending tab and page, with worldwide trending and the admin "Phim nổi bật" section, ship in the Metadata and Upload milestone (Issue MU.8); no ranking is computed from this site's own viewers (`OUT_OF_SCOPE.md`). ADR-017 (resumable upload) moved to the start of the Metadata and Upload milestone.
+**Scope decisions:** the owner approved this sprint's scope on 2026-11-25/26 (#258) and expanded it on 2026-12-07/08 ([#299](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/299)): one library hub for the watchlist, history, ratings, Continue Watching and tracking statuses on one set of data (Issues 8.21-8.24); Auto Next on by default with a "Bạn vẫn đang xem chứ?" prompt (Issue 8.28); speed, picture-in-picture and theater mode moved here from Issue 10.9 (Issue 8.29); the subtitle text style (Issue 8.30); the Top Rated and new-episodes Home rows (Issues 8.25-8.26); the Home hero (Issue 8.27); the admin image upload moved here from Issue 9.15 (Issue 8.31) and image variants (Issue 8.32); performance and quality evidence (Issue 8.33). The Trending tab and page, with worldwide trending and the admin "Phim nổi bật" section, ship in the Metadata and Upload milestone (Issue MU.8); no ranking is computed from this site's own viewers (`OUT_OF_SCOPE.md`). At that time ADR-017 (resumable upload) moved to the start of the Metadata and Upload milestone. The later decision in #379 withdraws that plan.
 
 **Scope decisions of 2026-12-09 and 2026-12-12 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)):** on 2026-12-09 the owner made the rating personal, an integer from 1 to 10, with no average, count or ranking of this site's ratings across viewers (Issues 8.3 and 8.7; Issues 8.4 and 8.25 superseded); set the Auto Next countdown to 3 seconds (Issue 8.28); merged "Mới thêm" and "Mới cập nhật tập" into one Home section with two tabs (Issue 8.26); and added personal custom lists (Issue 8.34), basic statistics (Issue 8.36), advanced Browse filters (Issue 8.37), bulk episode creation (Issue 8.38), franchise viewing order, release order and part roles (Issue 8.39) and one Settings page (Issue 8.40); Web Push, Discord, Telegram, Social Feed, Friends and Reviews were removed (`OUT_OF_SCOPE.md`). On 2026-12-12 the owner approved the Sprint 8 plan built on them with conditions: "Mới thêm" counts from the moment a title first becomes truly playable; Top Rated moves to the Metadata and Upload milestone with one verified external score (Issue MU.10); the countdown holds while keyboard focus is in the end card and Escape in the player cancels it; bulk episode creation stays in this sprint; the owner approves each screen's mockups before that screen is built; avatar, password change and theme are deferred. The owner's independent review of that plan, forwarded on 2026-12-12, added: no separate "Phim nổi bật" Home row (the hero and pinned collections, one pinned by default, from 0 to 3 as the admin sets; Issue 8.15), recommendations seeded by ratings of 8 or more (Issue 8.14), Browse genres matched with AND by default, limits of 50 custom lists per viewer and 1,000 titles per list, and two batches of mockups. The owner also accepted the review items R8-01 to R8-10 on 2026-12-09; they are handled inside the acceptance criteria of the existing issues, not as new issues.
 
 **Batch A** ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md)). The watch page focuses the player once on entry. Its shortcuts work only while it has focus (Issue 8.8), and Settings lists them as help (Issue 8.40). Issue 8.35 is deferred until after the MVP. Home keeps the event of Issue 8.26. Personal Smart Lists remain a high-priority research candidate for Sprint 9/10.
 
-**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (merged with #267) for the title and episode level of Issues 8.1-8.7 (watchlist and rating per title, history per episode; their paths follow the contract as ADR-013 amends it); the following are written in this sprint before the items that need them (ADR-022 merged in #311, ADR-018 in #313 and ADR-016 in #316 with its amendment in #320, ADR-020 approved for #199; the others planned): ADR-022 (library and tracking, [#130](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/130)), ADR-016 (its Sprint 8 part: the disk ledger with a reservation kind for resumable upload sessions and the encode's byte ceiling, the sandbox interface, the two-stage probe and stream selection, the post-encode stage with the HLS integrity decode; designed under [#190](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/190)), [ADR-020](../architecture/adr/ADR-020.md) (images, [#199](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/199)), ADR-018 (player controls and Auto Next, [#249](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249); it amends ADR-011 D6 and D8 and ADR-013 D4), ADR-019 (subtitles and timed metadata, [#247](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/247)), ADR-021 (collections and the hero), the R4 ADR-015 amendment (caller-specific recommendations, effective MAIN next part, the Home order and first-availability tabs) with ADR-013 D5–D7 and the PostgreSQL privilege contract for recording first availability and an ADR-013 amendment (the Browse filters of Issue 8.37, the expected episode count, bulk episode creation and franchise part roles, with the UI brief phase 2 of [#304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304)). Since #327 also: an ADR-022 amendment (the personal rating, custom lists and statistics) and the ADR-018 amendment of #327 itself (the 3-second countdown and the Settings page).
+**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (merged with #267) for the title and episode level of Issues 8.1-8.7 (watchlist and rating per title, history per episode; their paths follow the contract as ADR-013 amends it); the following are written in this sprint before the items that need them (ADR-022 merged in #311, ADR-018 in #313 and ADR-016 in #316 with its amendment in #320, ADR-020 approved for #199, ADR-019 and ADR-021 accepted for #247 and #306): ADR-022 (library and tracking, [#130](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/130)), ADR-016 (its Sprint 8 part: the disk ledger with a reservation kind for resumable upload sessions and the encode's byte ceiling, the sandbox interface, the two-stage probe and stream selection, the post-encode stage with the HLS integrity decode; designed under [#190](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/190)), [ADR-020](../architecture/adr/ADR-020.md) (images, [#199](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/199)), ADR-018 (player controls and Auto Next, [#249](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249); it amends ADR-011 D6 and D8 and ADR-013 D4), ADR-019 (subtitles and timed metadata, [#247](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/247)), ADR-021 (collections and the hero), the R4 ADR-015 amendment (caller-specific recommendations, effective MAIN next part, the Home order and first-availability tabs) with ADR-013 D5–D7 and the PostgreSQL privilege contract for recording first availability and an ADR-013 amendment (the Browse filters of Issue 8.37, the expected episode count, bulk episode creation and franchise part roles, with the UI brief phase 2 of [#304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304)). Since #327 also: an ADR-022 amendment (the personal rating, custom lists and statistics) and the ADR-018 amendment of #327 itself (the 3-second countdown and the Settings page).
 
 **GitHub issues:** [#299](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/299) (this scope record), [#130](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/130) (ADR-022 and the `/me/library` contract), [#300](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/300) (library backend: Issues 8.1-8.3 and 8.21-8.23), [#301](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/301) (library page: Issues 8.5-8.7, 8.24 and the UI of 8.36), [#131](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/131) (profile edit UI), [#190](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/190) (ADR-016 and Issue 8.16), [#302](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/302) (Issues 8.17-8.18), [#199](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/199) (ADR-020), [#303](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/303) (Issues 8.19-8.20 and 8.31-8.32), [#249](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249) (ADR-018, Issues 8.8 and 8.29), [#247](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/247) (ADR-019, Issues 8.9-8.10 and 8.30), [#304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304) (UI brief phase 2 and the ADR-013 amendment, Issues 8.11-8.12 and 8.28), [#305](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/305) (ADR-015 amendment, Issues 8.13-8.14 and 8.26), [#306](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/306) (ADR-021, Issues 8.15 and 8.27) and [#307](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/307) (Issue 8.33 and the closeout). [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327) records the decisions of 2026-12-09 and 2026-12-12; the GitHub issues of Issues 8.34 and 8.36-8.40 are created or rewritten after it, and #300 and #305 no longer carry the superseded Issues 8.4 and 8.25.
 
-The criteria of Issues 8.8-8.34 and 8.36-8.40 summarize the approved plan; exact acceptance wording and sequencing are settled by the owning ADR, ADR-013, ADR-016, ADR-018 and ADR-022 merged, ADR-020 approved and the others planned: ADR-022 for Issues 8.1-8.7 and 8.21-8.24 where it replaces their contract wording, and its amendment for the personal rating of Issues 8.3 and 8.7 and for Issues 8.34 and 8.36; ADR-018 for Issues 8.8, 8.10, 8.28 and 8.29 and the player preferences of Issue 8.40; the ADR-013 amendment for Issues 8.37-8.39; ADR-019 for Issues 8.9 and 8.30, ADR-013 and the UI brief for Issues 8.11-8.12, with an ADR-013 amendment for their contract and schema additions (the Browse `type` filter and the expected episode count, as ADR-013 D11 rows), written in the UI brief phase 2 pull request of #304 before any code, the ADR-015 amendment for Issues 8.13-8.14 and 8.26, ADR-021 for Issues 8.15 and 8.27, ADR-016 for Issues 8.16-8.18 and 8.20, ADR-020 for Issues 8.19-8.20 and 8.31-8.32. Until a design merges, the frozen ADRs govern.
+The criteria of Issues 8.8-8.34 and 8.36-8.40 summarize the approved plan; exact acceptance wording and sequencing are settled by the owning ADR, ADR-013, ADR-016, ADR-018 and ADR-022 merged, ADR-020 approved and the ADR-019 and ADR-021 designs delivered in [#380](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/380): ADR-022 for Issues 8.1-8.7 and 8.21-8.24 where it replaces their contract wording, and its amendment for the personal rating of Issues 8.3 and 8.7 and for Issues 8.34 and 8.36; ADR-018 for Issues 8.8, 8.10, 8.28 and 8.29 and the player preferences of Issue 8.40; the ADR-013 amendment for Issues 8.37-8.39; ADR-019 for Issues 8.9, 8.10 and 8.30, ADR-013 and the UI brief for Issues 8.11-8.12, with an ADR-013 amendment for their contract and schema additions (the Browse `type` filter and the expected episode count, as ADR-013 D11 rows), written in the UI brief phase 2 pull request of #304 before any code, the ADR-015 amendment for Issues 8.13-8.14 and 8.26, ADR-021 for Issues 8.15 and 8.27, ADR-016 for Issues 8.16-8.18 and 8.20, ADR-020 for Issues 8.19-8.20 and 8.31-8.32. Until a design merges, the frozen ADRs govern.
 
 ### Issue 8.1: Backend Watchlist Service and API
 
@@ -1490,7 +1490,7 @@ Add rating component on movie detail page. User can submit, update or remove the
 **GitHub:** [#249](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249) (this issue and Issue 8.29; the core moved from Sprint 10 by owner decision 2026-11-26, the milestone on 2026-12-08)
 
 **Description:**  
-An own React control bar on the current hls.js player: play and pause, ±10 s, volume, time, fullscreen, hotkeys always active only while the player has focus, shortcut help, a single-level quality menu, buffered ranges and a time tooltip, auto-hide, status announcements and the accessible menu-button pattern the subtitle and audio menus reuse. A temporary build-time switch returns to native controls until the keyboard checks pass.
+An own React control bar on the current hls.js player: play and pause, ±10 s, volume, time, fullscreen, hotkeys always active only while the player has focus, shortcut help, a single-level quality menu, buffered ranges and a time tooltip, auto-hide, status announcements and the accessible menu-button pattern the audio and chapter menus reuse. A temporary build-time switch returns to native controls until the keyboard checks pass.
 
 **Acceptance Criteria:**
 - On the first ready state, focus the player once without scrolling unless the viewer has already chosen another target. The "Phím tắt" help matches [ADR-018 D3](../architecture/adr/ADR-018.md#d3-keyboard), including 0 to seek to the start.
@@ -1506,6 +1506,8 @@ An own React control bar on the current hls.js player: play and pause, ±10 s, v
 **GitHub:** [#247](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/247) (backend part)
 
 **Description:**  
+> **Release gate.** [ADR-019](../architecture/adr/ADR-019.md) requires private ingest followed by mandatory per-asset Vietnamese release review, preferably with admin-prepared vi dialogue and signs on clean video, with licensed confirmed Vietnamese hardsub as fallback. Review batch matches and preview offsets against the actual cut. A missing subtitle file does not block private video intake. HARD adds no overlay and needs no sign translation. P17/P18 bring forward read-only Admin Preview. D5 maps the contract amendments. Test D1 races and D2 denial before writes.
+
 Admin upload of WebVTT and SRT (converted to WebVTT by a Java parser), stored privately per asset, served through an authenticated viewer route and listed in PlaybackInfo.
 
 **Acceptance Criteria:**
@@ -1518,8 +1520,12 @@ Admin upload of WebVTT and SRT (converted to WebVTT by a Java parser), stored pr
 
 ### Issue 8.10: Subtitle Menu and Renderer
 
+The issue heading is retained for existing links. ADR-019 replaces the menu with always-on rendering.
+
+> **[ADR-019](../architecture/adr/ADR-019.md) acceptance criteria.** 8.9–8.10 require safe i/b/u parsing, explicit season and episode matching with duplicate and gap holds, authenticated HLS, waveform, sampled jumps, signed ms offset and undo. Invalidate review after file, asset or anchor changes. Test always-on vi, HARD without extra layers and bounded retry.
+
 **Description:**  
-Subtitle menu on the Issue 8.8 bar; tracks fetched with the bounded authenticated body reader, a hidden text track and an overlay above the bar. Each viewer's subtitle and audio language is remembered on the device; with no preference, Vietnamese subtitles turn on when the audio is not Vietnamese; forced tracks always show.
+Always show approved Vietnamese dialogue and available sidecar signs. Use the bounded authenticated reader, hidden text tracks and responsive overlay, or verified HARD alone. No subtitle menu or remembered selection.
 
 **Acceptance Criteria:**
 - Sync after seek, pause, speed and reload in Chrome and Firefox; a subtitle 404 keeps the video playing; 401 recovery; no request after sign-out
@@ -1621,6 +1627,8 @@ Admin-curated collections with a Collections page, title chips and pinned Home r
 **Acceptance Criteria:**
 - Draft, archive and restore tests; hidden members excluded before counts; fixed query counts
 
+> [ADR-021](../architecture/adr/ADR-021.md) C1–C2 requires unpinned restore and first publication defaults. Test explicit zero pins, reorder races, filter-before-count and D3 fixed SQL budgets.
+
 **Dependencies:** ADR-021 merged, Issue 7.3, Issue 8.11
 
 ---
@@ -1630,7 +1638,7 @@ Admin-curated collections with a Collections page, title chips and pinned Home r
 **GitHub:** [#190](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/190) (ADR-016 and the local implementation, Sprint 8 milestone since 2026-12-08; its target-VM measurement is a row of #137 in the Pre-production gate)
 
 **Description:**  
-One disk ledger for the one-shot upload spool, resumable upload sessions, encode downloads, the post-encode stage and image jobs, with a disk-admission pause and drain for disk maintenance and a free-disk pre-check. The backup drain of Issue 9.12 and a queue pause are separate mechanisms that never share this switch (ADR-016 D7).
+One disk ledger for the one-shot upload spool, encode downloads, the post-encode stage and image jobs, with a disk-admission pause and drain for disk maintenance and a free-disk pre-check. Under #379, UPLOAD_SESSION stays reserved and unused. References to ADR-017 in ADR-016 describe the earlier plan and do not change the ledger. The backup drain of Issue 9.12 and a queue pause are separate mechanisms that never share this switch (ADR-016 D7).
 
 **Acceptance Criteria:**
 - Refusal before the multipart body is parsed; a running encode's reservation is never reclaimed by time alone; crash and ambiguous-commit tests
@@ -1812,7 +1820,7 @@ continues to use the separate S4 gate (Issue 8.12).
 Admin-managed hero entries at the top of Home, in the admin's order, with a safe fallback when no entry is eligible and no motion under `prefers-reduced-motion`. The hero shares the editorial administration of Issue 8.15.
 
 **Acceptance Criteria:**
-- Hidden or unplayable entries never show; the fallback is tested
+- Follow ADR-021 D4. Hidden or unplayable entries never show. Test the Browse fallback, pause, four-second rotation, system reduced motion and caller-specific targets.
 - Admin-only writes; keyboard rows and axe
 
 **Dependencies:** ADR-021 merged, Issue 8.11
@@ -1862,10 +1870,12 @@ A speed menu, picture-in-picture where the browser supports it and a theater mod
 **GitHub:** [#247](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/247) (owner decision 2026-12-07, #299)
 
 **Description:**  
-The viewer sets the subtitle size, colour and background of the Issue 8.10 overlay; the choice is remembered on the device.
+> **Contract for 8.10, 8.30 and 8.40.** [ADR-019 D4](../architecture/adr/ADR-019.md#d4-always-on-display-and-accessibility) requires always-on responsive text, no subtitle controls or Settings fields and unchanged #367 reset.
+
+Use one responsive white style with a black outline. No viewer styling preference.
 
 **Acceptance Criteria:**
-- Readable contrast for every offered combination; the setting survives a reload; keyboard rows and axe
+- Test 4.5:1 overlay contrast, zoom, forced colors, collision with controls, native fullscreen, PiP, keyboard and axe
 
 **Dependencies:** Issue 8.10
 
@@ -2018,13 +2028,15 @@ A franchise page lists its parts in viewing order (the admin's franchise order) 
 
 ### Issue 8.40: Settings Page
 
-[#367](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/367) delivers the display-name editor, Auto Next and default speed settings. Subtitle and audio settings follow the issues listed below.
+> **[ADR-019](../architecture/adr/ADR-019.md) acceptance criteria.** 8.40 omits subtitle controls. Keep the rest of Settings and reset coverage.
+
+[#367](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/367) delivers the display-name editor, Auto Next and default speed settings. Only audio language follows in 9.10.
 
 **GitHub:** [#131](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/131) (owner decisions 2026-12-09 and 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327))
 
 **Description:**
 
-The account page becomes "Cài đặt": the profile (the display-name edit of #131, with the email read-only); the player settings (Auto Next, the default speed, and the subtitle language and text style once Issues 8.10 and 8.30 ship; the audio language comes with Issue 9.10), stored on this device through the same preferences as the player (ADR-018 D6) and labelled "Lưu trên trình duyệt này". The page shows shortcut help and "Khôi phục mặc định" ([M11](../design/mockups/phase-2/m11-settings.html)). Volume, mute and theater mode stay in the player only (ADR-018 D6). Avatar, password change and theme are deferred (owner, 2026-12-12: "chưa phải option của MVP"). The player preferences never sync across devices; the display name stays on the account, saved by the server as #131 does.
+The account page becomes "Cài đặt": the profile (the display-name edit of #131, with the email read-only); the player settings (Auto Next and the default speed; the audio language comes with Issue 9.10), stored on this device through the same preferences as the player (ADR-018 D6) and labelled "Lưu trên trình duyệt này". The page shows shortcut help and "Khôi phục mặc định" ([M11](../design/mockups/phase-2/m11-settings.html)). Volume, mute and theater mode stay in the player only (ADR-018 D6). Avatar, password change and theme are deferred (owner, 2026-12-12: "chưa phải option của MVP"). The player preferences never sync across devices; the display name stays on the account, saved by the server as #131 does.
 
 **Acceptance Criteria:**
 - Turning Auto Next off on this page takes effect in a player already open in another tab
@@ -2037,6 +2049,8 @@ The account page becomes "Cài đặt": the profile (the display-name edit of #1
 ---
 
 ### Sprint 8 Definition of Done
+
+> **[ADR-019](../architecture/adr/ADR-019.md) acceptance criteria.** Replace menu and style checks with the 8.9–8.10 evidence above, including keyboard, zoom and native fallback. Require publication gate and Preview isolation tests.
 
 - [ ] User can add and remove movies from watchlist
 - [ ] User can view their watchlist with pagination (server or client side, as #130 decides)
@@ -2051,13 +2065,13 @@ The account page becomes "Cài đặt": the profile (the display-name edit of #1
 - [ ] Postman collection includes watchlist, history, rating endpoints
 - [ ] Manual test: add to watchlist, watch, rate, verify in UI
 - [ ] Library features work at the title level (watchlist, rating) and episode level (history), per ADR-013
-- [ ] Own control bar with its keyboard rows passed; subtitles with the language preference in Chrome and Firefox
+- [ ] Own control bar with its keyboard rows passed; always-on Vietnamese dialogue and applicable signs in Chrome and Firefox
 - [ ] Viewer pages, franchise and episode pages, "Tương tự", the personal Home row and editorial collections on real data
 - [ ] Disk admission (#190) and the media sandbox in place before their consumers; stream selection with DTS/TrueHD; protected images and worker frames
 - [ ] Library tracking statuses with the watchlist as one view, hide from Continue Watching, history deletion, mark as watched and restart, rating deletion, and the unified library page (#301)
 - [ ] Profile edit UI (#131), tracked separately
 - [ ] Auto Next on by default with its 3-second countdown, its rules and the "Bạn vẫn đang xem chứ?" prompt, checked in Chrome and Firefox
-- [ ] Speed, picture-in-picture and theater mode on the control bar; the subtitle text style
+- [ ] Speed, picture-in-picture and theater mode on the control bar, responsive Vietsub readability
 - [ ] The Home hero, the pinned collections (one by default) and the "Mới thêm" and "Mới cập nhật tập" tabs on real data, hidden when not eligible
 - [ ] Personal custom lists, basic statistics and the Settings page (Issues 8.34, 8.36 and 8.40)
 - [ ] Advanced Browse filters, bulk episode creation, and franchise viewing order, release order and part roles (Issues 8.37-8.39)
@@ -2066,7 +2080,7 @@ The account page becomes "Cài đặt": the profile (the display-name edit of #1
 - [ ] Performance and quality evidence of Issue 8.33 recorded in the closeout (#307)
 - [ ] ADR-016 (Sprint 8 part), ADR-018 with its #327 and #341 amendments, ADR-019, ADR-020, ADR-021, ADR-022 with its amendment, the ADR-015 amendment and the ADR-013 amendment of Issues 8.11-8.12 and 8.37-8.39 merged
 
-ADR-017 is not part of this Definition of Done: it moved to the start of the Metadata and Upload milestone (#299), whose Definition of Done carries it.
+Under #379 the planned ADR-017 is withdrawn. Keep the [ADR-016](../architecture/adr/ADR-016.md) ledger and its reserved UPLOAD_SESSION kind unchanged and unused for one-shot uploads. Historical scheduling notes predate this decision.
 
 ---
 
@@ -2077,11 +2091,11 @@ ADR-017 is not part of this Definition of Done: it moved to the start of the Met
 **Related Stories:** US-008, US-010, US-016
 **Related NFRs:** NFR-004, NFR-007, NFR-009, NFR-011, NFR-016
 
-**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (merged: assets per episode, `active`/`candidate`, activation) and [ADR-016](../architecture/adr/ADR-016.md) (merged in #316, amended in #320), [ADR-020](../architecture/adr/ADR-020.md) (approved), and planned ADR-019 and ADR-021. Issues 9.1-9.5 work per episode as ADR-013 amends ADR-010; their paths follow the amended contract. GitHub issues for Issues 9.6-9.18 are created at the sprint start except 9.16, opened early with owner approval; the metadata design (ADR-014, [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245)/[#246](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/246)) is written in this sprint.
+**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (merged: assets per episode, `active`/`candidate`, activation) and [ADR-016](../architecture/adr/ADR-016.md) (merged in #316, amended in #320), [ADR-020](../architecture/adr/ADR-020.md) (approved), and accepted ADR-019 and ADR-021. Issues 9.1-9.5 work per episode as ADR-013 amends ADR-010; their paths follow the amended contract. GitHub issues for Issues 9.6-9.18 are created at the sprint start except 9.16, opened early with owner approval; the metadata design (ADR-014, [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245)/[#246](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/246)) is written in this sprint.
 
 **ADR-016 amendment at the sprint start (2026-12-08, #299):** Sprint 8 writes only the part of ADR-016 its own items need (the disk ledger, the sandbox interface, the probe and stream selection, the post-encode stage). An amendment at the start of this sprint, before Issues 9.9 and 9.12-9.14, adds multi-audio packaging, backups, source-file tracking and remux.
 
-The criteria of Issues 9.6-9.18 summarize the approved plan; exact acceptance wording and sequencing are settled by the owning ADR: ADR-013 (merged) for Issue 9.6, ADR-020 for Issue 9.16, and planned: ADR-019 for Issues 9.7-9.8 and 9.11, ADR-016 and its amendment for Issues 9.9, 9.12-9.14 and 9.18, ADR-018 for Issue 9.10, ADR-021 for Issue 9.17. Issue 9.15 moved to Sprint 8.
+The criteria of Issues 9.6-9.18 summarize the approved plan; exact acceptance wording and sequencing are settled by the owning ADR: ADR-013 (merged) for Issue 9.6, ADR-020 for Issue 9.16, and ADR-019 for Issues 9.7-9.8 and 9.11, ADR-016 and its amendment for Issues 9.9, 9.12-9.14 and 9.18, ADR-018 for Issue 9.10, ADR-021 for Issue 9.17. Issue 9.15 moved to Sprint 8.
 
 ### Issue 9.1: Backend Video Asset List API for Admin
 
@@ -2183,6 +2197,10 @@ Add retry button to encoding dashboard for failed assets. Clicking retry calls r
 
 ### Issue 9.6: Activation and Admin Preview Route
 
+> **[ADR-019](../architecture/adr/ADR-019.md) acceptance criteria.** 9.6 extends current-only Preview from Sprint 8. Retest auth, audit and zero viewer effects with activation and candidate versions.
+
+> **Preview scheduling.** [ADR-019](../architecture/adr/ADR-019.md#preview-permission-and-release-sequencing) requires audited read-only preview of the current READY encode in P17/P18. S5 extends it to retained versions and keeps activation, recovery and advanced asset management together.
+
 **Description:**  
 READY means encoded; viewers get only the asset the admin activated. At activation the admin chooses "same cut" (resume kept, timed data carried) or "different cut" (resume from 0, history kept). The migration activates only today's playback winner of each episode, so what viewers play does not change. Every other READY row is retired: its objects may already be purged, so it can never be activated or previewed. Candidates are never-activated READY assets that are not retired; ADR-013 defines the states. A different-cut activation resets resume to 0 and keeps history and `finished`. Admin Preview accepts any READY asset of the episode that is not retired (active, candidate, or a replaced asset that can still be re-activated), also under a DRAFT title, through its separate route only. Ships as one release boundary with the separate admin-only preview route (audited, `no-store`, through live admin authorization), a minimal preview player, the activation dialog, progress writes that serialize with activation, and the full viewer recovery rule of ADR-013 D9 for both choices (a "same cut" re-activation can return the same asset with a newer generation).
 
@@ -2202,6 +2220,8 @@ READY means encoded; viewers get only the asset the admin activated. At activati
 
 ### Issue 9.7: Marker Editor and Admin Preview Tools
 
+> **[ADR-019](../architecture/adr/ADR-019.md) acceptance criteria.** Mandatory #371 → #377 → #378. Apply D6 validation, frame capture, candidate isolation, confirmation, audit and SAME/NEW conflict tests. Worker chapter capture requires explicit ADR-016 amendment.
+
 **Description:**  
 The preview player on the Issue 8.8 controls, the Marker Editor (intro, ending and chapter markers with frame-accurate time capture), chapter capture by the worker, timing import, the track inventory and subtitle candidates.
 
@@ -2214,6 +2234,8 @@ The preview player on the Issue 8.8 controls, the Marker Editor (intro, ending a
 ---
 
 ### Issue 9.8: Skip Buttons and Chapters
+
+> **[ADR-019](../architecture/adr/ADR-019.md) acceptance criteria.** Require D6 confirmed-only chapters and explicit skip, boundary, stale snapshot, keyboard and focus tests. Never auto-skip.
 
 **Description:**  
 Skip buttons for confirmed intro and ending markers and a chapter menu; no automatic skipping.
@@ -2348,6 +2370,8 @@ Bounded internal metrics, including the encode real-time factor and image-job du
 
 ### Sprint 9 Definition of Done
 
+> **[ADR-019](../architecture/adr/ADR-019.md) acceptance criteria.** Require #377 and #378 in order after #371, with both D6 evidence sets.
+
 - [ ] Admin can view all video assets with status and metadata
 - [ ] Admin can filter video assets by status
 - [ ] Admin can see failure reasons for failed assets
@@ -2370,12 +2394,12 @@ Bounded internal metrics, including the encode real-time factor and image-job du
 
 ## Metadata and Upload
 
-**Goal:** Import metadata from TMDB and AniList with review before apply, offer resumable upload at the current size limit, show the admin which worldwide trending titles are missing from the library, and, once its gate passes, show viewers worldwide trending titles of the library on Home and a Trending page; once the provider terms and an exact mapping allow it, show one external reference score apart from the viewer's own rating, and a Top Rated row ranked by it.
+**Goal:** Import metadata from TMDB and AniList with review before apply, show the admin which worldwide trending titles are missing from the library, and, once its gate passes, show viewers worldwide trending titles of the library on Home and a Trending page; once the provider terms and an exact mapping allow it, show one external reference score apart from the viewer's own rating, and a Top Rated row ranked by it.
 
 **Related Stories:** US-005, US-007, US-008
 **Related NFRs:** NFR-003, NFR-007, NFR-008
 
-**Design authority:** ADR-014 (metadata, planned under [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245)/[#246](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/246)) and ADR-017 (resumable upload, planned). ADR-017 is written at the start of this milestone, before Issue MU.6 (owner decision 2026-12-08, #299); the Sprint 8 disk ledger of ADR-016 already reserves a reservation kind for its upload sessions. The display title and slug stay the admin's own; the admin's own description always wins, provider text is used only when the admin has none and never overwrites admin-edited content; provider names are stored as aliases with their provenance, indexed only under the search rules of Issue 7.4. This milestone runs after Sprint 9; Sprint 10 can overlap it. GitHub issues are created at its start. The criteria below summarize the approved plan; exact acceptance wording and sequencing are settled by ADR-014 (Issues MU.1-MU.5 and the provider side of MU.8), ADR-017 (Issues MU.6-MU.7) and the ADR-015 rules for Home rows (Issue MU.8); ADR-014 also settles the provider side of Issues MU.9 and MU.10, and the ADR-015 rules for Home rows apply to Issue MU.10.
+**Design authority:** ADR-014 (metadata, planned under [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245)/[#246](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/246)). The milestone name and metadata issue IDs are retained for traceability. The display title and slug stay the admin's own; the admin's own description always wins, provider text is used only when the admin has none and never overwrites admin-edited content; provider names are stored as aliases with their provenance, indexed only under the search rules of Issue 7.4. This milestone runs after Sprint 9; Sprint 10 can overlap it. GitHub issues are created at its start. The criteria below summarize the approved plan; exact acceptance wording and sequencing are settled by ADR-014 (Issues MU.1-MU.5 and the provider side of MU.8) and the ADR-015 rules for Home rows (Issue MU.8); ADR-014 also settles the provider side of Issues MU.9 and MU.10, and the ADR-015 rules for Home rows apply to Issue MU.10.
 
 ### Issue MU.1: Metadata Catalog Foundation
 
@@ -2443,26 +2467,15 @@ An admin-only list of worldwide trending titles (AniList and TMDB charts) that t
 
 ### Issue MU.6: Resumable Upload Sessions
 
-**Description:**  
-A restricted tus 1.0 profile on object-storage multipart: sessions with a #190 reservation at creation, an episode lock, a declared SHA-256 checked by the worker, a sweeper and an Nginx location with a fixed chunk ceiling. The whole-file limit lives only in backend configuration. The deployed limit stays 2048 MiB; #180 runs the decimal 2 GB baseline and a separate, test-only 8 GiB resumable qualification on isolated resources, and only after that row passes does the Pre-production gate raise the deployed limit.
-
-**Acceptance Criteria:**
-- Resume from a partially committed chunk, a lost completion response and an orphan multipart upload; no automatic replay of an ambiguous upload; 64-bit sizes end to end
-- Uploads stream to storage without assembling the file in memory: memory per upload stays bounded by the chunk size as the configured whole-file limit grows (owner decision 2026-11-26; mechanism by ADR-017 and its storage spike)
-
-**Dependencies:** ADR-017 merged, Issue 8.16, Issue 7.2
+Withdrawn under #379. No tus session API, multipart resume or ADR-017 deliverable.
+Keep the existing one-shot route, disk admission and 2048 MiB limit.
 
 ---
 
 ### Issue MU.7: Resumable Upload in the Admin SPA
 
-**Description:**  
-The admin upload page uses a tus client with a declared digest and resumes after a reload or a network loss, at the current size limit.
-
-**Acceptance Criteria:**
-- Real-Chrome resume after reload and network loss; the exit guard kept; closes at the 2048 MiB limit; the one-shot route stays until the Pre-production gate retires it
-
-**Dependencies:** Issue MU.6, UI overhaul phase 1 (#200)
+Withdrawn under #379. No client resume after reload or network loss. Preserve the exit guard.
+Check an ambiguous outcome before starting a fresh upload. Never replay it automatically.
 
 ---
 
@@ -2530,9 +2543,7 @@ A Home row "Đánh giá cao" of visible, playable titles ranked by the external 
 - [ ] If provider images are in scope, document terms, licensing and provenance before reuse under [ADR-020 D1](../architecture/adr/ADR-020.md#d1-ownership-and-delivery-order). Test outbound secret protection and SSRF rejection, and prove images failing sandbox validation cannot publish.
 - [ ] TMDB movies and TV and AniList titles import with review before apply, provenance and withdrawal
 - [ ] The admin's own text is never overwritten automatically
-- [ ] Resumable upload works at the current size limit in real Chrome
 - [ ] The trending admin list stores nothing
-- [ ] ADR-017 merged before Issue MU.6
 - [ ] Worldwide trending for viewers (Issue MU.8) enabled after its pilot, or its gate evidence recorded and the Trending tab still hidden
 - [ ] The external reference score (Issue MU.9) and the Top Rated row ranked by it (Issue MU.10) enabled after their gate, or their gate evidence recorded and both still hidden
 
@@ -2545,7 +2556,7 @@ A Home row "Đánh giá cao" of visible, playable titles ranked by the external 
 **Related Stories:** US-017, US-018  
 **Related NFRs:** NFR-011, NFR-012, NFR-015
 
-The criteria of Issues 10.9-10.11 summarize the approved plan; ADR-018 (Issue 10.9), ADR-016 and ADR-019 (Issue 10.10) and ADR-019 (Issue 10.11) settle the exact acceptance wording (planned).
+The criteria of Issues 10.9-10.11 summarize the approved plan; ADR-018 (Issue 10.9), ADR-016 and ADR-019 (Issue 10.10) and ADR-019 (Issue 10.11) govern the acceptance criteria. Implementation of these follow-up items remains planned.
 
 ### Issue 10.1: Backend Centralized Exception Handling
 
@@ -2747,12 +2758,12 @@ Spikes for styled ASS (JASSUB), PGS (libpgs-js) and Document picture-in-picture:
 
 **Goal:** Measure on the target VM and switch on what waits for that evidence; prepare deployment. Local feature work never waits for this milestone. The A1 VM is created as an isolated qualification environment at about the end of Sprint 9, once the disk layout (#137), the harnesses (#190 and #232 code, the #124 candidate profile) and backup capture (Issue 9.12) are ready.
 
-The measurement owners stay as they are: #124 (encode calibration, gate G1/G2 with a test-only 1080p candidate profile, and the A1 re-measurement of the first catalogue request after a backend start against its `NFR.md` bound, #321), #233 (mixed load, gate G4/G6 and the image-lane test), #180 (upload: the 2 GB baseline and the 8 GiB resumable row), #137 with #190 (disk layout and storage fit, gate G5), and the owner's visual review of #124 outputs (gate G3). Items created when their gate is near:
+The measurement owners stay as they are: #124 (encode calibration, gate G1/G2 with a test-only 1080p candidate profile, and the A1 re-measurement of the first catalogue request after a backend start against its `NFR.md` bound, #321), #233 (mixed load, gate G4/G6 and the image-lane test), #180 (upload: the decimal 2 GB baseline remains required, the former 8 GiB resume test is on hold under #379), #137 with #190 (disk layout and storage fit, gate G5), and the owner's visual review of #124 outputs (gate G3). Items created when their gate is near:
 
 - **1080p default for new encodes:** after G1-G6 pass (G1/G2 #124, G3 the owner's visual review, G4/G6 #233, G5 #137 with #190) and 1080p plays in the real browser; needs Issue 9.9; no upscaling, existing 720p assets unchanged
 - **Release of source files enabled:** the admin release button with its dry-run list and a warning whenever only one archive copy exists, and the owner's authorization to turn on the server-side switch, after the runbook exists and the R2 volume-restore drill (#136; single-audio and multi-audio playback with a track switch, on a backup taken with writers drained) has passed; every release still rechecks the archive SHA-256, activation, the verified backup coverage of the current package and the owner's confirmation for the exact object set (Issue 9.13 ships it disabled)
 - **Volume backups and the disaster-recovery document** (child of #136): a restore runs the provider withdrawal and replays later unlinks before serving traffic (mechanism in ADR-014 and the recovery runbook); automatic rotation within the free limit that deletes an older backup only after the new one is AVAILABLE; immediate failure notification and the admin banner; the free R2 drill on a 50 GB data volume before the volume grows; the mandatory set is verified: the database dump, the small files and one SHA-256-checked RAW copy on the owner's PC or NAS for each asset; no step that costs money or deletes the source volume without the owner's consent
-- **Upload limit promotion and retirement of the one-shot route:** Issue MU.7 closes at 2048 MiB, #180 runs the separate test-only 8 GiB qualification, and only when both are done does this item raise the deployed limit and retire the one-shot route; if the 8 GiB row fails, the 2048 MiB limit and the one-shot route stay
+- **Upload capacity (#379):** Keep 8 GiB as a conditional target. Its former path required MU.7, now withdrawn. Before considering promotion, obtain a new Owner decision on the upload mechanism, bounded resources and isolated target-VM qualification with #180 and #190 disk admission. No existing result authorizes raising 2048 MiB or retiring the one-shot route. Preserve #233 independently.
 - **Image lane switched on:** after #233's lane qualification passes: #232 instrumentation, sustained and overlapping load, restart recovery, at most 5 % encode slowdown and the full playback thresholds; the sequential single-slot path stays the fallback
 - **Remux adoption:** only if Issue 9.14 shows a gain on the target VM
 - HTTPS preparation (#250), the deployment children of #136, and the security gates already in this milestone (for example #51, #54, #72, #138, #139, #141-#143 and #291) before the VPS demo; the local release does not wait for the target VM; public access remains a separate owner decision
@@ -2857,7 +2868,7 @@ After Sprint 10 and the Metadata and Upload milestone, and as the Pre-production
 3. The isolated Oracle A1 qualification environment (no public access) is set up earlier, at about the end of Sprint 9, once the disk layout (#137), the harnesses (#190 and #232 code, the #124 candidate profile) and backup capture (Issue 9.12) are ready; the Pre-production gate measurements and the R2 restore drill run there
 4. Test backup, restore and rollback and write the operations runbook and the disaster-recovery document
 5. Close the security gates of the Pre-production gate (for example #51, #54, #72, #138, #139, #141-#143 and #291) and configure HTTPS with Let's Encrypt (#250)
-6. Deploy the VPS demo over HTTPS only after the #124, #180, #190 and #233 evidence, the applicable security gates, the #136 children, tested recovery and HTTPS are in place, and verify its stability; if the optional 8 GiB promotion failed, the demo runs with the 2048 MiB limit; public access stays a separate owner decision, and the site is never indexed by search engines
+6. Deploy the VPS demo over HTTPS only after the #124, #180, #190 and #233 evidence, the applicable security gates, the #136 children, tested recovery and HTTPS are in place, and verify its stability; the demo retains 2048 MiB pending a separate decision under #379; public access stays a separate owner decision, and the site is never indexed by search engines
 7. Keep the deployment children of #136 current
 8. Enter Phase 6 - Portfolio finalization (README polish, demo video, architecture diagram)
 

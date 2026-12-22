@@ -251,11 +251,13 @@ Acceptance criteria:
 
 ### US-023 - Manage My Settings
 
+> **[ADR-019 D4](../architecture/adr/ADR-019.md#d4-always-on-display-and-accessibility) amendment.** Settings omit subtitle controls. Keep audio, shortcut help, existing preferences and reset coverage.
+
 As a user, I want one Settings page so that I can change my profile and my player preferences in one place.
 
 Acceptance criteria:
 
-- The page edits the display name (US-019), Auto Next and default speed, later also subtitle and audio language (Issue 8.40). It lists the player shortcuts as help ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md)).
+- The page edits the display name (US-019), Auto Next and default speed, later also audio language (Issue 8.40). It lists the player shortcuts as help ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md)).
 - Player preferences are stored on this device for this user and take effect in the player.
 - Avatar, password change and theme are not offered (deferred by the owner, 2026-12-12).
 

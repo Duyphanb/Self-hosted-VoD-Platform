@@ -46,7 +46,7 @@ CVE-2026-47884 / GHSA-pc63-qcmh-9cmg (`XsltView`, Issue #96) and CVE-2026-47890 
 | Property | Override | Managed by Spring Boot 4.1.1 | Findings in the managed version | Remove when |
 |---|---|---|---|---|
 | `rabbit-amqp-client.version` | 5.37.0 | 5.30.0 | CVE-2026-63337, CVE-2026-69219, CVE-2026-69220, CVE-2026-75516 (all fixed by 5.34.0); newest 5.x, with no matching GitHub advisory on 2026-10-31 | Boot manages amqp-client 5.37.0 or newer |
-| `tomcat.version` | 11.0.27 | 11.0.24 | CVE-2026-65182, CVE-2026-65905, CVE-2026-68525 (fixed in 11.0.25) | A Spring Boot 4.1.x patch release manages Tomcat 11.0.27 or newer |
+| `tomcat.version` | 11.0.30 | 11.0.24 | CVE-2026-65182, CVE-2026-65905, CVE-2026-68525 (fixed in 11.0.25), [CVE-2026-118028](https://tomcat.apache.org/security-11.html#Fixed_in_Apache_Tomcat_11.0.29) (fixed in 11.0.29, #376). Also includes [11.0.30 security fixes](https://tomcat.apache.org/security-11.html#Fixed_in_Apache_Tomcat_11.0.30), including CVE-2026-136767 | Boot manages Tomcat 11.0.30 or newer |
 | `jackson-bom.version` | 3.1.7 | 3.1.5 | CVE-2026-89407, CVE-2026-89425, CVE-2026-68497, CVE-2026-91776, CVE-2026-91777 (fixed in 3.1.7) | A Spring Boot 4.1.x patch release manages Jackson 3.1.7 or newer |
 | `jackson-2-bom.version` (backend) | 2.21.7 | 2.21.5 | Jackson core: CVE-2026-89425, CVE-2026-89407; databind: CVE-2026-91777, CVE-2026-91776, CVE-2026-68497 | Boot manages Jackson 2.21.7 or newer, or the SDK no longer requires Jackson 2 |
 | `guava.version` (backend) | 33.7.2-jre | Not managed; SDK requests 33.6.0-jre | CVE-2026-102554 | The selected SDK resolves Guava 33.7.2-jre or newer without this override, or no longer requires Guava |

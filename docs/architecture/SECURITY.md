@@ -76,7 +76,11 @@ Backend enforcement:
 - Authenticated user endpoints: profile, titles, episodes, franchises, playback, HLS, progress, library (the watchlist; ADR-022), history, rating, personal statistics and custom lists (ADR-022), search.
 - Admin endpoints: title, episode and franchise management, genre and people management, upload, video asset listing, encoding retry.
 
-Admin endpoints are enforced by one URL authorization rule, `/api/v1/admin/**` (since ADR-013 S2 the catalog writes live under `/api/v1/admin/titles`; viewer routes such as `/api/v1/titles/{titleId}` and `/api/v1/episodes/{episodeId}/progress` are not admin endpoints), before request validation runs, with method-level `@PreAuthorize` as a second layer. A `ROLE_USER` request to an admin endpoint returns 403 even when its body is invalid or the target does not exist. A multipart body sent to any operation other than `POST /api/v1/admin/episodes/{episodeId}/video`, including other methods on that path, is rejected with 400 `MALFORMED_REQUEST` before authentication; the upload operation authorizes from headers before its multipart body is parsed. The old upload path is not kept.
+Admin endpoints are enforced by one URL authorization rule, `/api/v1/admin/**` (since ADR-013 S2 the catalog writes live under `/api/v1/admin/titles`; viewer routes such as `/api/v1/titles/{titleId}` and `/api/v1/episodes/{episodeId}/progress` are not admin endpoints), before request validation runs, with method-level `@PreAuthorize` as a second layer. A `ROLE_USER` request to an admin endpoint returns 403 even when its body is invalid or the target does not exist. Allow multipart only on these exact operations as their slices ship. Authorize from headers before parsing. Reject multipart on all other operations, including wrong methods, with 400 `MALFORMED_REQUEST` before authentication.
+
+- Video: POST `/api/v1/admin/episodes/{episodeId}/video`. No legacy upload path.
+- ADR-020 D5: POST `/api/v1/admin/titles/{titleId}/images/{kind}`.
+- ADR-019 P17: POST `/api/v1/admin/video-assets/{videoAssetId}/subtitles` or PUT on its `/{trackId}` child.
 
 During the fenced cutover, an open V7 tab that starts its title check after the switch receives 404 and stops the upload. If its title check completed before the switch, the legacy upload request is subject to the default 1 MiB edge limit and returns 400 or 413 without storing an object. Reloading gets the current SPA. [ADR-013 D13](adr/ADR-013.md#d13-migration-cutover-and-rollback)
 
@@ -119,7 +123,7 @@ Title and episode visibility is the catalog access rule referenced by playback, 
 - An episode is visible when it and its title are `PUBLISHED`; a title is visible when it is `PUBLISHED`. The episode of a `MOVIE` title is always `PUBLISHED` and follows its title.
 - Except for the admin routes below, every endpoint that takes a title or episode ID, read or write (title detail, episode list and detail, playback, HLS, progress, rating, library, history deletion, mark watched, restart, hide, custom list items and the list lookup by title; ADR-022), returns the same 404 for a hidden item as for a missing one (`TITLE_NOT_FOUND`, `EPISODE_NOT_FOUND`). The response must not reveal that the item exists.
 - User-facing lists (titles, episodes, search, suggestions, library, history, rated titles, custom list titles, Continue Watching) contain only visible items, for every role, and counts exclude hidden items before paging.
-- The admin exceptions are exactly `/api/v1/admin/**` and, from S5, `/hls/admin/**`. `GET /api/v1/titles/{titleId}` is published-only for every role; the admin form reads `GET /api/v1/admin/titles/{titleId}`. For admins, playback, HLS, progress, rating, library and custom list operations on hidden content still return 404.
+- The admin exceptions are exactly `/api/v1/admin/**` and, from P17, `/hls/admin/**` for read-only Preview of the current READY asset. P18 adds the admin player. S5 extends Preview to any non-retired READY asset. `GET /api/v1/titles/{titleId}` is published-only for every role; the admin form reads `GET /api/v1/admin/titles/{titleId}`. For admins, viewer playback, viewer HLS, progress, rating, library and custom list operations on hidden content still return 404.
 - The catalog module owns one visibility check that other modules reuse; modules must not re-implement the status rule.
 - A franchise status gates its page, strip, references in viewer title responses and tier 7 matches. Hidden franchise detail returns FRANCHISE_NOT_FOUND for every role. Title and episode visibility is independent of the franchise status.
 
@@ -223,7 +227,9 @@ Rules:
 
 ### Planned: Admin Preview routes (ADR-013)
 
-Owner decision of 2026-11-25: Admin Preview is an exception for checking an encode and entering timed metadata before viewers see it. It lands with activation in ADR-013 S5 ([D9](adr/ADR-013.md#d9-admin-preview-and-the-activation-enablement-set-s5)).
+> **[ADR-019](adr/ADR-019.md) amendment.** Apply the Preview matrix at P17/P18 to current READY only, including drafts. Recheck session and admin role per info, manifest, segment and sidecar request, audit opens and forbid caching and viewer writes. Extend to retained candidates at S5. Protect #377 editing separately under D6.
+
+Owner decision of 2026-11-25: Admin Preview is an exception for checking an encode and entering timed metadata before viewers see it. It starts with current READY at P17/P18 and extends to the matrix below at ADR-013 S5 ([D9](adr/ADR-013.md#d9-admin-preview-and-the-activation-enablement-set-s5)).
 
 | Route | Caller | Checked on every request | Responses |
 |---|---|---|---|
@@ -237,7 +243,7 @@ Owner decision of 2026-11-25: Admin Preview is an exception for checking an enco
 - Preview never writes viewer state: the Preview player sends no progress or history request, and the viewer progress route accepts only the active asset of a visible episode.
 - The viewer routes are not loosened: `/hls/video-assets/...` still returns 404 for candidates, superseded assets and hidden content, also for admins.
 - Each preview-info call and each activation logs one INFO event with the admin's user ID, the asset and the request ID; this is the audit record.
-- Evidence (S5): `ROLE_USER` and a demoted admin get 403 with `no-store` on every `/hls/admin/**` path; a revoked session gets 401; Preview produces zero progress and history requests and rows, including on `pagehide`; viewer routes still return 404 for a candidate.
+- Evidence (current READY at P17/P18, repeat at S5): `ROLE_USER` and a demoted admin get 403 with `no-store` on every `/hls/admin/**` path; a revoked session gets 401; Preview produces zero progress and history requests and rows, including on `pagehide`; viewer routes still return 404 for a candidate.
 
 ## Upload Validation
 
@@ -259,7 +265,7 @@ Owner-approved 2026-10-29 in #100/#103/#116 ([ADR-010](adr/ADR-010.md)):
 - Derive `{ext}` from the allowlisted declared type within the detected family: mp4/quicktime -> mp4/mov, x-matroska/webm -> mkv/webm. MP4 declared as QuickTime remains compatible. Empty/octet-stream declarations are rejected; the SPA fills an empty `File.type` from the allowlisted extension before sending.
 - Authorize from headers before multipart parsing. Spring spools at threshold 0B to the dedicated `TEMP_UPLOAD_DIR` in the container layer, then streams to storage with known length and bounded heap. Clean request temp files on completion/abort; validate and sweep only stale regular `upload_*.tmp` files non-recursively before the connector starts (no ApplicationRunner, general `/tmp` sweep or symlink traversal).
 - Generate `{titleId}/{videoAssetId}.{ext}` for a new asset per upload of an episode (unchanged for existing movies, whose UUID the title keeps). Enforce one in-flight asset per episode with `ux_video_assets_episode_in_flight`; race losers receive 409 `VIDEO_UPLOAD_IN_PROGRESS` and compensate only their own uncommitted raw PUT. Commit new asset/job as QUEUED before publication; publish failure after commit retains media for relay. UPLOADED is reserved.
-- Edge upload limit equals backend multipart file/request limit (2048 MiB default); multipart overhead counts toward the total. Other routes have a 1 MiB edge ceiling. [Upload transport](INFRASTRUCTURE.md#upload-transport) defines buffering, idle timeouts, safe ApiError JSON and mandatory consistency checks.
+- Edge upload limit equals backend multipart file/request limit (2048 MiB default); multipart overhead counts toward the total. Preserve the separate ADR-020 D5 image POST exception. From P17 only POST /api/v1/admin/video-assets/{videoAssetId}/subtitles and PUT on its /{trackId} child allow 1,114,112 bytes for a 1 MiB file plus envelope under ADR-019 D2. All remaining non-upload routes keep 1 MiB. [Upload transport](INFRASTRUCTURE.md#upload-transport) defines buffering, idle timeouts, safe ApiError JSON and mandatory consistency checks.
 - Browser early errors may appear as status 0. SPA pre-checks complement server enforcement; never replay an
   upload automatically after 401 or imply Cancel after the body has been sent can cancel committed work. Once
   the body was fully sent, any 5xx or network error means the upload result is unknown, with four confirmed
@@ -272,7 +278,7 @@ Owner-approved 2026-10-29 in #100/#103/#116 ([ADR-010](adr/ADR-010.md)):
   VIDEO_UPLOAD_IN_PROGRESS; after completion it creates a newer asset with extra storage for manual purge. Never
   auto-resubmit; a direct newest-asset view arrives with #168, not a new endpoint here.
 - Since [ADR-013](adr/ADR-013.md) S2 the upload operation is `POST /api/v1/admin/episodes/{episodeId}/video`, with these safeguards unchanged.
-- Under [ADR-016](adr/ADR-016.md) D5 (#190), after authorization and before any multipart parsing, every upload
+- Under [ADR-016](adr/ADR-016.md) D5 (#190), after authorization and before any multipart parsing, every video upload
   route reserves twice its admitted body length (`Content-Length`, or the route maximum without one) in the shared
   disk ledger. A refusal answers 503 `UPLOAD_CAPACITY_UNAVAILABLE` without reading the body and creates no spool file,
   raw object or asset/job pair; the reservation is released when the request completes, whatever its outcome, once
@@ -494,3 +500,16 @@ objects, a trusted search_path, PUBLIC revoked and no general catalog UPDATE. Va
 attempt, ownership, dimensions, complete manifest and allowed transitions inside the boundary. Preserve READY
 and first-availability fences. Test cross-job writes, retired candidates and stale operations. Enforce D5
 admission before multipart resolution and sandbox every future decode of a retained original.
+
+## Vietsub, markers and editorial access
+
+- [ADR-019](adr/ADR-019.md) D1–D3 governs release approval, multipart route exceptions,
+  body limits and revision-bound reads. Authenticate before parsing. Recheck admin role in
+  the database on all admin operations. Apply the Preview matrix to draft text as well.
+  Preview cannot write progress, history, recommendations or first availability.
+- Require a current visible approved snapshot before any viewer text or D6 marker read.
+  Never expose review data, import candidates, source paths or private media keys. All new
+  responses including denials use no-store. Only separate admin operations can edit or confirm.
+- [ADR-021](adr/ADR-021.md) D2–D4 requires ROLE_ADMIN for editorial management. Viewer reads
+  require a valid bearer even for the directory. Apply visibility before counts and order for
+  every role. Serve art through existing protected grants only. No direct storage links.

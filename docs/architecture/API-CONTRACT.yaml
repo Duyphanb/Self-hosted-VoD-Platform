@@ -28,9 +28,16 @@ info:
     and bulk creation of draft episodes. S4 adds viewer release order, planned episode counts,
     caller completion counts and the immediate successor in PlaybackInfo. Slice S5 adds asset
     activation, timelineId and activationGeneration in PlaybackInfo,
-    activationGeneration in ProgressRequest, and the admin-only Admin Preview routes
-    /api/v1/admin/video-assets/{videoAssetId}/preview and
-    /hls/admin/video-assets/{videoAssetId}/... . ADR-013 D11 lists every
+    activationGeneration in ProgressRequest and expanded Preview for retained candidates.
+    ADR-019 moves current-only Preview to P17/P18. The x-delivery-slice operations and
+    future fields are accepted designs, not deployed endpoints. Keep served schemas unchanged
+    until implementation (ADR-013 D11). P17 merges P17AdminEpisodeFields into AdminEpisode
+    and P17PlaybackFields into PlaybackInfo. Issue 9.8 merges ViewerMarkerFields into the
+    S5 PlaybackInfo snapshot. Retain the required lists of both base and extension.
+    From P17 apply D1 to all publication, restore, upload admission, retry and edit paths.
+    Missing release evidence returns 409 VIETSUB_REQUIRED. Enforce DRAFT before replacement
+    and serialize with pending work. From P26 apply ADR-021 editorial visibility and budgets.
+    ADR-013 D11 lists every
     planned path, schema and error code; info.version stays 1.0.0-frozen.
     ADR-015 SR-1 serves GET and PUT /api/v1/admin/titles/{titleId}/aliases.
     SR-2 serves POST /api/v1/search, whose JSON
@@ -93,6 +100,612 @@ tags:
   - name: Admin
 
 paths:
+  /api/v1/admin/video-assets/{videoAssetId}/subtitles:
+    get:
+      operationId: "listAdminSubtitles"
+      summary: "Read the exact mapping and current set"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P17"
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      responses:
+        "200":
+          description: "Read the exact mapping and current set"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/SubtitleSet"}}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+    post:
+      operationId: "createSubtitle"
+      summary: "Add a track under D2 byte and grammar limits"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P17"
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {"$ref": "#/components/schemas/SubtitleUpload"}
+            encoding: {"metadata": {"contentType": "application/json"}}
+      responses:
+        "201":
+          description: "Add a track under D2 byte and grammar limits"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/AdminSubtitle"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "413": {"$ref": "#/components/responses/PayloadTooLarge"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+        "415":
+          description: "Unsupported subtitle format"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/ApiError"}}
+        "429":
+          description: "Parser capacity exhausted"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/ApiError"}}
+  /api/v1/admin/video-assets/{videoAssetId}/subtitles/{trackId}:
+    put:
+      operationId: "replaceSubtitle"
+      summary: "Replace a track atomically with a new UUID"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P17"
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        - {"name": "trackId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {"$ref": "#/components/schemas/SubtitleUpload"}
+            encoding: {"metadata": {"contentType": "application/json"}}
+      responses:
+        "200":
+          description: "Replace a track atomically with a new UUID"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/AdminSubtitle"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "413": {"$ref": "#/components/responses/PayloadTooLarge"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+        "415":
+          description: "Unsupported subtitle format"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/ApiError"}}
+        "429":
+          description: "Parser capacity exhausted"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/ApiError"}}
+    delete:
+      operationId: "deleteSubtitle"
+      summary: "Delete against the recorded attempt and mapping"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P17"
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        - {"name": "trackId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        - {"name": "titleId", "in": "query", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        - {"name": "episodeId", "in": "query", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        - {"name": "ordinal", "in": "query", "required": true, "schema": {"type": "integer", "minimum": 1}}
+        - {"name": "attempt", "in": "query", "required": true, "schema": {"type": "string", "minLength": 1}}
+        - {"name": "setRevision", "in": "query", "required": true, "schema": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}}
+        - {"name": "reviewRevision", "in": "query", "required": true, "schema": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}}
+      responses:
+        "204": {"description": "Delete against the recorded attempt and mapping"}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/video-assets/{videoAssetId}/subtitles/offset:
+    put:
+      operationId: "shiftSubtitles"
+      summary: "Apply a signed delta to the loaded revision"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P17"
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/SubtitleOffset"}}
+      responses:
+        "200":
+          description: "Apply a signed delta to the loaded revision"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/SubtitleSet"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/video-assets/{videoAssetId}/vietsub-review:
+    get:
+      operationId: "getVietsubReview"
+      summary: "Read release evidence for this asset"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P17"
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      responses:
+        "200":
+          description: "Read release evidence for this asset"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/VietsubReview"}}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+    put:
+      operationId: "recordVietsubReview"
+      summary: "Verify D1 evidence and record the decision"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P17"
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/VietsubDecision"}}
+      responses:
+        "200":
+          description: "Verify D1 evidence and record the decision"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/VietsubReview"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/video-assets/{videoAssetId}/preview:
+    get:
+      operationId: "adminPreview"
+      summary: "Audit and open current READY only until S5, including DRAFT"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P17"
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      responses:
+        "200":
+          description: "Audit and open current READY only until S5, including DRAFT"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/PreviewInfo"}}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/video-assets/{videoAssetId}/subtitles/preview/{setRevision}/{trackId}:
+    get:
+      operationId: "previewSubtitle"
+      summary: "Read a private draft cue file"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error. Whole object only. X-Content-Type-Options nosniff."
+      x-delivery-slice: "P17"
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        - {"name": "setRevision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}}
+        - {"name": "trackId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      responses:
+        "200":
+          description: "Read a private draft cue file"
+          content:
+            text/vtt: {"schema": {"type": "string", "format": "binary"}}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/video-assets/{videoAssetId}/subtitles/{vietsubRevision}/{trackId}:
+    get:
+      operationId: "readSubtitle"
+      summary: "Read only the current approved SIDECAR revision"
+      description: "Authenticated viewer visibility for every role. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error. Whole object only. X-Content-Type-Options nosniff."
+      x-delivery-slice: "P17"
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        - {"name": "vietsubRevision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[1-9][0-9]*$"}}
+        - {"name": "trackId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      responses:
+        "200":
+          description: "Read only the current approved SIDECAR revision"
+          content:
+            text/vtt: {"schema": {"type": "string", "format": "binary"}}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /hls/admin/video-assets/{videoAssetId}/master.m3u8:
+    get:
+      operationId: "adminPreviewManifest"
+      summary: "Serve authorized Preview HLS under ADR-013 D9"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error. Whole object only. X-Content-Type-Options nosniff."
+      x-delivery-slice: "P17"
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      responses:
+        "200":
+          description: "Serve authorized Preview HLS under ADR-013 D9"
+          content:
+            application/vnd.apple.mpegurl: {"schema": {"type": "string", "format": "binary"}}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "503": {"$ref": "#/components/responses/HlsUnavailable"}
+  /hls/admin/video-assets/{videoAssetId}/segments/{segmentName}:
+    get:
+      operationId: "adminPreviewSegment"
+      summary: "Serve authorized Preview HLS under ADR-013 D9"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error. Whole object only. X-Content-Type-Options nosniff."
+      x-delivery-slice: "P17"
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        - {"name": "segmentName", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9._-]+[.]ts$"}}
+      responses:
+        "200":
+          description: "Serve authorized Preview HLS under ADR-013 D9"
+          content:
+            video/mp2t: {"schema": {"type": "string", "format": "binary"}}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "503": {"$ref": "#/components/responses/HlsUnavailable"}
+  /api/v1/admin/video-assets/{videoAssetId}/markers:
+    get:
+      operationId: "getAssetMarkers"
+      summary: "Read separate draft and confirmed markers"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. 9.7 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "9.7"
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      responses:
+        "200":
+          description: "Read separate draft and confirmed markers"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/MarkerState"}}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+    put:
+      operationId: "replaceMarkerDraft"
+      summary: "Validate the full marker draft before replacing"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. 9.7 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "9.7"
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/MarkerDraft"}}
+      responses:
+        "200":
+          description: "Validate the full marker draft before replacing"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/MarkerState"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/video-assets/{videoAssetId}/markers/confirm:
+    post:
+      operationId: "confirmMarkers"
+      summary: "Confirm the exact reviewed revision"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. 9.7 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "9.7"
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/ConfirmMarkers"}}
+      responses:
+        "200":
+          description: "Confirm the exact reviewed revision"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/MarkerState"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/collections:
+    get:
+      operationId: "listAdminCollections"
+      summary: "List editorial collections in every state"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-021 D2–D4. P26 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P26"
+      parameters:
+        - {"name": "page", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 0, "maximum": 10000, "default": 0}}
+        - {"name": "size", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 24, "default": 20}}
+        - {"name": "status", "in": "query", "required": false, "schema": {"type": "string", "enum": ["DRAFT", "PUBLISHED", "ARCHIVED"]}}
+      responses:
+        "200":
+          description: "List editorial collections in every state"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/AdminCollectionPage"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+    post:
+      operationId: "createEditorialCollection"
+      summary: "Create an editorial draft"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-021 D2–D4. P26 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P26"
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/CreateCollection"}}
+      responses:
+        "201":
+          description: "Create an editorial draft"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/AdminEditorialCollection"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/collections/{id}:
+    get:
+      operationId: "getAdminCollection"
+      summary: "Read ordered membership and Home revision"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-021 D2–D4. P26 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P26"
+      parameters:
+        - {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      responses:
+        "200":
+          description: "Read ordered membership and Home revision"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/AdminEditorialCollection"}}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+    put:
+      operationId: "editCollection"
+      summary: "Replace editable fields and all members atomically"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-021 D2–D4. P26 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P26"
+      parameters:
+        - {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/EditCollection"}}
+      responses:
+        "200":
+          description: "Replace editable fields and all members atomically"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/AdminEditorialCollection"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/collections/{id}/publish:
+    post:
+      operationId: "publishEditorialCollection"
+      summary: "Publish collection under D1 pin rules"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-021 D2–D4. P26 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P26"
+      parameters:
+        - {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/CollectionTransition"}}
+      responses:
+        "200":
+          description: "Publish collection under D1 pin rules"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/AdminEditorialCollection"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/collections/{id}/unpublish:
+    post:
+      operationId: "unpublishEditorialCollection"
+      summary: "Unpublish collection under D1 pin rules"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-021 D2–D4. P26 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P26"
+      parameters:
+        - {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/CollectionTransition"}}
+      responses:
+        "200":
+          description: "Unpublish collection under D1 pin rules"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/AdminEditorialCollection"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/collections/{id}/archive:
+    post:
+      operationId: "archiveEditorialCollection"
+      summary: "Archive collection under D1 pin rules"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-021 D2–D4. P26 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P26"
+      parameters:
+        - {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/CollectionTransition"}}
+      responses:
+        "200":
+          description: "Archive collection under D1 pin rules"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/AdminEditorialCollection"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/collections/{id}/restore:
+    post:
+      operationId: "restoreEditorialCollection"
+      summary: "Restore collection under D1 pin rules"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-021 D2–D4. P26 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P26"
+      parameters:
+        - {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/CollectionTransition"}}
+      responses:
+        "200":
+          description: "Restore collection under D1 pin rules"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/AdminEditorialCollection"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/home-editorial:
+    get:
+      operationId: "readEditorialHome"
+      summary: "Read pin and hero order"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-021 D2–D4. P26 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P26"
+      responses:
+        "200":
+          description: "Read pin and hero order"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/EditorialHome"}}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+    put:
+      operationId: "saveEditorialHome"
+      summary: "Replace supplied arrays only, including explicit empty arrays"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-021 D2–D4. P26 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P26"
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/SaveEditorialHome"}}
+      responses:
+        "200":
+          description: "Replace supplied arrays only, including explicit empty arrays"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/EditorialHome"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/collections:
+    get:
+      operationId: "listViewerCollections"
+      summary: "Page nonempty visible collections in name and ID order"
+      description: "Authenticated viewer visibility for every role. ADR-021 D2–D4. P26 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P26"
+      parameters:
+        - {"name": "page", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 0, "maximum": 10000, "default": 0}}
+        - {"name": "size", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 24, "default": 20}}
+      responses:
+        "200":
+          description: "Page nonempty visible collections in name and ID order"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/CollectionDirectory"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/collections/{id}:
+    get:
+      operationId: "readViewerCollection"
+      summary: "Page visible members in editorial order"
+      description: "Authenticated viewer visibility for every role. ADR-021 D2–D4. P26 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P26"
+      parameters:
+        - {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        - {"name": "page", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 0, "maximum": 10000, "default": 0}}
+        - {"name": "size", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 24, "default": 20}}
+      responses:
+        "200":
+          description: "Page visible members in editorial order"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/CollectionDetail"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/titles/{titleId}/collections:
+    get:
+      operationId: "listTitleCollections"
+      summary: "Page visible collection chips for one visible title"
+      description: "Authenticated viewer visibility for every role. ADR-021 D2–D4. P26 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P26"
+      parameters:
+        - {"name": "titleId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        - {"name": "page", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 0, "maximum": 10000, "default": 0}}
+        - {"name": "size", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 24, "default": 20}}
+      responses:
+        "200":
+          description: "Page visible collection chips for one visible title"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/CollectionChipPage"}}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "404": {"$ref": "#/components/responses/TitleNotFound"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/home/collections:
+    get:
+      operationId: "readPinnedCollections"
+      summary: "Return qualifying pins in stored order"
+      description: "Authenticated viewer visibility for every role. ADR-021 D2–D4. P26 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P26"
+      responses:
+        "200":
+          description: "Return qualifying pins in stored order"
+          content:
+            application/json: {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/PinnedCollection"}, "maxItems": 3}}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/home/hero:
+    get:
+      operationId: "readHomeHero"
+      summary: "Return ordered playable slides or an empty array"
+      description: "Authenticated viewer visibility for every role. ADR-021 D2–D4. P26 design, not live at the baseline. Cache-Control no-store on success and error."
+      x-delivery-slice: "P26"
+      responses:
+        "200":
+          description: "Return ordered playable slides or an empty array"
+          content:
+            application/json: {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/HeroSlide"}, "maxItems": 5}}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+
   /api/v1/titles/{titleId}/images/{kind}/{version}/{variant}:
     get:
       tags: [Movies]
@@ -791,7 +1404,7 @@ paths:
     post:
       tags: [Movies, Admin]
       summary: Create title metadata
-      description: Requires ROLE_ADMIN.
+      description: Requires ROLE_ADMIN. From P17, revalidate ADR-019 D1 before any visibility transition. Return 409 VIETSUB_REQUIRED for missing or stale release evidence.
       requestBody:
         required: true
         content:
@@ -815,6 +1428,7 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: >
+            From P17, VIETSUB_REQUIRED for a visibility transition without current release evidence.
             TITLE_SLUG_CONFLICT for a taken slug, FRANCHISE_ORDER_CONFLICT for an occupied franchise
             position.
           content:
@@ -853,6 +1467,7 @@ paths:
       tags: [Movies, Admin]
       summary: Update movie metadata
       description: >
+        From P17, revalidate ADR-019 D1 before any visibility transition. Return 409 VIETSUB_REQUIRED for missing or stale release evidence.
         Requires ROLE_ADMIN. Full replacement except for franchiseRole on unchanged membership (see UpsertTitleRequest),
         and genres and people replace the existing assignments. Any MovieStatus is
         accepted; an archived movie is restored by setting DRAFT or PUBLISHED.
@@ -880,6 +1495,7 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: >
+            From P17, VIETSUB_REQUIRED for a visibility transition without current release evidence.
             TITLE_SLUG_CONFLICT for a taken slug, FRANCHISE_ORDER_CONFLICT for an occupied franchise
             position, or TITLE_CONTENT_TYPE_CONFLICT
             when converting to MOVIE without exactly one published episode at ordinal 1.
@@ -1392,6 +2008,8 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/UpsertEpisodeRequest" }
+      description: >
+        From P17, revalidate ADR-019 D1 before any visibility transition. Return 409 VIETSUB_REQUIRED for missing or stale release evidence.
       responses:
         "201":
           description: Append an episode to a non-MOVIE title
@@ -1421,6 +2039,7 @@ paths:
       operationId: bulkCreateEpisodes
       summary: Append 1 to 200 DRAFT episodes atomically in request order
       description: >
+        Bulk creation stays private. Apply the ADR-019 D1 gate at later publication.
         Requires ROLE_ADMIN. Includes archived episodes in the maximum ordinal and label checks.
         Compare trimmed labels exactly, using the current ordinal for a null stored label.
         Invalid fields and repeated input labels return VALIDATION_ERROR with zero-based paths
@@ -1508,6 +2127,8 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/UpsertEpisodeRequest" }
+      description: >
+        From P17, revalidate ADR-019 D1 before any visibility transition. Return 409 VIETSUB_REQUIRED for missing or stale release evidence.
       responses:
         "200":
           description: Replace episode metadata and status
@@ -1552,6 +2173,7 @@ paths:
       tags: [Upload, Admin]
       summary: Upload raw video for a movie
       description: >
+        From P17 until S5, check the ADR-019 D1 movie or episode DRAFT gate before replacement admission and at job creation. Reject a missing withdrawal with 409 VIDEO_DRAFT_REQUIRED.
         Requires ROLE_ADMIN. Long-running multipart request, streamed through Nginx
         and spooled to backend temp disk. Validates declared MIME and signature
         family, stores raw video in private MinIO-compatible storage, then commits
@@ -1579,7 +2201,8 @@ paths:
         raw object is retained. Once the body was fully sent, treat any other 5xx
         (including INTERNAL_ERROR and edge 502/503/504) or a network error as an
         unknown result; TitleDetail.episode.videoStatus cannot establish whether a
-        replacement landed. Multipart bodies sent to any other operation are
+        replacement landed. Allow the ADR-020 D5 image POST and from P17 the exact ADR-019 subtitle POST and PUT
+        operations with separate D2 limits. Multipart bodies sent to other operations are
         rejected with 400 MALFORMED_REQUEST before authentication.
         Never automatically resubmit. A deliberate re-upload returns 409 while
         in-flight, or creates a newer asset with extra storage cost if the first
@@ -1613,7 +2236,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: VIDEO_UPLOAD_IN_PROGRESS - the episode already has an in-flight video asset
+          description: VIDEO_UPLOAD_IN_PROGRESS - the episode already has an in-flight video asset. From P17 before S5, VIDEO_DRAFT_REQUIRED if the replacement target is not in DRAFT.
           content:
             application/json:
               schema:
@@ -1662,8 +2285,12 @@ paths:
         Apply episode visibility first (404 EPISODE_NOT_FOUND for a missing episode
         or one that is not visible, for every playback caller). Current is the
         episode's READY asset with greatest (created_at, id).
-        Return only that asset, preserving previous playback during a pending or
-        failed replacement. With no current asset return 409 VIDEO_NOT_READY.
+        At baseline a pending or failed replacement preserves previous playback.
+        From P17 require DRAFT before replacement and return 404 while withdrawn.
+        Never fall back to the old READY asset. Revalidate D1 before republication.
+        With no current asset after visibility checks return 409 VIDEO_NOT_READY.
+        A successful playback response always describes playable media with non-null
+        vietsubMode and vietsubRevision from P17. S5 changes the winner to the active asset.
         resumeSeconds follows ADR-011 D11. An episodeId that is not a UUID returns
         400 VALIDATION_ERROR.
         Planned (ADR-013): from S5 the current asset is the one an admin activated, and the
@@ -1699,7 +2326,7 @@ paths:
       tags: [Stream]
       summary: Authenticated HLS master playlist
       description: >
-        Only MVP HLS path. Nginx proxies to backend; bearer token required.
+        Viewer HLS path. Nginx proxies to backend; bearer token required.
         Serve only the current READY asset of a visible episode (episode and title
         PUBLISHED), where current is the greatest (created_at, id) among the
         episode's READY assets. Missing, hidden,
@@ -1750,7 +2377,7 @@ paths:
       tags: [Stream]
       summary: Authenticated HLS segment
       description: >
-        Only MVP HLS path. Nginx proxies to backend; bearer token required.
+        Viewer HLS path. Nginx proxies to backend; bearer token required.
         Check the current READY asset and the visible episode on every segment request;
         missing, hidden, non-ready and non-current assets return 404. Derive the
         attempt prefix from the stored master key and validate segmentName before
@@ -2833,7 +3460,7 @@ paths:
         and status filters combine. An invalid filter or page parameter returns 400
         VALIDATION_ERROR.
         Planned (ADR-013): from S5 each item adds active, retired and candidate.
-        S5 also adds GET .../{videoAssetId}/preview and
+        S5 extends P17 GET .../{videoAssetId}/preview and adds
         POST .../{videoAssetId}/activation (ADR-013 D7, D9).
       parameters:
         - name: titleId
@@ -2880,6 +3507,7 @@ paths:
       tags: [Admin]
       summary: Retry a failed encoding job
       description: >
+        From P17 until S5, check the ADR-019 D1 movie or episode DRAFT gate before replacement admission and at job creation. Reject a missing withdrawal with 409 VIDEO_DRAFT_REQUIRED.
         Requires ROLE_ADMIN. Only the newest asset (greatest created_at, id) of
         its episode with status FAILED is eligible (ADR-013 D6); a newer asset of
         another episode of the same title does not affect it. Conditionally claim FAILED to
@@ -2904,7 +3532,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: VIDEO_ASSET_NOT_RETRYABLE - asset is not newest FAILED, or another retry won
+          description: VIDEO_ASSET_NOT_RETRYABLE - asset is not newest FAILED, or another retry won. From P17 before S5, VIDEO_DRAFT_REQUIRED if the replacement target is not in DRAFT.
           content:
             application/json:
               schema:
@@ -3111,6 +3739,407 @@ components:
             $ref: "#/components/schemas/ApiError"
 
   schemas:
+    P17AdminEpisodeFields:
+      type: object
+      x-delivery-slice: "P17"
+      required: [currentReadyAssetId]
+      properties:
+        currentReadyAssetId:
+          type: string
+          format: uuid
+          nullable: true
+          description: From P17, current READY winner even after a later failed attempt. Null without a winner. From S5 use the active asset.
+    P17PlaybackFields:
+      type: object
+      x-delivery-slice: "P17"
+      required: [vietsubMode, vietsubRevision, subtitles]
+      properties:
+        vietsubMode:
+          type: string
+          enum: [HARD, SIDECAR]
+          description: P17 playable snapshot.
+        vietsubRevision:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+          description: Approved review revision from P17.
+        subtitles:
+          type: array
+          maxItems: 2
+          description: P17. Forced signs first, then dialogue. Empty for HARD.
+          items:
+            $ref: '#/components/schemas/SubtitleDescriptor'
+    ViewerMarkerFields:
+      type: object
+      x-delivery-slice: "9.8"
+      properties:
+        markers:
+          description: From 9.8 only. Omit when no effective confirmed set exists.
+          allOf:
+            - $ref: '#/components/schemas/ConfirmedMarkers'
+    AdminSubtitle:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "language", "label", "default", "forced", "sourceFormat", "rightsNote", "origin", "byteLength"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        language: {"type": "string", "enum": ["vi"]}
+        label: {"type": "string", "minLength": 1, "maxLength": 64}
+        default: {"type": "boolean"}
+        forced: {"type": "boolean"}
+        sourceFormat: {"type": "string", "enum": ["SRT", "VTT"]}
+        rightsNote: {"type": "string", "minLength": 1, "maxLength": 512}
+        origin: {"type": "string", "enum": ["OWN", "CARRIED"]}
+        byteLength: {"type": "integer", "minimum": 1, "maximum": 2097152}
+    SubtitleMetadata:
+      type: "object"
+      additionalProperties: false
+      required: ["titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision", "language", "label", "default", "forced", "sourceFormat", "rightsNote"]
+      properties:
+        titleId: {"type": "string", "format": "uuid"}
+        episodeId: {"type": "string", "format": "uuid"}
+        ordinal: {"type": "integer", "minimum": 1}
+        attempt: {"type": "string", "minLength": 1}
+        setRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        reviewRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        language: {"type": "string", "enum": ["vi"]}
+        label: {"type": "string", "minLength": 1, "maxLength": 64}
+        default: {"type": "boolean"}
+        forced: {"type": "boolean"}
+        sourceFormat: {"type": "string", "enum": ["SRT", "VTT"]}
+        rightsNote: {"type": "string", "minLength": 1, "maxLength": 512}
+    SubtitleUpload:
+      type: "object"
+      additionalProperties: false
+      required: ["file", "metadata"]
+      properties:
+        file: {"type": "string", "format": "binary"}
+        metadata: {"$ref": "#/components/schemas/SubtitleMetadata"}
+    SubtitleSet:
+      type: "object"
+      additionalProperties: false
+      required: ["titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision", "videoAssetId", "tracks"]
+      properties:
+        titleId: {"type": "string", "format": "uuid"}
+        episodeId: {"type": "string", "format": "uuid"}
+        ordinal: {"type": "integer", "minimum": 1}
+        attempt: {"type": "string", "minLength": 1}
+        setRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        reviewRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        videoAssetId: {"type": "string", "format": "uuid"}
+        tracks: {"type": "array", "items": {"$ref": "#/components/schemas/AdminSubtitle"}, "maxItems": 2}
+    SubtitleOffset:
+      type: "object"
+      additionalProperties: false
+      required: ["titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision", "offsetMs"]
+      properties:
+        titleId: {"type": "string", "format": "uuid"}
+        episodeId: {"type": "string", "format": "uuid"}
+        ordinal: {"type": "integer", "minimum": 1}
+        attempt: {"type": "string", "minLength": 1}
+        setRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        reviewRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        offsetMs: {"type": "integer", "format": "int64"}
+    ReviewSample:
+      description: "Half-open range on the reviewed attempt. Server checks 0 <= startMs < endMs <= verified playable end in ms before saving."
+      type: "object"
+      additionalProperties: false
+      required: ["startMs", "endMs", "disposition"]
+      properties:
+        startMs: {"type": "integer", "minimum": 0, "format": "int64"}
+        endMs: {"type": "integer", "minimum": 1, "format": "int64"}
+        disposition: {"type": "string", "minLength": 1, "pattern": "\\S"}
+    VietsubDecision:
+      description: "Evidence strings must contain non-whitespace text. Invalid evidence returns 400 without a write. Approval requires a verified playable end for this attempt or returns 409."
+      type: "object"
+      additionalProperties: false
+      required: ["titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision", "decision"]
+      properties:
+        titleId: {"type": "string", "format": "uuid"}
+        episodeId: {"type": "string", "format": "uuid"}
+        ordinal: {"type": "integer", "minimum": 1}
+        attempt: {"type": "string", "minLength": 1}
+        setRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        reviewRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        mode: {"type": "string", "enum": ["HARD", "SIDECAR"]}
+        decision: {"type": "string", "enum": ["APPROVE", "REVOKE"]}
+        rightsReference: {"type": "string", "minLength": 1, "pattern": "\\S"}
+        sourceMethods:
+          type: array
+          uniqueItems: true
+          minItems: 1
+          items: {type: string, enum: [EXISTING, HUMAN, AI, ASR, UNKNOWN]}
+        reason: {type: string, minLength: 1, pattern: '\S', description: Required for revocation}
+        cutIdentity: {"type": "string", "minLength": 1, "pattern": "\\S"}
+        qaScope: {"type": "string", "minLength": 1, "pattern": "\\S"}
+        samples: {"type": "array", "minItems": 1, "items": {"$ref": "#/components/schemas/ReviewSample"}}
+        flagDispositions: {"type": "array", "items": {"type": "string", "minLength": 1, "pattern": "\\S"}}
+        aiAttested: {"type": "boolean"}
+        hardsubConfirmed: {"type": "boolean"}
+      oneOf:
+        - required: [reason]
+          properties:
+            decision: {enum: [REVOKE]}
+        - required: [mode, rightsReference, sourceMethods, cutIdentity, qaScope, samples, flagDispositions]
+          properties:
+            decision: {enum: [APPROVE]}
+          allOf:
+            - oneOf:
+                - required: [hardsubConfirmed]
+                  properties:
+                    mode: {enum: [HARD]}
+                    hardsubConfirmed: {enum: [true]}
+                - properties:
+                    mode: {enum: [SIDECAR]}
+                    hardsubConfirmed: {enum: [false]}
+            - anyOf:
+                - properties:
+                    sourceMethods:
+                      items: {enum: [EXISTING, HUMAN, UNKNOWN]}
+                - required: [aiAttested]
+                  properties:
+                    aiAttested: {enum: [true]}
+    VietsubReview:
+      type: "object"
+      additionalProperties: false
+      required: ["titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision", "videoAssetId", "status"]
+      properties:
+        titleId: {"type": "string", "format": "uuid"}
+        episodeId: {"type": "string", "format": "uuid"}
+        ordinal: {"type": "integer", "minimum": 1}
+        attempt: {"type": "string", "minLength": 1}
+        setRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        reviewRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        videoAssetId: {"type": "string", "format": "uuid"}
+        status: {"type": "string", "enum": ["PENDING", "APPROVED", "REVOKED"]}
+        evidence: {"$ref": "#/components/schemas/VietsubDecision"}
+    SubtitleDescriptor:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "language", "label", "default", "forced", "byteLength", "path"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        language: {"type": "string", "enum": ["vi"]}
+        label: {"type": "string", "minLength": 1, "maxLength": 64}
+        default: {"type": "boolean"}
+        forced: {"type": "boolean"}
+        byteLength: {"type": "integer", "minimum": 1, "maximum": 2097152}
+        path: {"type": "string", "pattern": "^/video-assets/[^/]+/subtitles/[1-9][0-9]*/[^/]+$"}
+    PreviewSubtitle:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "language", "label", "default", "forced", "byteLength", "path"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        language: {"type": "string", "enum": ["vi"]}
+        label: {"type": "string", "minLength": 1, "maxLength": 64}
+        default: {"type": "boolean"}
+        forced: {"type": "boolean"}
+        byteLength: {"type": "integer", "minimum": 1, "maximum": 2097152}
+        path: {"type": "string", "minLength": 1}
+    PreviewInfo:
+      type: "object"
+      additionalProperties: false
+      required: ["videoAssetId", "episodeId", "titleId", "attempt", "durationSeconds", "setRevision", "reviewRevision", "hlsManifestUrl", "tracks"]
+      properties:
+        videoAssetId: {"type": "string", "format": "uuid"}
+        episodeId: {"type": "string", "format": "uuid"}
+        titleId: {"type": "string", "format": "uuid"}
+        attempt: {"type": "string", "minLength": 1}
+        durationSeconds: {"type": "integer", "minimum": 1}
+        setRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        reviewRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        hlsManifestUrl: {"type": "string", "minLength": 1}
+        tracks: {"type": "array", "items": {"$ref": "#/components/schemas/PreviewSubtitle"}, "maxItems": 2}
+    MarkerRange:
+      type: "object"
+      additionalProperties: false
+      required: ["startMs", "endMs"]
+      properties:
+        startMs: {"type": "integer", "minimum": 0, "format": "int64"}
+        endMs: {"type": "integer", "minimum": 0, "format": "int64"}
+    ChapterPoint:
+      type: "object"
+      additionalProperties: false
+      required: ["timeMs", "label"]
+      properties:
+        timeMs: {"type": "integer", "minimum": 0, "format": "int64"}
+        label: {"type": "string", "minLength": 1, "maxLength": 100}
+    ConfirmedMarkers:
+      type: "object"
+      additionalProperties: false
+      required: ["revision", "chapters"]
+      properties:
+        revision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        chapters: {"type": "array", "items": {"$ref": "#/components/schemas/ChapterPoint"}, "maxItems": 200}
+        opening: {"$ref": "#/components/schemas/MarkerRange"}
+        ending: {"$ref": "#/components/schemas/MarkerRange"}
+    MarkerDraft:
+      type: "object"
+      additionalProperties: false
+      required: ["attempt", "activationGeneration", "revision", "chapters"]
+      properties:
+        attempt: {"type": "string", "minLength": 1}
+        activationGeneration: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        revision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        chapters: {"type": "array", "items": {"$ref": "#/components/schemas/ChapterPoint"}, "maxItems": 200}
+        opening: {"$ref": "#/components/schemas/MarkerRange"}
+        ending: {"$ref": "#/components/schemas/MarkerRange"}
+    MarkerState:
+      type: "object"
+      additionalProperties: false
+      required: ["videoAssetId", "attempt", "activationGeneration", "revision"]
+      properties:
+        videoAssetId: {"type": "string", "format": "uuid"}
+        attempt: {"type": "string", "minLength": 1}
+        activationGeneration: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        revision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        draft: {"$ref": "#/components/schemas/MarkerDraft"}
+        confirmed: {"$ref": "#/components/schemas/ConfirmedMarkers"}
+    ConfirmMarkers:
+      type: "object"
+      additionalProperties: false
+      required: ["attempt", "activationGeneration", "revision"]
+      properties:
+        attempt: {"type": "string", "minLength": 1}
+        activationGeneration: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        revision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+    AdminEditorialCollection:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "name", "description", "titleIds", "status", "revision", "homeRevision"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        name: {"type": "string", "minLength": 1, "maxLength": 100}
+        description: {"type": "string", "maxLength": 500}
+        titleIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 200, "uniqueItems": true}
+        status: {"type": "string", "enum": ["DRAFT", "PUBLISHED", "ARCHIVED"]}
+        revision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        homeRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+    AdminCollectionPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items", "totalElements", "page", "size"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/AdminEditorialCollection"}, "maxItems": 24}
+        totalElements: {"type": "integer", "minimum": 0}
+        page: {"type": "integer", "minimum": 0}
+        size: {"type": "integer", "minimum": 1, "maximum": 24}
+    CreateCollection:
+      type: "object"
+      additionalProperties: false
+      required: ["name", "description", "titleIds"]
+      properties:
+        name: {"type": "string", "minLength": 1, "maxLength": 100}
+        description: {"type": "string", "maxLength": 500}
+        titleIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 200, "uniqueItems": true}
+    EditCollection:
+      type: "object"
+      additionalProperties: false
+      required: ["name", "description", "titleIds", "expectedRevision"]
+      properties:
+        name: {"type": "string", "minLength": 1, "maxLength": 100}
+        description: {"type": "string", "maxLength": 500}
+        titleIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 200, "uniqueItems": true}
+        expectedRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+    CollectionTransition:
+      type: "object"
+      additionalProperties: false
+      required: ["expectedRevision", "expectedHomeRevision"]
+      properties:
+        expectedRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        expectedHomeRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+    EditorialHome:
+      type: "object"
+      additionalProperties: false
+      required: ["pinIds", "heroTitleIds", "revision", "defaultConsumed"]
+      properties:
+        pinIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 3, "uniqueItems": true}
+        heroTitleIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 5, "uniqueItems": true}
+        revision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        defaultConsumed: {"type": "boolean"}
+    SaveEditorialHome:
+      type: "object"
+      additionalProperties: false
+      required: ["expectedHomeRevision"]
+      properties:
+        pinIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 3, "uniqueItems": true}
+        heroTitleIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 5, "uniqueItems": true}
+        expectedHomeRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+      minProperties: 2
+    CollectionSummary:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "name", "visibleCount", "posters"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        name: {"type": "string", "minLength": 1, "maxLength": 100}
+        visibleCount: {"type": "integer", "minimum": 1, "maximum": 200}
+        posters: {"type": "array", "items": {"$ref": "#/components/schemas/ImageDescriptor"}, "maxItems": 4}
+    CollectionDirectory:
+      type: "object"
+      additionalProperties: false
+      required: ["items", "totalElements", "page", "size"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/CollectionSummary"}, "maxItems": 24}
+        totalElements: {"type": "integer", "minimum": 0}
+        page: {"type": "integer", "minimum": 0}
+        size: {"type": "integer", "minimum": 1, "maximum": 24}
+    CollectionMemberPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items", "totalElements", "page", "size"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/TitleSummary"}, "maxItems": 24}
+        totalElements: {"type": "integer", "minimum": 0}
+        page: {"type": "integer", "minimum": 0}
+        size: {"type": "integer", "minimum": 1, "maximum": 24}
+    CollectionDetail:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "name", "visibleCount", "posters", "description", "members"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        name: {"type": "string", "minLength": 1, "maxLength": 100}
+        visibleCount: {"type": "integer", "minimum": 1, "maximum": 200}
+        posters: {"type": "array", "items": {"$ref": "#/components/schemas/ImageDescriptor"}, "maxItems": 4}
+        description: {"type": "string", "maxLength": 500}
+        members: {"$ref": "#/components/schemas/CollectionMemberPage"}
+    CollectionChip:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "name"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        name: {"type": "string", "minLength": 1, "maxLength": 100}
+    CollectionChipPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items", "totalElements", "page", "size"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/CollectionChip"}, "maxItems": 24}
+        totalElements: {"type": "integer", "minimum": 0}
+        page: {"type": "integer", "minimum": 0}
+        size: {"type": "integer", "minimum": 1, "maximum": 24}
+    PinnedCollection:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "name", "visibleCount", "items"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        name: {"type": "string", "minLength": 1, "maxLength": 100}
+        visibleCount: {"type": "integer", "minimum": 4, "maximum": 200}
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/TitleSummary"}, "maxItems": 12, "minItems": 4}
+    HeroSlide:
+      type: "object"
+      additionalProperties: false
+      required: ["titleId", "title", "backdrop", "episodeId", "action"]
+      properties:
+        titleId: {"type": "string", "format": "uuid"}
+        title: {"type": "string", "minLength": 1}
+        backdrop: {"$ref": "#/components/schemas/ImageDescriptor"}
+        episodeId: {"type": "string", "format": "uuid"}
+        action: {"type": "string", "enum": ["WATCH", "RESUME", "REPLAY"]}
+
     ImageJob:
       type: object
       additionalProperties: false

@@ -295,7 +295,7 @@ Nginx must:
   (including bracketed IPv6), otherwise 80 for HTTP or 443 for HTTPS; clear RFC `Forwarded`
 - terminate HTTPS on VPS
 - apply basic security headers
-- enforce upload body size at least as strictly as backend configuration on the upload route; all other routes have a 1 MiB default
+- enforce upload body size at least as strictly as backend configuration on the upload route; keep the 1 MiB default outside the dedicated video, ADR-020 D5 image and P17 subtitle operations below
 - return correct HLS MIME types when applicable
 
 Every backend proxy, including health and HLS, sets these forwarded headers; the nested upload
@@ -317,8 +317,17 @@ HLS MIME baseline:
 Approved in #52/#116 and shipped in #182 (Issue 4.6). The upload route moved from movies to episodes in #274 (ADR-013 S2).
 
 - Set global `client_max_body_size 1m`.
-- Inside `location /api/v1/`, the nested regex matches only `^/api/v1/admin/episodes/[^/]+/video$`. Backend UUID validation remains authoritative. Its own `proxy_pass http://backend_upstream;` has no URI part, as required for a regex location. The route inherits the parent's `proxy_http_version 1.1`, all `proxy_set_header` directives and `error_page` mappings.
-- Only that location has `client_max_body_size 2048m`, `proxy_request_buffering off`, `proxy_read_timeout 600s`. Content-Length bodies stream with buffering off; HTTP/1.1 upstream also prevents buffering chunked requests. This is transport handling, not a resumable/chunked browser upload feature.
+- Preserve the separate [ADR-020 D5](adr/ADR-020.md) image POST streaming exception with its 8,454,144-byte request ceiling and dedicated multipart parser.
+- From P17 apply [ADR-019 D2](adr/ADR-019.md#d2-ingress-contract-and-parser) to exactly
+  POST `/api/v1/admin/video-assets/{videoAssetId}/subtitles` and PUT on its `/{trackId}`
+  child. Anchor both UUID paths. Do not widen sibling, offset, viewer or wrong-method routes.
+  Use `client_max_body_size 1114112`, HTTP/1.1 upstream, request buffering off and the same
+  forwarded headers and safe errors as the parent. The backend checks the envelope and
+  1 MiB file independently while streaming after authorization, without disk staging or
+  video ledger admission. Test a valid exact-cap file with overhead, one byte over each
+  limit, chunked bodies, wrong methods, adjacent paths and zero temp files at both layers.
+- Inside `location /api/v1/`, the video upload regex matches only `^/api/v1/admin/episodes/[^/]+/video$`. Backend UUID validation remains authoritative. Its own `proxy_pass http://backend_upstream;` has no URI part, as required for a regex location. The route inherits the parent's `proxy_http_version 1.1`, all `proxy_set_header` directives and `error_page` mappings.
+- Only that video location has `client_max_body_size 2048m`, `proxy_request_buffering off`, `proxy_read_timeout 600s`. Content-Length bodies stream with buffering off; HTTP/1.1 upstream also prevents buffering chunked requests. This is transport handling, not a resumable/chunked browser upload feature.
 - `client_body_timeout`, `send_timeout` and `proxy_send_timeout` use their 60s inactivity defaults. Tomcat uses a 60s connector timeout and leaves the separate upload timeout disabled. The 600s read setting bounds how long Nginx waits between upstream reads after sending the body.
 - Spring `max-file-size` and `max-request-size` both use `${MAX_UPLOAD_SIZE_MB:2048}MB`; `location=${TEMP_UPLOAD_DIR:/tmp/vod-uploads}`, `file-size-threshold=0B`. Nginx `m` and Spring `MB` mean MiB. Multipart overhead counts against the request ceiling; no MAX+1 bean/headroom is selected.
 - Smoke assertions check the literal Nginx value and SPA limit constant against `.env.example`. The template documents that coupling, and production preflight fails closed if `MAX_UPLOAD_SIZE_MB` differs.
