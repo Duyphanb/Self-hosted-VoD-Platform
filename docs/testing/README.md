@@ -2,6 +2,11 @@
 
 Use this folder for verification evidence and hardening guides.
 
+## Media experiments
+
+- [Subtitle preparation and timing](AI-VIETSUB-BENCHMARK.md) covers speech recognition, translation, timing recovery and wrong-source controls.
+- [720p and 1080p video quality](VIDEO-QUALITY-BENCHMARK.md) records the desktop comparison and remaining target-VM checks.
+
 ## Planned Contents
 
 - manual E2E checklist

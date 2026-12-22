@@ -38,6 +38,10 @@ Frozen requirements and architecture govern implementation. Planning/status docu
 - [Testing docs](testing/README.md): test evidence and hardening guides. [Dependency security](testing/DEPENDENCY-SECURITY.md) covers dependency scans.
 - [Deployment docs](deployment/README.md): deployment and production preflight guidance. Reading a runbook does not authorize production operations.
 
+## Yuumé research and planning
+
+[Decision points after Sprint 8](reports/FUTURE-IMPROVEMENTS.md) connect the [open-source survey](reports/OPEN-SOURCE-RESEARCH.md), [subtitle preparation and timing experiments](testing/AI-VIETSUB-BENCHMARK.md), [video quality comparison](testing/VIDEO-QUALITY-BENCHMARK.md) and [Vietsub workflow prototype](design/mockups/vietsub/README.md). These records preserve evidence and proposals. The frozen contracts and issue acceptance criteria govern delivery.
+
 ## Optional Codex guidance
 
 - [Ghi chú review kỹ thuật](reports/ENGINEERING-REVIEW-NOTES.md): đọc khi chọn ưu tiên hardening, thiết kế upload/worker/playback hoặc cân nhắc sau MVP. Tổng hợp trao đổi của người dùng; các đề xuất chưa thay thế frozen contracts hay trạng thái GitHub hiện tại.
