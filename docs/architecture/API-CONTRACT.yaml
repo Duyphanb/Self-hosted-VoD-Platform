@@ -3840,14 +3840,16 @@ components:
         reviewRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
         offsetMs: {"type": "integer", "format": "int64"}
     ReviewSample:
+      description: "Half-open range on the reviewed attempt. Server checks 0 <= startMs < endMs <= verified playable end in ms before saving."
       type: "object"
       additionalProperties: false
       required: ["startMs", "endMs", "disposition"]
       properties:
         startMs: {"type": "integer", "minimum": 0, "format": "int64"}
-        endMs: {"type": "integer", "minimum": 0, "format": "int64"}
-        disposition: {"type": "string", "minLength": 1}
+        endMs: {"type": "integer", "minimum": 1, "format": "int64"}
+        disposition: {"type": "string", "minLength": 1, "pattern": "\\S"}
     VietsubDecision:
+      description: "Evidence strings must contain non-whitespace text. Invalid evidence returns 400 without a write. Approval requires a verified playable end for this attempt or returns 409."
       type: "object"
       additionalProperties: false
       required: ["titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision", "decision"]
@@ -3860,17 +3862,17 @@ components:
         reviewRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
         mode: {"type": "string", "enum": ["HARD", "SIDECAR"]}
         decision: {"type": "string", "enum": ["APPROVE", "REVOKE"]}
-        rightsReference: {"type": "string", "minLength": 1}
+        rightsReference: {"type": "string", "minLength": 1, "pattern": "\\S"}
         sourceMethods:
           type: array
           uniqueItems: true
           minItems: 1
           items: {type: string, enum: [EXISTING, HUMAN, AI, ASR, UNKNOWN]}
-        reason: {type: string, minLength: 1, description: Required for revocation}
-        cutIdentity: {"type": "string", "minLength": 1}
-        qaScope: {"type": "string", "minLength": 1}
+        reason: {type: string, minLength: 1, pattern: '\S', description: Required for revocation}
+        cutIdentity: {"type": "string", "minLength": 1, "pattern": "\\S"}
+        qaScope: {"type": "string", "minLength": 1, "pattern": "\\S"}
         samples: {"type": "array", "minItems": 1, "items": {"$ref": "#/components/schemas/ReviewSample"}}
-        flagDispositions: {"type": "array", "items": {"type": "string", "minLength": 1}}
+        flagDispositions: {"type": "array", "items": {"type": "string", "minLength": 1, "pattern": "\\S"}}
         aiAttested: {"type": "boolean"}
         hardsubConfirmed: {"type": "boolean"}
       oneOf:
