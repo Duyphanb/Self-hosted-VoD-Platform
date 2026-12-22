@@ -72,12 +72,12 @@ Out of scope:
 
 - presigned direct upload to object storage
 - virus scanning
-- raising the deployed upload limit above 2048 MiB before #190 disk admission and the test-only 8 GiB qualification of #180 on the target VM
+- resumable browser uploads after network loss or reload (#379, MU.6 and MU.7 withdrawn)
+- raising the deployed upload limit above 2048 MiB under the former MU.7 plan
 
 Moved into scope (owner, 2026-11-26):
 
-- **resumable, chunked browser upload** with a free-disk pre-check, streamed to storage with memory bounded by the chunk size, at the current size limit first (ADR-017, planned)
-- **a larger, configurable size limit (conditional):** 8 GiB is the target once #180's test-only row qualifies it on the target VM; if it fails, 2048 MiB stays; no hard-coded long-term cap
+- **a larger, configurable size limit (conditional):** 8 GiB remains a target. Under #379 a new Owner decision on the route and qualification is required before reconsideration. Retain the one-shot route, #190 disk admission, #180 decimal 2 GB baseline and #233.
 
 Allowed focus:
 

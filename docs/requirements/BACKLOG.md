@@ -40,7 +40,7 @@ Metadata and Upload + Sprint 10 (Polish) [may overlap]
 
 Pre-production gate (local work never waits for it); each switch has its own gate:
   1080p default ← G1-G6     source-file release ← R2 drill     image lane ← #233 lane test
-  8 GiB upload limit ← Issue MU.7 + the #180 8 GiB row
+  8 GiB upload target ← new Owner decision on the route and qualification before reconsideration (#379)
   VPS demo ← target-VM evidence, security gates, #136 children, tested recovery, HTTPS
 ```
 
@@ -1319,7 +1319,7 @@ Verified against `main` at `09662df` on 2026-12-12; see the [Sprint 7 closeout e
 **Related Stories:** US-005, US-006, US-007, US-010, US-011, US-012, US-013, US-014, US-015, US-019, US-020, US-022, US-023, US-024
 **Related NFRs:** NFR-004, NFR-005, NFR-007, NFR-016
 
-**Scope decisions:** the owner approved this sprint's scope on 2026-11-25/26 (#258) and expanded it on 2026-12-07/08 ([#299](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/299)): one library hub for the watchlist, history, ratings, Continue Watching and tracking statuses on one set of data (Issues 8.21-8.24); Auto Next on by default with a "Bạn vẫn đang xem chứ?" prompt (Issue 8.28); speed, picture-in-picture and theater mode moved here from Issue 10.9 (Issue 8.29); the subtitle text style (Issue 8.30); the Top Rated and new-episodes Home rows (Issues 8.25-8.26); the Home hero (Issue 8.27); the admin image upload moved here from Issue 9.15 (Issue 8.31) and image variants (Issue 8.32); performance and quality evidence (Issue 8.33). The Trending tab and page, with worldwide trending and the admin "Phim nổi bật" section, ship in the Metadata and Upload milestone (Issue MU.8); no ranking is computed from this site's own viewers (`OUT_OF_SCOPE.md`). ADR-017 (resumable upload) moved to the start of the Metadata and Upload milestone.
+**Scope decisions:** the owner approved this sprint's scope on 2026-11-25/26 (#258) and expanded it on 2026-12-07/08 ([#299](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/299)): one library hub for the watchlist, history, ratings, Continue Watching and tracking statuses on one set of data (Issues 8.21-8.24); Auto Next on by default with a "Bạn vẫn đang xem chứ?" prompt (Issue 8.28); speed, picture-in-picture and theater mode moved here from Issue 10.9 (Issue 8.29); the subtitle text style (Issue 8.30); the Top Rated and new-episodes Home rows (Issues 8.25-8.26); the Home hero (Issue 8.27); the admin image upload moved here from Issue 9.15 (Issue 8.31) and image variants (Issue 8.32); performance and quality evidence (Issue 8.33). The Trending tab and page, with worldwide trending and the admin "Phim nổi bật" section, ship in the Metadata and Upload milestone (Issue MU.8); no ranking is computed from this site's own viewers (`OUT_OF_SCOPE.md`). At that time ADR-017 (resumable upload) moved to the start of the Metadata and Upload milestone. The later decision in #379 withdraws that plan.
 
 **Scope decisions of 2026-12-09 and 2026-12-12 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)):** on 2026-12-09 the owner made the rating personal, an integer from 1 to 10, with no average, count or ranking of this site's ratings across viewers (Issues 8.3 and 8.7; Issues 8.4 and 8.25 superseded); set the Auto Next countdown to 3 seconds (Issue 8.28); merged "Mới thêm" and "Mới cập nhật tập" into one Home section with two tabs (Issue 8.26); and added personal custom lists (Issue 8.34), basic statistics (Issue 8.36), advanced Browse filters (Issue 8.37), bulk episode creation (Issue 8.38), franchise viewing order, release order and part roles (Issue 8.39) and one Settings page (Issue 8.40); Web Push, Discord, Telegram, Social Feed, Friends and Reviews were removed (`OUT_OF_SCOPE.md`). On 2026-12-12 the owner approved the Sprint 8 plan built on them with conditions: "Mới thêm" counts from the moment a title first becomes truly playable; Top Rated moves to the Metadata and Upload milestone with one verified external score (Issue MU.10); the countdown holds while keyboard focus is in the end card and Escape in the player cancels it; bulk episode creation stays in this sprint; the owner approves each screen's mockups before that screen is built; avatar, password change and theme are deferred. The owner's independent review of that plan, forwarded on 2026-12-12, added: no separate "Phim nổi bật" Home row (the hero and pinned collections, one pinned by default, from 0 to 3 as the admin sets; Issue 8.15), recommendations seeded by ratings of 8 or more (Issue 8.14), Browse genres matched with AND by default, limits of 50 custom lists per viewer and 1,000 titles per list, and two batches of mockups. The owner also accepted the review items R8-01 to R8-10 on 2026-12-09; they are handled inside the acceptance criteria of the existing issues, not as new issues.
 
@@ -1630,7 +1630,7 @@ Admin-curated collections with a Collections page, title chips and pinned Home r
 **GitHub:** [#190](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/190) (ADR-016 and the local implementation, Sprint 8 milestone since 2026-12-08; its target-VM measurement is a row of #137 in the Pre-production gate)
 
 **Description:**  
-One disk ledger for the one-shot upload spool, resumable upload sessions, encode downloads, the post-encode stage and image jobs, with a disk-admission pause and drain for disk maintenance and a free-disk pre-check. The backup drain of Issue 9.12 and a queue pause are separate mechanisms that never share this switch (ADR-016 D7).
+One disk ledger for the one-shot upload spool, encode downloads, the post-encode stage and image jobs, with a disk-admission pause and drain for disk maintenance and a free-disk pre-check. Under #379, UPLOAD_SESSION stays reserved and unused. References to ADR-017 in ADR-016 describe the earlier plan and do not change the ledger. The backup drain of Issue 9.12 and a queue pause are separate mechanisms that never share this switch (ADR-016 D7).
 
 **Acceptance Criteria:**
 - Refusal before the multipart body is parsed; a running encode's reservation is never reclaimed by time alone; crash and ambiguous-commit tests
@@ -2066,7 +2066,7 @@ The account page becomes "Cài đặt": the profile (the display-name edit of #1
 - [ ] Performance and quality evidence of Issue 8.33 recorded in the closeout (#307)
 - [ ] ADR-016 (Sprint 8 part), ADR-018 with its #327 and #341 amendments, ADR-019, ADR-020, ADR-021, ADR-022 with its amendment, the ADR-015 amendment and the ADR-013 amendment of Issues 8.11-8.12 and 8.37-8.39 merged
 
-ADR-017 is not part of this Definition of Done: it moved to the start of the Metadata and Upload milestone (#299), whose Definition of Done carries it.
+Under #379 the planned ADR-017 is withdrawn. Keep the [ADR-016](../architecture/adr/ADR-016.md) ledger and its reserved UPLOAD_SESSION kind unchanged and unused for one-shot uploads. Historical scheduling notes predate this decision.
 
 ---
 
@@ -2370,12 +2370,12 @@ Bounded internal metrics, including the encode real-time factor and image-job du
 
 ## Metadata and Upload
 
-**Goal:** Import metadata from TMDB and AniList with review before apply, offer resumable upload at the current size limit, show the admin which worldwide trending titles are missing from the library, and, once its gate passes, show viewers worldwide trending titles of the library on Home and a Trending page; once the provider terms and an exact mapping allow it, show one external reference score apart from the viewer's own rating, and a Top Rated row ranked by it.
+**Goal:** Import metadata from TMDB and AniList with review before apply, show the admin which worldwide trending titles are missing from the library, and, once its gate passes, show viewers worldwide trending titles of the library on Home and a Trending page; once the provider terms and an exact mapping allow it, show one external reference score apart from the viewer's own rating, and a Top Rated row ranked by it.
 
 **Related Stories:** US-005, US-007, US-008
 **Related NFRs:** NFR-003, NFR-007, NFR-008
 
-**Design authority:** ADR-014 (metadata, planned under [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245)/[#246](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/246)) and ADR-017 (resumable upload, planned). ADR-017 is written at the start of this milestone, before Issue MU.6 (owner decision 2026-12-08, #299); the Sprint 8 disk ledger of ADR-016 already reserves a reservation kind for its upload sessions. The display title and slug stay the admin's own; the admin's own description always wins, provider text is used only when the admin has none and never overwrites admin-edited content; provider names are stored as aliases with their provenance, indexed only under the search rules of Issue 7.4. This milestone runs after Sprint 9; Sprint 10 can overlap it. GitHub issues are created at its start. The criteria below summarize the approved plan; exact acceptance wording and sequencing are settled by ADR-014 (Issues MU.1-MU.5 and the provider side of MU.8), ADR-017 (Issues MU.6-MU.7) and the ADR-015 rules for Home rows (Issue MU.8); ADR-014 also settles the provider side of Issues MU.9 and MU.10, and the ADR-015 rules for Home rows apply to Issue MU.10.
+**Design authority:** ADR-014 (metadata, planned under [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245)/[#246](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/246)). The milestone name and metadata issue IDs are retained for traceability. The display title and slug stay the admin's own; the admin's own description always wins, provider text is used only when the admin has none and never overwrites admin-edited content; provider names are stored as aliases with their provenance, indexed only under the search rules of Issue 7.4. This milestone runs after Sprint 9; Sprint 10 can overlap it. GitHub issues are created at its start. The criteria below summarize the approved plan; exact acceptance wording and sequencing are settled by ADR-014 (Issues MU.1-MU.5 and the provider side of MU.8) and the ADR-015 rules for Home rows (Issue MU.8); ADR-014 also settles the provider side of Issues MU.9 and MU.10, and the ADR-015 rules for Home rows apply to Issue MU.10.
 
 ### Issue MU.1: Metadata Catalog Foundation
 
@@ -2443,26 +2443,15 @@ An admin-only list of worldwide trending titles (AniList and TMDB charts) that t
 
 ### Issue MU.6: Resumable Upload Sessions
 
-**Description:**  
-A restricted tus 1.0 profile on object-storage multipart: sessions with a #190 reservation at creation, an episode lock, a declared SHA-256 checked by the worker, a sweeper and an Nginx location with a fixed chunk ceiling. The whole-file limit lives only in backend configuration. The deployed limit stays 2048 MiB; #180 runs the decimal 2 GB baseline and a separate, test-only 8 GiB resumable qualification on isolated resources, and only after that row passes does the Pre-production gate raise the deployed limit.
-
-**Acceptance Criteria:**
-- Resume from a partially committed chunk, a lost completion response and an orphan multipart upload; no automatic replay of an ambiguous upload; 64-bit sizes end to end
-- Uploads stream to storage without assembling the file in memory: memory per upload stays bounded by the chunk size as the configured whole-file limit grows (owner decision 2026-11-26; mechanism by ADR-017 and its storage spike)
-
-**Dependencies:** ADR-017 merged, Issue 8.16, Issue 7.2
+Withdrawn under #379. No tus session API, multipart resume or ADR-017 deliverable.
+Keep the existing one-shot route, disk admission and 2048 MiB limit.
 
 ---
 
 ### Issue MU.7: Resumable Upload in the Admin SPA
 
-**Description:**  
-The admin upload page uses a tus client with a declared digest and resumes after a reload or a network loss, at the current size limit.
-
-**Acceptance Criteria:**
-- Real-Chrome resume after reload and network loss; the exit guard kept; closes at the 2048 MiB limit; the one-shot route stays until the Pre-production gate retires it
-
-**Dependencies:** Issue MU.6, UI overhaul phase 1 (#200)
+Withdrawn under #379. No client resume after reload or network loss. Preserve the exit guard.
+Check an ambiguous outcome before starting a fresh upload. Never replay it automatically.
 
 ---
 
@@ -2530,9 +2519,7 @@ A Home row "Đánh giá cao" of visible, playable titles ranked by the external 
 - [ ] If provider images are in scope, document terms, licensing and provenance before reuse under [ADR-020 D1](../architecture/adr/ADR-020.md#d1-ownership-and-delivery-order). Test outbound secret protection and SSRF rejection, and prove images failing sandbox validation cannot publish.
 - [ ] TMDB movies and TV and AniList titles import with review before apply, provenance and withdrawal
 - [ ] The admin's own text is never overwritten automatically
-- [ ] Resumable upload works at the current size limit in real Chrome
 - [ ] The trending admin list stores nothing
-- [ ] ADR-017 merged before Issue MU.6
 - [ ] Worldwide trending for viewers (Issue MU.8) enabled after its pilot, or its gate evidence recorded and the Trending tab still hidden
 - [ ] The external reference score (Issue MU.9) and the Top Rated row ranked by it (Issue MU.10) enabled after their gate, or their gate evidence recorded and both still hidden
 
@@ -2747,12 +2734,12 @@ Spikes for styled ASS (JASSUB), PGS (libpgs-js) and Document picture-in-picture:
 
 **Goal:** Measure on the target VM and switch on what waits for that evidence; prepare deployment. Local feature work never waits for this milestone. The A1 VM is created as an isolated qualification environment at about the end of Sprint 9, once the disk layout (#137), the harnesses (#190 and #232 code, the #124 candidate profile) and backup capture (Issue 9.12) are ready.
 
-The measurement owners stay as they are: #124 (encode calibration, gate G1/G2 with a test-only 1080p candidate profile, and the A1 re-measurement of the first catalogue request after a backend start against its `NFR.md` bound, #321), #233 (mixed load, gate G4/G6 and the image-lane test), #180 (upload: the 2 GB baseline and the 8 GiB resumable row), #137 with #190 (disk layout and storage fit, gate G5), and the owner's visual review of #124 outputs (gate G3). Items created when their gate is near:
+The measurement owners stay as they are: #124 (encode calibration, gate G1/G2 with a test-only 1080p candidate profile, and the A1 re-measurement of the first catalogue request after a backend start against its `NFR.md` bound, #321), #233 (mixed load, gate G4/G6 and the image-lane test), #180 (upload: the decimal 2 GB baseline remains required, the former 8 GiB resume test is on hold under #379), #137 with #190 (disk layout and storage fit, gate G5), and the owner's visual review of #124 outputs (gate G3). Items created when their gate is near:
 
 - **1080p default for new encodes:** after G1-G6 pass (G1/G2 #124, G3 the owner's visual review, G4/G6 #233, G5 #137 with #190) and 1080p plays in the real browser; needs Issue 9.9; no upscaling, existing 720p assets unchanged
 - **Release of source files enabled:** the admin release button with its dry-run list and a warning whenever only one archive copy exists, and the owner's authorization to turn on the server-side switch, after the runbook exists and the R2 volume-restore drill (#136; single-audio and multi-audio playback with a track switch, on a backup taken with writers drained) has passed; every release still rechecks the archive SHA-256, activation, the verified backup coverage of the current package and the owner's confirmation for the exact object set (Issue 9.13 ships it disabled)
 - **Volume backups and the disaster-recovery document** (child of #136): a restore runs the provider withdrawal and replays later unlinks before serving traffic (mechanism in ADR-014 and the recovery runbook); automatic rotation within the free limit that deletes an older backup only after the new one is AVAILABLE; immediate failure notification and the admin banner; the free R2 drill on a 50 GB data volume before the volume grows; the mandatory set is verified: the database dump, the small files and one SHA-256-checked RAW copy on the owner's PC or NAS for each asset; no step that costs money or deletes the source volume without the owner's consent
-- **Upload limit promotion and retirement of the one-shot route:** Issue MU.7 closes at 2048 MiB, #180 runs the separate test-only 8 GiB qualification, and only when both are done does this item raise the deployed limit and retire the one-shot route; if the 8 GiB row fails, the 2048 MiB limit and the one-shot route stay
+- **Upload capacity (#379):** Keep 8 GiB as a conditional target. Its former path required MU.7, now withdrawn. Before considering promotion, obtain a new Owner decision on the upload mechanism, bounded resources and isolated target-VM qualification with #180 and #190 disk admission. No existing result authorizes raising 2048 MiB or retiring the one-shot route. Preserve #233 independently.
 - **Image lane switched on:** after #233's lane qualification passes: #232 instrumentation, sustained and overlapping load, restart recovery, at most 5 % encode slowdown and the full playback thresholds; the sequential single-slot path stays the fallback
 - **Remux adoption:** only if Issue 9.14 shows a gain on the target VM
 - HTTPS preparation (#250), the deployment children of #136, and the security gates already in this milestone (for example #51, #54, #72, #138, #139, #141-#143 and #291) before the VPS demo; the local release does not wait for the target VM; public access remains a separate owner decision
@@ -2857,7 +2844,7 @@ After Sprint 10 and the Metadata and Upload milestone, and as the Pre-production
 3. The isolated Oracle A1 qualification environment (no public access) is set up earlier, at about the end of Sprint 9, once the disk layout (#137), the harnesses (#190 and #232 code, the #124 candidate profile) and backup capture (Issue 9.12) are ready; the Pre-production gate measurements and the R2 restore drill run there
 4. Test backup, restore and rollback and write the operations runbook and the disaster-recovery document
 5. Close the security gates of the Pre-production gate (for example #51, #54, #72, #138, #139, #141-#143 and #291) and configure HTTPS with Let's Encrypt (#250)
-6. Deploy the VPS demo over HTTPS only after the #124, #180, #190 and #233 evidence, the applicable security gates, the #136 children, tested recovery and HTTPS are in place, and verify its stability; if the optional 8 GiB promotion failed, the demo runs with the 2048 MiB limit; public access stays a separate owner decision, and the site is never indexed by search engines
+6. Deploy the VPS demo over HTTPS only after the #124, #180, #190 and #233 evidence, the applicable security gates, the #136 children, tested recovery and HTTPS are in place, and verify its stability; the demo retains 2048 MiB pending a separate decision under #379; public access stays a separate owner decision, and the site is never indexed by search engines
 7. Keep the deployment children of #136 current
 8. Enter Phase 6 - Portfolio finalization (README polish, demo video, architecture diagram)
 
