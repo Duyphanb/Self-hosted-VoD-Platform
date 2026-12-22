@@ -49,7 +49,9 @@ Moved into scope (owner, 2026-11-25/26):
 - **remux:** a spike only; copying source video into the package ships only if the spike measures a gain on the target VM (ADR-016, frozen in #316)
 - **HDR-to-SDR conversion (conditional):** a corrective conversion when HDR sources exist; native HDR output stays out
 - **an extra 720p rendition with adaptive switching (conditional):** only if #233 shows that viewers need it
-- **subtitles:** protected WebVTT tracks, SRT converted on upload, embedded text subtitles extracted by the worker, a remembered language preference; styled ASS and PGS rendering only if the #248 spike passes (ADR-019, planned; #247, #248)
+> **[ADR-019](../architecture/adr/ADR-019.md) amendment.** Replace remembered subtitle preferences and styling with always-on vi or approved HARD. Include batch matching, authorized waveform preview and undo in Sprint 8. Require reviewed markers and chapter controls after activation in Sprint 9. No automatic skipping or synchronization dependency.
+
+- **subtitles:** admin-prepared SRT and WebVTT sidecars or licensed verified Vietnamese hardsub. Worker candidates wait for 9.11. Styled ASS and PGS rendering require separate adoption after #248.
 - **custom player controls:** an own control bar with shortcut help, menus, captions and hotkeys always active only while the player has focus ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md)), with a temporary switch back to native controls until the keyboard checks pass; Media Session later, in Sprint 10 (ADR-018, frozen in #313; implementation planned in #249)
 - **timed markers:** intro, ending and chapter markers confirmed by the admin, shown as skip buttons and chapters
 - **"Tập tiếp theo" (next episode):** an explicit button that starts the next episode once; never on reload or a shared link
@@ -58,7 +60,7 @@ Moved into scope (owner, 2026-12-07/08, #299):
 
 - **Auto Next (automatic playback of the next episode):** on by default, with a remembered setting to turn it off; only after the episode really ends (not at the 90 % completion mark), after a 3-second countdown the viewer can cancel (owner, 2026-12-09, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)); access and the asset checked again before the switch; never on reload, back or forward, a deep link or Retry; never past a hidden or unready episode, never to another title or franchise part; a manual play button when the browser blocks autoplay; "Bạn vẫn đang xem chứ?" after three consecutive automatic advances without interaction (ADR-018, frozen in #313 and amended in #328, which amends ADR-011 D8 and ADR-013 D4; implementation planned in BACKLOG Issue 8.28)
 - **playback speed and picture-in-picture,** moved from Sprint 10 to Sprint 8, and **theater mode**; player preferences remembered on the device for each viewer (ADR-018, frozen in #313; implementation planned in BACKLOG Issue 8.29)
-- **subtitle text style:** size, colour and background of the subtitle overlay, remembered on the device (ADR-019, planned; BACKLOG Issue 8.30)
+- **subtitle readability:** one responsive overlay under ADR-019 D4. No settings, automatic translation, OCR or extraction in 8.9.
 
 Allowed focus:
 
@@ -149,7 +151,7 @@ Moved into scope (owner, 2026-11-24 to 2026-11-26):
 
 - **series, seasons, OVAs and films** with episodes and an optional franchise ([ADR-013](../architecture/adr/ADR-013.md), #244)
 - **rule-based recommendations without scores:** "Tương tự" (similar titles) on the title page, the next part of a franchise, and one Home row "Vì bạn đã xem X"; with no eligible seed there is no personal row and Home shows "Mới thêm" beside any other eligible row; reasons are shown as text (ADR-015, RC-1 backend delivered in #359, title-page shelf pending S4 and UX-3, RC-2 API implemented, personal Home UI planned)
-- **collections:** editorial and smart collections built from the owner's own data, a Collections page and up to three pinned Home rows, one by default (ADR-021, planned; the default comes from the owner's forwarded review of 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327))
+- **collections:** editorial and smart collections built from the owner's own data, a Collections page and up to three pinned Home rows, one by default (ADR-021; the default comes from the owner's forwarded review of 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327))
 - **studio and creator pages (conditional):** once enough titles carry that data
 - **personal named lists:** conditional until the owner asked for them; superseded 2026-12-09 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)): they moved into scope as personal custom lists, below
 - **worldwide trending:** first an admin-only list of trending titles missing from the library (provider charts, fetched on demand, nothing stored); then, for viewers (conditional), a Home row and a "Trending" tab and page with a "Trending thế giới" section of playable library titles beside a separate "Phim nổi bật" section of titles the admin features, never merged into one ranking; it ships after the provider terms allow it and a two-week pilot shows at least four playable matches on most days, hides whenever fewer than four playable titles remain, and the tab appears only while the worldwide section is enabled (ADR-014, planned; BACKLOG Issue MU.8, owner decision 2026-12-08)
@@ -159,7 +161,7 @@ Moved into scope (owner, 2026-12-07/08, #299):
 - **one library ("Thư viện của tôi"):** the watchlist, history, ratings, Continue Watching and per-title tracking statuses on one set of data, with the watchlist as one view of the statuses; hiding a title from Continue Watching, deleting history, marking an episode watched and restarting a title, each distinct (hiding ≠ deleting history ≠ resetting progress); "Dự định xem" becomes "Đang xem" automatically on the first play, and "Hoàn thành" is never set automatically (ADR-022, frozen in #311; #130; BACKLOG Issues 8.21-8.24)
 - **a "Đánh giá cao" (Top Rated) row** from this site's own ratings: superseded 2026-12-12 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)). The rating is a personal score, from 1.0 to 10.0 in steps of 0.1 since 2026-12-14, with no community score (2026-12-09), and Top Rated moved to the Metadata and Upload milestone, ranked by one verified external score (Metadata And Providers, above; BACKLOG Issues 8.25 and MU.10)
 - **a "Mới cập nhật tập" row** of series with a newly playable episode: superseded 2026-12-09 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)): "Mới thêm" and "Mới cập nhật tập" are one Home section with two tabs, keyed on the moment an episode first becomes truly playable (owner, 2026-12-12; ADR-015 amendment, planned; BACKLOG Issue 8.26)
-- **a Home hero** of admin-managed entries in the admin's order (ADR-021, planned; BACKLOG Issue 8.27)
+- **a Home hero** of admin-managed entries in the admin's order (ADR-021; BACKLOG Issue 8.27)
 
 Moved into scope (owner, 2026-12-09 and 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)):
 
@@ -186,7 +188,7 @@ Out of scope:
 
 Moved into scope (owner, 2026-11-25/26):
 
-- **activation of encoded assets with Admin Preview:** a separate admin-only preview route, audited, `no-store`, writing no viewer progress or history ([ADR-013](../architecture/adr/ADR-013.md); ADR-019, planned)
+- **activation of encoded assets with Admin Preview:** a separate admin-only preview route, audited, `no-store`, writing no viewer progress or history ([ADR-013](../architecture/adr/ADR-013.md); ADR-019). [Preview phase split](../architecture/adr/ADR-019.md#preview-permission-and-release-sequencing) advances only read-only preview of current READY to Sprint 8. Activation and version management stay in Sprint 9.
 - **release of source files (conditional):** originals are archived long-term on the owner's PC or NAS, not on the VM; a file on the VM is released only after activation, a verified SHA-256 of the off-VM archive copy, the current HLS package in a verified backup set and a passed R2 volume-restore drill (#136), with an explicit owner confirmation for the exact files released (ADR-016, frozen in #316)
 - **backups:** a database dump, small files and one verified archive copy are mandatory; block-volume backups with rotation inside the free limit; restore tests; a disaster-recovery document; an admin download of one title's HLS package. No step may cost money or delete the source volume without the owner's consent (ADR-016, frozen in #316; #136)
 
