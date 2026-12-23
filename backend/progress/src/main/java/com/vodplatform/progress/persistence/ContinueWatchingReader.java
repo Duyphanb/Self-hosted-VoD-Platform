@@ -31,7 +31,7 @@ public class ContinueWatchingReader {
                 ORDER BY next.ordinal LIMIT 1
             ) successor ON anchor.finished
             JOIN episodes episode ON episode.id = CASE WHEN anchor.finished THEN successor.id ELSE anchor.id END
-            JOIN current_episode_assets asset ON asset.episode_id = episode.id
+            JOIN released_episode_assets asset ON asset.episode_id = episode.id
             LEFT JOIN playback_progress p ON p.episode_id = episode.id AND p.user_id = :userId
             LEFT JOIN continue_watching_hidden hidden ON hidden.user_id = :userId AND hidden.title_id = anchor.title_id
             WHERE (hidden.hidden_at IS NULL OR anchor.last_played_at > hidden.hidden_at)

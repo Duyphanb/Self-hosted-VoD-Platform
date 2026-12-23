@@ -19,7 +19,7 @@ final class SimilarTitlesSql {
             LEFT JOIN franchises f ON f.id = t.franchise_id AND f.status IN (:statuses)
             WHERE t.status IN (:statuses)
               AND EXISTS (
-                  SELECT 1 FROM episodes e JOIN current_episode_assets a ON a.episode_id = e.id
+                  SELECT 1 FROM episodes e JOIN released_episode_assets a ON a.episode_id = e.id
                   WHERE e.title_id = t.id AND e.status IN (:statuses)
               )
             """;

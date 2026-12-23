@@ -725,7 +725,8 @@
               "  pm.expect(body.people[0].personId).to.equal(pm.environment.get('personId'));",
               "  pm.expect(body.people[0].role).to.equal('DIRECTOR');",
               "});",
-              "pm.environment.set('movieId', body.id);"
+              "pm.environment.set('movieId', body.id);",
+              "pm.variables.set('fixtureEpisodeId', body.episode.id);"
             ]
           }
         }
@@ -923,6 +924,45 @@
       }
     },
     {
+      "name": "Upload generated clip for movie 2",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Fixture upload accepted', () => pm.response.to.have.status(202));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adminAccessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/admin/episodes/{{fixtureEpisodeId}}/video",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": "clip.mp4",
+              "contentType": "video/mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "17 - Publish the movie",
       "event": [
         {
@@ -1033,7 +1073,7 @@
       }
     },
     {
-      "name": "19 - Create published movie 0",
+      "name": "19 - Create movie 0 as draft",
       "event": [
         {
           "listen": "test",
@@ -1042,7 +1082,10 @@
             "exec": [
               "pm.test('Status is 201', () => {",
               "  pm.response.to.have.status(201);",
-              "});"
+              "});",
+              "pm.test('Draft is private', () => pm.expect(pm.response.json().status).to.equal('DRAFT'));",
+              "pm.variables.set('fixtureTitleId', pm.response.json().id);",
+              "pm.variables.set('fixtureEpisodeId', pm.response.json().episode.id);"
             ]
           }
         }
@@ -1080,7 +1123,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"title\": \"{{title0}}\",\n  \"slug\": \"{{slug0}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\"\n}",
+          "raw": "{\n  \"title\": \"{{title0}}\",\n  \"slug\": \"{{slug0}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -1090,7 +1133,92 @@
       }
     },
     {
-      "name": "20 - Create published movie 1",
+      "name": "Upload generated clip for movie 0",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Fixture upload accepted', () => pm.response.to.have.status(202));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adminAccessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/admin/episodes/{{fixtureEpisodeId}}/video",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": "clip.mp4",
+              "contentType": "video/mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Publish movie 0",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adminAccessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"{{title0}}\",\n  \"slug\": \"{{slug0}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Publish succeeds', () => pm.response.to.have.status(200));",
+              "pm.test('Publisher kept title ID', () => pm.expect(pm.response.json().id).to.equal(pm.variables.get('fixtureTitleId')));",
+              "pm.test('Title is PUBLISHED', () => pm.expect(pm.response.json().status).to.equal('PUBLISHED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "20 - Create movie 1 as draft",
       "event": [
         {
           "listen": "test",
@@ -1099,7 +1227,10 @@
             "exec": [
               "pm.test('Status is 201', () => {",
               "  pm.response.to.have.status(201);",
-              "});"
+              "});",
+              "pm.test('Draft is private', () => pm.expect(pm.response.json().status).to.equal('DRAFT'));",
+              "pm.variables.set('fixtureTitleId', pm.response.json().id);",
+              "pm.variables.set('fixtureEpisodeId', pm.response.json().episode.id);"
             ]
           }
         }
@@ -1137,7 +1268,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"title\": \"{{title1}}\",\n  \"slug\": \"{{slug1}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\"\n}",
+          "raw": "{\n  \"title\": \"{{title1}}\",\n  \"slug\": \"{{slug1}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -1147,7 +1278,92 @@
       }
     },
     {
-      "name": "21 - Create published movie 3",
+      "name": "Upload generated clip for movie 1",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Fixture upload accepted', () => pm.response.to.have.status(202));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adminAccessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/admin/episodes/{{fixtureEpisodeId}}/video",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": "clip.mp4",
+              "contentType": "video/mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Publish movie 1",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adminAccessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"{{title1}}\",\n  \"slug\": \"{{slug1}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Publish succeeds', () => pm.response.to.have.status(200));",
+              "pm.test('Publisher kept title ID', () => pm.expect(pm.response.json().id).to.equal(pm.variables.get('fixtureTitleId')));",
+              "pm.test('Title is PUBLISHED', () => pm.expect(pm.response.json().status).to.equal('PUBLISHED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "21 - Create movie 3 as draft",
       "event": [
         {
           "listen": "test",
@@ -1156,7 +1372,10 @@
             "exec": [
               "pm.test('Status is 201', () => {",
               "  pm.response.to.have.status(201);",
-              "});"
+              "});",
+              "pm.test('Draft is private', () => pm.expect(pm.response.json().status).to.equal('DRAFT'));",
+              "pm.variables.set('fixtureTitleId', pm.response.json().id);",
+              "pm.variables.set('fixtureEpisodeId', pm.response.json().episode.id);"
             ]
           }
         }
@@ -1194,7 +1413,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"title\": \"{{title3}}\",\n  \"slug\": \"{{slug3}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\"\n}",
+          "raw": "{\n  \"title\": \"{{title3}}\",\n  \"slug\": \"{{slug3}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -1202,6 +1421,91 @@
           }
         }
       }
+    },
+    {
+      "name": "Upload generated clip for movie 3",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Fixture upload accepted', () => pm.response.to.have.status(202));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adminAccessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/admin/episodes/{{fixtureEpisodeId}}/video",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": "clip.mp4",
+              "contentType": "video/mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Publish movie 3",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adminAccessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"{{title3}}\",\n  \"slug\": \"{{slug3}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Publish succeeds', () => pm.response.to.have.status(200));",
+              "pm.test('Publisher kept title ID', () => pm.expect(pm.response.json().id).to.equal(pm.variables.get('fixtureTitleId')));",
+              "pm.test('Title is PUBLISHED', () => pm.expect(pm.response.json().status).to.equal('PUBLISHED'));"
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "22 - List the genre by title in Vietnamese order",

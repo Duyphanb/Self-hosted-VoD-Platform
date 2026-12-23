@@ -19,20 +19,28 @@ public final class HlsRouteFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("Cache-Control", "no-store");
         String requestId = RequestIds.resolve(request);
         try {
             chain.doFilter(request, response);
         } finally {
-            if (response.getStatus() == 401 || response.getStatus() == 404) {
-                log.info("HLS access denied status={} requestId={} assetId={}",
-                        response.getStatus(), requestId, assetId(request));
+            if (response.getStatus() >= 400) {
+                log.info("HLS access denied status={} requestId={} assetId={} route={}",
+                        response.getStatus(), requestId, assetId(request),
+                        auditRoute(request.getRequestURI()));
             }
         }
     }
 
+    private static String auditRoute(String uri) {
+        if (!uri.contains("/hls/admin/")) return "viewer";
+        return uri.contains("/segments/") ? "preview-segment" : "preview-master";
+    }
+
     private static UUID assetId(HttpServletRequest request) {
-        String prefix = request.getContextPath() + "/hls/video-assets/";
+        String prefix = request.getContextPath() + (request.getRequestURI().contains("/hls/admin/")
+                ? "/hls/admin/video-assets/" : "/hls/video-assets/");
         String path = request.getRequestURI();
         if (!path.startsWith(prefix)) return null;
         String text = path.substring(prefix.length()).split("/", 2)[0];

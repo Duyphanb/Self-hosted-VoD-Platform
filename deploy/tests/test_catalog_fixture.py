@@ -19,11 +19,32 @@ class CatalogFixtureTests(unittest.TestCase):
         self.assertEqual(len({title["slug"] for title, _ in full}), 500)
         genres = {entry.genre for entry in CURATED}
         for title, aliases in full:
-            self.assertEqual((title["contentType"], title["status"]), ("MOVIE", "PUBLISHED"))
+            self.assertEqual((title["contentType"], title["status"]), ("TV_SEASON", "PUBLISHED"))
             self.assertIn("ja-Latn", {alias["locale"] for alias in aliases})
             self.assertTrue(any(ord(letter) > 127 for letter in title["title"]))
             self.assertEqual(len(title["genres"]), 1)
             self.assertIn(title["genres"][0], genres)
+
+    def test_new_and_interrupted_seasons_get_one_private_episode(self):
+        (body, aliases), *_ = fixture_titles(4)
+        shell = dict(body, id="season", episodeCount=0)
+        for existing in ([], [shell]):
+            client = Mock()
+            client.request.side_effect = [
+                {"items": existing, "page": {"totalPages": 1}},
+                *([] if existing else [shell]), {"status": "DRAFT"}, aliases,
+            ]
+            self.assertEqual(seed_catalog(client, 1)["created_titles"], int(not existing))
+            client.request.assert_any_call("POST", f"{ADMIN_TITLES_PATH}/season/episodes",
+                                           {"name": "Fixture", "status": "DRAFT"}, expected=201)
+
+    def test_legacy_movie_is_preserved(self):
+        (body, aliases), *_ = fixture_titles(4)
+        movie = dict(body, contentType="MOVIE", id="movie", episodeCount=1)
+        client = Mock()
+        client.request.side_effect = [{"items": [movie], "page": {"totalPages": 1}}, aliases]
+        seed_catalog(client, 1)
+        self.assertEqual([call.args[0] for call in client.request.call_args_list], ["GET", "GET"])
 
     def test_missing_aliases_resume_without_replacing_other_catalog_data(self):
         (body, aliases), *_ = fixture_titles(4)
@@ -84,7 +105,7 @@ class CatalogFixtureTests(unittest.TestCase):
         (body, _), *_ = fixture_titles(4)
         client = Mock()
         client.request.return_value = {
-            "items": [dict(body, episodeCount=0)], "page": {"totalPages": 1},
+            "items": [dict(body, contentType="MOVIE", episodeCount=0)], "page": {"totalPages": 1},
         }
         with self.assertRaisesRegex(FixtureError, "must have the one episode"):
             seed_catalog(client, 1)

@@ -313,11 +313,11 @@ class VideoAssetPostgresTest {
         UUID id = UUID.randomUUID();
         UUID episode = UUID.randomUUID();
         jdbc.update("insert into titles (id,title,slug,description,status,created_at,updated_at,content_type) "
-                        + "values (?,? ,?,?,'PUBLISHED',?,?,'MOVIE')", id, "Encoding fixture", "encoding-" + id,
+                        + "values (?,? ,?,?,'DRAFT',?,?,'MOVIE')", id, "Encoding fixture", "encoding-" + id,
                 "Disposable test fixture", Timestamp.from(T0), Timestamp.from(T0));
         jdbc.update("""
                 insert into episodes (id,title_id,ordinal,display_label,status,created_at,updated_at)
-                values (?, ?, 1, '1', 'PUBLISHED', now(), now())
+                values (?, ?, 1, '1', 'DRAFT', now(), now())
                 """, episode, id);
         movies.add(id);
         return episode;

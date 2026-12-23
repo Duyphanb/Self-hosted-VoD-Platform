@@ -44,7 +44,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * enter the write wrapper before reading or locking catalog rows.
  */
 @Component
-class CatalogWriteRetry {
+public class CatalogWriteRetry {
 
     /** Attempts per write, the first included. */
     static final int MAX_ATTEMPTS = 3;
@@ -73,7 +73,7 @@ class CatalogWriteRetry {
      *
      * @param write the whole write, from loading what it changes to building its result
      */
-    <T> T execute(Supplier<T> write) {
+    public <T> T execute(Supplier<T> write) {
         Objects.requireNonNull(write, "write");
         return execute(index -> write.get());
     }
@@ -130,6 +130,10 @@ class CatalogWriteRetry {
             }
             if (current instanceof SQLException sqlException) {
                 String sqlState = sqlException.getSQLState();
+                if ("P0247".equals(sqlState)) {
+                    throw new com.vodplatform.shared.error.ApiException(org.springframework.http.HttpStatus.CONFLICT,
+                            "VIETSUB_REQUIRED", "Vietnamese release review required");
+                }
                 if (sqlState != null && RETRYABLE_SQL_STATES.contains(sqlState)) {
                     return sqlState;
                 }

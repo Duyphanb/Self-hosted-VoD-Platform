@@ -74,9 +74,9 @@ class ViewerEpisodeApiIntegrationTests implements PostgresTestDatabase {
     @Test
     void listsVisibleEpisodesByOrdinalAndCountsOnlyThoseBeforePaging() throws Exception {
         UUID title = title("PUBLISHED");
-        UUID third = episode(title, 3, "PUBLISHED");
+        UUID third = releasedEpisode(title, 3);
         episode(title, 2, "DRAFT");
-        UUID first = episode(title, 1, "PUBLISHED");
+        UUID first = releasedEpisode(title, 1);
 
         JsonNode firstPage = list(title, 0, 1);
         JsonNode secondPage = list(title, 1, 1);
@@ -89,6 +89,8 @@ class ViewerEpisodeApiIntegrationTests implements PostgresTestDatabase {
         assertThat(secondPage.path("items").get(0).path("id").asString()).isEqualTo(third.toString());
     }
 
+    // Roll back the V25-only visible queued/empty state. The upgrade smoke exercises committed legacy rows.
+    @org.springframework.transaction.annotation.Transactional
     @Test
     void eachEpisodeCarriesItsVideoStatusAndOnlyTheCallersNormalizedProgress() throws Exception {
         UUID title = title("PUBLISHED");
@@ -134,7 +136,7 @@ class ViewerEpisodeApiIntegrationTests implements PostgresTestDatabase {
     @Test
     void episodeDetailCarriesItsTitleAndHidesHiddenEpisodes() throws Exception {
         UUID title = title("PUBLISHED");
-        UUID visible = episode(title, 1, "PUBLISHED");
+        UUID visible = releasedEpisode(title, 1);
         UUID draftEpisode = episode(title, 2, "DRAFT");
         UUID hiddenTitle = title("ARCHIVED");
         UUID episodeOfHiddenTitle = episode(hiddenTitle, 1, "PUBLISHED");
@@ -170,6 +172,13 @@ class ViewerEpisodeApiIntegrationTests implements PostgresTestDatabase {
         return id;
     }
 
+    private UUID releasedEpisode(UUID title, int ordinal) {
+        UUID id = episode(title, ordinal, "DRAFT");
+        asset(id, "READY", 100);
+        jdbc.update("update episodes set status='PUBLISHED' where id=?", id);
+        return id;
+    }
+
     private UUID episode(UUID title, int ordinal, String status) {
         UUID id = UUID.randomUUID();
         EpisodeFixtures.insertEpisode(jdbc, id, title, ordinal, Integer.toString(ordinal), status,
@@ -179,7 +188,11 @@ class ViewerEpisodeApiIntegrationTests implements PostgresTestDatabase {
 
     private void asset(UUID episode, String status, Integer duration) {
         UUID id = UUID.randomUUID();
-        DatabaseFixtures.insertAsset(jdbc, id, episode, status, duration, Timestamp.from(T0), Timestamp.from(T0));
+        if ("READY".equals(status)) {
+            DatabaseFixtures.insertApproved(jdbc, id, episode, duration, Timestamp.from(T0), viewer);
+        } else {
+            DatabaseFixtures.insertAsset(jdbc, id, episode, status, duration, Timestamp.from(T0), Timestamp.from(T0));
+        }
     }
 
     private void progress(UUID user, UUID episode, int position) {

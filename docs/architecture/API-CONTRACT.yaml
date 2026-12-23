@@ -31,8 +31,7 @@ info:
     activationGeneration in ProgressRequest and expanded Preview for retained candidates.
     ADR-019 moves current-only Preview to P17/P18. The x-delivery-slice operations and
     future fields are accepted designs, not deployed endpoints. Keep served schemas unchanged
-    until implementation (ADR-013 D11). P17 merges P17AdminEpisodeFields into AdminEpisode
-    and P17PlaybackFields into PlaybackInfo. Issue 9.8 merges ViewerMarkerFields into the
+    until implementation (ADR-013 D11). Issue 9.8 merges ViewerMarkerFields into the
     S5 PlaybackInfo snapshot. Retain the required lists of both base and extension.
     From P17 apply D1 to all publication, restore, upload admission, retry and edit paths.
     Missing release evidence returns 409 VIETSUB_REQUIRED. Enforce DRAFT before replacement
@@ -104,8 +103,7 @@ paths:
     get:
       operationId: "listAdminSubtitles"
       summary: "Read the exact mapping and current set"
-      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error."
-      x-delivery-slice: "P17"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error."
       parameters:
         - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
       responses:
@@ -120,8 +118,7 @@ paths:
     post:
       operationId: "createSubtitle"
       summary: "Add a track under D2 byte and grammar limits"
-      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error."
-      x-delivery-slice: "P17"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error."
       parameters:
         - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
       requestBody:
@@ -154,8 +151,7 @@ paths:
     put:
       operationId: "replaceSubtitle"
       summary: "Replace a track atomically with a new UUID"
-      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error."
-      x-delivery-slice: "P17"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error."
       parameters:
         - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
         - {"name": "trackId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
@@ -188,8 +184,7 @@ paths:
     delete:
       operationId: "deleteSubtitle"
       summary: "Delete against the recorded attempt and mapping"
-      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error."
-      x-delivery-slice: "P17"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error."
       parameters:
         - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
         - {"name": "trackId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
@@ -211,8 +206,7 @@ paths:
     put:
       operationId: "shiftSubtitles"
       summary: "Apply a signed delta to the loaded revision"
-      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error."
-      x-delivery-slice: "P17"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error."
       parameters:
         - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
       requestBody:
@@ -234,8 +228,7 @@ paths:
     get:
       operationId: "getVietsubReview"
       summary: "Read release evidence for this asset"
-      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error."
-      x-delivery-slice: "P17"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error."
       parameters:
         - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
       responses:
@@ -250,8 +243,7 @@ paths:
     put:
       operationId: "recordVietsubReview"
       summary: "Verify D1 evidence and record the decision"
-      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error."
-      x-delivery-slice: "P17"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error."
       parameters:
         - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
       requestBody:
@@ -273,8 +265,7 @@ paths:
     get:
       operationId: "adminPreview"
       summary: "Audit and open current READY only until S5, including DRAFT"
-      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error."
-      x-delivery-slice: "P17"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error."
       parameters:
         - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
       responses:
@@ -290,8 +281,7 @@ paths:
     get:
       operationId: "previewSubtitle"
       summary: "Read a private draft cue file"
-      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error. Whole object only. X-Content-Type-Options nosniff."
-      x-delivery-slice: "P17"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error. Whole object only. X-Content-Type-Options nosniff."
       parameters:
         - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
         - {"name": "setRevision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}}
@@ -309,8 +299,7 @@ paths:
     get:
       operationId: "readSubtitle"
       summary: "Read only the current approved SIDECAR revision"
-      description: "Authenticated viewer visibility for every role. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error. Whole object only. X-Content-Type-Options nosniff."
-      x-delivery-slice: "P17"
+      description: "Authenticated viewer visibility for every role. ADR-019. Cache-Control no-store on success and error. Whole object only. X-Content-Type-Options nosniff."
       parameters:
         - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
         - {"name": "vietsubRevision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[1-9][0-9]*$"}}
@@ -327,8 +316,7 @@ paths:
     get:
       operationId: "adminPreviewManifest"
       summary: "Serve authorized Preview HLS under ADR-013 D9"
-      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error. Whole object only. X-Content-Type-Options nosniff."
-      x-delivery-slice: "P17"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error. Whole object only. X-Content-Type-Options nosniff."
       parameters:
         - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
       responses:
@@ -344,8 +332,7 @@ paths:
     get:
       operationId: "adminPreviewSegment"
       summary: "Serve authorized Preview HLS under ADR-013 D9"
-      description: "ROLE_ADMIN with fresh database authorization. ADR-019. P17 design, not live at the baseline. Cache-Control no-store on success and error. Whole object only. X-Content-Type-Options nosniff."
-      x-delivery-slice: "P17"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error. Whole object only. X-Content-Type-Options nosniff."
       parameters:
         - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
         - {"name": "segmentName", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9._-]+[.]ts$"}}
@@ -3739,35 +3726,6 @@ components:
             $ref: "#/components/schemas/ApiError"
 
   schemas:
-    P17AdminEpisodeFields:
-      type: object
-      x-delivery-slice: "P17"
-      required: [currentReadyAssetId]
-      properties:
-        currentReadyAssetId:
-          type: string
-          format: uuid
-          nullable: true
-          description: From P17, current READY winner even after a later failed attempt. Null without a winner. From S5 use the active asset.
-    P17PlaybackFields:
-      type: object
-      x-delivery-slice: "P17"
-      required: [vietsubMode, vietsubRevision, subtitles]
-      properties:
-        vietsubMode:
-          type: string
-          enum: [HARD, SIDECAR]
-          description: P17 playable snapshot.
-        vietsubRevision:
-          type: string
-          pattern: '^[1-9][0-9]*$'
-          description: Approved review revision from P17.
-        subtitles:
-          type: array
-          maxItems: 2
-          description: P17. Forced signs first, then dialogue. Empty for HARD.
-          items:
-            $ref: '#/components/schemas/SubtitleDescriptor'
     ViewerMarkerFields:
       type: object
       x-delivery-slice: "9.8"
@@ -4384,8 +4342,13 @@ components:
         status: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED] }
     AdminEpisode:
       type: object
-      required: [id, titleId, ordinal, displayLabel, name, synopsis, videoStatus, status]
+      required: [id, titleId, ordinal, displayLabel, name, synopsis, videoStatus, status, currentReadyAssetId]
       properties:
+        currentReadyAssetId:
+          type: string
+          format: uuid
+          nullable: true
+          description: From P17, current READY winner even after a later failed attempt. Null without a winner. From S5 use the active asset.
         id: { type: string, format: uuid }
         titleId: { type: string, format: uuid }
         ordinal: { type: integer, minimum: 1 }
@@ -4870,8 +4833,22 @@ components:
     PlaybackInfo:
       type: object
       required: [episodeId, titleId, videoAssetId, status, hlsManifestUrl, progressGeneration,
-                 nextEpisode, nextEpisodeUnavailable]
+                 nextEpisode, nextEpisodeUnavailable, vietsubMode, vietsubRevision, subtitles]
       properties:
+        vietsubMode:
+          type: string
+          enum: [HARD, SIDECAR]
+          description: P17 playable snapshot.
+        vietsubRevision:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+          description: Approved review revision from P17.
+        subtitles:
+          type: array
+          maxItems: 2
+          description: P17. Forced signs first, then dialogue. Empty for HARD.
+          items:
+            $ref: '#/components/schemas/SubtitleDescriptor'
         nextEpisode:
           type: object
           nullable: true

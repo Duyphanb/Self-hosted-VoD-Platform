@@ -131,10 +131,14 @@ class UploadTransactionTests implements PostgresTestDatabase {
     }
 
     @Test
-    void pairCommitsBeforeSendForEveryMovieStatusAndConfirmedOnlyMarksPublication()
+    void draftPairCommitsBeforeSendAndConfirmedOnlyMarksPublication()
             throws Exception {
-        for (String status : List.of("DRAFT", "PUBLISHED", "ARCHIVED")) {
-            UUID id = movie(status);
+        UUID archived = movie("ARCHIVED");
+        assertThatThrownBy(() -> upload.upload(archived, file(), Optional.empty(), reservation))
+                .isInstanceOf(com.vodplatform.shared.error.ApiException.class)
+                .hasMessage("Withdraw before changing video");
+        {
+            UUID id = movie("DRAFT");
             doAnswer(
                             call -> {
                                 EncodingJobMessage message = call.getArgument(0);

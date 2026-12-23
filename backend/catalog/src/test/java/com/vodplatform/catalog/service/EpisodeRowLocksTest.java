@@ -74,8 +74,14 @@ class EpisodeRowLocksTest {
 
     @ParameterizedTest
     @EnumSource(MovieStatus.class)
-    void locksEpisodesRegardlessOfTitleStatus(MovieStatus status) {
+    void locksOnlyDraftMoviesForMediaWrite(MovieStatus status) {
         insertMovie(status);
+        if (status != MovieStatus.DRAFT) {
+            assertThatExceptionOfType(com.vodplatform.shared.error.ApiException.class)
+                    .isThrownBy(() -> transaction().execute(tx -> locks.lockForMediaWrite(episodeId)))
+                    .satisfies(error -> assertThat(error.getCode()).isEqualTo("VIDEO_DRAFT_REQUIRED"));
+            return;
+        }
 
         LockedEpisode locked = transaction().execute(tx -> locks.lockForMediaWrite(episodeId));
 
@@ -144,12 +150,12 @@ class EpisodeRowLocksTest {
                     "select executing_statement from information_schema.sessions"
                             + " where session_state = 'BLOCKED' and blocker_id is not null", String.class)
                     .stream().map(sql -> sql.toLowerCase(Locale.ROOT))
-                    .anyMatch(sql -> sql.contains(" from episodes ") && sql.contains(" for update"));
+                    .anyMatch(sql -> sql.contains(" from titles ") && sql.contains(" for update"));
             if (blocked) {
                 return;
             }
             Thread.sleep(10);
         }
-        fail("The competing media transaction never waited for the episode row lock");
+        fail("The competing media transaction never waited for the parent title row lock");
     }
 }

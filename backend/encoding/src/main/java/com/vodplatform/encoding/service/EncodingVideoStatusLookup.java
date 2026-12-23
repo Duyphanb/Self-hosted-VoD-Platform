@@ -44,9 +44,15 @@ public class EncodingVideoStatusLookup implements VideoStatusLookup {
         for (Object[] row : assets.findAdminEpisodeVideoRows(episodeIds)) {
             List<SourceStream> streams = row[2] == null ? null
                     : List.of(JSON.readValue(row[2].toString(), SourceStream[].class));
-            videos.put(UUID.fromString(row[0].toString()), new AdminVideo((String) row[1], streams));
+            videos.put(UUID.fromString(row[0].toString()), new AdminVideo((String) row[1], streams,
+                    row[3] == null ? null : UUID.fromString(row[3].toString())));
         }
         return Map.copyOf(videos);
+    }
+
+    @Override
+    public String viewerVideoStatus(UUID movieId) {
+        return assets.viewerVideoStatus(movieId);
     }
 
     private static Map<UUID, String> toStatuses(Collection<Object[]> rows) {

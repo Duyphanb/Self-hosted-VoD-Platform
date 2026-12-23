@@ -43,6 +43,11 @@ public final class MultipartRouteFilter extends OncePerRequestFilter {
     // either upload exception. In particular, PathPattern alone ignores semicolon path parameters.
     private final StrictHttpFirewall firewall = new StrictHttpFirewall();
 
+    private static String auditRoute(String uri) {
+        if (uri.contains("/subtitles/preview/")) return "preview-track";
+        return uri.endsWith("/preview") ? "preview-info" : "subtitle";
+    }
+
     private final ApiErrorFactory errors;
 
     private final ObjectMapper mapper;
@@ -53,9 +58,45 @@ public final class MultipartRouteFilter extends OncePerRequestFilter {
     }
 
     @Override
+    protected boolean shouldNotFilterAsyncDispatch() {
+        return false;
+    }
+
+    @Override
     protected void doFilterInternal(
             HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        String uri = request.getRequestURI();
+        if (uri.startsWith("/api/v1/admin/video-assets/") || uri.startsWith("/api/v1/video-assets/")) {
+            response.setHeader("Cache-Control", "no-store");
+            response.setHeader("X-Content-Type-Options", "nosniff");
+            String requestId = RequestIds.resolve(request);
+            try {
+                if (isSubtitleUpload(request)) {
+                    if (request.getAttribute("subtitle.type") == null)
+                        request.setAttribute("subtitle.type", request.getContentType());
+                    chain.doFilter(new jakarta.servlet.http.HttpServletRequestWrapper(request) {
+                        @Override public String getContentType() { return "application/octet-stream"; }
+                    }, response);
+                    return;
+                }
+                dispatchAssetRequest(request, response, chain);
+                return;
+            } finally {
+                if (response.getStatus() >= 400) {
+                    String id = uri.substring(uri.indexOf("video-assets/") + 13).split("/", -1)[0];
+                    org.slf4j.LoggerFactory.getLogger(MultipartRouteFilter.class)
+                            .info("route={} status={} requestId={} assetId={}",
+                                    auditRoute(uri), response.getStatus(),
+                                    requestId, id.matches("[a-fA-F0-9-]{36}") ? id : null);
+                }
+            }
+        }
+        if (uri.startsWith("/hls/admin/video-assets/")) {
+            // HlsRouteFilter owns correlation, no-store and denial audit for this namespace.
+            dispatchAssetRequest(request, response, chain);
+            return;
+        }
         if (SecurityConfiguration.IMAGE_ENDPOINTS.matches(request)) {
             request.setAttribute(SecurityConfiguration.IMAGE_DEADLINE, System.nanoTime() + 5_000_000_000L);
             response.setHeader("Cache-Control", "no-store");
@@ -85,6 +126,36 @@ public final class MultipartRouteFilter extends OncePerRequestFilter {
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         mapper.writeValue(response.getOutputStream(), body);
+    }
+
+    private static void dispatchAssetRequest(HttpServletRequest request, HttpServletResponse response,
+            FilterChain chain) throws IOException, ServletException {
+        if (!isMultipart(request.getContentType())) {
+            chain.doFilter(request, response);
+            return;
+        }
+        // Prevent multipart resolution. Reject after fresh bearer authorization, before MVC.
+        request.setAttribute("subtitle.unsupportedMultipart", Boolean.TRUE);
+        chain.doFilter(new jakarta.servlet.http.HttpServletRequestWrapper(request) {
+            @Override public String getContentType() { return "application/octet-stream"; }
+        }, response);
+    }
+
+    private boolean isSubtitleUpload(HttpServletRequest request) {
+        String uuid = "[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}";
+        String base = "/api/v1/admin/video-assets/" + uuid + "/subtitles";
+        try {
+            var checked = firewall.getFirewalledRequest(request);
+            try {
+                String uri = checked.getRequestURI();
+                return "POST".equals(checked.getMethod()) && uri.matches(base)
+                        || "PUT".equals(checked.getMethod()) && uri.matches(base + "/" + uuid);
+            } finally {
+                checked.reset();
+            }
+        } catch (RequestRejectedException | IllegalArgumentException invalidPath) {
+            return false;
+        }
     }
 
     static boolean isMultipart(String contentType) {

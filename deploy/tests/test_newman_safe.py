@@ -54,3 +54,35 @@ class SafeNewmanTest(unittest.TestCase):
             "Item: Login | Assertion: Status is 200", "Item: Login", "Newman failure (unknown item)"
         ])
         self.assertFalse(written[0].parent.exists())
+
+    def test_upgraded_cases_preserve_every_original_request_and_replay_only_viewer_setup(self):
+        from newman_upgrade import CASES, split_cases
+        catalog = Path(__file__).resolve().parents[2] / "docs/testing/postman"
+
+        def requests(node):
+            if "request" in node:
+                yield node
+            for child in node.get("item", []):
+                yield from requests(child)
+
+        for name, (setup, cases) in CASES.items():
+            with self.subTest(name=name):
+                current = json.loads((catalog / name).read_text(encoding="utf-8"))
+                original = list(requests(current))
+                upgraded = split_cases(current, name)
+                remaining = list(requests(current))
+                isolated = list(requests(upgraded))
+                self.assertEqual([item["name"] for item in isolated[:2]], list(setup))
+                self.assertEqual([item["name"] for item in isolated[-2:]], list(cases))
+                for item in original:
+                    self.assertEqual(remaining.count(item), int(item["name"] not in cases))
+                    self.assertEqual(isolated.count(item), int(item["name"] in setup + cases))
+                with self.assertRaises(KeyError):
+                    split_cases(current, name)
+
+    def test_catalog_review_refuses_default_project_and_remote_edge(self):
+        catalog = Path(__file__).resolve().parents[2] / "docs/testing/postman"
+        source = catalog / "vod-platform-sprint-3-catalog.postman_collection.json"
+        for project, url in (("vod-platform", "http://127.0.0.1:18087"), ("fixture", "https://example.test")):
+            with patch.dict(safe.os.environ, COMPOSE_PROJECT_NAME=project), self.assertRaises(ValueError):
+                safe.prepare_uploads(source, ["--env-var", "baseUrl=" + url], ".")

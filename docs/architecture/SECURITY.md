@@ -225,7 +225,7 @@ Rules:
 
 [ADR-013](adr/ADR-013.md): since S2 (#274), "current" and visibility are per episode (the episode and its title must be `PUBLISHED`), as the rules above state. Planned for S5: the only playable asset of an episode is the one the admin activated; a READY candidate gets the same 404 as any other non-current asset on the viewer routes.
 
-### Planned: Admin Preview routes (ADR-013)
+### Current READY Admin Preview and planned S5 extension (ADR-013)
 
 > **[ADR-019](adr/ADR-019.md) amendment.** Apply the Preview matrix at P17/P18 to current READY only, including drafts. Recheck session and admin role per info, manifest, segment and sidecar request, audit opens and forbid caching and viewer writes. Extend to retained candidates at S5. Protect #377 editing separately under D6.
 

@@ -56,6 +56,35 @@ public final class DatabaseFixtures {
                 """, id, episodeId, status, duration, rawBucket, rawKey, hlsBucket, hlsKey, created, updated);
     }
 
+    public static void removeRelease(JdbcTemplate jdbc, UUID asset) {
+        jdbc.update("delete from vietsub_history where asset_id=?", asset);
+        jdbc.update("delete from subtitle_tracks where asset_id=?", asset);
+        jdbc.update("delete from subtitle_sets where asset_id=?", asset);
+    }
+
+    public static void removeAssets(JdbcTemplate jdbc, UUID episode) {
+        jdbc.queryForList("select id from video_assets where episode_id=?", UUID.class, episode)
+                .forEach(asset -> removeRelease(jdbc, asset));
+        jdbc.update("delete from video_assets where episode_id=?", episode);
+    }
+
+    public static void insertApproved(JdbcTemplate jdbc, UUID id, UUID episode, Integer duration,
+                                      Timestamp at, UUID reviewer) {
+        insertAsset(jdbc, id, episode, "READY", duration, "fixture", id.toString(), "vod-hls",
+                "video-assets/" + id + "/attempt-1/master.m3u8", at, at);
+        approveHard(jdbc, id, reviewer, 1);
+    }
+
+    public static void approveHard(JdbcTemplate jdbc, UUID id, UUID reviewer, int attempt) {
+        jdbc.update("insert into subtitle_sets values (?,0)", id);
+        jdbc.update("""
+                insert into vietsub_history(asset_id,revision,episode_id,attempt,set_revision,status,mode,
+                        digests,reviewer,evidence)
+                select id,1,episode_id,?,0,'APPROVED','HARD','{}',?,'{"decision":"APPROVE","mode":"HARD"}'
+                from video_assets where id=?
+                """, String.valueOf(attempt), reviewer, id);
+    }
+
     public static void insertProgress(JdbcTemplate jdbc, UUID userId, UUID episodeId, int position,
             Integer duration, boolean finished, Timestamp played, Timestamp created) {
         jdbc.update("""

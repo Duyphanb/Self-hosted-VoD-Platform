@@ -333,6 +333,8 @@ class ImageServingIntegrationTests implements PostgresTestDatabase {
                     INSERT INTO encoding_jobs(id,video_asset_id,status,attempt,queued_at)
                     SELECT gen_random_uuid(),?,'READY',n,now() FROM (VALUES(1),(10)) a(n)
                     """, asset);
+            DatabaseFixtures.approveHard(jdbc, asset,
+                    UUID.fromString(decoder.decode(bearer.substring(7)).getSubject()), 1);
             jdbc.update("""
                     INSERT INTO asset_frame_sets
                     VALUES (?,?,1,0,0,0,1,90000,0,0,'fixture',ARRAY['w320','w640'])
@@ -359,6 +361,9 @@ class ImageServingIntegrationTests implements PostgresTestDatabase {
             org.mockito.Mockito.verify(reads, org.mockito.Mockito.timeout(2000)).fetch(any());
             jdbc.update("UPDATE video_assets SET hls_master_object_key=?, duration_seconds=90 WHERE id=?",
                     "video-assets/" + asset + "/attempt-10/master.m3u8", asset);
+            DatabaseFixtures.removeRelease(jdbc, asset);
+            DatabaseFixtures.approveHard(jdbc, asset,
+                    UUID.fromString(decoder.decode(bearer.substring(7)).getSubject()), 10);
             pending.complete(new byte[]{97});
             mvc.perform(asyncDispatch(request)).andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.code").value("EPISODE_NOT_FOUND"));
@@ -370,6 +375,7 @@ class ImageServingIntegrationTests implements PostgresTestDatabase {
                 jdbc.update("DELETE FROM asset_frame_variants WHERE version=?", frame);
                 jdbc.update("DELETE FROM asset_frame_sets WHERE version=?", frame);
                 jdbc.update("DELETE FROM encoding_jobs WHERE video_asset_id=?", asset);
+                DatabaseFixtures.removeRelease(jdbc, asset);
                 jdbc.update("DELETE FROM video_assets WHERE id=?", asset);
                 jdbc.update("DELETE FROM episodes WHERE id=?", episode);
             });

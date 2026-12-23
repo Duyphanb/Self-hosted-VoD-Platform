@@ -10,6 +10,7 @@ mocks. Output names the checks only, never tokens or response bodies.
 """
 from auth_cookies import auth_headers, capture_auth_cookie
 import argparse
+import runpy
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
@@ -175,8 +176,15 @@ def main():
     print("PASS first-admin SQL bumps the epoch once, revokes prior sessions and grants ROLE_ADMIN after sign-in")
 
     # ---- create ----
-    published = create(movie("smoke-published", genres=["Hành   Động", "Hài"], people=[
-        {"name": "Victor Vũ", "role": "DIRECTOR"}, {"name": "Kaity Nguyễn", "role": "ACTOR"}]), admin)
+    worker = runpy.run_path(str(Path(__file__).with_name("worker-stack-smoke.py")))
+    stack = worker["Stack"](args.project, args.base_url)
+    payload = movie("smoke-published", genres=["Hành   Động", "Hài"], people=[
+        {"name": "Victor Vũ", "role": "DIRECTOR"}, {"name": "Kaity Nguyễn", "role": "ACTOR"}])
+    assert is_api_error(call(ADMIN_TITLES, payload, admin), 409, "VIETSUB_REQUIRED")
+    private = create(dict(payload, status="DRAFT"), admin)
+    worker["encode_fixture"](stack, admin, private["episode"]["id"])
+    status, published = call(f"{ADMIN_TITLES}/{private['id']}", payload, admin, "PUT")
+    assert status == 200 and published["id"] == private["id"]
     assert published["genres"] == ["Hài", "Hành Động"] and published["status"] == "PUBLISHED"
     assert [(person["name"], person["role"]) for person in published["people"]] == [
         ("Victor Vũ", "DIRECTOR"), ("Kaity Nguyễn", "ACTOR")]
@@ -275,13 +283,13 @@ def main():
     for round_number in range(3):
         slug = f"smoke-race-{round_number}"
         # Each request also brings the same new genre and person, so the loser must fail on the slug.
-        body = movie(slug, genres=[f"Race Genre {round_number}"],
+        body = movie(slug, status="DRAFT", genres=[f"Race Genre {round_number}"],
                      people=[{"name": f"Race Person {round_number}", "role": "ACTOR"}])
         statuses = sorted(status for status, _ in concurrent([lambda: call(ADMIN_TITLES, body, admin)] * 4))
         assert statuses == [201, 409, 409, 409], f"Concurrent creates returned {statuses}"
         assert sql(f"SELECT count(*) FROM titles WHERE slug = '{slug}';") == "1"
-        left, right = (create(movie(f"smoke-race-{round_number}-{side}"), admin)["id"] for side in ("left", "right"))
-        target = movie(f"smoke-race-{round_number}-target")
+        left, right = (create(movie(f"smoke-race-{round_number}-{side}", status="DRAFT"), admin)["id"] for side in ("left", "right"))
+        target = movie(f"smoke-race-{round_number}-target", status="DRAFT")
         statuses = sorted(status for status, _ in concurrent(
             [lambda movie_id=movie_id: call(f"{ADMIN_TITLES}/{movie_id}", target, admin, "PUT") for movie_id in (left, right)]))
         assert statuses == [200, 409], f"Concurrent updates to one new slug returned {statuses}"
@@ -316,13 +324,13 @@ def main():
         assert sql(f"SELECT count(*) FROM title_credits WHERE title_id = '{published_id}';") == str(len(final["people"]))
 
     # PUTs of different movies that create the same new genres and people in different orders.
-    movie_ids = [create(movie(f"smoke-parallel-{index}"), admin)["id"] for index in range(4)]
+    movie_ids = [create(movie(f"smoke-parallel-{index}", status="DRAFT"), admin)["id"] for index in range(4)]
     for round_number in range(3):
         genres = [f"Parallel Genre {round_number}-{index}" for index in range(3)]
         people = [f"Parallel Person {round_number}-{index}" for index in range(3)]
         responses = concurrent([
             lambda index=index, movie_id=movie_id: call(f"{ADMIN_TITLES}/{movie_id}", movie(
-                f"smoke-parallel-{index}", genres=genres[index % 3:] + genres[:index % 3],
+                f"smoke-parallel-{index}", status="DRAFT", genres=genres[index % 3:] + genres[:index % 3],
                 people=[{"name": name, "role": "ACTOR"} for name in reversed(people[index % 3:] + people[:index % 3])]),
                 admin, "PUT")
             for index, movie_id in enumerate(movie_ids)])

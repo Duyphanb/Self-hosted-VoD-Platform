@@ -16,6 +16,8 @@ import com.vodplatform.catalog.service.GenreService;
 import com.vodplatform.catalog.service.MovieService;
 import com.vodplatform.catalog.service.PersonService;
 import com.vodplatform.catalog.service.TitleAliasService;
+import com.vodplatform.common.support.DatabaseFixtures;
+import com.vodplatform.common.support.EpisodeFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import com.vodplatform.search.TitleSearchReconciler;
 import java.time.Duration;
@@ -63,8 +65,8 @@ class TitleSearchProjectionTests implements PostgresTestDatabase {
     @AfterEach
     void removeFixtures() {
         for (UUID titleId : titleIds) {
-            jdbc.update("DELETE FROM episodes WHERE title_id = ?", titleId);
-            jdbc.update("DELETE FROM titles WHERE id = ?", titleId);
+            EpisodeFixtures.removeTitle(jdbc, titleId);
+            DatabaseFixtures.removeUser(jdbc, titleId);
         }
         for (UUID personId : personIds) {
             jdbc.update("DELETE FROM people WHERE id = ?", personId);
@@ -110,6 +112,9 @@ class TitleSearchProjectionTests implements PostgresTestDatabase {
         assertThat(matches(titleId, "revisedtitle newgenre")).isTrue();
         assertThat(matches(titleId, "newdirector")).isFalse();
         assertThat(matches(titleId, "originaltitle")).isFalse();
+        DatabaseFixtures.insertUser(jdbc, titleId, titleId + "@example.test", "unused", "Reviewer", null);
+        DatabaseFixtures.insertApproved(jdbc, UUID.randomUUID(), EpisodeFixtures.episode(jdbc, titleId),
+                90, java.sql.Timestamp.from(java.time.Instant.now()), titleId);
         var rowIds = projectionRowIds(titleId);
         titles.archive(titleId);
         assertThat(projectionRowIds(titleId)).isEqualTo(rowIds);

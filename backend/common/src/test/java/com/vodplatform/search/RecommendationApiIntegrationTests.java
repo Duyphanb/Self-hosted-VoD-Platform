@@ -77,6 +77,7 @@ class RecommendationApiIntegrationTests implements PostgresTestDatabase {
 
     @AfterEach
     void cleanUp() {
+        jdbc.update("delete from vietsub_history where reviewer=?", user);
         DatabaseFixtures.removeUser(jdbc, user);
         DatabaseFixtures.removeUser(jdbc, other);
         titles.forEach(id -> EpisodeFixtures.removeTitle(jdbc, id));
@@ -219,7 +220,7 @@ class RecommendationApiIntegrationTests implements PostgresTestDatabase {
         }
         role(explicit, "MAIN");
         jdbc.update("UPDATE titles SET status = 'DRAFT' WHERE id = ?", hidden);
-        jdbc.update("DELETE FROM video_assets WHERE episode_id = ?", episode(unplayable));
+        DatabaseFixtures.removeAssets(jdbc, episode(unplayable));
         started(user, addEpisode(started, 2, "ARCHIVED"));
         rate(user, rated, "1.0", 3);
         track(user, dropped, "DROPPED");
@@ -381,8 +382,7 @@ class RecommendationApiIntegrationTests implements PostgresTestDatabase {
         Timestamp time = at(titles.size());
         DatabaseFixtures.insertTitle(jdbc, id, "Title " + id, "rc2-" + id, "Fixture", "PUBLISHED",
                 "TV_SEASON", 2026, time, time);
-        UUID episode = addEpisode(id, 1, "PUBLISHED");
-        DatabaseFixtures.insertAsset(jdbc, UUID.randomUUID(), episode, "READY", 60, time, time);
+        addEpisode(id, 1, "PUBLISHED");
         addGenre(id);
         return id;
     }
@@ -397,7 +397,12 @@ class RecommendationApiIntegrationTests implements PostgresTestDatabase {
 
     private UUID addEpisode(UUID title, int ordinal, String status) {
         UUID id = UUID.randomUUID();
-        EpisodeFixtures.insertEpisode(jdbc, id, title, ordinal, Integer.toString(ordinal), status, at(0));
+        boolean publish = "PUBLISHED".equals(status);
+        EpisodeFixtures.insertEpisode(jdbc, id, title, ordinal, Integer.toString(ordinal), publish ? "DRAFT" : status, at(0));
+        if (publish) {
+            DatabaseFixtures.insertApproved(jdbc, UUID.randomUUID(), id, 60, at(0), user);
+            jdbc.update("update episodes set status='PUBLISHED' where id=?", id);
+        }
         return id;
     }
 

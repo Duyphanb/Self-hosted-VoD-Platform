@@ -47,7 +47,7 @@ public class LibraryPages {
             CROSS JOIN LATERAL (
                 SELECT count(*) AS episode_count
                 FROM episodes episode
-                JOIN current_episode_assets asset ON asset.episode_id = episode.id
+                JOIN released_episode_assets asset ON asset.episode_id = episode.id
                 JOIN playback_progress progress ON progress.episode_id = episode.id AND progress.user_id = :user
                 WHERE episode.title_id = page.id AND episode.status IN (:statuses) AND progress.finished
             ) watched

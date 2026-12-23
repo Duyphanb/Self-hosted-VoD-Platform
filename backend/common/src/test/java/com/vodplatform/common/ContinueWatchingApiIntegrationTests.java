@@ -51,6 +51,7 @@ class ContinueWatchingApiIntegrationTests implements PostgresTestDatabase {
     private final List<UUID> movies = new ArrayList<>();
     private final List<UUID> users = new ArrayList<>();
     private final List<UUID> genres = new ArrayList<>();
+    private final java.util.Set<UUID> publish = new java.util.HashSet<>();
     private UUID user;
     private String token;
 
@@ -353,7 +354,8 @@ class ContinueWatchingApiIntegrationTests implements PostgresTestDatabase {
 
     private UUID extraEpisode(UUID title, int ordinal, String status) {
         UUID episode = UUID.randomUUID();
-        EpisodeFixtures.insertEpisode(jdbc, episode, title, ordinal, Integer.toString(ordinal), status, null);
+        if ("PUBLISHED".equals(status)) publish.add(episode);
+        EpisodeFixtures.insertEpisode(jdbc, episode, title, ordinal, Integer.toString(ordinal), "DRAFT", null);
         return episode;
     }
 
@@ -367,8 +369,9 @@ class ContinueWatchingApiIntegrationTests implements PostgresTestDatabase {
     private UUID movie(UUID id, String status) {
         movies.add(id);
         DatabaseFixtures.insertTitle(jdbc, id, "Continue fixture", "continue-" + id, "Continue fixture",
-                status, "MOVIE", 2026, Timestamp.from(T0), Timestamp.from(T0));
-        EpisodeFixtures.addFilmEpisode(jdbc, id);
+                "PUBLISHED".equals(status) ? "DRAFT" : status, "MOVIE", 2026, Timestamp.from(T0), Timestamp.from(T0));
+        UUID episode = EpisodeFixtures.addFilmEpisode(jdbc, id);
+        if ("PUBLISHED".equals(status)) publish.add(episode);
         return id;
     }
 
@@ -377,6 +380,15 @@ class ContinueWatchingApiIntegrationTests implements PostgresTestDatabase {
     }
 
     private void rawAsset(UUID episode, UUID id, String state, Integer duration, Instant created) {
+        if ("READY".equals(state)) {
+            DatabaseFixtures.insertApproved(jdbc, id, episode, duration, Timestamp.from(created), user);
+            if (publish.remove(episode)) {
+                jdbc.update("update episodes set status='PUBLISHED' where id=?",episode);
+                jdbc.update("update titles set status='PUBLISHED' where id=(select title_id from episodes where id=?)",
+                        episode);
+            }
+            return;
+        }
         DatabaseFixtures.insertAsset(jdbc, id, episode, state, duration,
                 Timestamp.from(created), Timestamp.from(created));
     }

@@ -148,18 +148,18 @@ class Stack:
             time.sleep(1)
         raise RuntimeError("Backend did not register for disk admission")
 
-    def request(self, path, token=None, body=None, content_type=None, timeout=60):
-        status, _, content = self.raw_request(path, token, body, content_type, timeout)
+    def request(self, path, token=None, body=None, content_type=None, timeout=60, *, method=None):
+        status, _, content = self.raw_request(path, token, body, content_type, timeout, method=method)
         return status, json.loads(content) if content else None
 
-    def raw_request(self, path, token=None, body=None, content_type=None, timeout=60, extra_headers=None):
+    def raw_request(self, path, token=None, body=None, content_type=None, timeout=60, extra_headers=None, *, method=None):
         headers = {"Authorization": "Bearer " + token} if token else {}
         headers.update(extra_headers or {})
         auth_headers(self.base_url, path, headers)
         if content_type:
             headers["Content-Type"] = content_type
         req = urllib.request.Request(self.base_url + path, data=body, headers=headers,
-                                     method="POST" if body is not None else "GET")
+                                     method=method or ("POST" if body is not None else "GET"))
         try:
             response = urllib.request.urlopen(req, timeout=timeout)
         except urllib.error.HTTPError as error:
@@ -173,6 +173,65 @@ class Stack:
             return response.status, response.headers, content
 
 
+def review_clip(stack, token, episode, asset):
+    """Synthetic tone + test pattern only. Bind the test review to this upload, including its actual run."""
+    base = f"/api/v1/admin/video-assets/{uuid.UUID(str(asset))}"
+    status, preview = stack.request(base + "/preview", token)
+    check(status == 200 and preview["episodeId"] == str(episode) and not preview["tracks"],
+          "Wrong preview fixture")
+    manifest = f"/hls/admin/video-assets/{asset}/master.m3u8"
+    check(preview["hlsManifestUrl"] == manifest, "Unexpected preview path")
+    status, _, playlist = stack.raw_request(manifest, token)
+    check(status == 200 and playlist.startswith(b"#EXTM3U"), "Missing preview playlist")
+
+    def binding():
+        status, data = stack.request(base + "/subtitles", token)
+        check(status == 200 and data.pop("videoAssetId") == str(asset)
+              and data["attempt"] == preview["attempt"] and data["episodeId"] == str(episode),
+              "Fixture changed during review")
+        data.pop("tracks")
+        return data
+
+    metadata = dict(binding(), language="vi", label="Việt", default=True, forced=False,
+                    sourceFormat="VTT", rightsNote="Generated test pattern and tone")
+    cue = "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n[Âm thử]\n"
+    body = ('--vodfixture\r\nContent-Disposition: form-data; name="metadata"\r\n\r\n'
+            + json.dumps(metadata) + '\r\n--vodfixture\r\nContent-Disposition: form-data; name="file"; '
+            'filename="vi.vtt"\r\n\r\n' + cue + '\r\n--vodfixture--\r\n')
+    status, track = stack.request(base + "/subtitles", token, body.encode(), "multipart/form-data; boundary=vodfixture")
+    check(status == 201, f"Fixture cue rejected ({status})")
+    current = binding()
+    status, _, content = stack.raw_request(base + f"/subtitles/preview/{current['setRevision']}/{track['id']}", token)
+    check(status == 200 and "[Âm thử]".encode() in content, "Draft cue missing")
+    decision = dict(current, decision="APPROVE", mode="SIDECAR", rightsReference="Generated test pattern",
+                    cutIdentity=str(asset), qaScope="Synthetic tone only", sourceMethods=["HUMAN"],
+                    flagDispositions=[], hardsubConfirmed=False,
+                    samples=[dict(startMs=0, endMs=1000, disposition="Fixture cue verified")])
+    status, result = stack.request(base + "/vietsub-review", token, json.dumps(decision).encode(),
+                                   "application/json", method="PUT")
+    check(status == 200 and result["status"] == "APPROVED", f"Fixture review rejected ({status})")
+
+
+def encode_fixture(stack, token, episode):
+    image = stack.run(["docker", "inspect", "--format", "{{.Image}}", stack.worker], "worker image").strip()
+    with tempfile.TemporaryDirectory(prefix="vod-fixture-") as directory:
+        os.chmod(directory, 0o777)
+        clip = generate_clip(image, os.path.realpath(directory))
+    kind, body = multipart("file", "clip.mp4", "video/mp4", clip)
+    stack.wait_for_upload_admission()
+    status, accepted = stack.request(f"/api/v1/admin/episodes/{episode}/video", token, body, kind)
+    check(status == 202, f"Fixture upload rejected ({status})")
+    asset = uuid.UUID(accepted["videoAssetId"])
+    for _ in range(90):
+        state = stack.sql(f"SELECT status FROM video_assets WHERE id='{asset}';")
+        check(state != "FAILED", "Fixture encode failed")
+        if state == "READY":
+            review_clip(stack, token, episode, asset)
+            return asset
+        time.sleep(1)
+    raise SmokeError("Fixture encode timeout")
+
+
 def verify_hls(stack, movie, episode, asset, token):
     """Probe the real edge and scoped backend storage; never include URLs or bodies in failures."""
     master = f"/hls/video-assets/{asset}/master.m3u8"
@@ -180,6 +239,7 @@ def verify_hls(stack, movie, episode, asset, token):
     check(status == 404 and json.loads(body).get("code") == "VIDEO_ASSET_NOT_FOUND",
           "DRAFT HLS must be hidden with 404")
     check(headers.get("Cache-Control") == "no-store", "DRAFT HLS cache policy")
+    review_clip(stack, token, episode, asset)
     stack.sql(f"UPDATE titles SET status='PUBLISHED', updated_at=now() WHERE id='{movie}';")
     status, playback = stack.request(f"/api/v1/episodes/{episode}/playback", token)
     check(status == 200 and playback.get("videoAssetId") == asset and playback.get("hlsManifestUrl") == master,
@@ -338,22 +398,18 @@ def end_to_end(stack, image, pids_limit, timeout):
 
 
 def write_streaming_fixtures(stack, path, ready_episode, ready_asset):
-    """Hand off the verified clip and seed two empty episodes with different visibility."""
-    fixtures = {"readyEpisodeId": ready_episode, "readyAssetId": ready_asset}
-    statements = ["BEGIN;"]
-    for key, status in (("hiddenEpisodeId", "DRAFT"), ("emptyEpisodeId", "PUBLISHED")):
-        episode, title = uuid.uuid4(), uuid.uuid4()
-        fixtures[key] = episode
-        statements.extend((
-            "INSERT INTO titles (id,title,slug,description,status,content_type,created_at,updated_at) "
-            f"VALUES ('{title}','Newman streaming fixture','newman-{title}','Streaming fixture',"
-            f"'{status}','MOVIE',now(),now());",
-            "INSERT INTO episodes (id,title_id,ordinal,display_label,status,created_at,updated_at) "
-            f"VALUES ('{episode}','{title}',1,'1','PUBLISHED',now(),now());",
-        ))
-    statements.append("COMMIT;")
-    stack.sql("\n".join(statements))
-    path.write_text("".join(f"{value}\n" for value in fixtures.values()), encoding="ascii", newline="\n")
+    """Reserve the fourth ID for the isolated V25 database created by newman-safe.py."""
+    episode, title, legacy = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    stack.sql(f"""
+        BEGIN;
+        INSERT INTO titles (id,title,slug,description,status,content_type,created_at,updated_at)
+        VALUES ('{title}','Newman streaming fixture','newman-{title}','Streaming fixture','DRAFT','MOVIE',now(),now());
+        INSERT INTO episodes (id,title_id,ordinal,display_label,status,created_at,updated_at)
+        VALUES ('{episode}','{title}',1,'1','PUBLISHED',now(),now());
+        COMMIT;
+    """)
+    ids = (ready_episode, ready_asset, episode, legacy)
+    path.write_text("".join(f"{value}\n" for value in ids), encoding="ascii", newline="\n")
 
 
 def main():

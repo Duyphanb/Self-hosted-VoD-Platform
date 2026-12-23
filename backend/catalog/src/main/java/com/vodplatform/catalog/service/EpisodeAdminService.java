@@ -35,9 +35,11 @@ public class EpisodeAdminService {
     private final JdbcClient jdbc;
     private final Clock clock;
     private final EntityManager entities;
+    private final CatalogWriteRetry writes;
 
     EpisodeAdminService(EpisodeRepository episodes, MovieRepository titles, VideoStatusLookup videos,
-                        JdbcClient jdbc, Clock clock, EntityManager entities) {
+                        JdbcClient jdbc, Clock clock, EntityManager entities, CatalogWriteRetry writes) {
+        this.writes = writes;
         this.entities = entities;
         this.episodes = episodes;
         this.titles = titles;
@@ -63,9 +65,12 @@ public class EpisodeAdminService {
         return withVideo(episodes.findById(episodeId).orElseThrow(EpisodeNotFoundException::new));
     }
 
-    @Transactional
     public EpisodeData create(UUID titleId, Upsert request) {
         var input = validate(request);
+        return writes.execute(() -> createInTransaction(titleId, input));
+    }
+
+    private EpisodeData createInTransaction(UUID titleId, Upsert input) {
         Movie title = lockTitle(titleId);
         if (title.getContentType() == ContentType.MOVIE) {
             throw filmConflict();
@@ -119,9 +124,12 @@ public class EpisodeAdminService {
     public record BulkEpisodeCreateResponse(List<EpisodeData> items) {
     }
 
-    @Transactional
     public EpisodeData update(UUID episodeId, Upsert request) {
         var input = validate(request);
+        return writes.execute(() -> updateInTransaction(episodeId, input));
+    }
+
+    private EpisodeData updateInTransaction(UUID episodeId, Upsert input) {
         var episode = lockEpisode(episodeId);
         if (episode.getTitle().getContentType() == ContentType.MOVIE && input.status() != MovieStatus.PUBLISHED) {
             throw filmConflict();
@@ -201,12 +209,13 @@ public class EpisodeAdminService {
 
     public record EpisodeData(UUID id, UUID titleId, int ordinal, String displayLabel, String name, String synopsis,
                               String videoStatus, MovieStatus status,
-                              List<VideoStatusLookup.SourceStream> sourceStreams) {
+                              List<VideoStatusLookup.SourceStream> sourceStreams, UUID currentReadyAssetId) {
         static EpisodeData of(Episode episode, VideoStatusLookup.AdminVideo video) {
             return new EpisodeData(episode.getId(), episode.getTitle().getId(), episode.getOrdinal(),
                     episode.getStoredDisplayLabel(), episode.getName(), episode.getSynopsis(),
                     video == null ? null : video.status(), episode.getStatus(),
-                    video == null ? null : video.sourceStreams());
+                    video == null ? null : video.sourceStreams(),
+                    video == null ? null : video.currentReadyAssetId());
         }
     }
 

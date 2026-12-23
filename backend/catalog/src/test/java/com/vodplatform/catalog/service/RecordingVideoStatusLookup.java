@@ -17,7 +17,7 @@ final class RecordingVideoStatusLookup implements VideoStatusLookup {
     @Override
     public Map<UUID, AdminVideo> adminEpisodeVideos(Collection<UUID> episodeIds) {
         var result = new HashMap<UUID, AdminVideo>();
-        videoStatuses(episodeIds).forEach((id, status) -> result.put(id, new AdminVideo(status, null)));
+        videoStatuses(episodeIds).forEach((id, status) -> result.put(id, new AdminVideo(status, null, null)));
         return result;
     }
 

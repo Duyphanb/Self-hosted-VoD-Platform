@@ -19,7 +19,7 @@ public record BrowseQuery(String from, String order, Map<String, Object> params)
                            IS TRUE AS started,
                        bool_and(p.finished IS TRUE) AS complete
                 FROM episodes e
-                JOIN current_episode_assets a ON a.episode_id = e.id
+                JOIN released_episode_assets a ON a.episode_id = e.id
                 LEFT JOIN playback_progress p ON p.episode_id = e.id AND p.user_id = :viewer
                 WHERE e.status IN (:visible)
                 GROUP BY e.title_id

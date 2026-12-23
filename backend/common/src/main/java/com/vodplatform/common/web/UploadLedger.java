@@ -47,6 +47,29 @@ class UploadLedger {
                 String.class, incarnation, id, bytes, free.get()));
     }
 
+    void admit(UUID reservation, UUID episode) {
+        transaction.executeWithoutResult(tx -> {
+            jdbc.queryForList("select id from titles where id=(select title_id from episodes where id=?) for update",
+                    episode);
+            if (jdbc.queryForList("select id from episodes where id=? for update", episode).isEmpty()) {
+                throw new com.vodplatform.catalog.exception.EpisodeNotFoundException();
+            }
+            int rows = jdbc.update("""
+                    insert into video_admissions select ?,e.id from episodes e join titles t on t.id=e.title_id
+                    where e.id=? and (case when t.content_type='MOVIE' then t.status else e.status end)='DRAFT'
+                    """, reservation, episode);
+            if (rows != 1) {
+                throw new com.vodplatform.shared.error.ApiException(org.springframework.http.HttpStatus.CONFLICT,
+                        "VIDEO_DRAFT_REQUIRED", "Withdraw before changing video");
+            }
+        });
+    }
+
+    void finishAdmission(UUID id) {
+        transaction.executeWithoutResult(tx ->
+                jdbc.update("delete from video_admissions where reservation_id=?", id));
+    }
+
     void report(UUID id, long materialized, UUID subject) {
         locked(() -> jdbc.queryForObject(
                 "select disk_report('BACKEND', ?, ?, ?, ?::uuid)", Object.class,

@@ -14,7 +14,7 @@ public class HomeAvailabilityReader {
             SELECT t.id FROM titles t
             WHERE t.status IN (:statuses) AND t.first_playable_at IS NOT NULL
               AND EXISTS (
-                  SELECT 1 FROM episodes e JOIN current_episode_assets a ON a.episode_id = e.id
+                  SELECT 1 FROM episodes e JOIN released_episode_assets a ON a.episode_id = e.id
                   WHERE e.title_id = t.id AND e.status IN (:statuses)
               )
             ORDER BY CASE WHEN t.first_playable_source = 'LIVE' THEN t.first_playable_at END DESC NULLS LAST,
@@ -28,7 +28,7 @@ public class HomeAvailabilityReader {
                 SELECT e.title_id, e.id, e.ordinal, e.display_label, e.first_playable_at, e.first_playable_group_id
                 FROM episodes e
                 JOIN titles t ON t.id = e.title_id
-                JOIN current_episode_assets a ON a.episode_id = e.id
+                JOIN released_episode_assets a ON a.episode_id = e.id
                 WHERE t.status IN (:statuses) AND t.content_type <> 'MOVIE'
                   AND e.status IN (:statuses) AND e.first_playable_kind = 'UPDATE'
             ), newest AS (

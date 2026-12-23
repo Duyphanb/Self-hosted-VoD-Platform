@@ -23,7 +23,7 @@ public class FilmEpisodeProgress implements EpisodeProgressLookup {
         // Title visibility has already been checked in this repeatable-read snapshot.
         return jdbc.sql("""
                 SELECT count(*) FROM episodes e
-                JOIN current_episode_assets a ON a.episode_id = e.id
+                JOIN released_episode_assets a ON a.episode_id = e.id
                 JOIN playback_progress p ON p.episode_id = e.id
                 WHERE e.title_id = :title AND e.status IN (:statuses) AND p.user_id = :viewer AND p.finished
                 """)

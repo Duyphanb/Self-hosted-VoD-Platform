@@ -57,6 +57,7 @@ class LibraryVisibilityApiIntegrationTests implements PostgresTestDatabase {
 
     @AfterEach
     void cleanup() {
+        jdbc.update("delete from vietsub_history where reviewer=?", user);
         if (user != null) DatabaseFixtures.removeUser(jdbc, user);
         for (UUID title : titles) EpisodeFixtures.removeTitle(jdbc, title);
     }
@@ -256,7 +257,9 @@ class LibraryVisibilityApiIntegrationTests implements PostgresTestDatabase {
 
     private UUID episode(UUID title, int ordinal, String status) {
         UUID episode = UUID.randomUUID();
-        EpisodeFixtures.insertEpisode(jdbc, episode, title, ordinal, Integer.toString(ordinal), status, PLAYED_AT);
+        EpisodeFixtures.insertEpisode(jdbc, episode, title, ordinal, Integer.toString(ordinal), "DRAFT", PLAYED_AT);
+        DatabaseFixtures.insertApproved(jdbc, UUID.randomUUID(), episode, 100, PLAYED_AT, user);
+        jdbc.update("update episodes set status=? where id=?",status,episode);
         return episode;
     }
 
@@ -271,7 +274,6 @@ class LibraryVisibilityApiIntegrationTests implements PostgresTestDatabase {
     }
 
     private void seedEpisodeState(UUID episode) {
-        DatabaseFixtures.insertAsset(jdbc, UUID.randomUUID(), episode, "READY", 100, PLAYED_AT, PLAYED_AT);
         DatabaseFixtures.insertProgress(jdbc, user, episode, 40, 100, true, PLAYED_AT, PLAYED_AT);
         jdbc.update("""
                 insert into watch_history (id, user_id, episode_id, started_at, last_watched_at, completed_at)
