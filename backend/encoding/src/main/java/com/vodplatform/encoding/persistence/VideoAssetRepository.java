@@ -21,13 +21,19 @@ public interface VideoAssetRepository extends JpaRepository<VideoAsset, UUID> {
         return findFirstByEpisodeIdOrderByCreatedAtDescIdDesc(episodeId);
     }
 
-    /** The episode's current asset, as the one shared definition {@code current_episode_assets} selects it. */
     @Query(value = """
             SELECT asset.* FROM video_assets asset
-            JOIN current_episode_assets current_asset ON current_asset.asset_id = asset.id
-            WHERE current_asset.episode_id = :episodeId
+            JOIN current_episode_assets c ON c.asset_id = asset.id WHERE c.episode_id = :episodeId
             """, nativeQuery = true)
     Optional<VideoAsset> findCurrentReadyByEpisodeId(UUID episodeId);
+
+    /** Viewer playback and progress require approval of the current encode. */
+    @Query(value = """
+            SELECT asset.* FROM video_assets asset
+            JOIN released_episode_assets current_asset ON current_asset.asset_id = asset.id
+            WHERE current_asset.episode_id = :episodeId
+            """, nativeQuery = true)
+    Optional<VideoAsset> findReleasedByEpisodeId(UUID episodeId);
 
     /**
      * The asset only while it is its episode's current asset; HLS checks this on every request. The view is
@@ -38,11 +44,23 @@ public interface VideoAssetRepository extends JpaRepository<VideoAsset, UUID> {
             SELECT asset.* FROM video_assets asset
             WHERE asset.id = :assetId
               AND asset.id = (
-                  SELECT current_asset.asset_id FROM current_episode_assets current_asset
+                  SELECT current_asset.asset_id FROM released_episode_assets current_asset
                   WHERE current_asset.episode_id = asset.episode_id
               )
             """, nativeQuery = true)
     Optional<VideoAsset> findCurrentReadyById(UUID assetId);
+
+    @Query(value = """
+            SELECT a.* FROM video_assets a JOIN current_episode_assets c ON a.id=c.asset_id WHERE a.id=:assetId
+            """, nativeQuery = true)
+    Optional<VideoAsset> findPreviewById(UUID assetId);
+
+    @Query(value = """
+            select r.mode,cast(r.revision as text),cast(t.id as text),t.language,t.label,t.is_default,t.forced,t.byte_length
+            from vietsub_reviews r left join subtitle_tracks t on r.asset_id=t.asset_id and r.mode='SIDECAR'
+            where r.asset_id=:assetId and r.status='APPROVED' order by t.forced desc,t.language
+            """, nativeQuery = true)
+    List<Object[]> releaseRows(UUID assetId);
 
     boolean existsByEpisodeIdAndStatusIn(UUID episodeId, Collection<VideoAssetStatus> statuses);
 
@@ -53,7 +71,7 @@ public interface VideoAssetRepository extends JpaRepository<VideoAsset, UUID> {
 
     String EPISODE_VIDEO_STATUS = """
             CASE WHEN current_asset.asset_id IS NOT NULL THEN 'READY' ELSE (
-                SELECT asset.status FROM video_assets asset
+                SELECT nullif(asset.status, 'READY') FROM video_assets asset
                 WHERE asset.episode_id = episode.id
                 ORDER BY asset.created_at DESC, asset.id DESC LIMIT 1
             ) END
@@ -69,10 +87,19 @@ public interface VideoAssetRepository extends JpaRepository<VideoAsset, UUID> {
     List<Object[]> findVideoStatusRows(Collection<UUID> movieIds);
 
     @Query(value = """
+            SELECT
+            """ + EPISODE_VIDEO_STATUS + """
+            FROM episodes episode
+            LEFT JOIN released_episode_assets current_asset ON current_asset.episode_id = episode.id
+            WHERE episode.title_id = :movieId AND episode.ordinal = 1
+            """, nativeQuery = true)
+    String viewerVideoStatus(UUID movieId);
+
+    @Query(value = """
             SELECT CAST(episode.id AS varchar(36)),
             """ + EPISODE_VIDEO_STATUS + """
             , (SELECT CAST(asset.source_streams AS text) FROM video_assets asset
-               WHERE asset.episode_id = episode.id ORDER BY asset.created_at DESC, asset.id DESC LIMIT 1)
+               WHERE asset.episode_id = episode.id ORDER BY asset.created_at DESC, asset.id DESC LIMIT 1), CAST(current_asset.asset_id AS varchar(36))
             FROM episodes episode
             LEFT JOIN current_episode_assets current_asset ON current_asset.episode_id = episode.id
             WHERE episode.id IN (:episodeIds)
@@ -82,14 +109,18 @@ public interface VideoAssetRepository extends JpaRepository<VideoAsset, UUID> {
     @Query(value = """
             WITH counts AS (
             SELECT rows.title_id, count(*) AS episodes,
-                   count(CASE WHEN rows.video_status = 'READY' THEN 1 END) AS playable,
+                   count(rows.playable_asset) AS playable,
                    count(CASE WHEN rows.video_status IN ('UPLOADED', 'QUEUED', 'PROCESSING') THEN 1 END) AS processing
             FROM (
-                SELECT episode.title_id,
+                SELECT episode.title_id, current_asset.asset_id AS playable_asset,
             """ + EPISODE_VIDEO_STATUS + """
                 AS video_status
                 FROM episodes episode
-                LEFT JOIN current_episode_assets current_asset ON current_asset.episode_id = episode.id
+                LEFT JOIN (
+                    SELECT episode_id, asset_id FROM released_episode_assets WHERE :viewer
+                    UNION ALL
+                    SELECT episode_id, asset_id FROM current_episode_assets WHERE NOT :viewer
+                ) current_asset ON current_asset.episode_id = episode.id
                 WHERE episode.title_id IN (:titleIds) AND episode.status IN (:statuses)
             ) rows
             GROUP BY rows.title_id
@@ -99,10 +130,10 @@ public interface VideoAssetRepository extends JpaRepository<VideoAsset, UUID> {
                    p.variant, p.width, p.height, p.byte_length
             FROM titles t
             LEFT JOIN counts c ON c.title_id = t.id
-            LEFT JOIN viewer_image_variants p ON p.owner_id = t.id AND p.kind = 'poster' AND :projectPoster
+            LEFT JOIN viewer_image_variants p ON p.owner_id = t.id AND p.kind = 'poster' AND :viewer
             WHERE t.id IN (:titleIds)
             ORDER BY t.id, p.width
             """, nativeQuery = true)
     List<Object[]> findTitleAvailability(Collection<UUID> titleIds, Collection<String> statuses,
-                                         boolean projectPoster);
+                                         boolean viewer);
 }

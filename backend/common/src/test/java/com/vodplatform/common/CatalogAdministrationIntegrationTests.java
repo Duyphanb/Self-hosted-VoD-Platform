@@ -77,18 +77,29 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
     final BearerSessionFixture sessions = new BearerSessionFixture();
     private final List<UUID> titles = new ArrayList<>();
     private final List<UUID> franchises = new ArrayList<>();
+    private final UUID reviewer = UUID.randomUUID();
     private String admin;
     private String viewer;
 
     @BeforeEach
     void authorize() {
+        com.vodplatform.common.support.DatabaseFixtures.insertUser(jdbc, reviewer, reviewer + "@example.test",
+                "unused", "fixture", null);
         admin = "Bearer " + sessions.token("ROLE_ADMIN");
         viewer = "Bearer " + sessions.token("ROLE_USER");
     }
 
     @AfterEach
     void clean() {
-        titles.forEach(id -> EpisodeFixtures.removeTitle(jdbc, id));
+        jdbc.update("delete from vietsub_history where reviewer=?", reviewer);
+        for (UUID title : titles) {
+            jdbc.update("""
+                    delete from subtitle_sets where asset_id in
+                    (select a.id from video_assets a join episodes e on e.id=a.episode_id where e.title_id=?)
+                    """, title);
+            EpisodeFixtures.removeTitle(jdbc, title);
+        }
+        com.vodplatform.common.support.DatabaseFixtures.removeUser(jdbc, reviewer);
         franchises.forEach(id -> jdbc.update("DELETE FROM franchises WHERE id = ?", id));
         jdbc.update("DELETE FROM genres WHERE slug = 'catalog-admin-262-fixture'");
     }
@@ -115,6 +126,23 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
     }
 
     @Test
+    void unreviewedEpisodeWritesReturnReleaseConflictAndRollBack() throws Exception {
+        var input = titleInput("Unreviewed", ContentType.TV_SEASON, MovieStatus.DRAFT, null, null);
+        UUID title = createTitle(input);
+        UUID draft = episode(title, "Private", "DRAFT");
+        replaceTitle(title, input, ContentType.TV_SEASON, MovieStatus.PUBLISHED).andExpect(status().isOk());
+        for (var write : List.of(post(TITLES + SERIES, title), put(EPISODES + "/{id}", draft))) {
+            mvc.perform(write.header("Authorization", admin).contentType("application/json")
+                            .content(json(Map.of("status", "PUBLISHED", "name", "Rejected"))))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VIETSUB_REQUIRED"));
+        }
+        assertThat(jdbc.queryForList("SELECT id FROM episodes WHERE title_id=?", UUID.class, title))
+                .containsExactly(draft);
+        assertThat(episodeService.get(draft).status()).isEqualTo(MovieStatus.DRAFT);
+        assertThat(episodeService.get(draft).name()).isEqualTo("Private");
+    }
+
+    @Test
     void publishingAnEpisodeAfterLaunchAddsAnUpdate() throws Exception {
         var input = titleInput("Prepared", ContentType.TV_SEASON, MovieStatus.DRAFT, null, null);
         UUID title = createTitle(input);
@@ -132,11 +160,13 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
     }
 
     private void seedReady(UUID episode) {
+        UUID asset = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO video_assets(id,episode_id,raw_bucket,raw_object_key,status,created_at,updated_at,
                                          hls_bucket,hls_master_object_key,duration_seconds)
-                VALUES (gen_random_uuid(),?,'vod-raw',?,'READY',now(),now(),'vod-hls',?,60)
-                """, episode, episode + ".mp4", episode + "/master.m3u8");
+                VALUES (?,?,'vod-raw',?,'READY',now(),now(),'vod-hls',?,60)
+                """, asset, episode, episode + ".mp4", "video-assets/" + asset + "/attempt-1/master.m3u8");
+        com.vodplatform.common.support.DatabaseFixtures.approveHard(jdbc, asset, reviewer, 1);
     }
 
     @Test
@@ -182,19 +212,22 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
     void onlyAdminSeesNewestStreamReportEvenWhenAnOlderAssetIsCurrent() throws Exception {
         UUID title = createTitle(titleInput("Report fixture", ContentType.TV_SEASON, MovieStatus.DRAFT, null, null));
         UUID episode = episode(title, "Tracks", "PUBLISHED");
+        UUID ready = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO video_assets(id,episode_id,raw_bucket,raw_object_key,hls_bucket,hls_master_object_key,
                                          status,created_at,updated_at,source_streams)
-                VALUES (gen_random_uuid(),?,'raw','old.mp4','hls','old/master.m3u8','READY',now()-interval '1 day',
+                VALUES (?,?,'raw','old.mp4','hls',?,'READY',now()-interval '1 day',
                         now(), '[]'),
                        (gen_random_uuid(),?,'raw','new.mkv',null,null,'FAILED',now(),now(),
                         '[{"index":0,"type":"AUDIO","codec":"mp2","language":null,
                            "outcome":"DROPPED","reason":"UNSUPPORTED_CODEC"},
                           {"index":1,"type":"SUBTITLE","codec":"hdmv_pgs_subtitle","language":null,
                            "outcome":"DROPPED","reason":"PGS_NOT_PRESERVED"}]')
-                """, episode, episode);
+                """, ready, episode, "video-assets/" + ready + "/attempt-1/master.m3u8", episode);
+        com.vodplatform.common.support.DatabaseFixtures.approveHard(jdbc, ready, reviewer, 1);
         mvc.perform(get(TITLES + SERIES, title).header("Authorization", admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].videoStatus").value("READY"))
+                .andExpect(jsonPath("$.items[0].currentReadyAssetId").value(ready.toString()))
                 .andExpect(jsonPath("$.items[0].sourceStreams[0].reason").value("UNSUPPORTED_CODEC"))
                 .andExpect(jsonPath("$.items[0].sourceStreams[1].reason").value("PGS_NOT_PRESERVED"));
         mvc.perform(get(EPISODES + "/{id}", episode).header("Authorization", admin))
@@ -215,7 +248,7 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
     void seriesPublicationAndRestorationOnlyRevealPublishedEpisodes() throws Exception {
         var input = titleInput("Serial fixture", ContentType.TV_SEASON, MovieStatus.DRAFT, null, null);
         UUID title = createTitle(input);
-        episode(title, "Prepared", "PUBLISHED");
+        seedReady(episode(title, "Prepared", "PUBLISHED"));
         episode(title, "Unprepared", "DRAFT");
 
         createTitle(titleInput("Published fixture", ContentType.TV_SEASON, MovieStatus.PUBLISHED, null, null));
@@ -272,12 +305,16 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
                     .andExpect(jsonPath("$.playableEpisodeCount").value(2))
                     .andExpect(jsonPath("$.completedPlayableEpisodeCount").value(caller.equals(viewer) ? 1 : 0));
         }
-        seedReady(episode(title, "Later", "PUBLISHED"));
+        UUID later = episode(title, "Later", "DRAFT");
+        seedReady(later);
+        jdbc.update("update episodes set status='PUBLISHED' where id=?", later);
         jdbc.update("UPDATE episodes SET status='DRAFT' WHERE id=?", second);
         for (String state : List.of("DRAFT", "PUBLISHED")) {
             if (state.equals("PUBLISHED")) {
-                jdbc.update("DELETE FROM video_assets WHERE episode_id=?", second);
-                jdbc.update("UPDATE episodes SET status='PUBLISHED' WHERE id=?", second);
+                jdbc.update("delete from vietsub_history where episode_id=?", second);
+                org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        jdbc.update("UPDATE episodes SET status='PUBLISHED' WHERE id=?", second))
+                        .hasStackTraceContaining("VIETSUB_REQUIRED");
             }
             mvc.perform(get(playback, first).header("Authorization", viewer))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.nextEpisode").isEmpty())
@@ -373,6 +410,9 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
         mvc.perform(put(EPISODES + "/{id}", episode).header("Authorization", admin)
                         .contentType("application/json").content("{\"status\":\"PUBLISHED\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PUBLISHED"));
+        replaceTitle(title, input, ContentType.MOVIE, MovieStatus.PUBLISHED)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VIETSUB_REQUIRED"));
+        seedReady(episode);
         replaceTitle(title, input, ContentType.MOVIE, MovieStatus.PUBLISHED)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.episode.id").value(episode.toString()));
     }
@@ -534,8 +574,10 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
     @Test
     void viewerPagesProjectDurationsWithoutProgressOrPerEpisodeLoads() throws Exception {
         UUID series = createTitle(titleInput("Durations", ContentType.TV_SEASON, MovieStatus.PUBLISHED, null, null));
-        seedReady(episode(series, "First", "PUBLISHED"));
+        seedReady(episode(series, "First", "DRAFT"));
         bulk(series, admin, batch(100)).andExpect(status().isCreated());
+        jdbc.queryForList("select id from episodes where title_id=? and ordinal>1", UUID.class, series)
+                .forEach(this::seedReady);
         jdbc.update("UPDATE episodes SET status='PUBLISHED' WHERE title_id=?", series);
         var statistics = entities.unwrap(SessionFactory.class).getStatistics();
         boolean previous = statistics.isStatisticsEnabled();
@@ -560,7 +602,7 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
                     small = statements;
                 } else {
                     assertThat(statements).isEqualTo(small);
-                    assertThat(page.path("items").get(1).path("durationSeconds").isNull()).isTrue();
+                    assertThat(page.path("items").get(1).path("durationSeconds").asInt()).isEqualTo(60);
                 }
             }
         } finally {
@@ -868,6 +910,14 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
     }
 
     private UUID createTitle(UpsertMovieRequest input) throws Exception {
+        if (input.status() == MovieStatus.PUBLISHED && input.contentType() == ContentType.MOVIE) {
+            UUID title = createTitle(new UpsertMovieRequest(input.title(), input.slug(), input.description(),
+                    input.releaseYear(), input.maturityRating(), input.genres(), input.people(), MovieStatus.DRAFT,
+                    input.contentType(), input.partLabel(), input.franchiseId(), input.franchiseOrder()));
+            seedReady(EpisodeFixtures.episode(jdbc, title));
+            replaceTitle(title, input, ContentType.MOVIE, MovieStatus.PUBLISHED).andExpect(status().isOk());
+            return title;
+        }
         UUID id = id(body(mvc.perform(post(TITLES).header("Authorization", admin)
                 .contentType("application/json").content(json(input))).andExpect(status().isCreated())));
         titles.add(id);

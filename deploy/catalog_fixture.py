@@ -108,7 +108,7 @@ def fixture_titles(count):
         title = {
             "title": entry.title, "slug": f"vod-fixture-{number:03}",
             "description": "Hồ sơ catalog thử nghiệm. mocphieudemo",
-            "contentType": "MOVIE", "status": "PUBLISHED", "releaseYear": 2000 + number % 26,
+            "contentType": "TV_SEASON", "status": "PUBLISHED", "releaseYear": 2000 + number % 26,
             "genres": [entry.genre], "people": [],
         }
         aliases = [
@@ -138,11 +138,17 @@ def seed_catalog(client, count):
         if title is None:
             title = client.request("POST", ADMIN_TITLES_PATH, body, expected=201)
             created_titles += 1
-        for field in ("title", "description", "status", "contentType"):
+        # Keep existing pre-ADR-019 movies. New metadata-only titles cannot publish a movie.
+        for field in ("title", "description", "status"):
             if title[field] != body[field]:
                 raise FixtureError(f"Fixture slug conflict at {body['slug']}: {field} differs")
-        if title["episodeCount"] != 1:
-            raise FixtureError(f"{body['slug']} must have the one episode created by the MOVIE API")
+        if title["contentType"] not in ("MOVIE", "TV_SEASON"):
+            raise FixtureError(f"Fixture slug conflict at {body['slug']}: contentType differs")
+        if title["contentType"] == "TV_SEASON" and title["episodeCount"] == 0:
+            client.request("POST", f"{ADMIN_TITLES_PATH}/{title['id']}/episodes",
+                           {"name": "Fixture", "status": "DRAFT"}, expected=201)
+        elif title["episodeCount"] != 1:
+            raise FixtureError(f"{body['slug']} must have the one episode of the fixture")
         path = f"{ADMIN_TITLES_PATH}/{title['id']}/aliases"
         current = client.request("GET", path)
         existing_names = {item["name"] for item in current}

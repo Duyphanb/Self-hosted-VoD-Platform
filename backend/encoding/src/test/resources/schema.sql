@@ -8,3 +8,4 @@ FROM (
     WHERE status = 'READY'
 ) ranked
 WHERE position = 1;
+CREATE VIEW released_episode_assets AS SELECT * FROM current_episode_assets;

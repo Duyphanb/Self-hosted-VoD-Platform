@@ -112,7 +112,37 @@ def wait_for_ready(stack, asset):
     raise SmokeFailure(f"uploaded asset did not reach READY in {READY_TIMEOUT_SECONDS} seconds")
 
 
-def seed(project, base_url, env, worker_image):
+def seed_legacy_series(compose, env, group, series, episodes):
+    """Only an upgrade can supply a public, unplayable successor under ADR-019."""
+    migration = command(compose + ["run", "--rm", "-e", "FLYWAY_TARGET=25", "flyway"],
+                        "prepare V25", env=env, check=False, timeout=240)
+    if migration.returncode:
+        return migration
+    first, second, third = episodes
+    sql = f"""
+        BEGIN;
+        DO $$ BEGIN
+          IF (SELECT max(version::int) FROM flyway_schema_history WHERE success) IS DISTINCT FROM 25
+              OR EXISTS (SELECT FROM titles) THEN RAISE EXCEPTION 'expected empty V25'; END IF;
+        END $$;
+        INSERT INTO franchises(id,name,slug,status,created_at,updated_at)
+        VALUES ('{group}','Đường về','duong-ve','PUBLISHED',now(),now());
+        INSERT INTO titles(id,title,slug,description,status,content_type,created_at,updated_at,
+                           franchise_id,franchise_order,expected_episode_count,release_year)
+        VALUES ('{series}','Chuyến tàu mùa hạ','chuyen-tau','Theo chuyến tàu xuyên Việt qua những miền ký ức mùa hạ.',
+                'PUBLISHED','TV_SEASON',now(),now(),'{group}',1,6,2024);
+        INSERT INTO episodes(id,title_id,ordinal,display_label,name,status,created_at,updated_at)
+        VALUES ('{first}','{series}',1,'1','Khởi hành','DRAFT',now(),now()),
+               ('{second}','{series}',2,'2','Qua đèo','DRAFT',now(),now()),
+               ('{third}','{series}',3,'3','Bến cuối','PUBLISHED',now(),now());
+        COMMIT;
+    """
+    command(compose + ["exec", "-T", "postgres", "psql", "-XqAt", "-v", "ON_ERROR_STOP=1",
+                       "-U", "vod_app", "-d", "vod_platform", "-c", sql], "seed V25 series", env=env)
+    return migration
+
+
+def seed(project, base_url, env, worker_image, group, series, episodes):
     worker = runpy.run_path(str(ROOT / "deploy/tests/worker-stack-smoke.py"))
     stack = worker["Stack"](project, base_url)
     clip = create_clip(project, worker_image)
@@ -121,59 +151,75 @@ def seed(project, base_url, env, worker_image):
     command([sys.executable, str(ROOT / "deploy/tests/newman-catalog-admin.py"),
              "--project", project, "--base-url", base_url], "register and grant fixture administrator", env=helper_env)
     login = json.dumps({"email": env["NEWMAN_ADMIN_EMAIL"], "password": env["NEWMAN_ADMIN_PASSWORD"]}).encode()
-    status, auth = stack.request("/api/v1/auth/login", body=login, content_type="application/json")
-    if status != 200:
-        raise SmokeFailure("fixture administrator login rejected")
+
+    def login_admin():
+        status, auth = stack.request("/api/v1/auth/login", body=login, content_type="application/json")
+        if status != 200:
+            raise SmokeFailure("fixture administrator login rejected")
+        return auth["accessToken"]
+
+    token = login_admin()
+
+    def write(path, payload, method="POST"):
+        code, response = stack.request("/api/v1/admin/" + path, token, json.dumps(payload).encode(),
+                                       "application/json", method=method)
+        if code != (201 if method == "POST" else 200):
+            raise SmokeFailure(f"{method} {path} rejected (HTTP {code})")
+        return response
+
+    def prepare(episode, media):
+        nonlocal token
+        content_type, body = worker["multipart"]("file", "chrome-fixture.mp4", "video/mp4", media)
+        stack.wait_for_upload_admission()
+        status, accepted = stack.request(f"/api/v1/admin/episodes/{episode}/video", token,
+                                         body, content_type, timeout=120)
+        if status != 202:
+            raise SmokeFailure(f"fixture upload rejected (HTTP {status})")
+        asset = uuid.UUID(accepted["videoAssetId"])
+        wait_for_ready(stack, asset)
+        # Encoding can outlive this scenario's deliberately short token lifetime.
+        token = login_admin()
+        worker["review_clip"](stack, token, episode, asset)
+        return asset
+
+    def publish_movie(payload, media):
+        created = write("titles", payload)
+        title = uuid.UUID(created["id"])
+        episode = uuid.UUID(created["episode"]["id"])
+        asset = prepare(episode, media)
+        write(f"titles/{title}", dict(payload, status="PUBLISHED"), "PUT")
+        return title, episode, asset
+
     movie = {"title": "Chrome playback smoke", "slug": "chrome-playback-smoke",
              "description": "Generated browser smoke fixture.", "releaseYear": 2024,
-             "maturityRating": "T13", "genres": ["Smoke"], "people": [], "status": "PUBLISHED"}
-    status, created = stack.request("/api/v1/admin/titles", auth["accessToken"],
-                                    json.dumps(movie).encode(), "application/json")
-    if status != 201:
-        raise SmokeFailure("published movie creation rejected")
-    movie_id = uuid.UUID(created["id"])
-    episode_id = uuid.UUID(created["episode"]["id"])
-    content_type, body = worker["multipart"]("file", "chrome-fixture.mp4", "video/mp4", clip)
-    stack.wait_for_upload_admission()
-    status, accepted = stack.request(f"/api/v1/admin/episodes/{episode_id}/video", auth["accessToken"],
-                                     body, content_type, timeout=120)
-    if status != 202:
-        raise SmokeFailure("fixture upload rejected")
-    asset = uuid.UUID(accepted["videoAssetId"])
-    wait_for_ready(stack, asset)
+             "contentType": "MOVIE", "maturityRating": "T13", "genres": ["Smoke"], "people": [], "status": "DRAFT"}
+    movie_id, episode_id, asset = publish_movie(movie, clip)
     short = create_clip(project, worker_image, seconds=18)
-    content_type, body = worker["multipart"]("file", "episode.mp4", "video/mp4", short)
-    # The film encode may outlive the deliberately short access TTL used in this smoke.
-    status, auth = stack.request("/api/v1/auth/login", body=login, content_type="application/json")
-    if status != 200:
-        raise SmokeFailure("series fixture login rejected")
+    publish_movie(dict(movie, title="Sân ga cũ", slug="san-ga", franchiseId=str(group), franchiseOrder=2,
+                       franchiseRole="SIDE_STORY", releaseYear=2020), short)
 
-    def create(path, payload):
-        code, response = stack.request("/api/v1/admin/" + path, auth["accessToken"],
-                                       json.dumps(payload).encode(), "application/json")
-        if code != 201:
-            raise SmokeFailure(f"series fixture creation rejected (HTTP {code})")
-        return uuid.UUID(response["id"])
+    # Editing a pre-upgrade public title keeps its visibility and its blocked successor.
+    write(f"titles/{series}", dict(movie, title="Chuyến tàu mùa hạ", slug="chuyen-tau",
+                                   description="Hành trình xuyên Việt.", contentType="TV_SEASON",
+                                   expectedEpisodeCount=6, franchiseId=str(group), franchiseOrder=1,
+                                   status="PUBLISHED"), "PUT")
 
-    group = create("franchises", {"name": "Đường về", "slug": "duong-ve", "status": "PUBLISHED"})
-    series = create("titles", dict(movie, title="Chuyến tàu mùa hạ", slug="chuyen-tau", contentType="TV_SEASON",
-                                    description="Theo chuyến tàu xuyên Việt qua những miền ký ức mùa hạ.",
-                                    expectedEpisodeCount=6, franchiseId=str(group), franchiseOrder=1, status="DRAFT"))
-    create("titles", dict(movie, title="Sân ga cũ", slug="san-ga", franchiseId=str(group), franchiseOrder=2,
-                          franchiseRole="SIDE_STORY", releaseYear=2020))
-    episodes = []
-    for name in ("Khởi hành", "Qua đèo", "Bến cuối"):
-        item = create(f"titles/{series}/episodes", {"name": name, "status": "PUBLISHED",
-                                                 "synopsis": "Một chuyến đi xuyên Việt."})
-        episodes.append(item)
-        if len(episodes) <= 2:
-            stack.wait_for_upload_admission()
-            status, accepted = stack.request(f"/api/v1/admin/episodes/{item}/video", auth["accessToken"],
-                                             body, content_type, timeout=120)
-            if status != 202:
-                raise SmokeFailure(f"series episode {len(episodes)} upload rejected (HTTP {status})")
-            wait_for_ready(stack, uuid.UUID(accepted["videoAssetId"]))
-    return movie_id, episode_id, asset, series, group, episodes
+    # A grandfathered sibling must neither authorize a fresh release nor block a reviewed one.
+    code, error = stack.request(f"/api/v1/admin/episodes/{episodes[0]}", token,
+                                json.dumps({"name": "Khởi hành", "status": "PUBLISHED"}).encode(),
+                                "application/json", method="PUT")
+    if code != 409 or error.get("code") != "VIETSUB_REQUIRED":
+        raise SmokeFailure(f"expected VIETSUB_REQUIRED for unreviewed episode (HTTP {code})")
+
+    # Keep the browser's publication test on a new season with a reviewed episode.
+    draft = write("titles", dict(movie, title="Mùa mới", slug="mua-moi", contentType="TV_SEASON",
+                                 expectedEpisodeCount=6))["id"]
+    opening = write(f"titles/{draft}/episodes", {"name": "Mở đầu", "status": "DRAFT"})["id"]
+    for item, name in zip([opening, *episodes[:2]], ["Mở đầu", "Khởi hành", "Qua đèo"], strict=True):
+        prepare(item, short)
+        write(f"episodes/{item}", {"name": name, "status": "PUBLISHED",
+                                   "synopsis": "Một chuyến đi xuyên Việt."}, "PUT")
+    return movie_id, episode_id, asset, draft
 
 
 def remove_browser_output(output):
@@ -192,10 +238,10 @@ def remove_browser_output(output):
             time.sleep(min(0.2, remaining))
 
 
-def run_browser(project, base_url, env):
+def run_browser(project, base_url, env, group, series, episodes):
     stage = "prepare fixture"
     try:
-        movie, episode, asset, series, group, episodes = seed(project, base_url, env, f"{project}-worker")
+        movie, episode, asset, draft = seed(project, base_url, env, f"{project}-worker", group, series, episodes)
         browser_env = os.environ.copy()
         for key in ("DEBUG", "PWDEBUG", "NODE_DEBUG"):
             browser_env.pop(key, None)
@@ -203,7 +249,7 @@ def run_browser(project, base_url, env):
             "VOD_CHROME_BASE_URL": base_url, "VOD_CHROME_MOVIE_ID": str(movie), "VOD_CHROME_EPISODE_ID": str(episode),
             "VOD_CHROME_ASSET_ID": str(asset),
             "VOD_CHROME_PLAYER_MODE": env["VOD_CHROME_PLAYER_MODE"],
-            "VOD_CHROME_SERIES": str(series), "VOD_CHROME_GROUP": str(group),
+            "VOD_CHROME_DRAFT": draft, "VOD_CHROME_SERIES": str(series), "VOD_CHROME_GROUP": str(group),
             "VOD_CHROME_FIRST": str(episodes[0]), "VOD_CHROME_SECOND": str(episodes[1]),
             "VOD_CHROME_THIRD": str(episodes[2]),
             "VOD_CHROME_EMAIL": env["NEWMAN_ADMIN_EMAIL"], "VOD_CHROME_PASSWORD": env["NEWMAN_ADMIN_PASSWORD"],
@@ -262,7 +308,13 @@ def main():
     def down():
         return command(compose + ["down", "--volumes", "--remove-orphans"], "remove Compose project", env=env)
 
+    group, series = uuid.uuid4(), uuid.uuid4()
+    episodes = [uuid.uuid4() for _ in range(3)]
+
     def start():
+        migration = seed_legacy_series(compose, env, group, series, episodes)
+        if migration.returncode:
+            return migration
         return command(compose + ["up", "-d", "--no-build", "--wait", "--wait-timeout", "180"],
                        "start Compose project", env=env, timeout=230, check=False)
 
@@ -292,7 +344,7 @@ def main():
         result = start_with_proxy_retry(start, down, env)
         if result.returncode:
             raise SmokeFailure("Compose project did not become healthy")
-        run_browser(project, f"http://127.0.0.1:{port}", env)
+        run_browser(project, f"http://127.0.0.1:{port}", env, group, series, episodes)
     except BaseException as failure:
         first_failure = failure
     finally:

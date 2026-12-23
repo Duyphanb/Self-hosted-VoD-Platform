@@ -67,11 +67,13 @@ class HomeAvailabilityApiIntegrationTests implements PostgresTestDatabase {
     final BearerSessionFixture tokens = new BearerSessionFixture();
 
     private final List<UUID> titles = new ArrayList<>();
+    private final UUID reviewer = UUID.randomUUID();
     private String viewer;
     private String admin;
 
     @BeforeEach
     void signIn() {
+        DatabaseFixtures.insertUser(jdbc, reviewer, reviewer + "@example.test", "unused", "fixture", null);
         viewer = "Bearer " + tokens.token("ROLE_USER");
         admin = "Bearer " + tokens.token("ROLE_ADMIN");
     }
@@ -79,6 +81,7 @@ class HomeAvailabilityApiIntegrationTests implements PostgresTestDatabase {
     @AfterEach
     void cleanUp() {
         titles.forEach(id -> EpisodeFixtures.removeTitle(jdbc, id));
+        DatabaseFixtures.removeUser(jdbc, reviewer);
     }
 
     @Test
@@ -109,7 +112,7 @@ class HomeAvailabilityApiIntegrationTests implements PostgresTestDatabase {
         update(film, 2, "Excluded", 5, FIRST);
         jdbc.update("UPDATE titles SET status = 'DRAFT' WHERE id = ?", title(5));
         jdbc.update("UPDATE episodes SET status = 'ARCHIVED' WHERE title_id = ?", title(6));
-        jdbc.update("DELETE FROM video_assets WHERE episode_id = ?", EpisodeFixtures.episode(jdbc, title(7)));
+        DatabaseFixtures.removeAssets(jdbc, EpisodeFixtures.episode(jdbc, title(7)));
         UUID unmarked = title(8);
         jdbc.update("UPDATE episodes SET first_playable_at = NULL, first_playable_kind = NULL WHERE title_id = ?",
                 unmarked);
@@ -144,7 +147,7 @@ class HomeAvailabilityApiIntegrationTests implements PostgresTestDatabase {
         var lost = update(a, 10, "Lost", 6, FIRST);
         var latest = update(a, 11, "New", 10, UUID.randomUUID());
         jdbc.update("UPDATE episodes SET status = 'DRAFT' WHERE id = ?", draft);
-        jdbc.update("DELETE FROM video_assets WHERE episode_id = ?", lost);
+        DatabaseFixtures.removeAssets(jdbc, lost);
         var newest = items(viewer, "episodes&size=1");
         assertThat(ids(newest)).containsExactly(a);
         assertThat(newest.at("/0/episodes/0/episodeId").asString()).isEqualTo(latest.toString());
@@ -157,9 +160,10 @@ class HomeAvailabilityApiIntegrationTests implements PostgresTestDatabase {
                     .containsExactly("Part 8", "7", "Part 6");
             assertThat(row.at("/1/remainingEpisodeCount").asInt()).isEqualTo(2);
         }
+        jdbc.update("UPDATE episodes SET status = 'DRAFT' WHERE id = ?", lost);
         jdbc.update("UPDATE episodes SET status = 'PUBLISHED' WHERE id = ?", latest);
         assertThat(ids(items(viewer, "episodes"))).containsExactly(a, b);
-        jdbc.update("DELETE FROM video_assets WHERE episode_id = ?", latest);
+        DatabaseFixtures.removeAssets(jdbc, latest);
         assertThat(ids(items(viewer, "episodes"))).containsExactly(b, a);
     }
 
@@ -260,19 +264,20 @@ class HomeAvailabilityApiIntegrationTests implements PostgresTestDatabase {
                 "TV_SEASON", 2026, at(0), at(0));
         jdbc.update("UPDATE titles SET first_playable_at = ?, first_playable_source = 'LIVE' WHERE id = ?",
                 at(second), id);
-        UUID episode = EpisodeFixtures.addFilmEpisode(jdbc, id);
-        DatabaseFixtures.insertAsset(jdbc, UUID.randomUUID(), episode, "READY", 60, at(0), at(0));
-        jdbc.update("UPDATE episodes SET first_playable_at = ?, first_playable_kind = 'LAUNCH' WHERE id = ?",
+        UUID episode = UUID.randomUUID();
+        EpisodeFixtures.insertEpisode(jdbc, episode, id, 1, "1", "DRAFT", at(0));
+        DatabaseFixtures.insertApproved(jdbc, UUID.randomUUID(), episode, 60, at(0), reviewer);
+        jdbc.update("UPDATE episodes SET status='PUBLISHED', first_playable_at = ?, first_playable_kind = 'LAUNCH' WHERE id = ?",
                 at(second), episode);
         return id;
     }
 
     private UUID update(UUID title, int ordinal, String label, int second, UUID group) {
         UUID id = UUID.randomUUID();
-        EpisodeFixtures.insertEpisode(jdbc, id, title, ordinal, label, "PUBLISHED", at(0));
-        DatabaseFixtures.insertAsset(jdbc, UUID.randomUUID(), id, "READY", 60, at(0), at(0));
+        EpisodeFixtures.insertEpisode(jdbc, id, title, ordinal, label, "DRAFT", at(0));
+        DatabaseFixtures.insertApproved(jdbc, UUID.randomUUID(), id, 60, at(0), reviewer);
         jdbc.update("""
-                UPDATE episodes SET first_playable_at = ?, first_playable_kind = 'UPDATE', first_playable_group_id = ?
+                UPDATE episodes SET status='PUBLISHED', first_playable_at = ?, first_playable_kind = 'UPDATE', first_playable_group_id = ?
                 WHERE id = ?
                 """, at(second), group, id);
         return id;

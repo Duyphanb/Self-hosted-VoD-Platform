@@ -68,6 +68,25 @@ final class UploadAdmissionFilter extends OncePerRequestFilter {
             return;
         }
         try (reservation) {
+            try {
+                String[] parts = request.getRequestURI().split("/");
+                reservation.admit(com.vodplatform.shared.web.CanonicalUuid.parse(parts[parts.length - 2]));
+            } catch (IllegalArgumentException invalid) {
+                response.setStatus(400);
+                response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                mapper.writeValue(response.getOutputStream(), errors.create(
+                        org.springframework.http.HttpStatus.BAD_REQUEST,
+                        "VALIDATION_ERROR", "Invalid episode id",
+                        java.util.List.of(new com.vodplatform.shared.error.ApiFieldError("episodeId", "Invalid UUID")),
+                        RequestIds.resolve(request)));
+                return;
+            } catch (ApiException failure) {
+                response.setStatus(failure.getStatus().value());
+                response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                mapper.writeValue(response.getOutputStream(), errors.create(failure.getStatus(), failure.getCode(),
+                        failure.getMessage(), failure.getFieldErrors(), RequestIds.resolve(request)));
+                return;
+            }
             request.setAttribute(UploadReservation.class.getName(), reservation);
             // The synchronous dispatcher has finished multipart cleanup when it returns.
             chain.doFilter(request, response);

@@ -55,7 +55,7 @@ public class ProgressService {
     @Transactional(readOnly = true)
     public ProgressResponse get(UUID user, UUID episodeId) {
         episodes.requireVisible(episodeId);
-        Integer duration = assets.findCurrentReadyByEpisodeId(episodeId)
+        Integer duration = assets.findReleasedByEpisodeId(episodeId)
                 .map(VideoAsset::getDurationSeconds)
                 .orElse(null);
         return response(episodeId, reader.find(user, episodeId), duration);
@@ -65,7 +65,7 @@ public class ProgressService {
     public ProgressResponse save(UUID user, UUID episodeId, ProgressRequest request) {
         long generation = generations.lockForSave(user);
         UUID titleId = episodes.requireVisible(episodeId).getTitle().getId();
-        var asset = assets.findCurrentReadyByEpisodeId(episodeId).orElseThrow(VideoNotReadyException::new);
+        var asset = assets.findReleasedByEpisodeId(episodeId).orElseThrow(VideoNotReadyException::new);
         if (!asset.getId().equals(request.videoAssetId())) throw new VideoAssetNotCurrentException();
         if (generation != request.progressGeneration()) throw new ProgressSupersededException();
         var value = ProgressWriteValues.derive(request.currentSeconds(), request.finished(), asset.getDurationSeconds());
@@ -84,7 +84,7 @@ public class ProgressService {
         generations.lockForAction(user);
         episodes.requireVisible(episodeId);
         var current = reader.find(user, episodeId);
-        var asset = assets.findCurrentReadyByEpisodeId(episodeId);
+        var asset = assets.findReleasedByEpisodeId(episodeId);
         if (current.filter(StoredProgress::finished).isPresent()) {
             return response(episodeId, current, asset.map(VideoAsset::getDurationSeconds).orElse(null));
         }

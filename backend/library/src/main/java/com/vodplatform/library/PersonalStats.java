@@ -52,7 +52,7 @@ public class PersonalStats {
                 SELECT count(*) FROM (
                     SELECT e.title_id FROM episodes e
                     JOIN titles t ON t.id = e.title_id AND t.status = 'PUBLISHED'
-                    JOIN current_episode_assets a ON a.episode_id = e.id
+                    JOIN released_episode_assets a ON a.episode_id = e.id
                     LEFT JOIN playback_progress p ON p.episode_id = e.id AND p.user_id = :user
                     WHERE e.status = 'PUBLISHED'
                     GROUP BY e.title_id HAVING bool_and(p.finished IS TRUE)
@@ -60,7 +60,7 @@ public class PersonalStats {
                 """).param("user", user).query(Long.class).single();
         var completed = jdbc.sql("""
                 SELECT count(*), coalesce(sum(a.duration_seconds), 0), count(*) - count(a.duration_seconds)
-                """ + COMPLETIONS + " LEFT JOIN current_episode_assets a ON a.episode_id = e.id " + FINISHED)
+                """ + COMPLETIONS + " LEFT JOIN released_episode_assets a ON a.episode_id = e.id " + FINISHED)
                 .param("user", user).query((row, index) ->
                         new Completed(row.getLong(1), new DurationEstimate(row.getLong(2), row.getLong(3)))).single();
         var genres = jdbc.sql("SELECT g.id, g.name, count(DISTINCT t.id) AS title_count " + COMPLETIONS

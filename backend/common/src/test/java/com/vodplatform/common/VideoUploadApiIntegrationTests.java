@@ -93,15 +93,21 @@ class VideoUploadApiIntegrationTests implements PostgresTestDatabase, UploadFixt
     void clean() {
         for (UUID id : movies) {
             EpisodeFixtures.removeTitle(jdbc, id);
+            DatabaseFixtures.removeUser(jdbc, id);
         }
     }
 
     private UUID movie(String status) {
         UUID id = UUID.randomUUID();
         DatabaseFixtures.insertTitle(jdbc, id, "Upload API fixture", "upload-api-" + id, "fixture",
-                status, "MOVIE", null, Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
-        EpisodeFixtures.addFilmEpisode(jdbc, id);
+                "DRAFT", "MOVIE", null, Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
+        UUID episode = EpisodeFixtures.addFilmEpisode(jdbc, id);
         movies.add(id);
+        if ("PUBLISHED".equals(status)) {
+            DatabaseFixtures.insertUser(jdbc, id, id + "@example.test", "unused", "Reviewer", null);
+            DatabaseFixtures.insertApproved(jdbc, UUID.randomUUID(), episode, 90, Timestamp.from(Instant.now()), id);
+        }
+        jdbc.update("update titles set status=? where id=?", status, id);
         return id;
     }
 
@@ -134,9 +140,17 @@ class VideoUploadApiIntegrationTests implements PostgresTestDatabase, UploadFixt
 
     @ParameterizedTest
     @ValueSource(strings = {"DRAFT", "PUBLISHED", "ARCHIVED"})
-    void acceptedForEveryMovieStatusEvenWhilePublicationIsPending(String movieStatus) throws Exception {
+    void onlyDraftAcceptsUploadEvenWhileBrokerPublicationIsPending(String movieStatus) throws Exception {
         when(publisher.publish(any(), any())).thenReturn(new PublishOutcome.TimedOut());
         UUID movieId = movie(movieStatus);
+        if (!"DRAFT".equals(movieStatus)) {
+            upload(movieId, "video/mp4", "upload.pending_1")
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("VIDEO_DRAFT_REQUIRED"));
+            assertThat(pendingJobs(movieId)).isZero();
+            verify(storage, never()).put(anyString(), anyString(), any(), anyLong(), anyString());
+            return;
+        }
 
         upload(movieId, "video/mp4", "upload.pending_1")
                 .andExpect(status().isAccepted())

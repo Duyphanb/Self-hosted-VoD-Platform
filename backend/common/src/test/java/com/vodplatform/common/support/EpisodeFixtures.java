@@ -33,7 +33,9 @@ public final class EpisodeFixtures {
     }
 
     public static void removeTitle(JdbcTemplate jdbc, UUID title) {
-        for (String table : List.of("playback_progress", "watch_history", "video_assets")) {
+        jdbc.queryForList("select id from episodes where title_id=?", UUID.class, title)
+                .forEach(episode -> DatabaseFixtures.removeAssets(jdbc, episode));
+        for (String table : List.of("playback_progress", "watch_history")) {
             jdbc.update("delete from " + table + " where episode_id in (select id from episodes where title_id=?)",
                     title);
         }

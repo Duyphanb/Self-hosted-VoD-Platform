@@ -94,7 +94,8 @@ class UploadEndpointPostgresTests implements PostgresTestDatabase, UploadFixture
         movie = UUID.randomUUID();
         DatabaseFixtures.insertTitle(jdbc, movie, "Upload race fixture", "upload-race-" + movie,
                 "fixture", "DRAFT", "TV_SEASON", null, Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
-        episode = EpisodeFixtures.addFilmEpisode(jdbc, movie);
+        episode = UUID.randomUUID();
+        EpisodeFixtures.insertEpisode(jdbc, episode, movie, 1, "1", "DRAFT", null);
     }
 
     @AfterEach

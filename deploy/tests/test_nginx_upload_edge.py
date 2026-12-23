@@ -88,6 +88,7 @@ class NginxUploadEdgeTests(unittest.TestCase):
                              ("~", "^/api/v1/((titles|episodes)/[^/]+/images/|(admin/)?images/grants$|admin/titles/[^/]+/images/[^/]+/[^/]+/[^/]+$)"))
         cls.artwork, = select(cls.api.children, "location",
                               ("~", "^/api/v1/admin/titles/[^/]+/images/(poster|backdrop)$"))
+        cls.subtitle, = select(cls.api.children, "location", ("=", "/api/v1/__subtitle_upload"))
         cls.upload, = select(cls.api.children, "location", ("~", UPLOAD_PATTERN))
         cls.catalog, = select(cls.api.children, "location", ("=", "/api/v1/titles"))
 
@@ -95,7 +96,7 @@ class NginxUploadEdgeTests(unittest.TestCase):
         self.assertEqual(select(nodes, name), [Directive(name, tuple(arguments))])
 
     def test_only_exact_upload_path_has_the_large_unbuffered_nested_location(self):
-        self.assertEqual(select(self.api.children, "location"), [self.catalog, self.images, self.artwork, self.upload])
+        self.assertEqual(select(self.api.children, "location"), [self.catalog, self.images, self.artwork, self.subtitle, self.upload])
         self.require_directive(self.artwork.children, "client_max_body_size", "8454144")
         self.require_directive(self.artwork.children, "proxy_request_buffering", "off")
         self.require_directive(self.artwork.children, "proxy_pass", "http://backend_upstream")
@@ -120,9 +121,10 @@ class NginxUploadEdgeTests(unittest.TestCase):
         self.assertEqual(select(all_nodes, "client_max_body_size"),
                          [Directive("client_max_body_size", ("1m",)),
                           Directive("client_max_body_size", ("8454144",)),
+                          Directive("client_max_body_size", ("1114112",)),
                           Directive("client_max_body_size", ("2048m",))])
         self.assertEqual(select(all_nodes, "proxy_request_buffering"),
-                         [Directive("proxy_request_buffering", ("off",))] * 2)
+                         [Directive("proxy_request_buffering", ("off",))] * 3)
         # No more-specific prefix may steal upload requests from this nested regex.
         for location in select(self.server.children, "location"):
             self.assertFalse(any(argument.startswith("/api/v1/") and argument != "/api/v1/"
@@ -133,6 +135,24 @@ class NginxUploadEdgeTests(unittest.TestCase):
                      "/api/v1/admin/episodes/a/b/video", "/api/v1/admin/episodes//video",
                      "/API/v1/admin/episodes/id/video", "/api/v1/admin/movies/id/video", "/hls/id/video"):
             self.assertIsNone(re.fullmatch(UPLOAD_PATTERN, path))
+
+    def test_only_subtitle_create_and_replace_select_the_internal_stream(self):
+        rules, = select(self.http.children, "map", ("$request_method:$uri", "$subtitle_upload"))
+        self.require_directive(rules.children, "default", "0")
+        patterns = [item.name[1:] for item in rules.children if item.arguments == ("1",)]
+        valid = "aBcDe012-1234-5678-90ab-bcdef1234567"
+        for asset in (valid, "a" * 36, "-" * 36):
+            base = "/api/v1/admin/video-assets/" + asset + "/subtitles"
+            for verb in ("POST", "PUT", "GET", "DELETE"):
+                for suffix in ("", "/" + valid, "/" + "b" * 36, "/offset", "/preview/1", "/"):
+                    expected = asset == valid and ((verb == "POST" and not suffix)
+                                                   or (verb == "PUT" and suffix == "/" + valid))
+                    self.assertEqual(any(re.fullmatch(p, verb + ":" + base + suffix) for p in patterns), expected)
+        self.require_directive(self.subtitle.children, "internal")
+        self.require_directive(self.subtitle.children, "client_max_body_size", "1114112")
+        self.require_directive(self.subtitle.children, "client_body_timeout", "15s")
+        self.require_directive(self.subtitle.children, "proxy_request_buffering", "off")
+        self.require_directive(self.subtitle.children, "proxy_pass", "http://backend_upstream$request_uri")
 
     def test_upload_inherits_http11_forwarded_headers_and_error_mappings(self):
         self.require_directive(self.api.children, "proxy_http_version", "1.1")
@@ -155,7 +175,9 @@ class NginxUploadEdgeTests(unittest.TestCase):
         for name in ("client_body_timeout", "send_timeout", "proxy_send_timeout"):
             # An absent directive uses the frozen 60s default; explicit values must agree.
             for directive in select(list(descend(self.tree)), name):
-                self.assertEqual(directive.arguments, ("60s",))
+                subtitle_timeout = name == "client_body_timeout" and any(
+                    directive is child for child in self.subtitle.children)
+                self.assertEqual(directive.arguments, ("15s" if subtitle_timeout else "60s",))
 
     def test_error_mappings_are_api_only_and_backend_errors_are_not_intercepted(self):
         self.require_directive(self.api.children, "proxy_intercept_errors", "off")

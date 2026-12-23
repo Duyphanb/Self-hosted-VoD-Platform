@@ -105,6 +105,7 @@ class SearchApiIntegrationTests implements PostgresTestDatabase {
 
     @AfterEach
     void cleanup() {
+        jdbc.update("delete from vietsub_history where reviewer=?", user);
         DatabaseFixtures.removeUser(jdbc, user);
         for (UUID id : titles) {
             EpisodeFixtures.removeTitle(jdbc, id);
@@ -243,7 +244,10 @@ class SearchApiIntegrationTests implements PostgresTestDatabase {
         var filtered = new SearchRequest("longdetailtoken", "Phim Hài Fixture", 2026, ContentType.MOVIE);
         JsonNode hit = search(filtered, viewer, 0, 20).path("items").get(0);
         assertThat(hit.path("title").path("id").asString()).isEqualTo(fields.toString());
-        assertThat(hit.path("title").path("availability").asString()).isEqualTo("UNAVAILABLE");
+        assertThat(hit.path("title").path("availability").asString()).isEqualTo("PLAYABLE");
+        DatabaseFixtures.removeAssets(jdbc, EpisodeFixtures.episode(jdbc,fields));
+        assertThat(search(filtered,viewer,0,20).path("items").get(0).path("title")
+                .path("availability").asString()).isEqualTo("UNAVAILABLE");
         UUID asset = UUID.randomUUID();
         DatabaseFixtures.insertAsset(jdbc, asset, EpisodeFixtures.episode(jdbc, fields), "QUEUED", null, null, null);
         JsonNode processing = search(filtered, viewer, 0, 20).path("items").get(0).path("title");
@@ -608,6 +612,8 @@ class SearchApiIntegrationTests implements PostgresTestDatabase {
         rate(high, "8.7");
         rate(tie, "8.7");
         personalProgress(high);
+        // This fixture intentionally sorts a missing historical marker alongside a LIVE and LEGACY marker.
+        jdbc.update("update titles set first_playable_at=null,first_playable_source=null where id=?",high);
         jdbc.update("UPDATE titles SET first_playable_source='LEGACY', first_playable_at=now() WHERE id=?", low);
         jdbc.update("UPDATE titles SET first_playable_source='LIVE', first_playable_at=now() WHERE id=?", tie);
         for (String prefix : List.of("rating", "release")) {
@@ -714,8 +720,10 @@ class SearchApiIntegrationTests implements PostgresTestDatabase {
     }
 
     private void personalProgress(UUID title) {
-        var episode = EpisodeFixtures.addFilmEpisode(jdbc, title);
-        DatabaseFixtures.insertAsset(jdbc, UUID.randomUUID(), episode, "READY", 60, BASE, BASE);
+        var episode = UUID.randomUUID();
+        EpisodeFixtures.insertEpisode(jdbc, episode, title, 1, "1", "DRAFT", BASE);
+        DatabaseFixtures.insertApproved(jdbc, UUID.randomUUID(), episode, 60, BASE, user);
+        jdbc.update("update episodes set status='PUBLISHED' where id=?",episode);
         DatabaseFixtures.insertProgress(jdbc, user, episode, 1, 60, false, BASE, BASE);
         jdbc.update("INSERT INTO library_entries VALUES (?, ?, 'WATCHING', now(), now())", user, title);
     }
@@ -759,12 +767,17 @@ class SearchApiIntegrationTests implements PostgresTestDatabase {
     private UUID title(String name, String description, List<String> genres, List<MovieCreditInput> people,
                        MovieStatus state, ContentType type) throws Exception {
         var request = new UpsertMovieRequest(name, "fixture-" + UUID.randomUUID(), description, 2026,
-                null, genres, people, state, type, "Fixture part");
+                null, genres, people, type == ContentType.MOVIE && state == MovieStatus.PUBLISHED
+                        ? MovieStatus.DRAFT : state, type, "Fixture part");
         var result = mvc.perform(post(ADMIN_TITLES).header("Authorization", admin)
                         .contentType("application/json").content(mapper.writeValueAsString(request)))
                 .andExpect(status().isCreated()).andReturn();
         UUID id = UUID.fromString(mapper.readTree(result.getResponse().getContentAsByteArray()).path("id").asString());
         titles.add(id);
+        if (type == ContentType.MOVIE && state == MovieStatus.PUBLISHED) {
+            DatabaseFixtures.insertApproved(jdbc, UUID.randomUUID(), EpisodeFixtures.episode(jdbc,id), 60, BASE, user);
+            jdbc.update("update titles set status='PUBLISHED' where id=?", id);
+        }
         return id;
     }
 

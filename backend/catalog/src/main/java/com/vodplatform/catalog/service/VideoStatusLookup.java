@@ -21,7 +21,7 @@ public interface VideoStatusLookup {
     /** Current playback status and newest upload report can come from different assets. Admin only. */
     Map<UUID, AdminVideo> adminEpisodeVideos(Collection<UUID> episodeIds);
 
-    record AdminVideo(String status, List<SourceStream> sourceStreams) {}
+    record AdminVideo(String status, List<SourceStream> sourceStreams, UUID currentReadyAssetId) {}
 
     record SourceStream(int index, String type, String codec, String language, String outcome, String reason) {}
 
@@ -48,6 +48,10 @@ public interface VideoStatusLookup {
             }
             return processing ? "PROCESSING" : "UNAVAILABLE";
         }
+    }
+
+    default String viewerVideoStatus(UUID movieId) {
+        return videoStatus(movieId);
     }
 
     default String videoStatus(UUID movieId) {

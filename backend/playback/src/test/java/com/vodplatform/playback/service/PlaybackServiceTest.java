@@ -57,11 +57,11 @@ class PlaybackServiceTest {
     void missingCurrentAssetDoesNotReadProgress() {
         when(movies.requireVisible(movieId)).thenReturn(episode);
         when(episode.getTitle()).thenReturn(title);
-        when(assets.findCurrentReadyByEpisodeId(movieId)).thenReturn(Optional.empty());
+        when(assets.findReleasedByEpisodeId(movieId)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> playback.getPlayback(movieId, userId)).isInstanceOf(VideoNotReadyException.class);
         var order = inOrder(movies, assets);
         order.verify(movies).requireVisible(movieId);
-        order.verify(assets).findCurrentReadyByEpisodeId(movieId);
+        order.verify(assets).findReleasedByEpisodeId(movieId);
         order.verifyNoMoreInteractions();
         verifyNoInteractions(progress);
     }
@@ -70,8 +70,9 @@ class PlaybackServiceTest {
     void readsCurrentAssetOnceThenOnlyTheCallerMovieProgress() {
         when(movies.requireVisible(movieId)).thenReturn(episode);
         when(episode.getTitle()).thenReturn(title);
-        when(assets.findCurrentReadyByEpisodeId(movieId)).thenReturn(Optional.of(asset));
+        when(assets.findReleasedByEpisodeId(movieId)).thenReturn(Optional.of(asset));
         UUID assetId = UUID.randomUUID();
+        when(assets.releaseRows(assetId)).thenReturn(java.util.List.<Object[]>of(new Object[]{"HARD", "1", null}));
         when(asset.getId()).thenReturn(assetId);
         when(asset.getDurationSeconds()).thenReturn(100);
         when(progress.find(userId, movieId)).thenReturn(Optional.of(
@@ -79,9 +80,12 @@ class PlaybackServiceTest {
         var result = playback.getPlayback(movieId, userId);
         var order = inOrder(movies, assets, progress);
         order.verify(movies).requireVisible(movieId);
-        order.verify(assets).findCurrentReadyByEpisodeId(movieId);
+        order.verify(assets).findReleasedByEpisodeId(movieId);
         order.verify(progress).find(userId, movieId);
         order.verify(movies).immediateSuccessor(episode);
+        order.verify(assets).releaseRows(assetId);
+        assertThat(result.vietsubMode()).isEqualTo("HARD");
+        assertThat(result.subtitles()).isEmpty();
         assertThat(result.nextEpisode()).isNull();
         assertThat(result.nextEpisodeUnavailable()).isFalse();
         order.verifyNoMoreInteractions();

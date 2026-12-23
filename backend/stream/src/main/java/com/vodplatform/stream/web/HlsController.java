@@ -48,6 +48,22 @@ public class HlsController {
         stream(id, allowed.bucket(), allowed.attemptPrefix() + "segments/" + segmentName, "video/mp2t", response);
     }
 
+    @GetMapping("/hls/admin/video-assets/{videoAssetId}/master.m3u8")
+    public void preview(@PathVariable String videoAssetId, HttpServletResponse response) throws IOException {
+        UUID id = parse(videoAssetId);
+        HlsAccess allowed = access.requirePreview(id);
+        stream(id, allowed.bucket(), allowed.masterKey(), "application/vnd.apple.mpegurl", response);
+    }
+
+    @GetMapping("/hls/admin/video-assets/{videoAssetId}/segments/{segmentName}")
+    public void previewSegment(@PathVariable String videoAssetId, @PathVariable String segmentName,
+                               HttpServletResponse response) throws IOException {
+        UUID id = parse(videoAssetId);
+        if (!SEGMENT.matcher(segmentName).matches()) throw new VideoAssetNotFoundException();
+        HlsAccess allowed = access.requirePreview(id);
+        stream(id, allowed.bucket(), allowed.attemptPrefix() + "segments/" + segmentName, "video/mp2t", response);
+    }
+
     private static UUID parse(String text) {
         try {
             return CanonicalUuid.parse(text);

@@ -75,15 +75,21 @@ class CustomListsIntegrationTests implements PostgresTestDatabase {
 
     private UUID title(String status) {
         UUID id = UUID.randomUUID();
-        DatabaseFixtures.insertTitle(jdbc, id, "Test", slugPrefix + id, "Test", status, "MOVIE", null,
+        DatabaseFixtures.insertTitle(jdbc, id, "Test", slugPrefix + id, "Test", "DRAFT", "MOVIE", null,
                 Timestamp.from(T0), Timestamp.from(T0));
-        EpisodeFixtures.addFilmEpisode(jdbc, id);
+        UUID episode = EpisodeFixtures.addFilmEpisode(jdbc, id);
+        if ("PUBLISHED".equals(status)) {
+            DatabaseFixtures.insertApproved(jdbc, UUID.randomUUID(), episode, 90, Timestamp.from(T0), other);
+        }
+        jdbc.update("update titles set status=? where id=?", status, id);
         return id;
     }
 
     @AfterEach
     void cleanup() {
         DatabaseFixtures.removeUser(jdbc, viewer);
+        jdbc.queryForList("select e.id from episodes e join titles t on t.id=e.title_id where t.slug like ?",
+                UUID.class, slugPrefix + "%").forEach(episode -> DatabaseFixtures.removeAssets(jdbc, episode));
         DatabaseFixtures.removeUser(jdbc, other);
         jdbc.update("delete from episodes where title_id in (select id from titles where slug like ?)",
                 slugPrefix + "%");

@@ -164,10 +164,10 @@ class CreationOrderPostgresTest {
 
         Future<MovieDetail> forward = createInOneAttempt(
                 movieService(holdingGenres(rendezvous.party()), personRepository, writeRetry()),
-                new MovieRequestBuilder().slug("phim-a-" + token).genres(List.of(first, second)).build());
+                draftMovie().slug("phim-a-" + token).genres(List.of(first, second)).build());
         Future<MovieDetail> backward = createInOneAttempt(
                 movieService(holdingGenres(rendezvous.party()), personRepository, writeRetry()),
-                new MovieRequestBuilder().slug("phim-b-" + token).genres(List.of(second, first)).build());
+                draftMovie().slug("phim-b-" + token).genres(List.of(second, first)).build());
         List<MovieDetail> created = results(forward, backward);
 
         rendezvous.assertOverlapped();
@@ -189,14 +189,14 @@ class CreationOrderPostgresTest {
 
         Future<MovieDetail> forward = createInOneAttempt(
                 movieService(genreRepository, holdingPeople(rendezvous.party()), writeRetry()),
-                new MovieRequestBuilder()
+                draftMovie()
                         .slug("phim-a-" + token)
                         .genres(List.of(genre))
                         .people(List.of(byName(alice, ACTOR), byName(bob, DIRECTOR)))
                         .build());
         Future<MovieDetail> backward = createInOneAttempt(
                 movieService(genreRepository, holdingPeople(rendezvous.party()), writeRetry()),
-                new MovieRequestBuilder()
+                draftMovie()
                         .slug("phim-b-" + token)
                         .genres(List.of(genre))
                         .people(List.of(byName(bob, ACTOR), byName(alice, DIRECTOR)))
@@ -245,12 +245,12 @@ class CreationOrderPostgresTest {
         MovieService second = movieService(genreRepository, holdingPeople(rendezvous.party()),
                 new CatalogWriteRetry(secondTransactions, searchIndex));
 
-        Future<MovieDetail> crossedFirst = submit(() -> first.create(new MovieRequestBuilder()
+        Future<MovieDetail> crossedFirst = submit(() -> first.create(draftMovie()
                 .slug("phim-a-" + token)
                 .genres(List.of(genre))
                 .people(List.of(byName(seed + "!", ACTOR), byName(seed + " 1", DIRECTOR)))
                 .build()));
-        Future<MovieDetail> crossedSecond = submit(() -> second.create(new MovieRequestBuilder()
+        Future<MovieDetail> crossedSecond = submit(() -> second.create(draftMovie()
                 .slug("phim-b-" + token)
                 .genres(List.of(genre))
                 .people(List.of(byName(seed + " 1", ACTOR), byName(seed + " 2", DIRECTOR)))
@@ -287,7 +287,7 @@ class CreationOrderPostgresTest {
         PersonService people = new PersonService(personRepository,
                 new CatalogWriteRetry(renameTransactions, searchIndex));
 
-        Future<MovieDetail> movie = submit(() -> movies.create(new MovieRequestBuilder()
+        Future<MovieDetail> movie = submit(() -> movies.create(draftMovie()
                 .slug("phim-a-" + token)
                 .genres(List.of(genre))
                 .people(List.of(byName(newName, ACTOR), new MovieCreditInput(personId, null, DIRECTOR)))
@@ -330,7 +330,7 @@ class CreationOrderPostgresTest {
                 new CatalogWriteRetry(movieTransactions, searchIndex));
         GenreService genres = new GenreService(genreRepository, new CatalogWriteRetry(renameTransactions, searchIndex));
 
-        Future<MovieDetail> movie = submit(() -> movies.create(new MovieRequestBuilder()
+        Future<MovieDetail> movie = submit(() -> movies.create(draftMovie()
                 .slug("phim-a-" + token)
                 .genres(List.of(oldName, newName))
                 .build()));
@@ -484,6 +484,10 @@ class CreationOrderPostgresTest {
         String genre = "Thể Loại " + token;
         inTransaction(() -> genreRepository.insertIfAbsent(UUID.randomUUID(), genre, SlugNormalizer.slugify(genre)));
         return genre;
+    }
+
+    private static MovieRequestBuilder draftMovie() {
+        return new MovieRequestBuilder().status(com.vodplatform.catalog.persistence.MovieStatus.DRAFT);
     }
 
     private void inTransaction(Runnable work) {

@@ -224,7 +224,7 @@ class RequestTextValidationIntegrationTests implements PostgresTestDatabase {
     void acceptsUnicodeInSearchAndCatalogFilters() throws Exception {
         String admin = "Bearer " + sessions.token("ROLE_ADMIN");
         String slug = "fixture-282-" + UUID.randomUUID();
-        String body = titleBody(slug, "MOVIE").replace("Original title", GOOD)
+        String body = titleBody(slug, "TV_SEASON").replace("Original title", GOOD)
                 .replace("Fixture genre", GOOD).replace("DRAFT", "PUBLISHED");
         String title = create(TITLES, body, admin);
         String search = mapper.writeValueAsString(Map.of("q", GOOD, "genre", GOOD));

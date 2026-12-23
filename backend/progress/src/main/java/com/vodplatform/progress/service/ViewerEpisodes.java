@@ -105,7 +105,7 @@ public class ViewerEpisodes {
                    frame.version, frame.variant, frame.width, frame.height, frame.byte_length,
                    progress.current_seconds, progress.duration_seconds, progress.finished, progress.last_played_at
                 FROM episodes episode
-                LEFT JOIN current_episode_assets current_asset ON current_asset.episode_id = episode.id
+                LEFT JOIN released_episode_assets current_asset ON current_asset.episode_id = episode.id
                 LEFT JOIN playback_progress progress ON progress.episode_id = episode.id AND progress.user_id = :userId
                 LEFT JOIN viewer_image_variants frame ON frame.owner_id = episode.id AND frame.kind = 'frame'
                 WHERE episode.id IN (:episodeIds)

@@ -264,7 +264,8 @@ public class MovieService {
     private MovieDetail detail(Movie movie, MovieVisibility visibility) {
         var franchise = reference(movie, franchises(List.of(movie), visibility));
         if (movie.getContentType() == ContentType.MOVIE) {
-            String videoStatus = videoStatusLookup.videoStatus(movie.getId());
+            String videoStatus = visibility == MovieVisibility.PUBLISHED_ONLY
+                    ? videoStatusLookup.viewerVideoStatus(movie.getId()) : videoStatusLookup.videoStatus(movie.getId());
             return MovieMapper.toDetail(movie, videoStatus,
                     VideoStatusLookup.Availability.singleEpisode(videoStatus), franchise);
         }

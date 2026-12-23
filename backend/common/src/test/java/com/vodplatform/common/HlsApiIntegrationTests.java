@@ -71,6 +71,8 @@ class HlsApiIntegrationTests implements PostgresTestDatabase {
     @Autowired private ObjectMapper mapper;
     @Autowired private EntityManagerFactory emf;
     @MockitoBean private ObjectStorage storage;
+    private final UUID reviewer = UUID.randomUUID();
+    private final List<UUID> published = new ArrayList<>();
     private final List<UUID> movies = new ArrayList<>();
     private final AtomicInteger closed = new AtomicInteger();
     private ObjectNode expected404;
@@ -78,6 +80,7 @@ class HlsApiIntegrationTests implements PostgresTestDatabase {
 
     @BeforeEach
     void readableStorage() throws Exception {
+        DatabaseFixtures.insertUser(jdbc, reviewer, reviewer + "@example.test", "unused", "fixture", null);
         when(storage.get(anyString(), anyString())).thenAnswer(call -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             byte[] body = call.<String>getArgument(1).endsWith("master.m3u8") ? PLAYLIST : SEGMENT;
@@ -87,7 +90,15 @@ class HlsApiIntegrationTests implements PostgresTestDatabase {
 
     @AfterEach
     void cleanup() {
-        for (UUID movie : movies) EpisodeFixtures.removeTitle(jdbc, movie);
+        jdbc.update("delete from vietsub_history where reviewer=?", reviewer);
+        for (UUID movie : movies) {
+            jdbc.update("""
+                    delete from subtitle_sets where asset_id in
+                    (select a.id from video_assets a join episodes e on e.id=a.episode_id where e.title_id=?)
+                    """, movie);
+            EpisodeFixtures.removeTitle(jdbc, movie);
+        }
+        DatabaseFixtures.removeUser(jdbc, reviewer);
     }
 
     @ParameterizedTest
@@ -388,6 +399,10 @@ class HlsApiIntegrationTests implements PostgresTestDatabase {
     private UUID movie(String status) {
         UUID id = UUID.randomUUID();
         movies.add(id);
+        if ("PUBLISHED".equals(status)) {
+            published.add(id);
+            status = "DRAFT";
+        }
         DatabaseFixtures.insertTitle(jdbc, id, "HLS fixture", "hls-" + id, "HLS fixture",
                 status, "MOVIE", null, Timestamp.from(T0), Timestamp.from(T0));
         EpisodeFixtures.addFilmEpisode(jdbc, id);
@@ -397,6 +412,10 @@ class HlsApiIntegrationTests implements PostgresTestDatabase {
     private UUID asset(UUID id, UUID movie, String status, Instant created) {
         DatabaseFixtures.insertAsset(jdbc, id, EpisodeFixtures.episode(jdbc, movie), status, null,
                 "vod-raw", id.toString(), "vod-hls", key(id), Timestamp.from(created), Timestamp.from(created));
+        if ("READY".equals(status)) {
+            DatabaseFixtures.approveHard(jdbc, id, reviewer, 2);
+            if (published.contains(movie)) jdbc.update("update titles set status='PUBLISHED' where id=?", movie);
+        }
         return id;
     }
     private String bearer(String role) {

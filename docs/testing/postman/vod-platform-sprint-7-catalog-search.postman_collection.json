@@ -438,7 +438,7 @@
           }
         },
         {
-          "name": "Create the visible movie",
+          "name": "Create the visible movie as draft",
           "event": [
             {
               "listen": "test",
@@ -446,9 +446,11 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));",
-                  "pm.test('Title is PUBLISHED', () => pm.expect(pm.response.json().status).to.equal('PUBLISHED'));",
                   "pm.variables.set('visibleTitleId', pm.response.json().id);",
-                  "pm.test('Admin title includes role', () => pm.expect(pm.response.json().franchiseRole).to.equal('SPIN_OFF'));"
+                  "pm.test('Admin title includes role', () => pm.expect(pm.response.json().franchiseRole).to.equal('SPIN_OFF'));",
+                  "pm.test('Draft is private', () => pm.expect(pm.response.json().status).to.equal('DRAFT'));",
+                  "pm.variables.set('fixtureTitleId', pm.response.json().id);",
+                  "pm.variables.set('fixtureEpisodeId', pm.response.json().episode.id);"
                 ]
               }
             }
@@ -485,7 +487,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"S7 visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genres\": [\n    \"Newman S7 {{sprint7Suffix}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\",\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 1,\n  \"franchiseRole\": \"SPIN_OFF\"\n}",
+              "raw": "{\n  \"title\": \"S7 visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genres\": [\n    \"Newman S7 {{sprint7Suffix}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\",\n  \"contentType\": \"MOVIE\",\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 1,\n  \"franchiseRole\": \"SPIN_OFF\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -496,6 +498,90 @@
           "protocolProfileBehavior": {
             "disableCookies": true
           }
+        },
+        {
+          "name": "Upload generated clip for the visible movie",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Fixture upload accepted', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/admin/episodes/{{fixtureEpisodeId}}/video",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "clip.mp4",
+                  "contentType": "video/mp4"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Publish the visible movie",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"S7 visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genres\": [\n    \"Newman S7 {{sprint7Suffix}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\",\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 1,\n  \"franchiseRole\": \"SPIN_OFF\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Publish succeeds', () => pm.response.to.have.status(200));",
+                  "pm.test('Publisher kept title ID', () => pm.expect(pm.response.json().id).to.equal(pm.variables.get('fixtureTitleId')));",
+                  "pm.test('Title is PUBLISHED', () => pm.expect(pm.response.json().status).to.equal('PUBLISHED'));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Create the draft movie",
@@ -616,7 +702,7 @@
           }
         },
         {
-          "name": "Create the second visible movie",
+          "name": "Create the second visible movie as draft",
           "event": [
             {
               "listen": "test",
@@ -624,8 +710,10 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));",
-                  "pm.test('Title is PUBLISHED', () => pm.expect(pm.response.json().status).to.equal('PUBLISHED'));",
-                  "pm.variables.set('otherVisibleTitleId', pm.response.json().id);"
+                  "pm.variables.set('otherVisibleTitleId', pm.response.json().id);",
+                  "pm.test('Draft is private', () => pm.expect(pm.response.json().status).to.equal('DRAFT'));",
+                  "pm.variables.set('fixtureTitleId', pm.response.json().id);",
+                  "pm.variables.set('fixtureEpisodeId', pm.response.json().episode.id);"
                 ]
               }
             }
@@ -662,7 +750,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"S7 second visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-second-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genres\": [\n    \"Newman S7 {{sprint7Suffix}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\",\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 4\n}",
+              "raw": "{\n  \"title\": \"S7 second visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-second-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genres\": [\n    \"Newman S7 {{sprint7Suffix}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\",\n  \"contentType\": \"MOVIE\",\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 4\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -673,6 +761,90 @@
           "protocolProfileBehavior": {
             "disableCookies": true
           }
+        },
+        {
+          "name": "Upload generated clip for the second visible movie",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Fixture upload accepted', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/admin/episodes/{{fixtureEpisodeId}}/video",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "clip.mp4",
+                  "contentType": "video/mp4"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Publish the second visible movie",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"S7 second visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-second-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genres\": [\n    \"Newman S7 {{sprint7Suffix}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\",\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 4\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Publish succeeds', () => pm.response.to.have.status(200));",
+                  "pm.test('Publisher kept title ID', () => pm.expect(pm.response.json().id).to.equal(pm.variables.get('fixtureTitleId')));",
+                  "pm.test('Title is PUBLISHED', () => pm.expect(pm.response.json().status).to.equal('PUBLISHED'));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -2348,12 +2520,20 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{"key": "token", "value": "{{viewerToken}}", "type": "string"}]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{viewerToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "GET",
             "url": "{{baseUrl}}/api/v1/titles/genre-options"
           },
-          "protocolProfileBehavior": {"disableCookies": true}
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
         },
         {
           "name": "Browse by required genre and caller state",
@@ -2378,12 +2558,20 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{"key": "token", "value": "{{viewerToken}}", "type": "string"}]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{viewerToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "GET",
             "url": "{{baseUrl}}/api/v1/titles?type=MOVIE&type=OVA&requiredGenreId={{browseGenre}}&yearFrom=2026&libraryStatus=NONE&unrated=true&sort=rating-desc&size=24"
           },
-          "protocolProfileBehavior": {"disableCookies": true}
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
         },
         {
           "name": "Exclude unplayable movies from progress",
@@ -2403,12 +2591,20 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{"key": "token", "value": "{{viewerToken}}", "type": "string"}]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{viewerToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "GET",
             "url": "{{baseUrl}}/api/v1/titles?genreId={{browseGenre}}&progress=NOT_STARTED&sort=added"
           },
-          "protocolProfileBehavior": {"disableCookies": true}
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
         },
         {
           "name": "Reject conflicting Browse ratings",
@@ -2431,12 +2627,20 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{"key": "token", "value": "{{viewerToken}}", "type": "string"}]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{viewerToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "GET",
             "url": "{{baseUrl}}/api/v1/titles?ratingMin=8.70&unrated=true"
           },
-          "protocolProfileBehavior": {"disableCookies": true}
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
         }
       ]
     },
@@ -2511,67 +2715,97 @@
         },
         {
           "name": "Search with viewer filters and rating order",
-          "event": [{
-            "listen": "test",
-            "script": {
-              "type": "text/javascript",
-              "exec": [
-                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                "pm.test('Personal search is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
-                "pm.test('Filters keep only the published alias match', () => {",
-                "  const result = pm.response.json();",
-                "  pm.expect(result.page.totalElements).to.equal(1);",
-                "  pm.expect(result.items[0].title.id).to.equal(pm.variables.get('visibleTitleId'));",
-                "  pm.expect(result.items[0].matchedName).to.equal(pm.variables.get('sharedAlias'));",
-                "});"
-              ]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Personal search is no-store', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));",
+                  "pm.test('Filters keep only the published alias match', () => {",
+                  "  const result = pm.response.json();",
+                  "  pm.expect(result.page.totalElements).to.equal(1);",
+                  "  pm.expect(result.items[0].title.id).to.equal(pm.variables.get('visibleTitleId'));",
+                  "  pm.expect(result.items[0].matchedName).to.equal(pm.variables.get('sharedAlias'));",
+                  "});"
+                ]
+              }
             }
-          }],
+          ],
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{"key": "token", "value": "{{viewerToken}}", "type": "string"}]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{viewerToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "POST",
-            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": "{{baseUrl}}/api/v1/search?size=24",
             "body": {
               "mode": "raw",
               "raw": "{\"q\":\"{{sharedAlias}}\",\"types\":[\"MOVIE\"],\"genreId\":[\"{{browseGenre}}\"],\"yearFrom\":2026,\"libraryStatus\":[\"NONE\"],\"unrated\":true,\"sort\":\"rating-desc\"}"
             }
           },
-          "protocolProfileBehavior": {"disableCookies": true}
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
         },
         {
           "name": "Search rejects simultaneous scalar and array type",
-          "event": [{
-            "listen": "test",
-            "script": {
-              "type": "text/javascript",
-              "exec": [
-                "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                "pm.test('Search reports both conflicting fields', () => {",
-                "  const error = pm.response.json();",
-                "  pm.expect(error.code).to.equal('VALIDATION_ERROR');",
-                "  pm.expect(error.fieldErrors.map(row => row.field)).to.have.members(['type', 'types']);",
-                "});"
-              ]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Search reports both conflicting fields', () => {",
+                  "  const error = pm.response.json();",
+                  "  pm.expect(error.code).to.equal('VALIDATION_ERROR');",
+                  "  pm.expect(error.fieldErrors.map(row => row.field)).to.have.members(['type', 'types']);",
+                  "});"
+                ]
+              }
             }
-          }],
+          ],
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{"key": "token", "value": "{{viewerToken}}", "type": "string"}]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{viewerToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "POST",
-            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": "{{baseUrl}}/api/v1/search",
             "body": {
               "mode": "raw",
               "raw": "{\"q\":\"{{sharedAlias}}\",\"type\":\"MOVIE\",\"types\":[\"MOVIE\"]}"
             }
           },
-          "protocolProfileBehavior": {"disableCookies": true}
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
         },
         {
           "name": "Suggest the shared alias as viewer",
@@ -4577,11 +4811,15 @@
             }
           ],
           "request": {
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "method": "GET",
             "url": "{{baseUrl}}/api/v1/me/recommendations"
           },
-          "protocolProfileBehavior": { "disableCookies": true }
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
         },
         {
           "name": "No personal row for a fresh viewer",
@@ -4601,12 +4839,20 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{viewerToken}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{viewerToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "GET",
             "url": "{{baseUrl}}/api/v1/me/recommendations"
           },
-          "protocolProfileBehavior": { "disableCookies": true }
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
         }
       ]
     },
@@ -4628,11 +4874,15 @@
             }
           ],
           "request": {
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "method": "GET",
             "url": "{{baseUrl}}/api/v1/titles/{{visibleTitleId}}/similar"
           },
-          "protocolProfileBehavior": { "disableCookies": true }
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
         },
         {
           "name": "Omit unplayable matches for a viewer",
@@ -4651,12 +4901,20 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{viewerToken}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{viewerToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "GET",
             "url": "{{baseUrl}}/api/v1/titles/{{visibleTitleId}}/similar?size=20"
           },
-          "protocolProfileBehavior": { "disableCookies": true }
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
         },
         {
           "name": "Reject oversized similar title requests",
@@ -4675,12 +4933,20 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{viewerToken}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{viewerToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "GET",
             "url": "{{baseUrl}}/api/v1/titles/{{visibleTitleId}}/similar?size=21"
           },
-          "protocolProfileBehavior": { "disableCookies": true }
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
         },
         {
           "name": "Hide similar titles of a draft even from admin",
@@ -4699,12 +4965,20 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "GET",
             "url": "{{baseUrl}}/api/v1/titles/{{draftTitleId}}/similar"
           },
-          "protocolProfileBehavior": { "disableCookies": true }
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
         }
       ]
     },

@@ -39,16 +39,23 @@ public class PlaybackService {
     public PlaybackInfo getPlayback(UUID episodeId, UUID userId) {
         var current = episodes.requireVisible(episodeId);
         UUID titleId = current.getTitle().getId();
-        VideoAsset asset = assets.findCurrentReadyByEpisodeId(episodeId).orElseThrow(VideoNotReadyException::new);
+        VideoAsset asset = assets.findReleasedByEpisodeId(episodeId).orElseThrow(VideoNotReadyException::new);
         int resume = ProgressNormalizer.normalize(progress.find(userId, episodeId), asset.getDurationSeconds())
                 .resumeSeconds();
         var successor = episodes.immediateSuccessor(current);
         var next = successor.filter(item -> MovieVisibility.PUBLISHED_ONLY.includes(item.getStatus()))
-                .filter(item -> assets.findCurrentReadyByEpisodeId(item.getId()).isPresent())
+                .filter(item -> assets.findReleasedByEpisodeId(item.getId()).isPresent())
                 .map(item -> new PlaybackInfo.NextEpisode(item.getId(), item.getDisplayLabel()))
                 .orElse(null);
+        var release = assets.releaseRows(asset.getId());
+        if (release.isEmpty()) throw new VideoNotReadyException();
+        String revision = (String) release.getFirst()[1];
+        var tracks = release.stream().filter(row -> row[2] != null).map(row -> new PlaybackInfo.Subtitle(
+                (String) row[2], (String) row[3], (String) row[4], (boolean) row[5], (boolean) row[6],
+                (int) row[7], "/video-assets/" + asset.getId() + "/subtitles/" + revision + "/" + row[2])).toList();
         return new PlaybackInfo(episodeId, titleId, asset.getId(), VideoAssetStatus.READY.name(),
                 "/hls/video-assets/" + asset.getId() + "/master.m3u8", asset.getDurationSeconds(), resume,
-                generations.read(userId), next, successor.isPresent() && next == null);
+                generations.read(userId), next, successor.isPresent() && next == null,
+                (String) release.getFirst()[0], revision, tracks);
     }
 }

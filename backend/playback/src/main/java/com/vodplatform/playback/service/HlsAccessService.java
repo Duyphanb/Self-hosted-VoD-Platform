@@ -28,7 +28,7 @@ public class HlsAccessService {
         this.hlsBucket = hlsBucket;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public HlsAccess requireAccess(UUID assetId) {
         var asset = assets.findCurrentReadyById(assetId).orElseThrow(VideoAssetNotFoundException::new);
         try {
@@ -36,6 +36,15 @@ public class HlsAccessService {
         } catch (EpisodeNotFoundException hidden) {
             throw new VideoAssetNotFoundException();
         }
+        return validate(assetId, asset);
+    }
+
+    @Transactional(readOnly = true)
+    public HlsAccess requirePreview(UUID assetId) {
+        return validate(assetId, assets.findPreviewById(assetId).orElseThrow(VideoAssetNotFoundException::new));
+    }
+
+    private HlsAccess validate(UUID assetId, com.vodplatform.encoding.persistence.VideoAsset asset) {
         String key = asset.getHlsMasterObjectKey();
         String prefix = "video-assets/" + assetId + "/attempt-";
         if (!hlsBucket.equals(asset.getHlsBucket()) || key == null

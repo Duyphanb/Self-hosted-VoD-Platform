@@ -85,12 +85,9 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         token = token(user, "ROLE_USER");
     }
     @AfterEach void cleanup() {
-        for (UUID id : userIds) {
-            DatabaseFixtures.removeUser(jdbc, id);
-        }
-        for (UUID id : movieIds) {
-            EpisodeFixtures.removeTitle(jdbc, id);
-        }
+        jdbc.update("delete from vietsub_history where reviewer=?", user);
+        for (UUID id : userIds) DatabaseFixtures.removeUser(jdbc, id);
+        for (UUID id : movieIds) EpisodeFixtures.removeTitle(jdbc, id);
     }
 
     @Test void exactEmptyAndSavedResponsesUseAssetDurationAndMicroseconds() throws Exception {
@@ -135,8 +132,8 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
 
     @ParameterizedTest @ValueSource(strings={"ROLE_USER","ROLE_ADMIN"})
     void visibilityIsSharedForReadsAndWrites(String role) throws Exception {
-        var f=MovieVisibilityRule.persistFixtures(movies);
-        movieIds.addAll(List.of(f.published(),f.draft(),f.archived()));
+        var f = new MovieVisibilityRule.Fixtures(title("DRAFT"), title("DRAFT"), title("ARCHIVED"), UUID.randomUUID());
+        toPublish.add(EpisodeFixtures.episode(jdbc, f.published()));
         UUID visibleAsset=asset(f.published(),"READY",100,0);
         for(UUID hidden:f.hidden()) {
             asset(hidden,"READY",100,0);
@@ -163,6 +160,8 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         assertThat(progress(user, movie)).isEqualTo(before);
         assertThat(history(user, movie)).isEqualTo(historyBefore);
         UUID empty=movie();
+        asset(empty,"READY",100,0);
+        DatabaseFixtures.removeAssets(jdbc, empty);
         for(String state:List.of("NONE","QUEUED","FAILED")) {
             if(!state.equals("NONE")) asset(empty,state,null,0);
             save(empty,UUID.randomUUID(),1,false,token).andExpect(status().isConflict())
@@ -213,7 +212,7 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         var getResult=mvc.perform(get(path(movie)).header("Authorization",token)).andReturn();
         assertThat(mapper.readTree(putResult.getResponse().getContentAsString()))
                 .isEqualTo(mapper.readTree(getResult.getResponse().getContentAsString()));
-        jdbc.update("delete from video_assets where episode_id=?",movie);
+        DatabaseFixtures.removeAssets(jdbc,movie);
         mvc.perform(get(path(movie)).header("Authorization",token)).andExpect(jsonPath("$.currentSeconds").value(50));
     }
 
@@ -597,6 +596,7 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
 
         var finishedProgress = progress(user, first);
         var finishedHistory = history(user, first);
+        DatabaseFixtures.removeRelease(jdbc, firstAsset);
         jdbc.update("delete from video_assets where id=?", firstAsset);
         markWatched(first).andExpect(status().isOk()).andExpect(jsonPath("$.finished").value(true));
         assertThat(generation(user)).isEqualTo(3);
@@ -620,6 +620,7 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         save(movie, asset, 36, false, token).andExpect(status().isOk());
         var before = progress(user, movie);
         var historyBefore = history(user, movie);
+        DatabaseFixtures.removeRelease(jdbc, asset);
         jdbc.update("delete from video_assets where id=?", asset);
 
         markWatched(movie).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VIDEO_NOT_READY"));
@@ -664,6 +665,7 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         save(movie, asset, 100, true, token).andExpect(status().isOk());
         mvc.perform(get("/api/v1/me/library").header("Authorization", token))
                 .andExpect(jsonPath("$.items[0].watchedEpisodeCount").value(1));
+        DatabaseFixtures.removeRelease(jdbc, asset);
         jdbc.update("delete from video_assets where id=?", asset);
 
         mvc.perform(get("/api/v1/me/library").header("Authorization", token))
@@ -702,7 +704,7 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
     @Test
     void librarySortsByTitleNameWhenRequested() throws Exception {
         UUID zulu = movieIds.getFirst();
-        movie();
+        asset(movie(),"READY",100,0);
         UUID alpha = movieIds.getLast();
         jdbc.update("update titles set title='Zulu' where id=?", zulu);
         jdbc.update("update titles set title='alpha' where id=?", alpha);
@@ -850,8 +852,8 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
     @ParameterizedTest
     @ValueSource(strings = {"ROLE_USER", "ROLE_ADMIN"})
     void ratingWritesRequireVisibleTitles(String role) throws Exception {
-        var fixture = MovieVisibilityRule.persistFixtures(movies);
-        movieIds.addAll(List.of(fixture.published(), fixture.draft(), fixture.archived()));
+        var fixture = new MovieVisibilityRule.Fixtures(movieIds.getFirst(), title("DRAFT"), title("ARCHIVED"),
+                UUID.randomUUID());
         String auth = token(user, role);
         for (UUID id : List.of(fixture.draft(), fixture.archived(), UUID.randomUUID())) {
             String path = "/api/v1/titles/{id}/rating";
@@ -1114,7 +1116,7 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
                 .andExpect(jsonPath("$.completedEpisodeCount").value(2));
         mvc.perform(delete("/api/v1/episodes/{id}/watched", two).header("Authorization", token))
                 .andExpect(status().is2xxSuccessful());
-        jdbc.update("delete from video_assets where episode_id=?", one);
+        DatabaseFixtures.removeAssets(jdbc, one);
         stats(token).andExpect(jsonPath("$.completedEpisodeCount").value(1))
                 .andExpect(jsonPath("$.completedEpisodeDuration.unknownEpisodeCount").value(1));
     }
@@ -1144,7 +1146,8 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
 
     private UUID seriesEpisode(UUID title, int ordinal) {
         UUID episode = UUID.randomUUID();
-        EpisodeFixtures.insertEpisode(jdbc, episode, title, ordinal, Integer.toString(ordinal), "PUBLISHED", null);
+        EpisodeFixtures.insertEpisode(jdbc, episode, title, ordinal, Integer.toString(ordinal), "DRAFT", null);
+        toPublish.add(episode);
         return episode;
     }
 
@@ -1312,12 +1315,21 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         DatabaseFixtures.insertUser(jdbc, id, id + "@example.test", "unused", "Progress fixture", Timestamp.from(T0));
         return id;
     }
+    private final java.util.Set<UUID> toPublish = new java.util.HashSet<>();
+
     private UUID movie() {
+        UUID episode = EpisodeFixtures.episode(jdbc, title("DRAFT"));
+        toPublish.add(episode);
+        return episode;
+    }
+
+    private UUID title(String status) {
         UUID id = UUID.randomUUID();
         movieIds.add(id);
         DatabaseFixtures.insertTitle(jdbc, id, "Progress fixture", "progress-" + id, "Progress fixture",
-                "PUBLISHED", "MOVIE", null, Timestamp.from(T0), Timestamp.from(T0));
-        return EpisodeFixtures.addFilmEpisode(jdbc, id);
+                status, "MOVIE", null, Timestamp.from(T0), Timestamp.from(T0));
+        EpisodeFixtures.addFilmEpisode(jdbc, id);
+        return id;
     }
     /**
      * Inserts an asset of an episode. {@code movie()} returns episode IDs; the visibility fixtures pass title IDs,
@@ -1326,6 +1338,15 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
     private UUID asset(UUID episodeOrTitle, String state, Integer duration, int second) {
         UUID id = UUID.randomUUID();
         UUID episode = EpisodeFixtures.episode(jdbc, episodeOrTitle);
+        if ("READY".equals(state)) {
+            DatabaseFixtures.insertApproved(jdbc, id, episode, duration, Timestamp.from(T0.plusSeconds(second)), user);
+            if (toPublish.remove(episode)) {
+                jdbc.update("update episodes set status='PUBLISHED' where id=?", episode);
+                jdbc.update("update titles set status='PUBLISHED' where id=(select title_id from episodes where id=?)",
+                        episode);
+            }
+            return id;
+        }
         DatabaseFixtures.insertAsset(jdbc, id, episode, state, duration,
                 Timestamp.from(T0.plusSeconds(second)), Timestamp.from(T0));
         return id;

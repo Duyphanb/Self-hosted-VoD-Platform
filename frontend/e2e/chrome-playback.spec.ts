@@ -393,6 +393,7 @@ test('Chrome plays the uploaded asset and recovers expired HLS playback', async 
 });
 
 test('Chrome publishes a series and checks the immediate successor before starting once', async ({ page }) => {
+  const draft = fixtureId('VOD_CHROME_DRAFT');
   const title = fixtureId('VOD_CHROME_SERIES');
   const group = fixtureId('VOD_CHROME_GROUP');
   const first = fixtureId('VOD_CHROME_FIRST');
@@ -420,10 +421,10 @@ test('Chrome publishes a series and checks the immediate successor before starti
     await page.getByLabel(strings.auth.password, { exact: true }).fill(process.env.VOD_CHROME_PASSWORD ?? '');
     await page.getByRole('button', { name: strings.auth.signIn, exact: true }).click();
     await expect(page.getByRole('button', { name: strings.layout.accountMenu + ' Newman Catalog Admin', exact: true })).toBeVisible();
-    await page.goto('/admin/titles/' + title + '/edit');
+    await page.goto('/admin/titles/' + draft + '/edit');
     await expect(page.getByLabel(strings.series.expected)).toHaveValue('6');
     await page.getByLabel(strings.catalog.status, { exact: true }).selectOption('PUBLISHED');
-    const saved = page.waitForResponse(r => r.url().endsWith('/admin/titles/' + title) && r.request().method() === 'PUT');
+    const saved = page.waitForResponse(r => r.url().endsWith('/admin/titles/' + draft) && r.request().method() === 'PUT');
     await page.getByRole('button', { name: strings.common.saveChanges }).click();
     expect((await saved).status()).toBe(200);
   });

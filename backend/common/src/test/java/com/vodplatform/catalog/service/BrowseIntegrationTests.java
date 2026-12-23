@@ -80,6 +80,7 @@ class BrowseIntegrationTests implements PostgresTestDatabase {
 
     @AfterEach
     void cleanup() {
+        jdbc.update("delete from vietsub_history where reviewer=?", user);
         DatabaseFixtures.removeUser(jdbc, user);
         DatabaseFixtures.removeUser(jdbc, admin);
         titles.forEach(id -> EpisodeFixtures.removeTitle(jdbc, id));
@@ -113,7 +114,7 @@ class BrowseIntegrationTests implements PostgresTestDatabase {
         ids(viewer, tab + "&type=MOVIE");
         UUID film = title(2023, anime, comedy);
         jdbc.update("UPDATE titles SET content_type = 'MOVIE' WHERE id = ?", film);
-        EpisodeFixtures.addFilmEpisode(jdbc, film);
+        episode(film, 1);
         ids(viewer, tab + "&type=MOVIE", film);
         var mixed = page(viewer, tab + "&type=MOVIE&type=TV_SEASON&sort=release-asc&size=2");
         assertIds(mixed.path("items"), film, second);
@@ -139,7 +140,7 @@ class BrowseIntegrationTests implements PostgresTestDatabase {
         UUID episode = episode(first, 1);
         UUID[] order = {first, tied, older, legacy, laterLegacy, unmarked};
         ids(viewer, "sort=added", order);
-        jdbc.update("DELETE FROM video_assets WHERE episode_id = ?", episode);
+        DatabaseFixtures.removeAssets(jdbc, episode);
         var before = page(viewer, "sort=added");
         assertIds(before.path("items"), order);
         assertThat(before.at("/items/0/availability").asString()).isEqualTo("UNAVAILABLE");
@@ -220,7 +221,7 @@ class BrowseIntegrationTests implements PostgresTestDatabase {
             jdbc.update("UPDATE episodes SET status = ? WHERE id = ?", state, two);
             ids(viewer, "progress=COMPLETED_AVAILABLE", series);
         }
-        jdbc.update("DELETE FROM video_assets WHERE episode_id = ?", one);
+        DatabaseFixtures.removeAssets(jdbc, one);
         for (String state : List.of("NOT_STARTED", "IN_PROGRESS", "COMPLETED_AVAILABLE")) {
             ids(viewer, "progress=" + state);
         }
@@ -388,13 +389,14 @@ class BrowseIntegrationTests implements PostgresTestDatabase {
 
     private UUID episode(UUID title, int ordinal) {
         UUID id = UUID.randomUUID();
-        EpisodeFixtures.insertEpisode(jdbc, id, title, ordinal, Integer.toString(ordinal), "PUBLISHED", BASE);
+        EpisodeFixtures.insertEpisode(jdbc, id, title, ordinal, Integer.toString(ordinal), "DRAFT", BASE);
         ready(id);
+        jdbc.update("update episodes set status='PUBLISHED' where id=?",id);
         return id;
     }
 
     private void ready(UUID episode) {
-        DatabaseFixtures.insertAsset(jdbc, UUID.randomUUID(), episode, "READY", 60, BASE, BASE);
+        DatabaseFixtures.insertApproved(jdbc, UUID.randomUUID(), episode, 60, BASE, user);
     }
 
     private void mark(UUID title, String source, int seconds) {

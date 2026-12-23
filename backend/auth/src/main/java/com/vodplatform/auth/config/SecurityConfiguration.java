@@ -77,7 +77,9 @@ public class SecurityConfiguration {
      * non-admin caller gets 403 even for an invalid body or a missing target.
      * Method-level {@code @PreAuthorize} remains the second layer.
      */
-    static final RequestMatcher ADMIN_ENDPOINTS = PathPatternRequestMatcher.pathPattern("/api/v1/admin/**");
+    static final RequestMatcher ADMIN_ENDPOINTS = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern("/api/v1/admin/**"),
+            PathPatternRequestMatcher.pathPattern("/hls/admin/**"));
 
     @Bean
     @Order(1)
@@ -110,6 +112,14 @@ public class SecurityConfiguration {
         // MVC synthesizes HEAD and OPTIONS. Enforce the image methods after bearer authorization.
         http.addFilterAfter((request, response, chain) -> {
             var input = (jakarta.servlet.http.HttpServletRequest) request;
+            if (Boolean.TRUE.equals(input.getAttribute("subtitle.unsupportedMultipart"))) {
+                var output = (jakarta.servlet.http.HttpServletResponse) response;
+                output.setStatus(400);
+                output.setContentType("application/json");
+                mapper.writeValue(output.getOutputStream(), errors.create(org.springframework.http.HttpStatus
+                        .BAD_REQUEST, "MALFORMED_REQUEST", "Unsupported multipart body", List.of()));
+                return;
+            }
             if (IMAGE_ENDPOINTS.matches(input)) {
                 String allowed = PathPatternRequestMatcher.pathPattern("/api/v1/images/grants")
                         .matches(input) || PathPatternRequestMatcher.pathPattern("/api/v1/admin/images/grants")

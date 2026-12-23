@@ -1,15 +1,21 @@
 # Postman Collections
 
-This folder contains the executable sprint collections and their shared environment:
+**P17 release gate.** Run the Sprint 3, 6 and 7 suites through `deploy/tests/newman-safe.py`.
+Export `COMPOSE_PROJECT_NAME` for the disposable stack and pass its published loopback URL
+(`http://127.0.0.1:PORT`). The wrapper needs Docker and the running stack images. A direct import
+cannot supply the generated uploads or the separate pre-upgrade database.
 
-- `vod-platform-sprint-2-auth.postman_collection.json` (described first below)
-- `vod-platform-sprint-3-catalog.postman_collection.json`
-- `vod-platform-sprint-4-upload.postman_collection.json`
-- `vod-platform-sprint-6-streaming.postman_collection.json`
-- `vod-platform-sprint-7-catalog-search.postman_collection.json`
-- `vod-platform-local.postman_environment.json`
+For Sprint 3 and 7 the wrapper generates a four-second FFmpeg test pattern and tone in a temporary
+directory. Each new movie starts in DRAFT. The real worker encodes the upload. The fixture script
+checks Preview, its playlist and a Vietnamese test cue on the bound attempt, submits an explicit
+SIDECAR review through the admin API, and only then publishes. The review describes synthetic
+test content only. Never apply it to library media. See [ADR-019](../../architecture/adr/ADR-019.md).
 
-The Sprint 2 collection verifies registration, login, refresh-token rotation and rejection, authenticated profile access, and logout. It is intentionally not the comprehensive all-MVP collection owned by backlog Issue 10.3.
+For Sprint 6 and 7 the wrapper also runs the checks requiring a visible but unplayable title
+on a separate, randomly named Compose project. It creates two movies sharing a genre on V25,
+migrates forward with Flyway, registers an independent viewer and runs the original assertions
+through that project's Nginx. Both runs must succeed. The wrapper removes only the temporary
+upgrade project and volumes. It never disables the gate or copies a session between stacks.
 
 ## Prerequisites
 
@@ -64,7 +70,7 @@ decision remains tracked in Issue #14.
 
 ## Sprint 3 Catalog Collection
 
-`vod-platform-sprint-3-catalog.postman_collection.json` (**VoD Platform - Sprint 3 Catalog**) checks the catalog through Nginx in 31 numbered requests:
+`vod-platform-sprint-3-catalog.postman_collection.json` (**VoD Platform - Sprint 3 Catalog**) checks the catalog through Nginx in 31 numbered requests plus upload and publication steps:
 
 - administrator CRUD for genres (including a duplicate `409 GENRE_CONFLICT`), people (create and search) and movies;
 - visibility: a draft, an archived and a restored draft movie return `404 TITLE_NOT_FOUND` on viewer routes for every role, while the administrator reads them on admin routes;
@@ -74,7 +80,10 @@ decision remains tracked in Issue #14.
 It needs an administrator. Register an account and grant `ROLE_ADMIN` with the SQL in [docs/deployment/README.md](../../deployment/README.md#first-administrator), or run `deploy/tests/newman-catalog-admin.py`, which does both against a disposable Compose project, using `NEWMAN_ADMIN_EMAIL` and `NEWMAN_ADMIN_PASSWORD`. Then pass the credentials at run time instead of saving them in the environment file:
 
 ```bash
-npx --yes newman@6.2.2 run docs/testing/postman/vod-platform-sprint-3-catalog.postman_collection.json   -e docs/testing/postman/vod-platform-local.postman_environment.json   --env-var baseUrl=http://127.0.0.1:18087   --env-var "adminEmail=$NEWMAN_ADMIN_EMAIL" --env-var "adminPassword=$NEWMAN_ADMIN_PASSWORD" --silent
+export COMPOSE_PROJECT_NAME
+python3 deploy/tests/newman-safe.py docs/testing/postman/vod-platform-sprint-3-catalog.postman_collection.json \
+  -e docs/testing/postman/vod-platform-local.postman_environment.json --env-var "baseUrl=$base_url" \
+  --env-var "adminEmail=$NEWMAN_ADMIN_EMAIL" --env-var "adminPassword=$NEWMAN_ADMIN_PASSWORD"
 ```
 
 Every run creates its own genre, person and movies with a unique suffix, so it tolerates existing catalog data. Use a fresh admin email per run: the helper accepts an existing account but cannot change its password.
@@ -152,8 +161,7 @@ python3 deploy/tests/newman-safe.py docs/testing/postman/vod-platform-sprint-6-s
   --env-var "hiddenEpisodeId=${streaming_ids[2]}" --env-var "emptyEpisodeId=${streaming_ids[3]}"
 ```
 
-In Postman, set the four environment variables to the file's IDs in the same order and run the collection from
-the start. The two viewers register and sign in with the shared synthetic password. Each auth request sends
+The fourth ID is reserved for the V25 fixture. Only the upgraded stack creates that episode. The two viewers register and sign in with the shared synthetic password. Each auth request sends
 `Origin`. The cookie jar is disabled and each logout sends its own refresh cookie explicitly. The CI wrapper
 allows only static item and assertion names in failure diagnostics. Dispose of the test project and its volumes
 to remove the two users, their progress, and the media and catalog fixtures.
@@ -169,7 +177,7 @@ that search counts exclude the hidden matches. It covers the ADR-015 D6 query ru
 403 responses on the admin endpoints.
 
 The [P20a Browse checks](../BROWSE.md) resolve the unique fixture genre, match both published films
-in UUID order for the unrated viewer, exclude them from playable progress, check no-store on both pages
+in UUID order for the unrated viewer, exclude the two V25 movies from playable progress, check no-store on both pages
 and verify both field names on a conflicting rating request.
 
 The [M3 Search checks](../BROWSE.md#m3-search-backend) combine type, genre, year, tracking and unrated
@@ -178,7 +186,7 @@ conflict names both fields. The original Search and Suggestions requests still r
 
 The RC-1 requests exercise [similar titles](../../architecture/adr/ADR-015.md#d12-similar-titles-rc-1-backlog-issue-813)
 through the same edge. They check authentication, the size ceiling, a hidden subject for an administrator and an empty
-list after archiving the franchise. At that point the other published movie shares the genre but has no playable
+list on the upgraded stack. The second legacy movie shares the genre but has no playable
 asset, so visible-franchise exclusion cannot mask a playability regression. PostgreSQL tests in
 [SimilarTitlesApiIntegrationTests](../../../backend/common/src/test/java/com/vodplatform/search/SimilarTitlesApiIntegrationTests.java)
 cover populated responses, ranking, franchise visibility, the statement count and concurrent changes.
@@ -203,7 +211,7 @@ python3 deploy/tests/newman-safe.py docs/testing/postman/vod-platform-sprint-7-c
   --env-var "adminEmail=$NEWMAN_ADMIN_EMAIL" --env-var "adminPassword=$NEWMAN_ADMIN_PASSWORD"
 ```
 
-For Postman, set `baseUrl`, `adminEmail` and `adminPassword` in the active environment. Auth requests send the
+Export `COMPOSE_PROJECT_NAME` before running the wrapper. Auth requests send the
 configured Origin. The cookie jar is disabled and each logout sends its own refresh cookie. Keep credentials
 and tokens out of exports. The wrapper emits allowlisted item and assertion names on failure. Remove the
 disposable project's volumes to clear the synthetic accounts and catalog fixtures.

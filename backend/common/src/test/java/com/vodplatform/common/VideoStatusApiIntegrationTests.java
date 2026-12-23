@@ -60,6 +60,23 @@ class VideoStatusApiIntegrationTests implements PostgresTestDatabase {
     @Autowired private JdbcTemplate jdbc;
 
     @Test
+    void unreviewedReadyCannotLeakThroughNewestStatusFallback() throws Exception {
+        UUID movie = movie(MovieStatus.PUBLISHED, 0);
+        UUID episode = EpisodeFixtures.episode(jdbc, movie);
+        DatabaseFixtures.insertAsset(jdbc, UUID.randomUUID(), episode, "READY", 60,
+                Timestamp.from(T0), Timestamp.from(T0));
+        String admin = bearer("ROLE_ADMIN");
+        mockMvc.perform(get("/api/v1/admin/titles").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].availability").value("PLAYABLE"));
+        for (String auth : List.of(admin, bearer("ROLE_USER"))) {
+            mockMvc.perform(get("/api/v1/titles").header(HttpHeaders.AUTHORIZATION, auth))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].availability").value("UNAVAILABLE"));
+            mockMvc.perform(get("/api/v1/titles/" + movie).header(HttpHeaders.AUTHORIZATION, auth))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.episode.videoStatus").isEmpty());
+        }
+    }
+
+    @Test
     void olderReadySurvivesReplacementForBothRolesListsDetailAndPut() throws Exception {
         UUID movie = movie(MovieStatus.PUBLISHED, 0);
         asset(movie, "READY", T0);
@@ -130,6 +147,13 @@ class VideoStatusApiIntegrationTests implements PostgresTestDatabase {
 
     private UUID asset(UUID movie, String status, Instant created) {
         UUID id = UUID.randomUUID();
+        if ("READY".equals(status)) {
+            UUID reviewer = UUID.randomUUID();
+            DatabaseFixtures.insertUser(jdbc, reviewer, reviewer + "@example.test", "unused", "fixture", null);
+            DatabaseFixtures.insertApproved(jdbc, id, EpisodeFixtures.episode(jdbc,movie), null,
+                    Timestamp.from(created), reviewer);
+            return id;
+        }
         DatabaseFixtures.insertAsset(jdbc, id, EpisodeFixtures.episode(jdbc, movie), status, null,
                 Timestamp.from(created), Timestamp.from(created));
         return id;

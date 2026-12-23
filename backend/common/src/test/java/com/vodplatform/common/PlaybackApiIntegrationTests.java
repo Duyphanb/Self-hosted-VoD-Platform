@@ -189,7 +189,8 @@ class PlaybackApiIntegrationTests implements PostgresTestDatabase {
                 {"episodeId":"%s","titleId":"%s","videoAssetId":"%s","status":"READY",
                  "hlsManifestUrl":"/hls/video-assets/%s/master.m3u8",
                  "durationSeconds":%s,"resumeSeconds":%d,"progressGeneration":0,
-                 "nextEpisode":null,"nextEpisodeUnavailable":false}
+                 "nextEpisode":null,"nextEpisodeUnavailable":false,
+                 "vietsubMode":"HARD","vietsubRevision":"1","subtitles":[]}
                 """.formatted(EpisodeFixtures.episode(jdbc, movie), movie, asset, asset, duration, resume),
                 JsonCompareMode.STRICT));
     }
@@ -220,7 +221,8 @@ class PlaybackApiIntegrationTests implements PostgresTestDatabase {
     private void asset(UUID id, UUID movie, String status, Integer duration, Instant created) {
         DatabaseFixtures.insertAsset(jdbc, id, EpisodeFixtures.episode(jdbc, movie), status, duration,
                 "private-raw", "private/raw/" + id, "private-hls",
-                "unrelated/storage/prefix/" + id + "/different.m3u8", Timestamp.from(created), Timestamp.from(created));
+                "video-assets/" + id + "/attempt-1/master.m3u8", Timestamp.from(created), Timestamp.from(created));
+        if ("READY".equals(status)) DatabaseFixtures.approveHard(jdbc, id, user(), 1);
     }
 
     private void progress(UUID user, UUID movie, int position, Integer duration, boolean finished) {

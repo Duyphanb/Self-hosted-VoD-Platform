@@ -182,6 +182,44 @@ BEGIN
     RETURN NULL;
 END $$;
 
+CREATE FUNCTION public.check_vietsub_release() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    parent uuid;
+    child uuid;
+BEGIN
+    IF TG_TABLE_NAME = 'titles' THEN
+        IF TG_OP = 'UPDATE' AND OLD.status = NEW.status AND OLD.content_type = NEW.content_type THEN
+            RETURN NULL;
+        END IF;
+        parent := NEW.id;
+    ELSE
+        IF TG_OP = 'UPDATE' AND OLD.status = NEW.status AND OLD.title_id = NEW.title_id THEN
+            RETURN NULL;
+        END IF;
+        parent := NEW.title_id;
+        child := NEW.id;
+    END IF;
+
+    PERFORM FROM public.episodes
+    WHERE title_id = parent AND (child IS NULL OR id = child)
+    ORDER BY id FOR NO KEY UPDATE;
+    IF EXISTS (
+        SELECT FROM public.titles t JOIN public.episodes e ON e.title_id = t.id
+        LEFT JOIN public.released_episode_assets a ON a.episode_id = e.id
+        WHERE t.id = parent AND t.status = 'PUBLISHED' AND e.status = 'PUBLISHED'
+          AND (child IS NULL OR e.id = child) AND (
+            a.asset_id IS NULL OR EXISTS (SELECT FROM public.video_admissions WHERE episode_id = e.id)
+            OR EXISTS (SELECT FROM public.video_assets WHERE episode_id = e.id
+                       AND status IN ('UPLOADED', 'QUEUED', 'PROCESSING'))
+        )
+    ) THEN
+        RAISE EXCEPTION 'VIETSUB_REQUIRED' USING ERRCODE = 'P0247';
+    END IF;
+    RETURN NULL;
+END $$;
+
 CREATE FUNCTION public.disk_fence(p_role text, p_owner uuid) RETURNS void
     LANGUAGE plpgsql
     AS $$
@@ -511,6 +549,41 @@ BEGIN
 END
 $$;
 
+CREATE FUNCTION public.reconcile_subtitle_loss() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    target uuid;
+    parent uuid;
+    child uuid;
+    film boolean;
+    decision vietsub_history%ROWTYPE;
+BEGIN
+    IF TG_TABLE_NAME='subtitle_tracks' THEN target := OLD.asset_id;
+    ELSE SELECT asset_id INTO target FROM subtitle_tracks WHERE id=OLD.id;
+    END IF;
+    IF target IS NULL THEN RETURN NULL; END IF;
+    SELECT e.title_id,e.id INTO parent,child FROM episodes e JOIN video_assets a ON a.episode_id=e.id
+    WHERE a.id=target;
+    SELECT content_type='MOVIE' INTO film FROM titles WHERE id=parent FOR UPDATE;
+    PERFORM FROM episodes WHERE id=child FOR UPDATE;
+    PERFORM FROM video_assets WHERE id=target FOR UPDATE;
+    PERFORM FROM subtitle_sets WHERE asset_id=target FOR UPDATE;
+    SELECT * INTO decision FROM vietsub_reviews WHERE asset_id=target;
+    IF NOT FOUND OR decision.status<>'APPROVED' OR decision.mode<>'SIDECAR'
+        OR EXISTS (SELECT FROM subtitle_integrity WHERE asset_id=target AND intact AND digests=decision.digests)
+    THEN RETURN NULL; END IF;
+    INSERT INTO vietsub_history(asset_id,revision,episode_id,attempt,set_revision,status,reason,digests)
+    VALUES(target,decision.revision+1,child,decision.attempt,decision.set_revision,'REVOKED',
+           'PAYLOAD_INTEGRITY',decision.digests);
+    IF EXISTS (SELECT FROM current_episode_assets WHERE asset_id=target) THEN
+        IF film THEN UPDATE titles SET status='DRAFT',updated_at=now() WHERE id=parent AND status='PUBLISHED';
+        ELSE UPDATE episodes SET status='DRAFT',updated_at=now() WHERE id=child AND status='PUBLISHED';
+        END IF;
+    END IF;
+    RETURN NULL;
+END $$;
+
 CREATE FUNCTION public.record_first_playable() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -541,7 +614,7 @@ BEGIN
     SELECT array_agg(e.id) INTO eligible
     FROM public.episodes e
     JOIN public.titles t ON t.id = e.title_id
-    JOIN public.current_episode_assets a ON a.episode_id = e.id
+    JOIN public.released_episode_assets a ON a.episode_id = e.id
     WHERE t.id = parent_id AND (single_id IS NULL OR e.id = single_id)
       AND t.status = 'PUBLISHED' AND e.status = 'PUBLISHED' AND e.first_playable_at IS NULL;
     IF eligible IS NULL THEN
@@ -949,6 +1022,104 @@ CREATE TABLE public.refresh_tokens (
     session_id uuid
 );
 
+CREATE TABLE public.subtitle_payloads (
+    id uuid NOT NULL,
+    body bytea NOT NULL,
+    byte_length integer GENERATED ALWAYS AS (length(body)) STORED,
+    digest bytea GENERATED ALWAYS AS (sha256(body)) STORED
+);
+
+CREATE TABLE public.subtitle_tracks (
+    id uuid NOT NULL,
+    asset_id uuid NOT NULL,
+    language text NOT NULL,
+    label text NOT NULL,
+    is_default boolean NOT NULL,
+    forced boolean NOT NULL,
+    source_format text NOT NULL,
+    rights_note text NOT NULL,
+    uploader uuid NOT NULL,
+    uploaded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    origin text DEFAULT 'OWN'::text NOT NULL,
+    original_track uuid,
+    end_ms bigint NOT NULL,
+    byte_length integer NOT NULL,
+    digest bytea NOT NULL,
+    CONSTRAINT subtitle_tracks_byte_length_check CHECK (((byte_length >= 1) AND (byte_length <= 2097152))),
+    CONSTRAINT subtitle_tracks_check CHECK ((NOT (forced AND is_default))),
+    CONSTRAINT subtitle_tracks_check1 CHECK (((origin = 'CARRIED'::text) = (original_track IS NOT NULL))),
+    CONSTRAINT subtitle_tracks_digest_check CHECK ((length(digest) = 32)),
+    CONSTRAINT subtitle_tracks_end_ms_check CHECK (((end_ms >= 1) AND (end_ms <= 43200000))),
+    CONSTRAINT subtitle_tracks_label_check CHECK (((length(label) >= 1) AND (length(label) <= 64))),
+    CONSTRAINT subtitle_tracks_language_check CHECK ((language = 'vi'::text)),
+    CONSTRAINT subtitle_tracks_origin_check CHECK ((origin = ANY (ARRAY['OWN'::text, 'CARRIED'::text]))),
+    CONSTRAINT subtitle_tracks_rights_note_check CHECK (((length(rights_note) >= 1) AND (length(rights_note) <= 512))),
+    CONSTRAINT subtitle_tracks_source_format_check CHECK ((source_format = ANY (ARRAY['SRT'::text, 'VTT'::text])))
+);
+
+CREATE VIEW public.subtitle_integrity AS
+ SELECT t.asset_id,
+    count(*) AS tracks,
+    bool_or((NOT t.forced)) AS dialogue,
+    bool_and((p.id IS NOT NULL)) AS intact,
+    jsonb_object_agg(t.id, encode(t.digest, 'hex'::text)) AS digests
+   FROM (public.subtitle_tracks t
+     LEFT JOIN public.subtitle_payloads p ON ((p.id = t.id)))
+  GROUP BY t.asset_id;
+
+CREATE TABLE public.subtitle_sets (
+    asset_id uuid NOT NULL,
+    revision bigint NOT NULL,
+    CONSTRAINT subtitle_sets_revision_check CHECK ((revision >= 0))
+);
+
+CREATE TABLE public.vietsub_history (
+    asset_id uuid NOT NULL,
+    revision bigint NOT NULL,
+    episode_id uuid NOT NULL,
+    attempt text NOT NULL,
+    set_revision bigint NOT NULL,
+    status text NOT NULL,
+    mode text,
+    evidence jsonb,
+    reason text,
+    digests jsonb NOT NULL,
+    reviewer uuid,
+    decided_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT vietsub_history_mode_check CHECK ((mode = ANY (ARRAY['HARD'::text, 'SIDECAR'::text]))),
+    CONSTRAINT vietsub_history_revision_check CHECK ((revision > 0)),
+    CONSTRAINT vietsub_history_set_revision_check CHECK ((set_revision >= 0)),
+    CONSTRAINT vietsub_history_status_check CHECK ((status = ANY (ARRAY['PENDING'::text, 'APPROVED'::text, 'REVOKED'::text]))),
+    CONSTRAINT vietsub_system_revocation CHECK (((reviewer IS NOT NULL) OR ((status = 'REVOKED'::text) AND (NOT (reason IS DISTINCT FROM 'PAYLOAD_INTEGRITY'::text)))))
+);
+
+CREATE VIEW public.vietsub_reviews AS
+ SELECT DISTINCT ON (asset_id) asset_id,
+    revision,
+    episode_id,
+    attempt,
+    set_revision,
+    status,
+    mode,
+    evidence,
+    reason,
+    digests,
+    reviewer,
+    decided_at
+   FROM public.vietsub_history
+  ORDER BY asset_id, revision DESC;
+
+CREATE VIEW public.released_episode_assets AS
+ SELECT c.episode_id,
+    c.asset_id,
+    c.duration_seconds
+   FROM ((((public.current_episode_assets c
+     JOIN public.video_assets a ON ((a.id = c.asset_id)))
+     JOIN public.vietsub_reviews r ON (((r.asset_id = a.id) AND (r.episode_id = c.episode_id))))
+     JOIN public.subtitle_sets s ON (((s.asset_id = a.id) AND (s.revision = r.set_revision))))
+     LEFT JOIN public.subtitle_integrity i ON ((i.asset_id = a.id)))
+  WHERE ((r.status = 'APPROVED'::text) AND ((a.hls_master_object_key)::text = (((('video-assets/'::text || a.id) || '/attempt-'::text) || r.attempt) || '/master.m3u8'::text)) AND (r.digests = COALESCE(i.digests, '{}'::jsonb)) AND (((r.mode = 'HARD'::text) AND (i.asset_id IS NULL)) OR ((r.mode = 'SIDECAR'::text) AND i.dialogue AND i.intact)));
+
 CREATE TABLE public.roles (
     id smallint NOT NULL,
     name character varying(50) NOT NULL
@@ -1093,6 +1264,11 @@ CREATE TABLE public.users (
     CONSTRAINT users_status_check CHECK (((status)::text = ANY ((ARRAY['ACTIVE'::character varying, 'DISABLED'::character varying])::text[])))
 );
 
+CREATE TABLE public.video_admissions (
+    reservation_id uuid NOT NULL,
+    episode_id uuid NOT NULL
+);
+
 CREATE VIEW public.viewer_image_variants AS
  SELECT t.id AS owner_id,
     v.kind,
@@ -1119,7 +1295,7 @@ UNION ALL
     v.object_key
    FROM ((((public.episodes e
      JOIN public.titles t ON ((t.id = e.title_id)))
-     JOIN public.current_episode_assets c ON ((c.episode_id = e.id)))
+     JOIN public.released_episode_assets c ON ((c.episode_id = e.id)))
      JOIN public.video_assets a ON ((a.id = c.asset_id)))
      JOIN public.asset_frame_variants v ON (((v.video_asset_id = a.id) AND ((a.hls_master_object_key)::text = (((('video-assets/'::text || a.id) || '/attempt-'::text) || v.attempt) || '/master.m3u8'::text)))))
   WHERE (((e.status)::text = 'PUBLISHED'::text) AND ((t.status)::text = 'PUBLISHED'::text));
@@ -1228,6 +1404,21 @@ ALTER TABLE ONLY public.refresh_tokens
 ALTER TABLE ONLY public.roles
     ADD CONSTRAINT roles_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.subtitle_payloads
+    ADD CONSTRAINT subtitle_payloads_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.subtitle_sets
+    ADD CONSTRAINT subtitle_sets_pkey PRIMARY KEY (asset_id);
+
+ALTER TABLE ONLY public.subtitle_tracks
+    ADD CONSTRAINT subtitle_tracks_asset_id_language_forced_key UNIQUE (asset_id, language, forced);
+
+ALTER TABLE ONLY public.subtitle_tracks
+    ADD CONSTRAINT subtitle_tracks_id_byte_length_digest_key UNIQUE (id, byte_length, digest);
+
+ALTER TABLE ONLY public.subtitle_tracks
+    ADD CONSTRAINT subtitle_tracks_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.title_aliases
     ADD CONSTRAINT title_aliases_pkey PRIMARY KEY (id);
 
@@ -1321,8 +1512,14 @@ ALTER TABLE ONLY public.video_assets
 ALTER TABLE ONLY public.watch_history
     ADD CONSTRAINT ux_watch_history_user_episode UNIQUE (user_id, episode_id);
 
+ALTER TABLE ONLY public.video_admissions
+    ADD CONSTRAINT video_admissions_pkey PRIMARY KEY (reservation_id);
+
 ALTER TABLE ONLY public.video_assets
     ADD CONSTRAINT video_assets_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.vietsub_history
+    ADD CONSTRAINT vietsub_history_pkey PRIMARY KEY (asset_id, revision);
 
 ALTER TABLE ONLY public.watch_history
     ADD CONSTRAINT watch_history_pkey PRIMARY KEY (id);
@@ -1387,6 +1584,10 @@ CREATE INDEX ix_watch_history_user_recent ON public.watch_history USING btree (u
 
 CREATE UNIQUE INDEX one_current_title_image ON public.title_image_sets USING btree (title_id, kind) WHERE is_current;
 
+CREATE UNIQUE INDEX subtitle_default ON public.subtitle_tracks USING btree (asset_id) WHERE is_default;
+
+CREATE UNIQUE INDEX subtitle_forced ON public.subtitle_tracks USING btree (asset_id) WHERE forced;
+
 CREATE UNIQUE INDEX ux_custom_lists_user_name ON public.custom_lists USING btree (user_id, lower((name)::text));
 
 CREATE UNIQUE INDEX ux_users_email_identity ON public.users USING btree (lower((email)::text));
@@ -1395,9 +1596,17 @@ CREATE UNIQUE INDEX ux_video_assets_episode_in_flight ON public.video_assets USI
 
 CREATE UNIQUE INDEX ux_video_assets_hls_master ON public.video_assets USING btree (hls_bucket, hls_master_object_key) WHERE (hls_master_object_key IS NOT NULL);
 
+CREATE INDEX video_admissions_episode ON public.video_admissions USING btree (episode_id);
+
 CREATE TRIGGER asset_transition BEFORE UPDATE ON public.video_assets FOR EACH ROW EXECUTE FUNCTION public.guard_encoding_transition();
 
+CREATE CONSTRAINT TRIGGER check_payload_loss AFTER DELETE ON public.subtitle_payloads DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.reconcile_subtitle_loss();
+
+CREATE CONSTRAINT TRIGGER check_track_loss AFTER DELETE ON public.subtitle_tracks DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.reconcile_subtitle_loss();
+
 CREATE TRIGGER episode_published AFTER UPDATE OF status ON public.episodes FOR EACH ROW WHEN ((((new.status)::text = 'PUBLISHED'::text) AND ((old.status)::text <> (new.status)::text) AND (new.first_playable_at IS NULL))) EXECUTE FUNCTION public.record_first_playable();
+
+CREATE CONSTRAINT TRIGGER episode_vietsub AFTER INSERT OR UPDATE OF status, title_id ON public.episodes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((new.status)::text = 'PUBLISHED'::text)) EXECUTE FUNCTION public.check_vietsub_release();
 
 CREATE CONSTRAINT TRIGGER frame_completeness AFTER INSERT OR DELETE OR UPDATE ON public.asset_frame_variants DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_image_selection();
 
@@ -1416,6 +1625,8 @@ CREATE CONSTRAINT TRIGGER title_completeness AFTER INSERT OR DELETE OR UPDATE ON
 CREATE TRIGGER title_published AFTER UPDATE OF status ON public.titles FOR EACH ROW WHEN ((((new.status)::text = 'PUBLISHED'::text) AND ((old.status)::text <> (new.status)::text))) EXECUTE FUNCTION public.record_first_playable();
 
 CREATE CONSTRAINT TRIGGER title_selection AFTER INSERT OR UPDATE ON public.title_image_sets DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_image_selection();
+
+CREATE CONSTRAINT TRIGGER title_vietsub AFTER INSERT OR UPDATE OF status, content_type ON public.titles DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((new.status)::text = 'PUBLISHED'::text)) EXECUTE FUNCTION public.check_vietsub_release();
 
 ALTER TABLE ONLY public.asset_frame_sets
     ADD CONSTRAINT asset_frame_sets_video_asset_id_attempt_fkey FOREIGN KEY (video_asset_id, attempt) REFERENCES public.encoding_jobs(video_asset_id, attempt);
@@ -1489,6 +1700,18 @@ ALTER TABLE ONLY public.refresh_tokens
 ALTER TABLE ONLY public.refresh_tokens
     ADD CONSTRAINT refresh_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY public.subtitle_payloads
+    ADD CONSTRAINT subtitle_payloads_id_byte_length_digest_fkey FOREIGN KEY (id, byte_length, digest) REFERENCES public.subtitle_tracks(id, byte_length, digest) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.subtitle_sets
+    ADD CONSTRAINT subtitle_sets_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.video_assets(id);
+
+ALTER TABLE ONLY public.subtitle_tracks
+    ADD CONSTRAINT subtitle_tracks_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.subtitle_sets(asset_id);
+
+ALTER TABLE ONLY public.subtitle_tracks
+    ADD CONSTRAINT subtitle_tracks_uploader_fkey FOREIGN KEY (uploader) REFERENCES public.users(id);
+
 ALTER TABLE ONLY public.title_aliases
     ADD CONSTRAINT title_aliases_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE CASCADE;
 
@@ -1537,8 +1760,23 @@ ALTER TABLE ONLY public.user_roles
 ALTER TABLE ONLY public.user_roles
     ADD CONSTRAINT user_roles_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY public.video_admissions
+    ADD CONSTRAINT video_admissions_episode_id_fkey FOREIGN KEY (episode_id) REFERENCES public.episodes(id);
+
+ALTER TABLE ONLY public.video_admissions
+    ADD CONSTRAINT video_admissions_reservation_id_fkey FOREIGN KEY (reservation_id) REFERENCES public.disk_reservations(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY public.video_assets
     ADD CONSTRAINT video_assets_episode_id_fkey FOREIGN KEY (episode_id) REFERENCES public.episodes(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY public.vietsub_history
+    ADD CONSTRAINT vietsub_history_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.video_assets(id);
+
+ALTER TABLE ONLY public.vietsub_history
+    ADD CONSTRAINT vietsub_history_episode_id_fkey FOREIGN KEY (episode_id) REFERENCES public.episodes(id);
+
+ALTER TABLE ONLY public.vietsub_history
+    ADD CONSTRAINT vietsub_history_reviewer_fkey FOREIGN KEY (reviewer) REFERENCES public.users(id);
 
 ALTER TABLE ONLY public.watch_history
     ADD CONSTRAINT watch_history_episode_id_fkey FOREIGN KEY (episode_id) REFERENCES public.episodes(id) ON DELETE RESTRICT;

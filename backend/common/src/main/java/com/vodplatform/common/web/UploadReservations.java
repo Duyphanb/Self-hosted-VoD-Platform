@@ -97,9 +97,15 @@ public final class UploadReservations {
 
     final class Request implements UploadReservation, AutoCloseable {
         private final UUID id = UUID.randomUUID();
+        private boolean admitted;
         private boolean releasing;
         private Long lastCall;
         private long storedBytes;
+
+        void admit(UUID episode) {
+            ledger.admit(id, episode);
+            admitted = true;
+        }
 
         UUID id() {
             return id;
@@ -183,6 +189,14 @@ public final class UploadReservations {
         public synchronized void close() {
             if (releasing) return;
             releasing = true;
+            // The object-storage tail still holds disk bytes. It cannot create another job.
+            if (admitted) {
+                try {
+                    ledger.finishAdmission(id);
+                } catch (RuntimeException failure) {
+                    log.warn("Video admission release deferred to reservation cleanup");
+                }
+            }
             releaseIfDue();
         }
 

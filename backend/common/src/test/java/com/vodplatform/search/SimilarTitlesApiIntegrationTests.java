@@ -61,11 +61,13 @@ class SimilarTitlesApiIntegrationTests implements PostgresTestDatabase {
     private final List<UUID> franchises = new ArrayList<>();
     private final List<UUID> genres = new ArrayList<>();
     private final List<UUID> people = new ArrayList<>();
+    private final UUID reviewer = UUID.randomUUID();
     private String viewer;
     private String admin;
 
     @BeforeEach
     void createFixtures() {
+        DatabaseFixtures.insertUser(jdbc, reviewer, reviewer + "@example.test", "unused", "fixture", null);
         viewer = "Bearer " + sessions.token("ROLE_USER");
         admin = "Bearer " + sessions.token("ROLE_ADMIN");
         for (String label : List.of("A", "B", "C", "D", "E", "F", "G")) {
@@ -83,6 +85,7 @@ class SimilarTitlesApiIntegrationTests implements PostgresTestDatabase {
     @AfterEach
     void removeFixtures() {
         titles.forEach(id -> EpisodeFixtures.removeTitle(jdbc, id));
+        DatabaseFixtures.removeUser(jdbc, reviewer);
         genres.forEach(id -> jdbc.update("DELETE FROM genres WHERE id = ?", id));
         people.forEach(id -> jdbc.update("DELETE FROM people WHERE id = ?", id));
         franchises.forEach(id -> jdbc.update("DELETE FROM franchises WHERE id = ?", id));
@@ -238,10 +241,7 @@ class SimilarTitlesApiIntegrationTests implements PostgresTestDatabase {
                 assertThat(jdbc.queryForObject("SHOW transaction_read_only", String.class)).isEqualTo("on");
                 int affected = peer.submit(() -> change.equals("archive")
                         ? jdbc.update("UPDATE titles SET status = 'ARCHIVED' WHERE id = ?", candidate)
-                        : jdbc.update("""
-                                DELETE FROM video_assets WHERE episode_id IN
-                                (SELECT id FROM episodes WHERE title_id = ?)
-                                """, candidate)).get(10, TimeUnit.SECONDS);
+                        : removeAsset(candidate)).get(10, TimeUnit.SECONDS);
                 assertThat(affected).isOne();
                 return selected;
             }).doCallRealMethod().when(reader).find(subject, 12, MovieVisibility.PUBLISHED_ONLY);
@@ -278,14 +278,27 @@ class SimilarTitlesApiIntegrationTests implements PostgresTestDatabase {
         DatabaseFixtures.insertTitle(jdbc, id, "Fixture", "rc1-" + id, "Similar titles", "PUBLISHED",
                 "TV_SEASON", 2026, at, at);
         titles.add(id);
-        EpisodeFixtures.insertEpisode(jdbc, UUID.randomUUID(), id, 1, "1", "PUBLISHED", at);
+        EpisodeFixtures.insertEpisode(jdbc, UUID.randomUUID(), id, 1, "1", "DRAFT", at);
         for (char letter : assignments.toCharArray()) {
             jdbc.update("INSERT INTO title_genres (title_id, genre_id) VALUES (?, ?)", id, genres.get(letter - 'A'));
         }
         return id;
     }
 
+    private int removeAsset(UUID title) {
+        UUID episode = EpisodeFixtures.episode(jdbc,title);
+        DatabaseFixtures.removeAssets(jdbc, episode);
+        return jdbc.queryForObject("select count(*) from episodes where id=? and not exists "
+                + "(select from video_assets where episode_id=?)", Integer.class, episode, episode);
+    }
+
     private void asset(UUID id, String status) {
+        if ("READY".equals(status)) {
+            UUID episode = EpisodeFixtures.episode(jdbc,id);
+            DatabaseFixtures.insertApproved(jdbc,UUID.randomUUID(),episode,60,null,reviewer);
+            jdbc.update("update episodes set status='PUBLISHED' where id=?",episode);
+            return;
+        }
         DatabaseFixtures.insertAsset(jdbc, UUID.randomUUID(), EpisodeFixtures.episode(jdbc, id), status,
                 status.equals("READY") ? 60 : null, null, null);
     }

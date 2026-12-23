@@ -272,7 +272,7 @@ class Smoke:
               FROM pg_proc WHERE oid = 'public.finish_ready(uuid, uuid, integer, text, text, integer, integer, integer, text, integer, jsonb)'::regprocedure;
             BEGIN;
             INSERT INTO titles (id,title,slug,description,status,created_at,updated_at,content_type)
-            VALUES (gen_random_uuid(),'Test','claim','Fixture','PUBLISHED',now(),now(),'MOVIE');
+            VALUES (gen_random_uuid(),'Test','claim','Fixture','DRAFT',now(),now(),'MOVIE');
             INSERT INTO episodes (id,title_id,ordinal,status,created_at,updated_at)
             SELECT gen_random_uuid(),id,1,'PUBLISHED',now(),now() FROM titles WHERE slug='claim';
             INSERT INTO video_assets (id,episode_id,raw_bucket,raw_object_key,status,created_at,updated_at)
@@ -297,10 +297,19 @@ class Smoke:
             SELECT outcome FROM encoding_jobs j, LATERAL finish_ready(j.video_asset_id,j.id,1,'vod-hls',
                 'video-assets/' || j.video_asset_id || '/attempt-1/master.m3u8',60,640,360,'h264',NULL,NULL);
             RESET ROLE;
+            SELECT count(*) FROM episodes WHERE first_playable_at IS NOT NULL;
+            INSERT INTO users(id,email,password_hash,display_name,status,created_at,updated_at)
+            VALUES(gen_random_uuid(),'fixture@example.test','unused','Fixture','ACTIVE',now(),now());
+            INSERT INTO subtitle_sets SELECT id,0 FROM video_assets;
+            INSERT INTO vietsub_history(asset_id,revision,episode_id,attempt,set_revision,status,mode,digests,reviewer)
+            SELECT a.id,1,a.episode_id,'1',0,'APPROVED','HARD','{{}}',u.id
+            FROM video_assets a CROSS JOIN users u WHERE u.email='fixture@example.test';
+            UPDATE titles SET status='PUBLISHED' WHERE slug='claim';
+            SET CONSTRAINTS ALL IMMEDIATE;
             SELECT first_playable_kind FROM episodes;
             ROLLBACK;
             """
-        if self._psql(sql, "worker lifecycle").splitlines() != ["t", "COMPLETED", "LAUNCH"]:
+        if self._psql(sql, "worker lifecycle").splitlines() != ["t", "COMPLETED", "0", "LAUNCH"]:
             raise SmokeError("Check failed: definer owner, ACL or lifecycle")
         print("PASS fenced READY and worker lifecycle guard", flush=True)
 

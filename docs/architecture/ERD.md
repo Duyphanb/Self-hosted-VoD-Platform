@@ -14,7 +14,7 @@ Out of scope for this ERD:
 - payments
 - recommendations
 - multi-quality HLS variants
-- subtitles
+- subtitles (see ADR-019 and V26 below)
 - analytics dashboards
 
 ## Naming And Types
@@ -465,7 +465,7 @@ foreign keys keep `ON DELETE CASCADE`.
 - S5 keeps worker lifecycle and media-result writes on encoding rows. Activation fields remain backend-owned.
   See [SECURITY](SECURITY.md#first-availability-postgresql-privileges-adr-015-r4) for the R4 grant handoff.
 
-**Later, owned by other decisions.** `titles.description` becomes nullable with the metadata foundation of ADR-014 (planned); `title_relations` waits for a consumer; delivered search tables are described below; future metadata, subtitle, marker and image tables belong to their own ADRs.
+**Later, owned by other decisions.** `titles.description` becomes nullable with the metadata foundation of ADR-014 (planned); `title_relations` waits for a consumer; delivered search tables are described below; future metadata, marker and image tables belong to their own ADRs.
 
 ## Search and aliases (ADR-015)
 
@@ -641,3 +641,9 @@ poster_object_key columns stay untouched. Rows without a manifest use fallback. 
   title membership, singleton editorial_home, pins and hero entries. Enforce both position
   and target uniqueness within each list. Serialize the default pin through the singleton.
   These are catalog relations, independent of personal lists and franchise membership.
+
+## P17 · Vietnamese release evidence
+
+[V26](../../backend/common/src/main/resources/db/migration/V26__vietsub.sql) keys subtitle_sets by video asset. Each subtitle_tracks row references its set and uploader. The subtitle_payloads child binds length and SHA-256 to its track and is removed on track deletion. Include payloads and history in private database backups and restoration drills. Only the backend accesses these tables.
+
+vietsub_history records each decision or invalidation. vietsub_reviews selects the latest revision. released_episode_assets filters the current READY winner by the decision, exact attempt, set, payload presence and digests. video_admissions attaches the pre-job gate to disk_reservations for cancellation and recovery. Restore the database and matching HLS together. Keep affected titles and episodes private during rollback. Do not enable the writer without P18.
