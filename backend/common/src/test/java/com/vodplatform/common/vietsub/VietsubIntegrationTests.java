@@ -514,7 +514,8 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
                         : collection + "/" + malformed;
                 var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(route))
                         .timeout(java.time.Duration.ofSeconds(20)).expectContinue(true)
-                        .method(method, java.net.http.HttpRequest.BodyPublishers.ofByteArray(new byte[1048577])).build();
+                        .method(method, java.net.http.HttpRequest.BodyPublishers.ofByteArray(new byte[1048577]))
+                        .build();
                 var result = client.send(request, java.net.http.HttpResponse.BodyHandlers.discarding());
                 assertThat(result.statusCode()).as("invalid UUID on %s", method).isEqualTo(413);
             }

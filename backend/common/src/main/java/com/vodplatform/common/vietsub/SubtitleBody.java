@@ -25,7 +25,8 @@ final class SubtitleBody implements ReadListener, DeferredResultProcessingInterc
     private final Function<SubtitleUpload, Object> process;
     private final Semaphore slots;
 
-    SubtitleBody(HttpServletRequest request, Semaphore slots, Function<SubtitleUpload, Object> process) throws IOException {
+    SubtitleBody(HttpServletRequest request, Semaphore slots, Function<SubtitleUpload, Object> process)
+            throws IOException {
         if (request.getContentLengthLong() > SubtitleUpload.LIMIT) throw CueParser.large();
         bytes = new SubtitleUpload.Multipart(String.valueOf(request.getAttribute("subtitle.type")));
         this.input = request.getInputStream();

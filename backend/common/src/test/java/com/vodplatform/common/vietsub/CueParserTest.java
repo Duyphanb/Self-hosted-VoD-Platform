@@ -73,7 +73,8 @@ class CueParserTest {
         for (String invalid : List.of(body.replace("\"file\"", "\"File\""),
                 body.replace("\"metadata\"", "\"FILE\""), body.replace("\"metadata\"", "\"Metadata\""))) {
             assertThatThrownBy(() -> SubtitleUpload.parse(type, invalid.getBytes(StandardCharsets.US_ASCII)))
-                    .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.getStatus().value()).isEqualTo(400));
+                    .isInstanceOfSatisfying(ApiException.class, error ->
+                            assertThat(error.getStatus().value()).isEqualTo(400));
         }
     }
 
