@@ -85,6 +85,34 @@ test.beforeEach(async ({ request }) => {
   await request.post('/__test/reset');
 });
 
+test('a subtitle 401 and refresh 503 stop at one refresh until manual retry', async ({ page, request }) => {
+  const body = 'WEBVTT\n\n00:00:00.000 --> 00:00:10.000\nChào\n\n';
+  let reads = 0;
+  await page.route('**/episodes/*/playback', async route => {
+    const response = await route.fetch();
+    const info = await response.json();
+    const track = { id: ASSET_B, language: 'vi', label: 'Tiếng Việt', forced: false, default: true,
+      path: `/video-assets/${info.videoAssetId}/subtitles/1/${ASSET_B}`, byteLength: Buffer.byteLength(body) };
+    await route.fulfill({ response, json: { ...info, vietsubMode: 'SIDECAR', subtitles: [track] } });
+  });
+  await page.route('**/video-assets/*/subtitles/*/*', async route => {
+    if (++reads === 1) return route.fulfill({ status: 401 });
+    await route.fulfill({ contentType: 'text/vtt', body });
+  });
+  await signIn(page);
+  await control(request, { refreshStatus: 503 });
+  const before = await refreshCount(request);
+  await openPlayerAndWaitForSegment(page, request);
+  await expect(playerAlert(page)).toContainText(strings.vietsub.failed(strings.vietsub.dialogue));
+  await expect(page.getByTestId('identity')).toHaveText('alice');
+  expect(await refreshCount(request)).toBe(before + 1);
+  expect(reads).toBe(1);
+  await page.getByRole('button', { name: strings.common.retry + ' ' + strings.vietsub.dialogue }).click();
+  await expect(page.locator('.vod-subtitles')).toHaveText('Chào');
+  expect(reads).toBe(2);
+  expect(await attempts(request, MANIFEST_A)).toHaveLength(1);
+});
+
 test('a stale Vietsub revision reloads both layers once without restarting HLS', async ({ page, request }) => {
   const dialogue = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
   const forced = '43767b3b-00d2-42d3-a394-42931510c4bb';

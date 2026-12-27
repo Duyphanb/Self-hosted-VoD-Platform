@@ -82,8 +82,8 @@ export interface BoundedRead {
   length?: number;
   grants?: readonly unknown[];
   requireLength?: boolean;
-  maxAttempts?: number;
-  onAttempt?: () => void;
+  /** Shared across retries and replacement reads for one protected resource. */
+  budget?: { remaining: number; recoveryUsed: boolean };
 }
 
 async function boundedBody(response: Response, options: BoundedRead, signal: AbortSignal) {
@@ -176,7 +176,8 @@ export class ApiClient {
 
   /** GET for protected media, or the fixed read-only grant operation. Never replays arbitrary writes. */
   async readBounded(path: string, options: BoundedRead): Promise<Uint8Array> {
-    const { identity, timeoutMs, limit, length, grants, maxAttempts = 2 } = options;
+    const { identity, timeoutMs, limit, length, grants, budget = { remaining: 2, recoveryUsed: false } } = options;
+    const maxAttempts = budget.remaining;
     const url = new URL(this.url(path), location.origin);
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2147483647
       || (maxAttempts !== 1 && maxAttempts !== 2)
@@ -195,7 +196,7 @@ export class ApiClient {
         this.assertCurrentIdentity(identity);
         const current = this.getAuthenticationSnapshot();
         if (!current || !sameIdentity(identity, current)) throw new AuthenticationSupersededError();
-        options.onAttempt?.();
+        budget.remaining--;
         const response = await this.send(path, {
           signal, cache: 'no-store', redirect: 'error', credentials: 'omit',
           method: grants ? 'POST' : 'GET', json: grants
@@ -205,8 +206,11 @@ export class ApiClient {
           signal.throwIfAborted();
           this.assertCurrentIdentity(identity);
           if (response.status === 401 && !response.redirected && attempt === 0) {
+            // A replacement read can supersede the original while its shared refresh is still pending.
+            if (budget.recoveryUsed) throw new ApiRequestError(401, null);
+            budget.recoveryUsed = true;
             await this.recoverAuthentication(current);
-            if (attempt + 1 < maxAttempts) continue;
+            if (budget.remaining > 0) continue;
             throw new ApiRequestError(401, null);
           }
           const error = new ApiRequestError(response.status, null);

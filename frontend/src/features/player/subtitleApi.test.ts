@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiClient } from '../../lib/api/client';
+import { ApiClient, ApiRequestError } from '../../lib/api/client';
 import { decodeVietsub, readSubtitle, subtitleLoadBudget } from './subtitleApi';
 import { isHlsProxyUrl } from './hlsAuthentication';
 
@@ -24,7 +24,7 @@ describe('Vietsub transport', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
-    vi.clearAllMocks();
+    vi.resetAllMocks();
   });
   it('pins each HLS namespace and rejects foreign assets and query strings', () => {
     const scope = { asset, preview: true };
@@ -58,6 +58,47 @@ describe('Vietsub transport', () => {
     expect(fetcher.mock.calls[0][0]).toBe('/api/v1' + path);
     expect(auth.onAuthenticationFailure).not.toHaveBeenCalled();
     expect(budget.remaining).toBe(0);
+  });
+  it.each([new ApiRequestError(503, null), new TypeError('network')])(
+    'does not retry a subtitle GET after shared recovery fails with %s', async failure => {
+      const client = new ApiClient('/api/v1', auth);
+      fetcher.mockImplementation(async () => new Response(null, { status: 401 }));
+      auth.refreshAccessToken.mockRejectedValueOnce(failure);
+      const result = readSubtitle(client, track, identity, new AbortController().signal, subtitleLoadBudget());
+      const rejected = expect(result).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(1000);
+      await rejected;
+      expect(auth.refreshAccessToken).toHaveBeenCalledOnce();
+      expect(fetcher).toHaveBeenCalledOnce();
+      expect(auth.onAuthenticationFailure).not.toHaveBeenCalled();
+    }
+  );
+  it('shares recovery across replacement reads but allows a new manual load', async () => {
+    const client = new ApiClient('/api/v1', auth);
+    const budget = subtitleLoadBudget();
+    const signal = new AbortController().signal;
+    fetcher.mockImplementation(async () => new Response(null, { status: 401 }));
+    auth.refreshAccessToken.mockRejectedValueOnce(new TypeError('network'));
+    await expect(readSubtitle(client, track, identity, signal, budget)).rejects.toThrow();
+    const replacement = { ...track, path: path.replace('/9/', '/10/') };
+    await expect(readSubtitle(client, replacement, identity, signal, budget)).rejects.toMatchObject({ status: 401 });
+    expect(auth.refreshAccessToken).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(auth.onAuthenticationFailure).not.toHaveBeenCalled();
+    await expect(readSubtitle(client, replacement, identity, signal, subtitleLoadBudget()))
+      .rejects.toMatchObject({ status: 401 });
+    expect(auth.refreshAccessToken).toHaveBeenCalledTimes(2);
+    expect(auth.onAuthenticationFailure).toHaveBeenCalledOnce();
+  });
+  it('ends the session when shared recovery rejects the current credentials', async () => {
+    const client = new ApiClient('/api/v1', auth);
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    auth.refreshAccessToken.mockRejectedValueOnce(new ApiRequestError(401, null));
+    await expect(readSubtitle(client, track, identity, new AbortController().signal, subtitleLoadBudget()))
+      .rejects.toMatchObject({ status: 401 });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(auth.refreshAccessToken).toHaveBeenCalledOnce();
+    expect(auth.onAuthenticationFailure).toHaveBeenCalledOnce();
   });
   it('cancels the delay on logout and never retries invalid bytes', async () => {
     const client = new ApiClient('/api/v1', auth);

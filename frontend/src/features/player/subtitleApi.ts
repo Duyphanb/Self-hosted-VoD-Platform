@@ -33,11 +33,12 @@ export function decodeVietsub(value: Record<string, unknown>, asset: string): Vi
 
 export interface SubtitleLoadBudget {
   remaining: number;
+  recoveryUsed: boolean;
   deadline: number;
 }
 
 export function subtitleLoadBudget(): SubtitleLoadBudget {
-  return { remaining: 2, deadline: performance.now() + 10_000 };
+  return { remaining: 2, recoveryUsed: false, deadline: performance.now() + 10_000 };
 }
 
 export async function readSubtitle(
@@ -55,14 +56,15 @@ export async function readSubtitle(
     try {
       const bytes = await client.readBounded(track.path, {
         identity, signal, timeoutMs, limit: MAX_SUBTITLE_BYTES,
-        length: track.byteLength, requireLength: true, mediaType: 'text/vtt',
-        maxAttempts: budget.remaining,
-        onAttempt: () => { budget.remaining--; }
+        length: track.byteLength, requireLength: true, mediaType: 'text/vtt', budget
       });
       return parseCanonicalVtt(bytes, durationSeconds);
     } catch (error) {
-      if (!(error instanceof TypeError || (error instanceof ApiRequestError && error.status >= 500))
-        || budget.remaining < 1 || budget.deadline - performance.now() <= 500) throw error;
+      // A failed refresh is not a transient GET failure. Only an explicit retry gets a new budget.
+      const transient = error instanceof TypeError || (error instanceof ApiRequestError && error.status >= 500);
+      if (!transient || budget.recoveryUsed || budget.remaining < 1 || budget.deadline - performance.now() <= 500) {
+        throw error;
+      }
       await retryDelay(signal);
     }
   }
