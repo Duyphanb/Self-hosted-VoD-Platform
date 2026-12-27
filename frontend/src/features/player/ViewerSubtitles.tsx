@@ -20,33 +20,34 @@ type Layer = 'dialogue' | 'signs';
 type Layers = Partial<Record<Layer, SubtitleCue[] | 'failed'>>;
 const role = (track: SubtitleTrack) => track.forced ? 'signs' : 'dialogue';
 
+// The two layers share a start time, with independent GET and recovery limits.
+function loadBudgets() {
+  const dialogue = subtitleLoadBudget();
+  return { dialogue, signs: { ...dialogue } };
+}
+
 function subtitleRun({ client, identity, info, updateVietsub }: Props, update: (next: Layers) => void) {
   let controller = new AbortController();
   let current = info.vietsub;
   let layers: Layers = {};
   let rechecked = false;
-  const budgets = { signs: subtitleLoadBudget(), dialogue: subtitleLoadBudget() };
 
   function publish(layer: Layer, result?: SubtitleCue[] | 'failed') {
     layers = { ...layers, [layer]: result };
     update(layers);
   }
 
-  function replace(next: Vietsub | null | undefined, recheck = false) {
+  function replace(next: Vietsub | null | undefined, budgets = loadBudgets()) {
     if (next?.revision === current?.revision) return;
     controller.abort();
     controller = new AbortController();
     current = next;
     layers = {};
     update(layers);
-    if (!recheck) {
-      budgets.signs = subtitleLoadBudget();
-      budgets.dialogue = subtitleLoadBudget();
-    }
-    next?.tracks.forEach(load);
+    next?.tracks.forEach(track => void load(track, budgets));
   }
 
-  async function load(track: SubtitleTrack) {
+  async function load(track: SubtitleTrack, budgets: ReturnType<typeof loadBudgets>) {
     const { signal } = controller;
     const layer = role(track);
     const budget = budgets[layer];
@@ -71,7 +72,7 @@ function subtitleRun({ client, identity, info, updateVietsub }: Props, update: (
           const binding = next.videoAssetId === info.videoAssetId && next.titleId === info.titleId
             ? next.vietsub : null;
           if (!binding || BigInt(binding.revision) > BigInt(current?.revision ?? '0')) {
-            replace(binding, true);
+            replace(binding, budgets);
             updateVietsub(next);
             return;
           }
@@ -84,7 +85,9 @@ function subtitleRun({ client, identity, info, updateVietsub }: Props, update: (
   return {
     replace,
     start() {
-      if (!controller.signal.aborted) current?.tracks.forEach(load);
+      if (controller.signal.aborted) return;
+      const budgets = loadBudgets();
+      current?.tracks.forEach(track => void load(track, budgets));
     },
     stop() {
       controller.abort();
@@ -92,9 +95,9 @@ function subtitleRun({ client, identity, info, updateVietsub }: Props, update: (
     retry(layer: Layer) {
       const track = current?.tracks.find(candidate => role(candidate) === layer);
       if (!track || layers[layer] !== 'failed') return;
-      budgets[layer] = subtitleLoadBudget();
+      // Only load the sibling if this retry discovers a replacement set.
       publish(layer);
-      void load(track);
+      void load(track, loadBudgets());
     }
   };
 }

@@ -1269,6 +1269,42 @@ describe('HlsPlayer', () => {
     });
   });
 
+  it.each([false, true])('uses the manual load deadline for the replacement set (prior signs %s)', async hadSigns => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    });
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const body = (forced: boolean) =>
+      'WEBVTT\n\n00:00:00.000 --> 00:00:08.000\n' + (forced ? 'EXIT' : 'Hello') + '\n\n';
+    const track = (revision: string, forced: boolean) => {
+      const id = forced ? THIRD_ASSET_ID : NEW_ASSET_ID;
+      return { id, forced, path: `/video-assets/${ASSET_ID}/subtitles/${revision}/${id}`,
+        byteLength: body(forced).length, language: 'vi', label: 'vi', default: !forced };
+    };
+    const tracks = [track('1', false), ...(hadSigns ? [track('1', true)] : [])];
+    const subtitles = [track('2', false), track('2', true)];
+    const reads: string[] = [];
+    fetchMock.mockImplementation(async url => {
+      const path = String(url).slice('/api/v1'.length);
+      if (path.endsWith('/playback')) {
+        return jsonResponse({ ...playbackInfo(), vietsubMode: 'SIDECAR', vietsubRevision: '2', subtitles });
+      }
+      reads.push(path);
+      if (path === tracks[0].path) return new Response(null, { status: reads.length === 1 ? 403 : 404 });
+      const text = body(path.endsWith(THIRD_ASSET_ID));
+      return new Response(text, { headers: { 'Content-Type': 'text/vtt', 'Content-Length': String(text.length) } });
+    });
+    await renderPlayer({ playbackInfo: playbackInfo({ vietsub: { mode: 'SIDECAR', revision: '1', tracks } }) });
+    const retry = await screen.findByRole('button', { name: strings.common.retry + ' ' + strings.vietsub.dialogue });
+    now.mockReturnValue(21_000);
+    fireEvent.click(retry);
+    await settle();
+    expect(reads).toEqual([...tracks, tracks[0], ...subtitles].map(item => item.path));
+    expect(playerAlert()).toBeNull();
+    expect(FakeHls.instances).toHaveLength(1);
+  });
+
   describe('progress generation recovery (ADR-022 D3)', () => {
     const superseded = apiError(409, 'PROGRESS_SUPERSEDED');
 
