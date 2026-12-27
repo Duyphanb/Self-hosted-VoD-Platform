@@ -2,7 +2,7 @@ import { vietnameseStrings } from '../../../strings/vi';
 import { errorSummary } from '../../../lib/api/errorDetails';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../../components/Button';
-import { ApiRequestError, type AuthenticationSnapshot } from '../../../lib/api/client';
+import { ApiRequestError, AuthenticationSupersededError, type AuthenticationSnapshot } from '../../../lib/api/client';
 import { useApiClient, useAuth } from '../../auth/AuthContext';
 import { inspectFile, InvalidSubtitleError, type SubtitleCue } from '../../player/subtitleCues';
 import type { AdminEpisode } from '../catalogAdminApi';
@@ -33,6 +33,11 @@ interface Draft {
 function withRequestId(message: string, error: unknown) {
   const requestId = error instanceof ApiRequestError ? error.apiError?.requestId : null;
   return errorSummary({ message, requestId: requestId ?? null });
+}
+
+function canCheckDecision(error: unknown) {
+  return !(error instanceof AuthenticationSupersededError
+    || (error instanceof ApiRequestError && [401, 403].includes(error.status)));
 }
 
 function failure(error: unknown) {
@@ -66,7 +71,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
   const invalid = useCallback((error?: unknown) => {
     controller.current?.abort();
     show(undefined);
-    setStopped(!(error instanceof ApiRequestError && [401, 403].includes(error.status)));
+    setStopped(canCheckDecision(error));
     const message = withRequestId(t.stopped, error);
     notify(message);
     report(undefined, message);
@@ -76,7 +81,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
     const snapshot = await readSnapshot(client, identity, episode, signal);
     // A broken payload blocks preview and approval, but must not block withdrawal (ADR-019 D1).
     const timeline = await readTimeline(client, identity, snapshot, signal).catch(error => {
-      if (signal.aborted || (error instanceof ApiRequestError && [401, 403].includes(error.status))) throw error;
+      if (signal.aborted || !canCheckDecision(error)) throw error;
       return undefined;
     });
     return { snapshot, timeline };
@@ -93,7 +98,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
       report(data.snapshot, data.timeline ? undefined : t.cannotRead);
     }).catch(error => {
       if (run.signal.aborted) return;
-      setStopped(error instanceof ApiRequestError && error.status === 404);
+      setStopped(canCheckDecision(error));
       notify(failure(error));
       report(undefined, failure(error));
     });

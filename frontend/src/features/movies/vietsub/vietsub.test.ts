@@ -1,10 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { fitsReviewBody } from './adminApi';
+import { fitsReviewBody, previewStop } from './adminApi';
 import type { AdminEpisode } from '../catalogAdminApi';
 import { duplicate, matchFile, missingDialogue } from './matching';
 import { cueWarnings, reviewEvidence, samplePositions, sameTimeline, shift, withinBounds } from './timing';
 
 const episodes = [3, 4, 5].map(ordinal => ({ id: 'episode-' + ordinal, ordinal })) as AdminEpisode[];
+
+it.each([
+  [0, 'unavailable', false, 'media'],
+  [401, 'unavailable', true, 'media'],
+  [0, 'sessionEnded', true, 401],
+  [0, 'superseded', false, 401],
+  [401, null, true, 401],
+  [403, null, false, 403],
+  [404, null, false, 'media'],
+  [503, null, false, undefined],
+  [503, null, true, 'media']
+] as const)('classifies preview status %s, recovery %s and fatal %s', (status, failure, fatal, stop) => {
+  expect(previewStop(status, failure, fatal)).toBe(stop);
+});
 
 describe('season matching', () => {
   const match = (name: string, season = 2) => matchFile(new File([], name), season, episodes);

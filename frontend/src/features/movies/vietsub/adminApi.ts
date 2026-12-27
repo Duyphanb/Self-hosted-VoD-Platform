@@ -1,6 +1,7 @@
 import { vietnameseStrings } from '../../../strings/vi';
 import { ApiRequestError, type ApiClient, type AuthenticationSnapshot } from '../../../lib/api/client';
 import { isCanonicalUuid } from '../../../lib/uuid';
+import type { HlsAuthenticationFailure } from '../../player/hlsAuthentication';
 import { readSubtitle, subtitleLoadBudget, type SubtitleTrack } from '../../player/subtitleApi';
 import type { SubtitleCue } from '../../player/subtitleCues';
 import type { AdminEpisode } from '../catalogAdminApi';
@@ -62,6 +63,15 @@ export async function readDecision(
     || typeof review.attempt !== 'string' || !review.attempt.trim() || !/^(0|[1-9]\d*)$/.test(review.setRevision)
     || !/^(0|[1-9]\d*)$/.test(review.reviewRevision)) throw new StaleMapping();
   return review;
+}
+
+// A failed refresh can stop the media load without ending the Admin session.
+export function previewStop(status: number | undefined, failure: HlsAuthenticationFailure | null, fatal: boolean) {
+  if (status === 403) return 403;
+  if (failure === 'superseded' || failure === 'sessionEnded') return 401;
+  if (failure === 'unavailable') return 'media';
+  if (status === 401) return 401;
+  return fatal || status === 404 ? 'media' : undefined;
 }
 
 export async function readSnapshot(

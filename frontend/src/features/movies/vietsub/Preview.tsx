@@ -7,7 +7,7 @@ import { compositeCues } from '../../player/compositeCues';
 import { HlsAuthentication, failedRequest } from '../../player/hlsAuthentication';
 import { createHlsConfig } from '../../player/playbackRun';
 import { SubtitleDisplay } from '../../player/SubtitleDisplay';
-import { readSnapshot, unchanged, type Snapshot, type Timeline } from './adminApi';
+import { previewStop, readSnapshot, unchanged, type Snapshot, type Timeline } from './adminApi';
 import { Waveform } from './Waveform';
 import { clock } from './timing';
 import type { AdminEpisode } from '../catalogAdminApi';
@@ -52,10 +52,8 @@ export function Preview({ media, identity, snapshot, episode, timeline, onInvali
       onInvalid(reason);
     };
     hls.on(Hls.Events.ERROR, (_, error) => {
-      const status = failedRequest(error).status;
-      if (status === 401 || status === 403 || auth.failureFor(error.networkDetails)) {
-        invalidate(new ApiRequestError(status === 403 ? 403 : 401, null));
-      } else if (error.fatal || status === 404) invalidate();
+      const stop = previewStop(failedRequest(error).status, auth.failureFor(error.networkDetails), error.fatal);
+      if (stop !== undefined) invalidate(stop === 'media' ? undefined : new ApiRequestError(stop, null));
     });
     hls.on(Hls.Events.LEVEL_LOADED, (_, { details }) => {
       if (!active) return;

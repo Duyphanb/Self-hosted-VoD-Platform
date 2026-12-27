@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../../lib/api/client';
 import type { AdminEpisode } from '../catalogAdminApi';
 import { Editor } from './Editor';
-import { writeChange } from './adminApi';
+import { readSnapshot, writeChange } from './adminApi';
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock('../../auth/AuthContext', () => {
@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 vi.mock('./adminApi', async importOriginal => ({
   ...await importOriginal<typeof import('./adminApi')>(),
-  readSnapshot: async () => ({ tracks: [{ id: 'track', label: 'Tiếng Việt' }], status: 'PENDING' }),
+  readSnapshot: vi.fn(async () => ({ tracks: [{ id: 'track', label: 'Tiếng Việt' }], status: 'PENDING' })),
   readTimeline: async () => ({ dialogue: [], signs: [] }),
   writeChange: vi.fn()
 }));
@@ -40,6 +40,16 @@ it.each([
   expect(notice).toHaveTextContent(detail);
   expect(notice).not.toHaveTextContent(message);
   expect(report.mock.lastCall?.[1]).toBe(notice.textContent);
+});
+
+it.each([401, 403, 404, 503])('only allows a separate decision check after non-auth preview failure %i', async status => {
+  vi.mocked(readSnapshot).mockRejectedValueOnce(new ApiRequestError(status, null));
+  render(<Editor episode={{} as AdminEpisode} report={vi.fn()} refresh={vi.fn(async () => undefined)}
+    busy={false} setBusy={vi.fn()} editable={false} />);
+  await screen.findByText('Đọc lại và mở xem trước');
+  const check = screen.queryByRole('button', { name: 'Kiểm tra bản duyệt để thu hồi' });
+  expect(!!check).toBe(status === 404 || status === 503);
+  expect(request).not.toHaveBeenCalled();
 });
 
 it.each([
