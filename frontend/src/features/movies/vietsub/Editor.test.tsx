@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../../lib/api/client';
 import type { AdminEpisode } from '../catalogAdminApi';
 import { Editor } from './Editor';
-import { readSnapshot, writeChange } from './adminApi';
+import { readSnapshot, writeChange, type Snapshot } from './adminApi';
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock('../../auth/AuthContext', () => {
@@ -66,7 +66,8 @@ it.each([
     else if (state === 'attempt changed') request.mockResolvedValueOnce({ ...approval, attempt: '1' });
     else request.mockResolvedValueOnce(state === 'current' ? approval : { ...approval, reviewRevision: '4' });
     if (state === 'current') {
-      request.mockResolvedValueOnce({ ...approval, status: 'REVOKED', reviewRevision: '4' });
+      const result = { ...approval, status: 'REVOKED', reviewRevision: '4' };
+      request.mockResolvedValueOnce(result).mockResolvedValueOnce(result);
     }
     render(<Editor episode={episode} report={vi.fn()} refresh={vi.fn(async () => undefined)}
       busy={false} setBusy={vi.fn()} editable={false} />);
@@ -76,7 +77,7 @@ it.each([
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thu hồi và ngừng phát hành' }));
     if (state === 'current') {
       await screen.findByText('Đã thu hồi Vietsub.');
-      expect(request).toHaveBeenCalledTimes(3);
+      expect(request).toHaveBeenCalledTimes(4);
       expect(request.mock.calls[2][1]).toMatchObject({
         method: 'PUT', json: { attempt, decision: 'REVOKE', reason: 'Kiểm tra quyền', reviewRevision: '3' }
       });
@@ -88,5 +89,40 @@ it.each([
       path === '/admin/video-assets/' + episode.currentReadyAssetId + '/vietsub-review')).toBe(true);
     expect(screen.queryByText('Media failed')).toBeNull();
     expect(screen.queryByLabelText('Lý do thu hồi')).toBeNull();
+  }
+);
+
+it.each(['current', 'changed', 'denied', 'readback changed'] as const)(
+  'withdraws from an open preview using only the decision endpoint when %s', async state => {
+    const episode = { id: 'ep', titleId: 'movie', ordinal: 1,
+      currentReadyAssetId: '5f1e2d3c-4b5a-4968-8776-655443322110' } as AdminEpisode;
+    const snapshot: Snapshot = { titleId: 'movie', episodeId: 'ep', ordinal: 1,
+      videoAssetId: episode.currentReadyAssetId!, attempt: '1', setRevision: '0', reviewRevision: '3',
+      status: 'APPROVED', tracks: [], durationSeconds: 30, hlsManifestUrl: '/preview/master.m3u8' };
+    const revoked = { ...snapshot, status: 'REVOKED', reviewRevision: '4' };
+    vi.mocked(readSnapshot).mockResolvedValueOnce(snapshot);
+    request.mockReset();
+    if (state === 'denied') request.mockRejectedValueOnce(new ApiRequestError(403, null));
+    else if (state === 'changed') request.mockResolvedValueOnce({ ...snapshot, attempt: '2' });
+    else request.mockResolvedValueOnce(snapshot).mockResolvedValueOnce(revoked)
+      .mockResolvedValueOnce(state === 'current' ? revoked : { ...revoked, reviewRevision: '5' });
+    render(<Editor episode={episode} report={vi.fn()} refresh={vi.fn(async () => undefined)}
+      busy={false} setBusy={vi.fn()} editable={false} />);
+    fireEvent.change(await screen.findByLabelText('Lý do thu hồi'), { target: { value: '  Bản cũ  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thu hồi và ngừng phát hành' }));
+    if (state === 'current') await screen.findByText('Đã thu hồi Vietsub.');
+    else await screen.findByText('Dữ liệu đã thay đổi hoặc chưa đủ điều kiện. Mở lại và xác nhận bản mới.');
+    expect(readSnapshot).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Media failed')).toBeNull();
+    expect(screen.queryByLabelText('Lý do thu hồi')).toBeNull();
+    expect(writeChange).not.toHaveBeenCalled();
+    const written = state === 'current' || state === 'readback changed';
+    expect(request.mock.calls.map(([, options]) => options.method ?? 'GET'))
+      .toEqual(written ? ['GET', 'PUT', 'GET'] : ['GET']);
+    expect(request.mock.calls.every(([path]) =>
+      path === '/admin/video-assets/' + episode.currentReadyAssetId + '/vietsub-review')).toBe(true);
+    if (written) expect(request.mock.calls[1][1].json).toMatchObject({
+      decision: 'REVOKE', reason: 'Bản cũ', attempt: '1', reviewRevision: '3'
+    });
   }
 );

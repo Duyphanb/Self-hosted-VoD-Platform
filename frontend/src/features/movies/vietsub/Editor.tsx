@@ -2,7 +2,7 @@ import { vietnameseStrings } from '../../../strings/vi';
 import { errorSummary } from '../../../lib/api/errorDetails';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../../components/Button';
-import { ApiRequestError, AuthenticationSupersededError, type AuthenticationSnapshot } from '../../../lib/api/client';
+import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
 import { useApiClient, useAuth } from '../../auth/AuthContext';
 import { inspectFile, InvalidSubtitleError, type SubtitleCue } from '../../player/subtitleCues';
 import type { AdminEpisode } from '../catalogAdminApi';
@@ -63,6 +63,9 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
   const [draft, show] = useState<Draft>();
   const [notice, notify] = useState('');
   const [stopped, setStopped] = useState(false);
+  const [approval, setApproval] = useState<DecisionSnapshot>();
+  const decisionRun = useRef<AbortController>();
+  const status = useRef<HTMLParagraphElement>(null);
   const [round, reopen] = useState(0);
   const controller = useRef<AbortController>();
   const current = client.getAuthenticationSnapshot();
@@ -102,21 +105,72 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
       notify(failure(error));
       report(undefined, failure(error));
     });
-    return () => run.abort();
+    return () => {
+      run.abort();
+      decisionRun.current?.abort();
+    };
   }, [load, report, round, valid]);
 
   if (!valid) return null;
+  // Both entry points stop Preview before checking the independent decision endpoint.
+  const check = async (expected?: DecisionSnapshot, reason?: string) => {
+    if (busy || decisionRun.current) return;
+    if (expected && reason && !fitsReviewBody(expected, { decision: 'REVOKE', reason })) {
+      notify(t.evidenceLimit);
+      return;
+    }
+    const run = new AbortController();
+    decisionRun.current = run;
+    const signal = AbortSignal.any([run.signal, AbortSignal.timeout(25_000)]);
+    setBusy(true);
+    setApproval(undefined);
+    show(undefined);
+    notify(t.saving);
+    try {
+      if (!expected || !reason) {
+        const decision = await readDecision(client, identity, episode, signal);
+        signal.throwIfAborted();
+        if (decision.status === 'APPROVED') setApproval(decision);
+        notify(decision.status === 'APPROVED' ? t.status.APPROVED : t.noApproval);
+        return;
+      }
+      await revokeDecision(client, identity, episode, expected, reason, signal);
+      signal.throwIfAborted();
+      setStopped(false);
+      notify(t.withdrawn);
+      report(undefined, t.withdrawn);
+      await refresh().catch(() => notify(t.withdrawn + ' ' + t.readFailed));
+    } catch (error) {
+      if (run.signal.aborted) return;
+      setStopped(canCheckDecision(error));
+      const message = withRequestId(conflict(error) || !canCheckDecision(error) ? t.conflict : t.uncertain, error);
+      notify(message);
+      report(undefined, message);
+    } finally {
+      decisionRun.current = undefined;
+      setBusy(false);
+      if (!run.signal.aborted) status.current?.focus();
+    }
+  };
+
   if (!draft) return <div className="grid gap-3">
-    <p role="status">{notice || t.loading}</p>
+    <p role="status" ref={status} tabIndex={-1}>{notice || t.loading}</p>
     {notice && <Button disabled={busy} onClick={() => {
       setStopped(false);
+      setApproval(undefined);
       notify('');
       void refresh(true).then(() => reopen(round + 1)).catch(error => {
         notify(withRequestId(t.readFailed, error));
       });
     }}>{t.reopen}</Button>}
-    {notice && stopped && <Withdrawal episode={episode} identity={identity}
-      busy={busy} setBusy={setBusy} refresh={refresh} />}
+    {notice && stopped && <Button variant="secondary" disabled={busy} onClick={() => void check()}>
+      {t.checkApproval}
+    </Button>}
+    {approval && <>
+      <p>{t.episodeNumber(approval.episodeId)} · {t.confirmAsset(approval.videoAssetId, approval.attempt)}</p>
+      <p>{t.revisions(approval.setRevision, approval.reviewRevision)} · {t.status[approval.status]}</p>
+      <Withdrawal approval={approval} busy={busy} confirm={check} />
+    </>}
   </div>;
 
   const { snapshot, timeline } = draft;
@@ -147,7 +201,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
         || BigInt(fresh.reviewRevision) !== BigInt(snapshot.reviewRevision) + 1n) {
         throw new StaleMapping();
       }
-      if (change.kind === 'decision' && change.value.decision === 'REVOKE' && fresh.status !== 'REVOKED') {
+      if (change.kind === 'decision' && fresh.status !== 'APPROVED') {
         throw new StaleMapping();
       }
       if (change.kind === 'offset') {
@@ -207,14 +261,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
           {t.confirmDelete(track.label)}
         </Button>
       </details>)}
-      {snapshot.status === 'APPROVED' && <form onSubmit={event => {
-        event.preventDefault();
-        const reason = String(new FormData(event.currentTarget).get('reason')).trim();
-        if (reason) void save({ kind: 'decision', value: { decision: 'REVOKE', reason } });
-      }}>
-        <label>{t.revokeReason}<input required name="reason" pattern=".*\S.*" /></label>
-        <Button type="submit" variant="secondary">{t.revoke}</Button>
-      </form>}
+      {snapshot.status === 'APPROVED' && <Withdrawal approval={snapshot} busy={busy} confirm={check} />}
       {timeline ? <Review episode={episode} editable={editable} snapshot={snapshot} timeline={timeline}
         undo={draft.undo?.delta} save={save} identity={identity} onInvalid={invalid} /> : <>
         <p role="alert">{t.blocked}</p>
@@ -228,73 +275,17 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
   </div>;
 }
 
-// A stopped preview stays closed. Ask for a new decision read before offering withdrawal.
-function Withdrawal({ episode, identity, busy, setBusy, refresh }:
-  Pick<Props, 'episode' | 'busy' | 'setBusy' | 'refresh'> & { identity: AuthenticationSnapshot }) {
-  const client = useApiClient();
-  const [approval, setApproval] = useState<DecisionSnapshot>();
-  const [message, notify] = useState('');
-  const status = useRef<HTMLParagraphElement>(null);
-  const controller = useRef<AbortController>();
-  useEffect(() => () => controller.current?.abort(), []);
-
-  const check = async (reason?: string) => {
-    if (busy || controller.current) return;
-    const run = new AbortController();
-    controller.current = run;
-    const signal = AbortSignal.any([run.signal, AbortSignal.timeout(25_000)]);
-    setBusy(true);
-    notify('');
-    try {
-      if (!approval || !reason) {
-        const decision = await readDecision(client, identity, episode, signal);
-        signal.throwIfAborted();
-        if (decision.status === 'APPROVED') setApproval(decision);
-        else {
-          setApproval(undefined);
-          notify(t.noApproval);
-        }
-        return;
-      }
-      if (!fitsReviewBody(approval, { decision: 'REVOKE', reason })) {
-        notify(t.evidenceLimit);
-        return;
-      }
-      const result = await revokeDecision(client, identity, episode, approval, reason, signal);
-      signal.throwIfAborted();
-      if (result.status !== 'REVOKED' || result.videoAssetId !== approval.videoAssetId
-        || result.setRevision !== approval.setRevision
-        || BigInt(result.reviewRevision) !== BigInt(approval.reviewRevision) + 1n) throw new StaleMapping();
-      setApproval(undefined);
-      notify(t.withdrawn);
-      await refresh().catch(() => notify(t.withdrawn + ' ' + t.readFailed));
-    } catch (error) {
-      if (!run.signal.aborted) {
-        setApproval(undefined);
-        notify(withRequestId(conflict(error) || (error instanceof ApiRequestError && [401, 403].includes(error.status))
-          ? t.conflict : t.uncertain, error));
-      }
-    } finally {
-      controller.current = undefined;
-      setBusy(false);
-      if (!run.signal.aborted) status.current?.focus();
-    }
-  };
-
-  return <>
-    <Button variant="secondary" disabled={busy} onClick={() => void check()}>{t.checkApproval}</Button>
-    <p role="status" ref={status} tabIndex={-1}>{message || (approval && t.status[approval.status])}</p>
-    {approval && <form key={approval.reviewRevision} className="grid gap-3" onSubmit={event => {
-      event.preventDefault();
-      const reason = String(new FormData(event.currentTarget).get('reason')).trim();
-      if (reason) void check(reason);
-    }}>
-      <p>{t.episodeNumber(approval.episodeId)} · {t.confirmAsset(approval.videoAssetId, approval.attempt)}</p>
-      <p>{t.revisions(approval.setRevision, approval.reviewRevision)} · {t.status[approval.status]}</p>
-      <label>{t.revokeReason}<input required name="reason" pattern=".*\S.*" disabled={busy} /></label>
-      <Button type="submit" variant="secondary" disabled={busy}>{t.revoke}</Button>
-    </form>}
-  </>;
+function Withdrawal({ approval, busy, confirm }: {
+  approval: DecisionSnapshot; busy: boolean; confirm: (expected: DecisionSnapshot, reason: string) => void;
+}) {
+  return <form className="grid gap-3" onSubmit={event => {
+    event.preventDefault();
+    const reason = String(new FormData(event.currentTarget).get('reason')).trim();
+    if (reason) confirm(approval, reason);
+  }}>
+    <label>{t.revokeReason}<input required name="reason" pattern=".*\S.*" disabled={busy} /></label>
+    <Button type="submit" variant="secondary" disabled={busy}>{t.revoke}</Button>
+  </form>;
 }
 
 function ImportTrack({ snapshot, row, save }: {

@@ -137,7 +137,7 @@ export type Change =
   | { kind: 'upload'; file: File; forced: boolean; rightsNote: string }
   | { kind: 'delete'; id: string }
   | { kind: 'offset'; delta: number }
-  | { kind: 'decision'; value: Decision };
+  | { kind: 'decision'; value: Approval };
 
 /** Nginx limits a review PUT to 1 MiB, including the revision binding and JSON escaping. */
 export function fitsReviewBody(snapshot: Binding, value: Decision) {
@@ -150,9 +150,13 @@ export async function revokeDecision(
 ) {
   const current = await readDecision(client, identity, episode, signal);
   if (!unchanged(expected, current) || current.status !== 'APPROVED') throw new StaleMapping();
-  return client.request<DecisionSnapshot>(`/admin/video-assets/${current.videoAssetId}/vietsub-review`, {
+  const result = await client.request<DecisionSnapshot>(`/admin/video-assets/${current.videoAssetId}/vietsub-review`, {
     authenticated: true, identity, signal, method: 'PUT', json: { ...binding(current), decision: 'REVOKE', reason }
   });
+  const revoked = { ...current, reviewRevision: String(BigInt(current.reviewRevision) + 1n) };
+  if (result.status !== 'REVOKED' || !unchanged(revoked, result)) throw new StaleMapping();
+  const confirmed = await readDecision(client, identity, episode, signal);
+  if (confirmed.status !== 'REVOKED' || !unchanged(revoked, confirmed)) throw new StaleMapping();
 }
 
 export async function writeChange(
