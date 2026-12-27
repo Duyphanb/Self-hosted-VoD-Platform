@@ -1,16 +1,23 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../../lib/api/client';
 import type { AdminEpisode } from '../catalogAdminApi';
 import { Editor } from './Editor';
 import { writeChange } from './adminApi';
 
+const request = vi.hoisted(() => vi.fn());
 vi.mock('../../auth/AuthContext', () => {
-  const client = { getAuthenticationSnapshot: () => ({ generation: 1, userId: 'admin' }) };
+  const client = { request, getAuthenticationSnapshot: () => ({ generation: 1, userId: 'admin' }) };
   return { useApiClient: () => client, useAuth: vi.fn() };
 });
 
-vi.mock('./Review', () => ({ Review: () => null }));
+vi.mock('./Review', () => ({
+  Review: ({ onInvalid }: { onInvalid: () => void }) => <button onClick={() => onInvalid()}>Media failed</button>
+}));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 vi.mock('./adminApi', async importOriginal => ({
   ...await importOriginal<typeof import('./adminApi')>(),
   readSnapshot: async () => ({ tracks: [{ id: 'track', label: 'Tiếng Việt' }], status: 'PENDING' }),
@@ -34,3 +41,39 @@ it.each([
   expect(notice).not.toHaveTextContent(message);
   expect(report.mock.lastCall?.[1]).toBe(notice.textContent);
 });
+
+
+it.each(['current', 'changed', 'denied'] as const)(
+  'rechecks an approval without reloading failed media when the decision is %s', async state => {
+    const episode = { id: 'ep', titleId: 'movie', ordinal: 1,
+      currentReadyAssetId: '5f1e2d3c-4b5a-4968-8776-655443322110' } as AdminEpisode;
+    const approval = { titleId: 'movie', episodeId: 'ep', ordinal: 1, videoAssetId: episode.currentReadyAssetId,
+      attempt: '1', setRevision: '0', reviewRevision: '3', status: 'APPROVED' };
+    request.mockReset().mockResolvedValueOnce(approval);
+    if (state === 'denied') request.mockRejectedValueOnce(new ApiRequestError(403, null));
+    else request.mockResolvedValueOnce(state === 'current' ? approval : { ...approval, reviewRevision: '4' });
+    if (state === 'current') {
+      request.mockResolvedValueOnce({ ...approval, status: 'REVOKED', reviewRevision: '4' });
+    }
+    render(<Editor episode={episode} report={vi.fn()} refresh={vi.fn(async () => undefined)}
+      busy={false} setBusy={vi.fn()} editable={false} />);
+    fireEvent.click(await screen.findByText('Media failed'));
+    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra bản duyệt để thu hồi' }));
+    fireEvent.change(await screen.findByLabelText('Lý do thu hồi'), { target: { value: '  Kiểm tra quyền  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thu hồi và ngừng phát hành' }));
+    if (state === 'current') {
+      await screen.findByText('Đã thu hồi Vietsub.');
+      expect(request).toHaveBeenCalledTimes(3);
+      expect(request.mock.calls[2][1]).toMatchObject({
+        method: 'PUT', json: { decision: 'REVOKE', reason: 'Kiểm tra quyền', reviewRevision: '3' }
+      });
+    } else {
+      await screen.findByText('Dữ liệu đã thay đổi hoặc chưa đủ điều kiện. Mở lại và xác nhận bản mới.');
+      expect(request).toHaveBeenCalledTimes(2);
+    }
+    expect(request.mock.calls.every(([path]) =>
+      path === '/admin/video-assets/' + episode.currentReadyAssetId + '/vietsub-review')).toBe(true);
+    expect(screen.queryByText('Media failed')).toBeNull();
+    expect(screen.queryByLabelText('Lý do thu hồi')).toBeNull();
+  }
+);

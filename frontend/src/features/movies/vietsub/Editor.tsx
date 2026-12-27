@@ -2,12 +2,12 @@ import { vietnameseStrings } from '../../../strings/vi';
 import { errorSummary } from '../../../lib/api/errorDetails';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../../components/Button';
-import { ApiRequestError } from '../../../lib/api/client';
+import { ApiRequestError, type AuthenticationSnapshot } from '../../../lib/api/client';
 import { useApiClient, useAuth } from '../../auth/AuthContext';
 import { inspectFile, InvalidSubtitleError, type SubtitleCue } from '../../player/subtitleCues';
 import type { AdminEpisode } from '../catalogAdminApi';
 import { conflict, fitsReviewBody, readSnapshot, readTimeline, StaleMapping, unchanged, writeChange,
-  type Change, type Snapshot, type Timeline } from './adminApi';
+  readDecision, revokeDecision, type Change, type DecisionSnapshot, type Snapshot, type Timeline } from './adminApi';
 import type { Row } from './matching';
 import { Review } from './Review';
 import { sameTimeline, shift } from './timing';
@@ -57,6 +57,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
   const [identity] = useState(() => client.getAuthenticationSnapshot()!);
   const [draft, show] = useState<Draft>();
   const [notice, notify] = useState('');
+  const [stopped, setStopped] = useState(false);
   const [round, reopen] = useState(0);
   const controller = useRef<AbortController>();
   const current = client.getAuthenticationSnapshot();
@@ -65,6 +66,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
   const invalid = useCallback((error?: unknown) => {
     controller.current?.abort();
     show(undefined);
+    setStopped(!(error instanceof ApiRequestError && [401, 403].includes(error.status)));
     const message = withRequestId(t.stopped, error);
     notify(message);
     report(undefined, message);
@@ -86,10 +88,12 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
     controller.current = run;
     void load(run.signal).then(data => {
       if (run.signal.aborted) return;
+      setStopped(false);
       show(data);
       report(data.snapshot, data.timeline ? undefined : t.cannotRead);
     }).catch(error => {
       if (run.signal.aborted) return;
+      setStopped(error instanceof ApiRequestError && error.status === 404);
       notify(failure(error));
       report(undefined, failure(error));
     });
@@ -100,11 +104,14 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
   if (!draft) return <div className="grid gap-3">
     <p role="status">{notice || t.loading}</p>
     {notice && <Button disabled={busy} onClick={() => {
+      setStopped(false);
       notify('');
       void refresh(true).then(() => reopen(round + 1)).catch(error => {
         notify(withRequestId(t.readFailed, error));
       });
     }}>{t.reopen}</Button>}
+    {notice && stopped && <Withdrawal episode={episode} identity={identity}
+      busy={busy} setBusy={setBusy} refresh={refresh} />}
   </div>;
 
   const { snapshot, timeline } = draft;
@@ -214,6 +221,75 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
       </>}
     </fieldset>
   </div>;
+}
+
+// A stopped preview stays closed. Ask for a new decision read before offering withdrawal.
+function Withdrawal({ episode, identity, busy, setBusy, refresh }:
+  Pick<Props, 'episode' | 'busy' | 'setBusy' | 'refresh'> & { identity: AuthenticationSnapshot }) {
+  const client = useApiClient();
+  const [approval, setApproval] = useState<DecisionSnapshot>();
+  const [message, notify] = useState('');
+  const status = useRef<HTMLParagraphElement>(null);
+  const controller = useRef<AbortController>();
+  useEffect(() => () => controller.current?.abort(), []);
+
+  const check = async (reason?: string) => {
+    if (busy || controller.current) return;
+    const run = new AbortController();
+    controller.current = run;
+    const signal = AbortSignal.any([run.signal, AbortSignal.timeout(25_000)]);
+    setBusy(true);
+    notify('');
+    try {
+      if (!approval || !reason) {
+        const decision = await readDecision(client, identity, episode, signal);
+        signal.throwIfAborted();
+        if (decision.status === 'APPROVED') setApproval(decision);
+        else {
+          setApproval(undefined);
+          notify(t.noApproval);
+        }
+        return;
+      }
+      if (!fitsReviewBody(approval, { decision: 'REVOKE', reason })) {
+        notify(t.evidenceLimit);
+        return;
+      }
+      const result = await revokeDecision(client, identity, episode, approval, reason, signal);
+      signal.throwIfAborted();
+      if (result.status !== 'REVOKED' || result.videoAssetId !== approval.videoAssetId
+        || result.setRevision !== approval.setRevision
+        || BigInt(result.reviewRevision) !== BigInt(approval.reviewRevision) + 1n) throw new StaleMapping();
+      setApproval(undefined);
+      notify(t.withdrawn);
+      await refresh().catch(() => notify(t.withdrawn + ' ' + t.readFailed));
+    } catch (error) {
+      if (!run.signal.aborted) {
+        setApproval(undefined);
+        notify(withRequestId(conflict(error) || (error instanceof ApiRequestError && [401, 403].includes(error.status))
+          ? t.conflict : t.uncertain, error));
+      }
+    } finally {
+      controller.current = undefined;
+      setBusy(false);
+      if (!run.signal.aborted) status.current?.focus();
+    }
+  };
+
+  return <>
+    <Button variant="secondary" disabled={busy} onClick={() => void check()}>{t.checkApproval}</Button>
+    <p role="status" ref={status} tabIndex={-1}>{message || (approval && t.status[approval.status])}</p>
+    {approval && <form key={approval.reviewRevision} className="grid gap-3" onSubmit={event => {
+      event.preventDefault();
+      const reason = String(new FormData(event.currentTarget).get('reason')).trim();
+      if (reason) void check(reason);
+    }}>
+      <p>{t.episodeNumber(approval.episodeId)} · {t.confirmAsset(approval.videoAssetId, approval.attempt)}</p>
+      <p>{t.revisions(approval.setRevision, approval.reviewRevision)} · {t.status[approval.status]}</p>
+      <label>{t.revokeReason}<input required name="reason" pattern=".*\S.*" disabled={busy} /></label>
+      <Button type="submit" variant="secondary" disabled={busy}>{t.revoke}</Button>
+    </form>}
+  </>;
 }
 
 function ImportTrack({ snapshot, row, save }: {

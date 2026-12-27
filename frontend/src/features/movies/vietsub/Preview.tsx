@@ -1,7 +1,7 @@
 import { vietnameseStrings } from '../../../strings/vi';
 import Hls from 'hls.js';
 import { useEffect, useMemo, useState } from 'react';
-import type { AuthenticationSnapshot } from '../../../lib/api/client';
+import { ApiRequestError, type AuthenticationSnapshot } from '../../../lib/api/client';
 import { useApiClient } from '../../auth/AuthContext';
 import { compositeCues } from '../../player/compositeCues';
 import { HlsAuthentication, failedRequest } from '../../player/hlsAuthentication';
@@ -52,8 +52,10 @@ export function Preview({ media, identity, snapshot, episode, timeline, onInvali
       onInvalid(reason);
     };
     hls.on(Hls.Events.ERROR, (_, error) => {
-      if (error.fatal || [401, 403, 404].includes(failedRequest(error).status ?? 0)
-        || auth.failureFor(error.networkDetails)) invalidate();
+      const status = failedRequest(error).status;
+      if (status === 401 || status === 403 || auth.failureFor(error.networkDetails)) {
+        invalidate(new ApiRequestError(status === 403 ? 403 : 401, null));
+      } else if (error.fatal || status === 404) invalidate();
     });
     hls.on(Hls.Events.LEVEL_LOADED, (_, { details }) => {
       if (!active) return;

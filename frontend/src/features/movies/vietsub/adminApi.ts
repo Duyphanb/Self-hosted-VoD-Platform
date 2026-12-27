@@ -20,12 +20,15 @@ interface Track extends SubtitleTrack {
   label: string;
 }
 
-export interface Snapshot extends Binding {
+export interface DecisionSnapshot extends Binding {
   videoAssetId: string;
+  status: 'PENDING' | 'APPROVED' | 'REVOKED';
+}
+
+export interface Snapshot extends DecisionSnapshot {
   tracks: Track[];
   durationSeconds: number;
   hlsManifestUrl: string;
-  status: 'PENDING' | 'APPROVED' | 'REVOKED';
 }
 
 export interface Timeline {
@@ -38,11 +41,27 @@ export function binding(snapshot: Binding): Binding {
   return { titleId, episodeId, ordinal, attempt, setRevision, reviewRevision };
 }
 
-export function unchanged(a: Snapshot, b: Snapshot) {
+export function unchanged(a: DecisionSnapshot, b: DecisionSnapshot) {
   return a.videoAssetId === b.videoAssetId && JSON.stringify(binding(a)) === JSON.stringify(binding(b));
 }
 
 export class StaleMapping extends Error {}
+
+/** ADR-019 D1. A withdrawal needs the current decision, even if Preview cannot resolve a playable end. */
+export async function readDecision(
+  client: ApiClient, identity: AuthenticationSnapshot, episode: AdminEpisode, signal: AbortSignal
+): Promise<DecisionSnapshot> {
+  const asset = episode.currentReadyAssetId;
+  if (!isCanonicalUuid(asset)) throw new StaleMapping();
+  const review = await client.request<DecisionSnapshot>(`/admin/video-assets/${asset}/vietsub-review`, {
+    authenticated: true, identity, signal, cache: 'no-store'
+  });
+  if (review.videoAssetId !== asset || review.episodeId !== episode.id || review.titleId !== episode.titleId
+    || review.ordinal !== episode.ordinal || !['APPROVED', 'REVOKED', 'PENDING'].includes(review.status)
+    || !/^[1-9]\d*$/.test(review.attempt) || !/^(0|[1-9]\d*)$/.test(review.setRevision)
+    || !/^(0|[1-9]\d*)$/.test(review.reviewRevision)) throw new StaleMapping();
+  return review;
+}
 
 export async function readSnapshot(
   client: ApiClient, identity: AuthenticationSnapshot, episode: AdminEpisode, signal: AbortSignal
@@ -112,6 +131,17 @@ export type Change =
 /** Nginx limits a review PUT to 1 MiB, including the revision binding and JSON escaping. */
 export function fitsReviewBody(snapshot: Binding, value: Decision) {
   return new TextEncoder().encode(JSON.stringify({ ...binding(snapshot), ...value })).length <= 1_048_576;
+}
+
+export async function revokeDecision(
+  client: ApiClient, identity: AuthenticationSnapshot, episode: AdminEpisode, expected: DecisionSnapshot,
+  reason: string, signal: AbortSignal
+) {
+  const current = await readDecision(client, identity, episode, signal);
+  if (!unchanged(expected, current) || current.status !== 'APPROVED') throw new StaleMapping();
+  return client.request<DecisionSnapshot>(`/admin/video-assets/${current.videoAssetId}/vietsub-review`, {
+    authenticated: true, identity, signal, method: 'PUT', json: { ...binding(current), decision: 'REVOKE', reason }
+  });
 }
 
 export async function writeChange(
