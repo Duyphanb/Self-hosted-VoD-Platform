@@ -14,7 +14,7 @@ interface Props {
   timeline: Timeline;
   identity: AuthenticationSnapshot;
   undo?: number;
-  onInvalid: () => void;
+  onInvalid: (error?: unknown) => void;
   save: (change: Change, undo?: boolean) => void;
 }
 

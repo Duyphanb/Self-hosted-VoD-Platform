@@ -16,7 +16,7 @@ interface Props {
   snapshot: Snapshot;
   episode: AdminEpisode;
   timeline: Timeline;
-  onInvalid: () => void;
+  onInvalid: (error?: unknown) => void;
   onDuration: (ms: number) => void;
   onTime: (ms: number) => void;
   media: React.RefObject<HTMLVideoElement>;
@@ -43,10 +43,10 @@ export function Preview({ media, identity, snapshot, episode, timeline, onInvali
       video.removeAttribute('src');
       video.load();
     };
-    const invalidate = () => {
+    const invalidate = (reason?: unknown) => {
       if (!active) return;
       close();
-      onInvalid();
+      onInvalid(reason);
     };
     hls.on(Hls.Events.ERROR, (_, error) => {
       if (error.fatal || [401, 403, 404].includes(failedRequest(error).status ?? 0)

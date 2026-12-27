@@ -1,3 +1,4 @@
+import { errorSummary } from '../../../lib/api/errorDetails';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../../components/Button';
 import { ApiRequestError } from '../../../lib/api/client';
@@ -28,7 +29,16 @@ interface Draft {
 
 const reviewTooLarge = 'Bằng chứng vượt 1 MiB. Hãy rút gọn ghi chú trước khi lưu. Các mốc đã được giữ lại.';
 
+function withRequestId(message: string, error: unknown) {
+  const requestId = error instanceof ApiRequestError ? error.apiError?.requestId : null;
+  return errorSummary({ message, requestId: requestId ?? null });
+}
+
 function failure(error: unknown) {
+  return withRequestId(failureMessage(error), error);
+}
+
+function failureMessage(error: unknown) {
   if (error instanceof ApiRequestError && error.status === 413) return 'Nội dung vượt giới hạn. Hãy rút gọn và thử lại.';
   const number = error instanceof InvalidSubtitleError ? error.cueNumber
     : error instanceof ApiRequestError && /^file\.cue\.\d+$/.test(error.apiError?.message ?? '')
@@ -51,10 +61,10 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
   const current = client.getAuthenticationSnapshot();
   const valid = !!current && !!identity && current.userId === identity.userId
     && current.generation === identity.generation;
-  const invalid = useCallback(() => {
+  const invalid = useCallback((error?: unknown) => {
     controller.current?.abort();
     show(undefined);
-    const message = 'Bản xem trước đã dừng. Hãy mở lại để kiểm tra quyền và bản video hiện tại.';
+    const message = withRequestId('Bản xem trước đã dừng. Hãy mở lại để kiểm tra quyền và bản video hiện tại.', error);
     notify(message);
     report(undefined, message);
   }, [report]);
@@ -90,7 +100,9 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
     <p role="status">{notice || 'Đang kiểm tra bản video và phụ đề…'}</p>
     {notice && <Button disabled={busy} onClick={() => {
       notify('');
-      void refresh(true).then(() => reopen(round + 1)).catch(() => notify('Chưa đọc lại được dữ liệu.'));
+      void refresh(true).then(() => reopen(round + 1)).catch(error => {
+        notify(withRequestId('Chưa đọc lại được dữ liệu.', error));
+      });
     }}>Đọc lại và mở xem trước</Button>}
   </div>;
 
