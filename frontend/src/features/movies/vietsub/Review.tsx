@@ -26,6 +26,16 @@ type Check = Sample & { delay: number };
 
 export function Review({ editable, episode, snapshot, timeline, identity, undo, save, onInvalid }: Props) {
   const media = useRef<HTMLVideoElement>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const sampleStatus = useRef<HTMLParagraphElement>(null);
+  const finishSample = () => {
+    select('');
+    const target = opener.current;
+    opener.current = null;
+    // Playback may have moved the selected cue out of the list or its details may be closed.
+    target?.focus();
+    if (document.activeElement !== target) sampleStatus.current?.focus();
+  };
   const [duration, setDuration] = useState(0);
   const [time, setTime] = useState(0);
   const [cut, setCut] = useState('');
@@ -75,6 +85,7 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
     warn('');
   };
   const jump = (name: string, ms: number) => {
+    opener.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
     select(name);
     explain('');
     hold('');
@@ -88,7 +99,10 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
     measure('');
     const video = media.current!;
     video.currentTime = Math.max(0, ms - 1500) / 1000;
-    void video.play().catch(() => video.focus());
+    const target = opener.current;
+    void video.play().catch(() => {
+      if (target && document.activeElement === target && opener.current === target) video.focus();
+    });
   };
   const positions = samplePositions(cues, duration);
   const setBoundary = (name: string) => {
@@ -124,7 +138,7 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
       delay: Number(delay),
       disposition: `${label} · ${delay} ms · ${finding.trim()}` } });
     warn('');
-    select('');
+    finishSample();
   };
   const approve = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -214,8 +228,8 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
         </button>
       </div>)}
     </details>}
-    {label && <Button variant="secondary" onClick={() => select('')}>{t.cancel}</Button>}
-    <p role="status">{label ? t.checking(label) : t.recorded(samples.length)}</p>
+    {label && <Button variant="secondary" onClick={finishSample}>{t.cancel}</Button>}
+    <p role="status" ref={sampleStatus} tabIndex={-1}>{label ? t.checking(label) : t.recorded(samples.length)}</p>
     {label && <div className="review-grid">
       <label>{t.delay}
         <input type="number" step="1" value={delay} onChange={event => measure(event.target.value)} />
