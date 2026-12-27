@@ -202,6 +202,7 @@ export function WatchPage() {
         title={playerTitle}
         userId={currentIdentity?.userId ?? ''}
         announcement={announcement}
+        unavailable={state.kind !== 'ready' && state.kind !== 'loading'}
         loadingLabel={state.kind === 'loading' ? strings.catalog.loadingTitle : undefined}
         focusOnReady
       >

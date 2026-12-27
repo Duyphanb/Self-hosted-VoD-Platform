@@ -6,13 +6,14 @@ export function qualityLabel(width: number, height: number) {
 }
 
 export function playerKey(event: KeyboardEvent) {
-  const target = event.target;
-  if (!(target instanceof HTMLElement) || event.defaultPrevented || event.isComposing || event.key === 'Process'
+  // Controls created in a Document PiP window keep their original realm when moved back.
+  const target = event.target as HTMLElement | null;
+  if (target?.nodeType !== Node.ELEMENT_NODE || event.defaultPrevented || event.isComposing || event.key === 'Process'
     || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
   if (target.isContentEditable || target.closest(
     'input:not(.vod-bar input),textarea,select,[contenteditable=true],[role=textbox],[role=searchbox],[role=combobox],[role=spinbutton]'
   )) return;
-  if (document.querySelector('[aria-modal=true]') || target.closest(
+  if (target.ownerDocument.querySelector('[aria-modal=true]') || target.closest(
     '[role=dialog],[role=alertdialog],[role=menu],[role=menubar],[role=listbox],[aria-haspopup][aria-expanded=true]'
   )) return;
   const key = event.key.toLowerCase();

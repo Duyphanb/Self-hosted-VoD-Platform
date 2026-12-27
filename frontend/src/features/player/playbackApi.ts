@@ -1,8 +1,10 @@
+import { decodeVietsub, type Vietsub } from './subtitleApi';
 import type { ApiClient, AuthenticationSnapshot } from '../../lib/api/client';
 import { isCanonicalUuid } from '../../lib/uuid';
 
 /** `GET /episodes/{episodeId}/playback` (API contract `PlaybackInfo`). */
 export interface PlaybackInfo {
+  vietsub?: Vietsub | null;
   nextEpisode: { episodeId: string; displayLabel: string } | null;
   nextEpisodeUnavailable: boolean;
   episodeId: string;
@@ -118,6 +120,7 @@ export function decodePlaybackInfo(value: unknown): PlaybackInfo | null {
   }
   return {
     episodeId: candidate.episodeId,
+    vietsub: decodeVietsub(candidate, candidate.videoAssetId),
     nextEpisode: next as PlaybackInfo['nextEpisode'],
     nextEpisodeUnavailable: candidate.nextEpisodeUnavailable,
     titleId: candidate.titleId,

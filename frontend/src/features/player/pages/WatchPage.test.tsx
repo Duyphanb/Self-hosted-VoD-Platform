@@ -115,7 +115,7 @@ describe('WatchPage through AppRoutes', () => {
       const props = player.renders.at(-1)!;
       expect(props.episodeId).toBe(EPISODE_ID);
       expect(props.title).toBe('The Long Night');
-      expect(props.playbackInfo).toEqual(playbackInfo());
+      expect(props.playbackInfo).toEqual({ ...playbackInfo(), vietsub: null });
     });
 
     it('opens from the Watch link of the movie detail page and moves focus to the page', async () => {

@@ -25,6 +25,8 @@ export interface ApiRequestOptions extends Omit<RequestInit, 'body'> {
 }
 
 export interface UploadOptions {
+  method?: 'POST' | 'PUT';
+  timeoutMs?: number;
   idempotencyKey?: string;
   signal?: AbortSignal;
   onProgress?: (loaded: number, total: number | null) => void;
@@ -79,6 +81,9 @@ export interface BoundedRead {
   limit: number;
   length?: number;
   grants?: readonly unknown[];
+  requireLength?: boolean;
+  maxAttempts?: number;
+  onAttempt?: () => void;
 }
 
 async function boundedBody(response: Response, options: BoundedRead, signal: AbortSignal) {
@@ -91,6 +96,7 @@ async function boundedBody(response: Response, options: BoundedRead, signal: Abo
   signal.addEventListener('abort', cancel);
   try {
     if (response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== mediaType
+      || (options.requireLength && header === null)
       || (header !== null && !/^\d+$/.test(header))
       || (declared !== undefined && (declared > limit || (length !== undefined && length !== declared)))) {
       throw new Error('Invalid response metadata');
@@ -170,9 +176,10 @@ export class ApiClient {
 
   /** GET for protected media, or the fixed read-only grant operation. Never replays arbitrary writes. */
   async readBounded(path: string, options: BoundedRead): Promise<Uint8Array> {
-    const { identity, timeoutMs, limit, length, grants } = options;
+    const { identity, timeoutMs, limit, length, grants, maxAttempts = 2 } = options;
     const url = new URL(this.url(path), location.origin);
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2147483647
+      || (maxAttempts !== 1 && maxAttempts !== 2)
       || url.origin !== location.origin || (grants && path !== '/images/grants' && path !== '/admin/images/grants')
       || !Number.isSafeInteger(limit) || limit <= 0
       || (length !== undefined && (!Number.isSafeInteger(length) || length <= 0 || length > limit))) {
@@ -183,11 +190,12 @@ export class ApiClient {
     const signal = AbortSignal.any([controller.signal, options.signal]);
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const read = async () => {
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
         signal.throwIfAborted();
         this.assertCurrentIdentity(identity);
         const current = this.getAuthenticationSnapshot();
         if (!current || !sameIdentity(identity, current)) throw new AuthenticationSupersededError();
+        options.onAttempt?.();
         const response = await this.send(path, {
           signal, cache: 'no-store', redirect: 'error', credentials: 'omit',
           method: grants ? 'POST' : 'GET', json: grants
@@ -198,7 +206,8 @@ export class ApiClient {
           this.assertCurrentIdentity(identity);
           if (response.status === 401 && !response.redirected && attempt === 0) {
             await this.recoverAuthentication(current);
-            continue;
+            if (attempt + 1 < maxAttempts) continue;
+            throw new ApiRequestError(401, null);
           }
           const error = new ApiRequestError(response.status, null);
           if (response.status === 401) this.rejectAuthentication(current, error);
@@ -377,9 +386,9 @@ export class ApiClient {
       xhr.addEventListener('abort', aborted);
       options.signal?.addEventListener('abort', abort);
       try {
-        xhr.open('POST', this.url(path));
+        xhr.open(options.method ?? 'POST', this.url(path));
         if (options.idempotencyKey) xhr.setRequestHeader('Idempotency-Key', options.idempotencyKey);
-        xhr.timeout = 0;
+        xhr.timeout = options.timeoutMs ?? 0;
         xhr.withCredentials = false;
         xhr.setRequestHeader('Authorization', `Bearer ${authentication.accessToken}`);
         this.assertCurrentIdentity(authentication);

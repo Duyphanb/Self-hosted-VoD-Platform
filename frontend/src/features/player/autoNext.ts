@@ -24,7 +24,8 @@ export function watchCountdown({ video, card, announce, tick, cancel, expire, re
 
   function visible() {
     const full = fullscreenElement();
-    return document.visibilityState === 'visible' && document.pictureInPictureElement !== video
+    return video.ownerDocument === document && document.visibilityState === 'visible'
+      && document.pictureInPictureElement !== video
       && !video.webkitDisplayingFullscreen && (!full || full.contains(card));
   }
 
@@ -76,18 +77,20 @@ export function watchCountdown({ video, card, announce, tick, cancel, expire, re
   }
 
   function leave(event: FocusEvent) {
-    if (!(event.relatedTarget instanceof Node && card.contains(event.relatedTarget))) update();
+    const target = event.relatedTarget;
+    if (!target || !('nodeType' in target) || !card.contains(target as Node)) update();
   }
 
   function escape(event: KeyboardEvent) {
-    if (root.contains(document.activeElement) && playerKey(event) === 'escape') {
+    if (root.contains(root.ownerDocument.activeElement) && playerKey(event) === 'escape') {
       event.preventDefault();
       cancel();
     }
   }
 
   const documentEvents = ['visibilitychange', 'fullscreenchange', 'webkitfullscreenchange'];
-  const mediaEvents = ['enterpictureinpicture', 'leavepictureinpicture', 'webkitbeginfullscreen', 'webkitendfullscreen'];
+  const mediaEvents = ['vod-pip-change', 'enterpictureinpicture', 'leavepictureinpicture',
+    'webkitbeginfullscreen', 'webkitendfullscreen'];
   documentEvents.forEach(name => document.addEventListener(name, update));
   mediaEvents.forEach(name => video.addEventListener(name, update));
   card.addEventListener('focusin', hold);

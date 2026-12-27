@@ -6,6 +6,11 @@ const clockPart = new Intl.NumberFormat('vi-VN', { useGrouping: false, minimumIn
 
 /** App-authored Vietnamese copy and accessible names. */
 export const vietnameseStrings = {
+  vietsub: {
+    dialogue: 'lời thoại', signs: 'chữ trên hình',
+    failed: (role: string) => `Không tải được phụ đề ${role}.`,
+    invalid: 'Thông tin phụ đề không hợp lệ. Hãy tải lại trang để kiểm tra.'
+  },
   titleArtwork: {
     heading: 'Ảnh tựa phim', poster: 'Áp phích', backdrop: 'Ảnh nền',
     posterHint: 'Tỉ lệ 2:3 · Nên dùng 1000 × 1500 px', backdropHint: 'Tỉ lệ 16:9 · Nên dùng 1920 × 1080 px',
@@ -731,6 +736,8 @@ export const vietnameseStrings = {
     unknownField: 'Kiểm tra lại dữ liệu đã nhập.',
     invalidUnicode: 'Văn bản chứa ký tự Unicode không hợp lệ. Hãy nhập lại.',
     byCode: {
+      VIETSUB_REQUIRED: 'Hãy duyệt Vietsub cho đúng bản video trước khi phát hành.',
+      VIDEO_DRAFT_REQUIRED: 'Chuyển phim hoặc tập về bản nháp trước khi thay video.',
       VALIDATION_ERROR: 'Dữ liệu chưa hợp lệ. Hãy kiểm tra các trường được đánh dấu.',
       MALFORMED_REQUEST: 'Nội dung yêu cầu không hợp lệ.',
       UNAUTHORIZED: 'Hãy đăng nhập để tiếp tục.',

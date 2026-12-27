@@ -23,13 +23,14 @@ type Mode = 'manual' | 'countdown' | 'question';
 interface Props {
   slot?: HTMLDivElement | null;
   info: PlaybackInfo;
+  updateVietsub: (info: PlaybackInfo) => void;
   identity: AuthenticationSnapshot;
   saver: ProgressSaver;
   pending: MutableRefObject<boolean>;
 }
 
-export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
-  const { videoRef, custom, prefs, advancesRef, announce } = useContext(FrameContext)!;
+export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, slot }: Props) {
+  const { videoRef, custom, prefs, advancesRef, announce, inDocumentPip } = useContext(FrameContext)!;
   const client = useApiClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -52,7 +53,7 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
 
   useLayoutEffect(() => {
     const update = () => {
-      followAction.current = !!card.current?.contains(document.activeElement);
+      followAction.current = !!card.current?.contains(card.current.ownerDocument.activeElement);
       const element = fullscreenElement();
       setFullscreen(!!element && element === videoRef.current?.parentElement);
     };
@@ -73,7 +74,7 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
 
   const dismiss = useCallback(() => {
     retire(true);
-    followAction.current = !!card.current?.contains(document.activeElement);
+    followAction.current = !!card.current?.contains(card.current.ownerDocument.activeElement);
     setMode('manual');
   }, [retire]);
 
@@ -85,7 +86,7 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
       video.removeEventListener('vod-auto-off', dismiss);
       retire();
       // A fatal error or asset replacement removes the entire card before its next layout effect.
-      if (root.querySelector('.vod-end')?.contains(document.activeElement)) {
+      if (root.querySelector('.vod-end')?.contains(root.ownerDocument.activeElement)) {
         root.focus({ preventScroll: true });
       }
     };
@@ -99,7 +100,8 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
   // Moving the action between the portal and the frame replaces its DOM node.
   // Only follow an already focused button, never take focus from the list or controls.
   useLayoutEffect(() => {
-    if (followAction.current && document.activeElement === document.body) {
+    const doc = videoRef.current?.ownerDocument;
+    if (followAction.current && doc && doc.activeElement === doc.body) {
       const target = card.current?.querySelector('button') ?? videoRef.current?.parentElement;
       target?.focus({ preventScroll: true });
     }
@@ -121,10 +123,10 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
       retire();
       atEnd.current = false;
       setMode('manual');
-      if (manualPlay.current && manualPlay.current === document.activeElement) {
+      if (manualPlay.current && manualPlay.current === video.ownerDocument.activeElement) {
         video.parentElement?.focus({ preventScroll: true });
       }
-      followAction.current = !!card.current?.contains(document.activeElement);
+      followAction.current = !!card.current?.contains(card.current.ownerDocument.activeElement);
       setEnded(false);
       setFinished(false);
       setBlocked(false);
@@ -156,7 +158,7 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
     function end() {
       if (atEnd.current) return;
       atEnd.current = true;
-      followAction.current = !!card.current?.contains(document.activeElement);
+      followAction.current = !!card.current?.contains(card.current.ownerDocument.activeElement);
       setEnded(true);
       if (!next || !prefs.current.autoNext || request.current || failed) return;
       tick(3);
@@ -186,8 +188,8 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
     if (!canSwitch) dismiss();
     const root = videoRef.current!.parentElement!;
     const restoreFocus = () => {
-      const active = document.activeElement;
-      if (card.current?.contains(active) || active === document.body
+      const active = root.ownerDocument.activeElement;
+      if (card.current?.contains(active) || active === root.ownerDocument.body
         || (fullscreenElement() === root && !root.contains(active))) {
         root.focus({ preventScroll: true });
       }
@@ -202,12 +204,14 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
       if (!active()) return;
       setFailed(false);
       if (fresh.titleId !== info.titleId) {
+        updateVietsub(fresh);
         setNext(null);
         setUnavailable(true);
         restoreFocus();
         return;
       }
       if (fresh.nextEpisode?.episodeId !== next.episodeId) {
+        updateVietsub(fresh);
         void refreshEpisodes(cache, info.titleId);
         setRechecked(true);
         if (!fresh.nextEpisode) restoreFocus();
@@ -215,7 +219,10 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
         setUnavailable(fresh.nextEpisodeUnavailable);
         return;
       }
-      if (canSwitch && fresh.videoAssetId !== info.videoAssetId) return;
+      if (canSwitch && fresh.videoAssetId !== info.videoAssetId) {
+        updateVietsub(fresh);
+        return;
+      }
       restoreFocus();
       if (!active()) return;
       advancesRef.current = canSwitch ? advancesRef.current + 1 : 0;
@@ -225,6 +232,7 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
     } catch (error) {
       if (!active()) return;
       if (error instanceof ApiRequestError && [404, 409].includes(error.status)) {
+        updateVietsub({ ...info, vietsub: null });
         restoreFocus();
         setFailed(false);
         void refreshEpisodes(cache, info.titleId);
@@ -276,14 +284,15 @@ export function EpisodeSwitch({ info, identity, saver, pending, slot }: Props) {
   const countdown = mode === 'countdown';
   const asking = mode === 'question';
   const label = next && strings.library.episode(next.displayLabel);
-  const prompt = asking ? c.watching : countdown && next ? c.countdown(next.displayLabel) : label;
+  const prompt = inDocumentPip && countdown ? c.pipHold
+    : asking ? c.watching : countdown && next ? c.countdown(next.displayLabel) : label;
   const actionName = asking ? c.continue : countdown ? c.now : ended ? t.next : t.next + ' · ' + label;
   const action = <div ref={card} role="group" aria-label={t.next} className={ended ? 'vod-end' : 'vod-next'}>
     {failed || unavailable || !next ? (
       <span role="status">{failed ? t.retry : unavailable ? t.blocked : finished ? t.finished : t.latest}</span>
     ) : ended && (
       <div className="flex items-center justify-center gap-3 font-semibold">
-        {countdown && <span className="text-3xl tabular-nums text-accent" aria-hidden="true">{seconds}</span>}
+        {countdown && !inDocumentPip && <span className="text-3xl tabular-nums text-accent" aria-hidden="true">{seconds}</span>}
         <span>{prompt}</span>
       </div>
     )}

@@ -33,7 +33,8 @@ describe('AuthenticatedHlsLoader', () => {
       refreshAccessToken: refresh,
       onAuthenticationFailure
     };
-    authentication = new HlsAuthentication(new ApiClient('/api/v1', controller), snapshot('alice', 'token-1', 1));
+    authentication = new HlsAuthentication(new ApiClient('/api/v1', controller), snapshot('alice', 'token-1', 1),
+      { asset: 'asset-1', preview: false });
   });
 
   afterEach(() => {
@@ -344,7 +345,8 @@ describe('AuthenticatedHlsLoader', () => {
 
 describe('HlsAuthentication', () => {
   it('knows no failure for a request it never ended', () => {
-    const authentication = new HlsAuthentication({} as ApiClient, snapshot('alice', 'token-1', 1));
+    const authentication = new HlsAuthentication({} as ApiClient, snapshot('alice', 'token-1', 1),
+      { asset: 'asset-1', preview: false });
 
     expect(authentication.failureFor(new FakeLoaderXhr())).toBeNull();
     expect(authentication.failureFor(null)).toBeNull();

@@ -29,6 +29,7 @@ export type AdminEpisode = EpisodeInput & {
   titleId: string;
   ordinal: number;
   videoStatus: string | null;
+  currentReadyAssetId?: string | null;
   sourceStreams?: SourceStream[] | null;
 };
 export const partRoles = ['MAIN', 'SIDE_STORY', 'SPIN_OFF', 'SPECIAL', 'RECAP', 'ALTERNATIVE'] as const;

@@ -1,3 +1,4 @@
+import { ViewerSubtitles } from './ViewerSubtitles';
 import { EpisodeSwitch } from './EpisodeSwitch';
 import type { MutableRefObject } from 'react';
 import { PlayerFrame } from './PlayerFrame';
@@ -131,6 +132,17 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
     }
   }, [identityLost, saver]);
 
+  const updateVietsub = useCallback((fresh: PlaybackInfo) => {
+    setNavigation(current => {
+      if (current.episodeId !== fresh.episodeId) return current;
+      const next = current.videoAssetId === fresh.videoAssetId && current.titleId === fresh.titleId
+        ? fresh.vietsub : null;
+      if (next === current.vietsub || (next && current.vietsub
+        && BigInt(next.revision) <= BigInt(current.vietsub.revision))) return current;
+      return { ...current, vietsub: next };
+    });
+  }, []);
+
   const reload = useCallback((startSeconds: number, nextPlaybackInfo?: PlaybackInfo) => {
     if (pendingStartRef) pendingStartRef.current = false;
     if (nextPlaybackInfo) setNavigation(nextPlaybackInfo);
@@ -163,10 +175,11 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
       setStatus,
       setBuffering,
       reload,
+      updateVietsub,
       reloadPlaybackInfo: () => reloadPlaybackInfoRef.current()
     });
   }, [assetNotCurrentHandler, client, identityLost, playerIdentity, progressSupersededHandler,
-    reload, saver, source, supported, videoRef, prepareMedia]);
+    reload, saver, source, supported, videoRef, prepareMedia, updateVietsub]);
 
   // Declared after the playback run, so on unmount it runs after the run queued its last save. A new visit
   // of this movie waits for these saves before it reads the resume position.
@@ -179,6 +192,11 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
   const shownStatus = displayedStatus(supported, identityLost, signedOut, status);
   const fatalMessage = FATAL_MESSAGES[shownStatus];
   const retry = () => reload(memory.current.lastPosition);
+  const [lastInfo, rememberInfo] = useState(playbackInfo);
+  if (lastInfo !== playbackInfo) {
+    rememberInfo(playbackInfo);
+    updateVietsub(playbackInfo);
+  }
 
   useLayoutEffect(() => {
     if (fatalMessage && pendingStartRef) pendingStartRef.current = false;
@@ -188,6 +206,11 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
 
   return (
     <>
+      {!fatalMessage && playerIdentity &&
+        <ViewerSubtitles key={source.attempt} client={client} updateVietsub={updateVietsub}
+          identity={playerIdentity} info={navigation} media={videoRef} />}
+      {!fatalMessage && navigation.vietsub === null &&
+        <p role="alert" className="vod-caption-error">{strings.vietsub.invalid}</p>}
       {buffering && shownStatus === 'ready' && (
         <span
           aria-hidden="true"
@@ -198,7 +221,7 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
       )}
       {!fatalMessage && playerIdentity && pendingStartRef &&
         <EpisodeSwitch key={source.attempt} info={navigation} identity={playerIdentity}
-          pending={pendingStartRef} saver={saver} slot={nextSlot} />}
+          updateVietsub={updateVietsub} pending={pendingStartRef} saver={saver} slot={nextSlot} />}
       {fatalMessage && (
         <div role="alert" className="space-y-3 bg-slate-900 p-4 text-sm text-white">
           <p>{fatalMessage.text}</p>

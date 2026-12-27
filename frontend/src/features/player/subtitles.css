@@ -1,0 +1,32 @@
+.vod-caption-error {
+  position: relative;
+  background: black;
+  padding: .5rem;
+  color: white;
+}
+.vod-frame:has(.vod-caption-error) .vod-bar { position: relative; }
+.vod-subtitles {
+  position: absolute;
+  inset-inline: 4%;
+  pointer-events: none;
+  font: 600 clamp(1rem, 4cqw, 2rem)/1.4 system-ui, sans-serif;
+  text-align: center;
+  color: white;
+  paint-order: stroke fill;
+  -webkit-text-stroke: .13em black;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.vod-subtitles.vod-below {
+  position: relative;
+  inset: auto;
+  background: black;
+  padding: .5rem 4%;
+}
+.vod-frame:has(.vod-below) .vod-bar { position: relative; }
+.vod-frame:fullscreen:has(.vod-below) .vod-bar { position: sticky; bottom: 0; }
+.vod-frame:has(.vod-below) .vod-bar .vod-panel { z-index: 1; }
+.vod-frame:fullscreen:has(.vod-below) video { height: auto; max-height: 65dvh; }
+@media (forced-colors: active) {
+  .vod-subtitles { color: CanvasText; background: Canvas; -webkit-text-stroke: 0; }
+}
