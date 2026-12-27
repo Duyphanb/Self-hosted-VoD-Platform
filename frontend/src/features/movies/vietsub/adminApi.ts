@@ -56,9 +56,10 @@ export async function readDecision(
   const review = await client.request<DecisionSnapshot>(`/admin/video-assets/${asset}/vietsub-review`, {
     authenticated: true, identity, signal, cache: 'no-store'
   });
+  // A failed master can leave an opaque binding such as READY:1. Echo it exactly for REVOKE.
   if (review.videoAssetId !== asset || review.episodeId !== episode.id || review.titleId !== episode.titleId
     || review.ordinal !== episode.ordinal || !['APPROVED', 'REVOKED', 'PENDING'].includes(review.status)
-    || !/^[1-9]\d*$/.test(review.attempt) || !/^(0|[1-9]\d*)$/.test(review.setRevision)
+    || typeof review.attempt !== 'string' || !review.attempt.trim() || !/^(0|[1-9]\d*)$/.test(review.setRevision)
     || !/^(0|[1-9]\d*)$/.test(review.reviewRevision)) throw new StaleMapping();
   return review;
 }

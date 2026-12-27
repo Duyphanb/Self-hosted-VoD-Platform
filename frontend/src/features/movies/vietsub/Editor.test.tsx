@@ -42,15 +42,18 @@ it.each([
   expect(report.mock.lastCall?.[1]).toBe(notice.textContent);
 });
 
-
-it.each(['current', 'changed', 'denied'] as const)(
-  'rechecks an approval without reloading failed media when the decision is %s', async state => {
+it.each([
+  ['current', '1'], ['changed', '1'], ['denied', '1'],
+  ['current', 'READY:1'], ['attempt changed', 'READY:1']
+] as const)(
+  'rechecks an approval without reloading failed media when the decision is %s (attempt %s)', async (state, attempt) => {
     const episode = { id: 'ep', titleId: 'movie', ordinal: 1,
       currentReadyAssetId: '5f1e2d3c-4b5a-4968-8776-655443322110' } as AdminEpisode;
     const approval = { titleId: 'movie', episodeId: 'ep', ordinal: 1, videoAssetId: episode.currentReadyAssetId,
-      attempt: '1', setRevision: '0', reviewRevision: '3', status: 'APPROVED' };
+      attempt, setRevision: '0', reviewRevision: '3', status: 'APPROVED' };
     request.mockReset().mockResolvedValueOnce(approval);
     if (state === 'denied') request.mockRejectedValueOnce(new ApiRequestError(403, null));
+    else if (state === 'attempt changed') request.mockResolvedValueOnce({ ...approval, attempt: '1' });
     else request.mockResolvedValueOnce(state === 'current' ? approval : { ...approval, reviewRevision: '4' });
     if (state === 'current') {
       request.mockResolvedValueOnce({ ...approval, status: 'REVOKED', reviewRevision: '4' });
@@ -65,7 +68,7 @@ it.each(['current', 'changed', 'denied'] as const)(
       await screen.findByText('Đã thu hồi Vietsub.');
       expect(request).toHaveBeenCalledTimes(3);
       expect(request.mock.calls[2][1]).toMatchObject({
-        method: 'PUT', json: { decision: 'REVOKE', reason: 'Kiểm tra quyền', reviewRevision: '3' }
+        method: 'PUT', json: { attempt, decision: 'REVOKE', reason: 'Kiểm tra quyền', reviewRevision: '3' }
       });
     } else {
       await screen.findByText('Dữ liệu đã thay đổi hoặc chưa đủ điều kiện. Mở lại và xác nhận bản mới.');
