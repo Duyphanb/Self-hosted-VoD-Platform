@@ -1,8 +1,11 @@
+import { vietnameseStrings } from '../../../strings/vi';
 import { ApiRequestError, type ApiClient, type AuthenticationSnapshot } from '../../../lib/api/client';
 import { isCanonicalUuid } from '../../../lib/uuid';
 import { readSubtitle, subtitleLoadBudget, type SubtitleTrack } from '../../player/subtitleApi';
 import type { SubtitleCue } from '../../player/subtitleCues';
 import type { AdminEpisode } from '../catalogAdminApi';
+
+const t = vietnameseStrings.vietsubAdmin;
 
 export interface Binding {
   titleId: string;
@@ -124,7 +127,7 @@ export async function writeChange(
       const sourceFormat = /\.srt$/i.test(file.name) ? 'SRT' : 'VTT';
       const body = new FormData();
       body.set('metadata', JSON.stringify({
-        ...expected, language: 'vi', label: forced ? 'Chữ trên hình' : 'Tiếng Việt', forced,
+        ...expected, language: 'vi', label: forced ? t.signs : t.vietnamese, forced,
         default: !forced, sourceFormat, rightsNote
       }));
       body.set('file', file, 'vi.' + sourceFormat.toLowerCase());

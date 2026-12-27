@@ -1,3 +1,4 @@
+import { vietnameseStrings } from '../../../strings/vi';
 import Hls from 'hls.js';
 import { useEffect, useMemo, useState } from 'react';
 import type { AuthenticationSnapshot } from '../../../lib/api/client';
@@ -10,6 +11,8 @@ import { readSnapshot, unchanged, type Snapshot, type Timeline } from './adminAp
 import { Waveform } from './Waveform';
 import { clock } from './timing';
 import type { AdminEpisode } from '../catalogAdminApi';
+
+const t = vietnameseStrings.vietsubAdmin;
 
 interface Props {
   identity: AuthenticationSnapshot;
@@ -82,7 +85,7 @@ export function Preview({ media, identity, snapshot, episode, timeline, onInvali
   };
   return <>
     <div className="relative bg-black [container-type:inline-size]">
-      <video ref={media} controls playsInline className="aspect-video w-full" aria-label="Bản mã hóa riêng"
+      <video ref={media} controls playsInline className="aspect-video w-full" aria-label={t.previewVideo}
         onTimeUpdate={sync} onSeeked={sync} onPause={sync} onError={onInvalid} />
       <SubtitleDisplay media={media} cues={cues} />
     </div>

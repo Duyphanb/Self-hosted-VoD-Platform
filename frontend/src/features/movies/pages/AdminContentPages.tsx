@@ -243,7 +243,9 @@ function Episodes({ titleId }: { titleId: string }) {
         {strings.series.warning(query.data.page.totalElements, title.data.expectedEpisodeCount)}
       </p>}
     {!editing && items.length > 0 && <div>
-      <Button id="vietsub-batch" variant="secondary" onClick={() => openVietsub('batch')}>Ghép tệp Vietsub</Button>
+      <Button id="vietsub-batch" variant="secondary" onClick={() => openVietsub('batch')}>
+        {strings.vietsubAdmin.batch}
+      </Button>
     </div>}
     {created && <p role="status" className="[overflow-wrap:anywhere]">{created}</p>}
     {reconciling && <p role="status">{strings.bulk.reconciling}</p>}
@@ -326,7 +328,7 @@ function Episodes({ titleId }: { titleId: string }) {
               </LinkButton>
               {item.currentReadyAssetId && <Button id={`vietsub-preview-${item.id}`} variant="secondary"
                 disabled={!!editing || mutation.isPending}
-                onClick={() => openVietsub(item)}>Xem trước và duyệt Vietsub</Button>}
+                onClick={() => openVietsub(item)}>{strings.vietsubAdmin.open}</Button>}
               {!film && <ArchiveButton text={strings.admin.archiveEpisode}
                 archived={item.status === 'ARCHIVED'} disabled={!!editing || mutation.isPending} successFocus={heading}
                 archive={() => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE', episodePath(item.id)))} />}

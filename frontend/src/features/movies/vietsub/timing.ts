@@ -1,6 +1,9 @@
+import { vietnameseStrings } from '../../../strings/vi';
 import { plainText } from '../../player/compositeCues';
 import type { SubtitleCue } from '../../player/subtitleCues';
 import type { Sample, Timeline } from './adminApi';
+
+const t = vietnameseStrings.vietsubAdmin;
 
 export function sameTimeline(left: Timeline, right: Timeline) {
   return JSON.stringify(left.dialogue) === JSON.stringify(right.dialogue)
@@ -25,16 +28,16 @@ export function cueWarnings(cues: SubtitleCue[]) {
     const text = cue.lines.map(line => plainText(line).normalize('NFC').replace(/\s+/gu, ' ').trim());
     const joined = text.join(' ');
     const flags: string[] = [];
-    if (text.some(line => [...line].length > 42)) flags.push('dòng dài');
-    if ([...joined].length * 1000 > 17 * (cue.endMs - cue.startMs)) flags.push('đọc nhanh');
-    if (seen.has(joined)) flags.push('lặp câu');
+    if (text.some(line => [...line].length > 42)) flags.push(t.longLine);
+    if ([...joined].length * 1000 > 17 * (cue.endMs - cue.startMs)) flags.push(t.fast);
+    if (seen.has(joined)) flags.push(t.repeated);
 
-    if (/[^\p{Script=Latin}\p{M}\p{N}\p{P}\p{S}\s]/u.test(joined)) flags.push('hệ chữ khác');
+    if (/[^\p{Script=Latin}\p{M}\p{N}\p{P}\p{S}\s]/u.test(joined)) flags.push(t.differentScript);
     seen.add(joined);
     const warnings = [];
     const previous = cues[index - 1];
     if (previous && cue.startMs - previous.endMs > 3000) {
-      warnings.push({ index, flags: 'khoảng trống', startMs: previous.endMs, endMs: cue.startMs });
+      warnings.push({ index, flags: t.gap, startMs: previous.endMs, endMs: cue.startMs });
     }
     if (flags.length) warnings.push({ index, flags: flags.join(', '), startMs: cue.startMs, endMs: cue.endMs });
     return warnings;

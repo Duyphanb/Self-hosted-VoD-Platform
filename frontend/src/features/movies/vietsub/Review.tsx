@@ -1,3 +1,4 @@
+import { vietnameseStrings } from '../../../strings/vi';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../../components/Button';
 import type { AuthenticationSnapshot } from '../../../lib/api/client';
@@ -6,6 +7,8 @@ import type { Change, Sample, Snapshot, Timeline } from './adminApi';
 import type { AdminEpisode } from '../catalogAdminApi';
 import { Preview } from './Preview';
 import { clock, cueWarnings, reviewEvidence, samplePositions, shift, withinBounds } from './timing';
+
+const t = vietnameseStrings.vietsubAdmin;
 
 interface Props {
   snapshot: Snapshot;
@@ -18,8 +21,7 @@ interface Props {
   save: (change: Change, undo?: boolean) => void;
 }
 
-const methods = { EXISTING: 'Có sẵn', HUMAN: 'Dịch thủ công', AI: 'AI', ASR: 'Nhận giọng nói', UNKNOWN: 'Chưa rõ' };
-const anchors = ['Đầu', 'Giữa', 'Cuối'];
+const { methods, anchors } = t;
 type Check = Sample & { delay: number };
 
 export function Review({ editable, episode, snapshot, timeline, identity, undo, save, onInvalid }: Props) {
@@ -48,8 +50,8 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
 
   const warnings = useMemo(() => (['dialogue', 'signs'] as const).flatMap(layer =>
     cueWarnings(shifted[layer]).map(({ index, flags, startMs, endMs }) => ({
-      cue: `${layer === 'dialogue' ? 'Thoại' : 'Chữ'} ${index + 1}`,
-      label: `${layer === 'dialogue' ? 'Thoại' : 'Chữ'} ${index + 1} · ${flags}`,
+      cue: t.cue(layer === 'dialogue', index + 1),
+      label: t.cue(layer === 'dialogue', index + 1) + ' · ' + flags,
       startMs, endMs
     }))), [shifted]);
   const samples = Object.values(checks);
@@ -61,7 +63,7 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
   const issues = warnings.some(flag => !checks[flag.label]);
   const verified = !label && [...anchors, ...Object.keys(boundaries)].every(anchor => checks[anchor])
     && !issues && !drift && risk === 'ok' && (!needsReason || !!explanation.trim())
-    && (!timeline.signs.length || !!checks['Chữ trên hình']);
+    && (!timeline.signs.length || !!checks[t.signs]);
   const reset = (value: string) => {
     setOffset(value);
     explain('');
@@ -104,16 +106,16 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
     if (video.seeking || video.readyState < 2 || startMs < 0 || startMs >= endMs
       || (target && (startMs < target.startMs || startMs >= target.endMs))
       || (boundary !== undefined && startMs < boundary)
-      || (label === 'Chữ trên hình' && !shifted.signs.some(cue => startMs >= cue.startMs && startMs < cue.endMs))) {
-      warn('Dừng ở khung hình thuộc đoạn cần kiểm tra.');
+      || (label === t.signs && !shifted.signs.some(cue => startMs >= cue.startMs && startMs < cue.endMs))) {
+      warn(t.needFrame);
       return;
     }
     if (anchors.includes(label)) {
       const other = anchors.filter(name => name !== label).some(name => checks[name]?.startMs === startMs);
-      if (other || (label === 'Đầu' && startMs > duration / 3)
-        || (label === 'Giữa' && (startMs < duration / 3 || startMs > 2 * duration / 3))
-        || (label === 'Cuối' && startMs < 2 * duration / 3)) {
-        warn('Chọn ba mốc riêng ở đầu, giữa và cuối bản mã hóa.');
+      if (other || (label === anchors[0] && startMs > duration / 3)
+        || (label === anchors[1] && (startMs < duration / 3 || startMs > 2 * duration / 3))
+        || (label === anchors[2] && startMs < 2 * duration / 3)) {
+        warn(t.needAnchors);
         return;
       }
     }
@@ -132,7 +134,7 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
     const aiAttested = form.has('ai');
     if (!sourceMethods.length || !field('rights') || !cut.trim() || !field('scope')
       || (!aiAttested && sourceMethods.some(method => ['AI', 'ASR'].includes(method)))) {
-      warn('Bổ sung nguồn, quyền, bản dựng, phạm vi kiểm tra và xác nhận AI hoặc ASR nếu có.');
+      warn(t.needEvidence);
       return;
     }
     const evidence = reviewEvidence(checks, warnings);
@@ -142,12 +144,12 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
       sourceMethods, aiAttested, hardsubConfirmed: hard,
       samples: evidence.samples,
       flagDispositions: [...evidence.flagDispositions,
-        ...(needsReason ? ['Độ lệch · ' + explanation.trim()] : [])]
+        ...(needsReason ? [t.exception(explanation.trim())] : [])]
     } });
   };
 
   return <>
-    {editable && <label>Bản dựng và âm thanh
+    {editable && <label>{t.audioCut}
       <input value={cut} onChange={event => {
         setCut(event.target.value);
         reset(offset);
@@ -158,19 +160,19 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
       onTime={setTime} onDuration={setDuration} onInvalid={onInvalid} />
     {!hard && <>
       <div className="review-grid">
-        <label>Độ dịch (ms) · số dương hiện muộn hơn
+        <label>{t.offset}
           <input type="number" step="1" value={offset} onChange={event => reset(event.target.value)} />
         </label>
-        <Button variant="secondary" onClick={() => reset('0')}>Đặt lại trước khi lưu</Button>
+        <Button variant="secondary" onClick={() => reset('0')}>{t.reset}</Button>
         {editable && undo !== undefined && <Button variant="secondary" disabled={!integer || delta !== 0 || !undoInRange}
-          onClick={() => save({ kind: 'offset', delta: undo }, true)}>Hoàn tác {undo} ms</Button>}
+          onClick={() => save({ kind: 'offset', delta: undo }, true)}>{t.undo(undo)}</Button>}
       </div>
-      {!inRange && !!duration && <p role="alert">Độ dịch không hợp lệ hoặc vượt biên. Đang hiện thời gian gốc.</p>}
+      {!inRange && !!duration && <p role="alert">{t.invalidOffset}</p>}
       <div className="review-grid">
         {(['dialogue', 'signs'] as const).map(layer => {
           const adjusted = shifted[layer];
           if (!adjusted.length) return null;
-          const name = layer === 'dialogue' ? 'Lời thoại' : 'Chữ trên hình';
+          const name = layer === 'dialogue' ? t.dialogue : t.signs;
           const nearby = adjusted.findIndex(cue => cue.endMs > time);
           const from = Math.max(0, (nearby === -1 ? adjusted.length - 1 : nearby) - 1);
           return <div key={layer} className="grid content-start gap-2">
@@ -178,7 +180,7 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
             {adjusted.slice(from, from + 3).map((cue, i) => {
               const source = timeline[layer][from + i];
               return <button type="button" className="sample text-left" key={from + i}
-                onClick={() => jump(`${name} · Câu ${from + i + 1}`, cue.startMs)}>
+                onClick={() => jump(t.jumpCue(name, from + i + 1), cue.startMs)}>
                 {clock(source.startMs)} – {clock(source.endMs)} → {clock(cue.startMs)} – {clock(cue.endMs)}
                 <br />{cue.lines.map(plainText).join(' ')}
               </button>;
@@ -191,86 +193,87 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
       {positions.map((ms, i) => <Button variant="secondary" key={anchors[i]}
         onClick={() => jump(anchors[i], ms)}>{anchors[i]} · {clock(ms)}</Button>)}
       {!!cues.length && <>
-        <Button variant="secondary" onClick={() => jump('Câu đầu', cues[0].startMs)}>Câu đầu</Button>
-        <Button variant="secondary" onClick={() => jump('Câu cuối', cues[cues.length - 1].startMs)}>Câu cuối</Button>
+        <Button variant="secondary" onClick={() => jump(t.first, cues[0].startMs)}>{t.first}</Button>
+        <Button variant="secondary" onClick={() => jump(t.last, cues[cues.length - 1].startMs)}>{t.last}</Button>
       </>}
-      {['Sau mở đầu', 'Sau kết phim'].map(name => <div key={name}>
-        <Button variant="secondary" onClick={() => setBoundary(name)}>Đặt mốc · {name}</Button>
+      {t.boundaryNames.map(name => <div key={name}>
+        <Button variant="secondary" onClick={() => setBoundary(name)}>{t.setBoundary(name)}</Button>
         {boundaries[name] !== undefined && <Button variant="secondary" onClick={() => {
           const ms = boundaries[name];
           jump(name, Math.max(ms, cues.find(cue => cue.endMs > ms)?.startMs ?? ms));
         }}>{name} · {clock(boundaries[name])}</Button>}
       </div>)}
       {!!shifted.signs.length && <Button variant="secondary"
-        onClick={() => jump('Chữ trên hình', shifted.signs[0].startMs)}>Chữ trên hình</Button>}
+        onClick={() => jump(t.signs, shifted.signs[0].startMs)}>{t.signs}</Button>}
     </div>
     {!!warnings.length && <details>
-      <summary>Cần kiểm tra {warnings.length} câu</summary>
+      <summary>{t.warningCount(warnings.length)}</summary>
       {warnings.map(flag => <div key={flag.label}>
         <button type="button" className="underline" onClick={() => jump(flag.label, flag.startMs)}>
           {clock(flag.startMs)} – {clock(flag.endMs)} · {flag.label} {checks[flag.label] && '✓'}
         </button>
       </div>)}
     </details>}
-    {label && <Button variant="secondary" onClick={() => select('')}>Hủy kiểm tra mốc</Button>}
-    <p role="status">{label ? 'Đang kiểm tra ' + label : 'Đã ghi nhận ' + samples.length + ' mốc'}</p>
+    {label && <Button variant="secondary" onClick={() => select('')}>{t.cancel}</Button>}
+    <p role="status">{label ? t.checking(label) : t.recorded(samples.length)}</p>
     {label && <div className="review-grid">
-      <label>Độ lệch còn lại (ms)
+      <label>{t.delay}
         <input type="number" step="1" value={delay} onChange={event => measure(event.target.value)} />
       </label>
-      <label>Kết quả đối chiếu
+      <label>{t.result}
         <input value={finding} onChange={event => describe(event.target.value)} />
       </label>
       <Button disabled={!inRange || !finding.trim() || !/^[+-]?\d+$/.test(delay)
         || !Number.isSafeInteger(Number(delay))}
-        onClick={mark}>Xác nhận mốc hiện tại</Button>
+        onClick={mark}>{t.mark}</Button>
     </div>}
     <ul>{samples.map(check => <li key={check.disposition}>
       <button type="button" className="underline" onClick={() => {
         media.current!.currentTime = check.startMs / 1000;
       }}>{clock(check.startMs)} · {check.disposition}</button>
     </li>)}</ul>
-    <label>Đồng bộ lời thoại, hình và âm thanh
+    <label>{t.sync}
       <select value={risk} onChange={event => {
         if (event.target.value !== 'ok') record({});
         hold(event.target.value);
       }}>
-        <option value="">Đánh giá bản dựng</option>
-        <option value="ok">Đúng bản dựng, cùng đồng hồ, đã xử lý mọi cảnh báo</option>
-        <option value="drift">Trôi dần hoặc lệch sau điểm cắt</option>
-        <option value="cut">Khác bản dựng, thiếu thoại hoặc còn nghi vấn</option>
+        <option value="">{t.assess}</option>
+        <option value="ok">{t.ok}</option>
+        <option value="drift">{t.drift}</option>
+        <option value="cut">{t.mismatch}</option>
       </select>
     </label>
-    {(drift || (risk && risk !== 'ok')) && <p role="alert">Cần đối chiếu lại nguồn hoặc sửa từng đoạn trước khi lưu.</p>}
-    {excessive && <p role="alert">Độ lệch vượt 300 ms. Kiểm tra lại từng đoạn có sai lệch.</p>}
-    {needsReason && !drift && <label>Giải trình chênh lệch giữa các mốc hoặc ngoại lệ trên 300 ms
+    {(drift || (risk && risk !== 'ok')) && <p role="alert">{t.recheck}</p>}
+    {excessive && <p role="alert">{t.excessive}</p>}
+    {needsReason && !drift && <label>{t.reason}
       <input value={explanation} onChange={event => explain(event.target.value)} />
     </label>}
     {problem && <p role="alert">{problem}</p>}
     {editable && !verified && <p className="text-sm text-text-muted">
-      Kiểm tra đầu, giữa, cuối, chữ trên hình nếu có và mọi câu được đánh dấu. Xác nhận đồng bộ sau khi kiểm tra.
+      {t.instructions}
     </p>}
     {editable && (delta !== 0 && !hard ? <Button disabled={!inRange || !verified || excessive}
-      onClick={() => save({ kind: 'offset', delta })}>Xác nhận dịch tất cả lớp {delta} ms</Button> :
+      onClick={() => save({ kind: 'offset', delta })}>{t.confirmOffset(delta)}</Button> :
       <form onSubmit={approve} className="grid gap-4">
-        <h3 className="font-semibold">{hard ? 'Duyệt chữ gắn trong hình' : 'Duyệt tệp Vietsub'}</h3>
-        {!hard && !timeline.dialogue.length && <p role="alert">Còn thiếu lớp lời thoại.</p>}
+        <h3 className="font-semibold">{hard ? t.hard : t.sidecar}</h3>
+        {!hard && !timeline.dialogue.length && <p role="alert">{t.missingDialogue}</p>}
         <div className="review-grid">
-          <label>Tham chiếu quyền sử dụng<input name="rights" required /></label>
-          <label>Phạm vi kiểm tra, cả các mốc không áp dụng<textarea name="scope" required /></label>
+          <label>{t.rightsReference}<input name="rights" required /></label>
+          <label>{t.scope}<textarea name="scope" required /></label>
         </div>
         <fieldset className="flex flex-wrap gap-3">
-          <legend>Nguồn bản dịch</legend>
+          <legend>{t.source}</legend>
           {Object.entries(methods).map(([key, name]) => <label key={key}>
             <input type="checkbox" name="source" value={key} />{name}
           </label>)}
         </fieldset>
-        <label><input type="checkbox" name="ai" />Đã kiểm tra bản dịch có AI hoặc ASR và các đoạn thiếu</label>
+        <label><input type="checkbox" name="ai" />{t.aiChecked}</label>
         <label><input type="checkbox" required />
-          {hard ? 'Đã kiểm tra chữ tiếng Việt gắn trong hình, đủ thoại và đọc rõ trên màn hình nhỏ'
-            : 'Đã đối chiếu đủ thoại, chữ trên hình, dấu tiếng Việt, tên riêng và khoảng trống'}
+          {hard ? t.hardChecked : t.sidecarChecked}
         </label>
-        <Button type="submit" disabled={!verified || !inRange || (!hard && !timeline.dialogue.length)}>Xác nhận duyệt Vietsub</Button>
+        <Button type="submit" disabled={!verified || !inRange || (!hard && !timeline.dialogue.length)}>
+          {t.approve}
+        </Button>
       </form>)}
   </>;
 }

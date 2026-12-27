@@ -1,5 +1,8 @@
+import { vietnameseStrings } from '../../../strings/vi';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { SubtitleCue } from '../../player/subtitleCues';
+
+const t = vietnameseStrings.vietsubAdmin;
 
 interface Peak {
   time: number;
@@ -112,7 +115,6 @@ export function Waveform({ media, cues }: { media: RefObject<HTMLVideoElement>; 
   }, [media, cues]);
   return <figure>
     <canvas aria-hidden="true" width={800} height={120} ref={canvas} className="w-full rounded-lg bg-black" />
-    <figcaption>{available ? 'Âm thanh và thời lượng câu · khoảng trống chưa có mẫu âm thanh'
-      : 'Chưa có mẫu âm thanh. Có thể dùng mốc thời gian và phím tua.'}</figcaption>
+    <figcaption>{available ? t.waveform : t.noWaveform}</figcaption>
   </figure>;
 }

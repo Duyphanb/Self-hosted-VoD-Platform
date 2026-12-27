@@ -1,3 +1,4 @@
+import { vietnameseStrings } from '../../../strings/vi';
 import { errorSummary } from '../../../lib/api/errorDetails';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../../components/Button';
@@ -10,6 +11,8 @@ import { conflict, fitsReviewBody, readSnapshot, readTimeline, StaleMapping, unc
 import type { Row } from './matching';
 import { Review } from './Review';
 import { sameTimeline, shift } from './timing';
+
+const t = vietnameseStrings.vietsubAdmin;
 
 interface Props {
   episode: AdminEpisode;
@@ -27,8 +30,6 @@ interface Draft {
   undo?: { delta: number; original: Timeline };
 }
 
-const reviewTooLarge = 'Bằng chứng vượt 1 MiB. Hãy rút gọn ghi chú trước khi lưu. Các mốc đã được giữ lại.';
-
 function withRequestId(message: string, error: unknown) {
   const requestId = error instanceof ApiRequestError ? error.apiError?.requestId : null;
   return errorSummary({ message, requestId: requestId ?? null });
@@ -39,15 +40,15 @@ function failure(error: unknown) {
 }
 
 function failureMessage(error: unknown) {
-  if (error instanceof ApiRequestError && error.status === 413) return 'Nội dung vượt giới hạn. Hãy rút gọn và thử lại.';
+  if (error instanceof ApiRequestError && error.status === 413) return t.tooLarge;
   const number = error instanceof InvalidSubtitleError ? error.cueNumber
     : error instanceof ApiRequestError && /^file\.cue\.\d+$/.test(error.apiError?.message ?? '')
       ? error.apiError?.message.split('.').pop() : undefined;
-  if (number) return `Câu ${number} không hợp lệ. Kiểm tra thời gian, định dạng và nội dung.`;
-  if (error instanceof InvalidSubtitleError) return 'Kiểm tra định dạng SRT, VTT, UTF-8 và giới hạn 1 MiB.';
-  if (conflict(error)) return 'Dữ liệu đã thay đổi hoặc chưa đủ điều kiện. Mở lại và xác nhận bản mới.';
-  if (error instanceof ApiRequestError && error.status === 400) return 'Kiểm tra tệp, mốc thời gian và bằng chứng.';
-  return 'Chưa xác nhận được kết quả. Đọc lại dữ liệu trước khi thử lại.';
+  if (number) return t.invalidCue(number);
+  if (error instanceof InvalidSubtitleError) return t.invalidFile;
+  if (conflict(error)) return t.conflict;
+  if (error instanceof ApiRequestError && error.status === 400) return t.invalidReview;
+  return t.uncertain;
 }
 
 export function Editor({ episode, editable, row, report, refresh, busy, setBusy }: Props) {
@@ -64,7 +65,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
   const invalid = useCallback((error?: unknown) => {
     controller.current?.abort();
     show(undefined);
-    const message = withRequestId('Bản xem trước đã dừng. Hãy mở lại để kiểm tra quyền và bản video hiện tại.', error);
+    const message = withRequestId(t.stopped, error);
     notify(message);
     report(undefined, message);
   }, [report]);
@@ -86,7 +87,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
     void load(run.signal).then(data => {
       if (run.signal.aborted) return;
       show(data);
-      report(data.snapshot, data.timeline ? undefined : 'Chưa đọc được nội dung phụ đề.');
+      report(data.snapshot, data.timeline ? undefined : t.cannotRead);
     }).catch(error => {
       if (run.signal.aborted) return;
       notify(failure(error));
@@ -97,13 +98,13 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
 
   if (!valid) return null;
   if (!draft) return <div className="grid gap-3">
-    <p role="status">{notice || 'Đang kiểm tra bản video và phụ đề…'}</p>
+    <p role="status">{notice || t.loading}</p>
     {notice && <Button disabled={busy} onClick={() => {
       notify('');
       void refresh(true).then(() => reopen(round + 1)).catch(error => {
-        notify(withRequestId('Chưa đọc lại được dữ liệu.', error));
+        notify(withRequestId(t.readFailed, error));
       });
-    }}>Đọc lại và mở xem trước</Button>}
+    }}>{t.reopen}</Button>}
   </div>;
 
   const { snapshot, timeline } = draft;
@@ -111,7 +112,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
     const signal = controller.current!.signal;
     if (busy || signal.aborted) return;
     if (change.kind === 'decision' && !fitsReviewBody(snapshot, change.value)) {
-      notify(reviewTooLarge);
+      notify(t.evidenceLimit);
       return;
     }
     setBusy(true);
@@ -149,7 +150,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
         if (JSON.stringify(actual) !== JSON.stringify(imported)) throw new StaleMapping();
       }
       show(next);
-      const message = `Đã đọc lại bộ ${fresh.setRevision} · lần duyệt ${fresh.reviewRevision}.`;
+      const message = t.readBack(fresh.setRevision, fresh.reviewRevision);
       notify(message);
       report(fresh, message, cut);
       if (change.kind === 'decision') await refresh();
@@ -161,7 +162,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
         if (signal.aborted) return;
         if (readback) {
           const { setRevision, reviewRevision } = readback.snapshot;
-          message = `Mất phản hồi. Đã đọc lại bộ ${setRevision} · lần duyệt ${reviewRevision}. Kiểm tra trước khi thử lại.`;
+          message = t.lostResponse(setRevision, reviewRevision);
         }
       }
       const rejected = error instanceof ApiRequestError && [400, 413].includes(error.status);
@@ -179,21 +180,19 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
 
   return <div className="grid min-w-0 grid-cols-1 gap-4">
     <div className="text-sm text-text-muted">
-      <p>Tập {snapshot.episodeId}</p>
-      <p>Video {snapshot.videoAssetId} · lần mã hóa {snapshot.attempt} · {snapshot.durationSeconds} giây</p>
-      <p>Bộ {snapshot.setRevision} · lần duyệt {snapshot.reviewRevision} · {{
-        APPROVED: 'Đã duyệt', REVOKED: 'Đã thu hồi', PENDING: 'Chờ duyệt'
-      }[snapshot.status]}</p>
+      <p>{t.episodeNumber(snapshot.episodeId)}</p>
+      <p>{t.encode(snapshot.videoAssetId, snapshot.attempt, snapshot.durationSeconds)}</p>
+      <p>{t.revisions(snapshot.setRevision, snapshot.reviewRevision)} · {t.status[snapshot.status]}</p>
     </div>
-    <p role="status">{busy ? 'Đang xác minh và lưu…' : notice}</p>
+    <p role="status">{busy ? t.saving : notice}</p>
     <fieldset disabled={busy} className="grid min-w-0 grid-cols-1 gap-4" key={snapshot.reviewRevision}>
-      {!editable && <p role="status">Chuyển phim hoặc tập về bản nháp trước khi chỉnh sửa hay duyệt.</p>}
+      {!editable && <p role="status">{t.requireDraft}</p>}
       {editable && row && <ImportTrack snapshot={snapshot} row={row}
         save={(change, cut) => void save(change, false, cut)} />}
       {snapshot.tracks.map(track => <details key={track.id}>
-        <summary>{track.label} · {track.byteLength} byte</summary>
+        <summary>{t.trackSize(track.label, track.byteLength)}</summary>
         <Button disabled={!editable} variant="secondary" onClick={() => void save({ kind: 'delete', id: track.id })}>
-          Xác nhận xóa {track.label}
+          {t.confirmDelete(track.label)}
         </Button>
       </details>)}
       {snapshot.status === 'APPROVED' && <form onSubmit={event => {
@@ -201,17 +200,17 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
         const reason = String(new FormData(event.currentTarget).get('reason')).trim();
         if (reason) void save({ kind: 'decision', value: { decision: 'REVOKE', reason } });
       }}>
-        <label>Lý do thu hồi<input required name="reason" pattern=".*\S.*" /></label>
-        <Button type="submit" variant="secondary">Xác nhận thu hồi và ngừng phát hành</Button>
+        <label>{t.revokeReason}<input required name="reason" pattern=".*\S.*" /></label>
+        <Button type="submit" variant="secondary">{t.revoke}</Button>
       </form>}
       {timeline ? <Review episode={episode} editable={editable} snapshot={snapshot} timeline={timeline}
         undo={draft.undo?.delta} save={save} identity={identity} onInvalid={invalid} /> : <>
-        <p role="alert">Chưa đọc được nội dung phụ đề. Đã dừng xem trước và duyệt.</p>
+        <p role="alert">{t.blocked}</p>
         <Button variant="secondary" onClick={() => {
           show(undefined);
           notify('');
           reopen(round + 1);
-        }}>Đọc lại phụ đề</Button>
+        }}>{t.reload}</Button>
       </>}
     </fieldset>
   </div>;
@@ -232,9 +231,9 @@ function ImportTrack({ snapshot, row, save }: {
   };
   return <form className="grid gap-3 rounded-panel border border-line p-4" onSubmit={submit}>
     <div className="review-grid">
-      <label>Bản dựng đã đối chiếu<input name="cut" required pattern=".*\S.*" /></label>
-      <label>Nguồn và quyền sử dụng<input name="rights" required maxLength={512} pattern=".*\S.*" /></label>
+      <label>{t.checkedCut}<input name="cut" required pattern=".*\S.*" /></label>
+      <label>{t.rights}<input name="rights" required maxLength={512} pattern=".*\S.*" /></label>
     </div>
-    <Button type="submit">Xác nhận {existing ? 'thay' : 'thêm'} {row.forced ? 'chữ trên hình' : 'lời thoại'}</Button>
+    <Button type="submit">{t.confirmFile(!!existing, row.forced)}</Button>
   </form>;
 }

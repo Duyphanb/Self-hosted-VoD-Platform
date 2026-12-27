@@ -1,3 +1,4 @@
+import { vietnameseStrings } from '../../../strings/vi';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/Button';
 import type { AdminEpisode } from '../catalogAdminApi';
@@ -5,6 +6,8 @@ import { duplicate, matchFile, missingDialogue, type Row } from './matching';
 import type { Snapshot } from './adminApi';
 import { Editor } from './Editor';
 import './vietsub.css';
+
+const t = vietnameseStrings.vietsubAdmin;
 
 interface Props {
   title: string;
@@ -70,10 +73,10 @@ export default function VietsubPanel({ title, movieStatus, episodes, initial, cl
     requestAnimationFrame(() => heading.current?.focus());
   };
   return <section className="vietsub grid min-w-0 grid-cols-1 gap-4">
-    <div><Button variant="secondary" disabled={busy} onClick={close}>Quay lại danh sách tập</Button></div>
-    <h1 ref={titleRef} tabIndex={-1} className="text-page font-semibold">Vietsub · {title}</h1>
+    <div><Button variant="secondary" disabled={busy} onClick={close}>{t.back}</Button></div>
+    <h1 ref={titleRef} tabIndex={-1} className="text-page font-semibold">{t.title(title)}</h1>
     {!initial && <fieldset disabled={busy} className="grid min-w-0 grid-cols-1 gap-3">
-      <label>Mùa của tựa phim này
+      <label>{t.season}
         <input type="number" min="1" max="999" value={season} onChange={event => {
           const value = event.target.value;
           setSeason(value);
@@ -85,38 +88,38 @@ export default function VietsubPanel({ title, movieStatus, episodes, initial, cl
         onDragOver={event => event.preventDefault()} onDrop={event => {
           event.preventDefault();
           if (!busy) add(event.dataTransfer.files);
-        }}>Thả hoặc chọn tệp SRT, VTT
+        }}>{t.drop}
         <input type="file" multiple accept=".srt,.vtt" onChange={event => {
           if (event.target.files) add(event.target.files);
           event.target.value = '';
         }} />
       </label>
-      {!!rows.length && !!gaps.length && <p role="status">Thiếu lời thoại cho tập {gaps.join(', ')}</p>}
+      {!!rows.length && !!gaps.length && <p role="status">{t.missing(gaps.join(', '))}</p>}
       {rows.map((row, i) => {
         const target = episodes.find(item => item.id === row.episodeId);
         const preview = row.preview;
         const moved = preview && (target?.currentReadyAssetId !== preview.videoAssetId
           || target.ordinal !== preview.ordinal);
-        const hold = duplicate(row, rows) ? 'Trùng vai trò. Chọn một bản phát hành hoặc đổi tập.'
-          : !target ? 'Cần ghép tập thủ công.' : !target.currentReadyAssetId ? 'Chưa có bản sẵn sàng.' : '';
+        const hold = duplicate(row, rows) ? t.duplicate
+          : !target ? t.manual : !target.currentReadyAssetId ? t.noVideo : '';
         return <section key={i} className="grid min-w-0 grid-cols-1 gap-3 rounded-panel border border-line p-4">
           <h2 className="font-semibold">{row.file.name} · {row.hint}</h2>
           <div className="flex flex-wrap gap-3">
-            <label>Tập phim
+            <label>{t.episode}
               <select value={row.episodeId} onChange={event => change(i, { episodeId: event.target.value })}>
-                <option value="">Chọn tập</option>
+                <option value="">{t.pickEpisode}</option>
                 {episodes.map(item => <option key={item.id} value={item.id}>
                   {item.ordinal} · {item.displayLabel} {item.name}
                 </option>)}
               </select>
             </label>
-            <label>Vai trò
+            <label>{t.role}
               <select value={String(row.forced)} onChange={event => change(i, { forced: event.target.value === 'true' })}>
-                <option value="false">Lời thoại</option>
-                <option value="true">Chữ trên hình</option>
+                <option value="false">{t.dialogue}</option>
+                <option value="true">{t.signs}</option>
               </select>
             </label>
-            <label>Đổi tệp
+            <label>{t.replaceFile}
               <input type="file" accept=".srt,.vtt" onChange={event => {
                 const file = event.target.files?.[0];
                 if (file) change(i, matchFile(file, Number(season), episodes));
@@ -124,34 +127,34 @@ export default function VietsubPanel({ title, movieStatus, episodes, initial, cl
               }} />
             </label>
           </div>
-          {target && <p className="text-sm">{title} · Tập {target.ordinal} · {target.id}
-            <br />Video {target.currentReadyAssetId ?? '—'}</p>}
+          {target && <p className="text-sm">{t.mapping(title, target.ordinal, target.id)}
+            <br />{t.video(target.currentReadyAssetId ?? '—')}</p>}
           {preview && !moved && <p className="text-sm">
-            Lần xem trước gần nhất · {preview.durationSeconds} giây · lần mã hóa {preview.attempt}
-            <br />Bộ {preview.setRevision} · lần duyệt {preview.reviewRevision}
-            <br />Bản dựng · {row.cut || 'Chưa xác nhận'}
+            {t.lastPreview(preview.durationSeconds, preview.attempt)}
+            <br />{t.revisions(preview.setRevision, preview.reviewRevision)}
+            <br />{t.cut(row.cut)}
           </p>}
-          <p role="status">{hold || (moved ? 'Tập hoặc bản video đã đổi. Cần kiểm tra lại.'
-            : row.result || (preview ? 'Đã mở xem trước' : 'Chưa xác nhận bản dựng'))}</p>
+          <p role="status">{hold || (moved ? t.moved
+            : row.result || (preview ? t.previewed : t.unconfirmed))}</p>
           <div className="flex flex-wrap gap-2">
-            <Button disabled={!!hold} onClick={() => open(row.episodeId, i)}>Kiểm tra và xem trước</Button>
+            <Button disabled={!!hold} onClick={() => open(row.episodeId, i)}>{t.preview}</Button>
             <Button variant="secondary" onClick={() => {
               select(null);
               setRows(rows.filter(item => item !== row));
-            }}>Bỏ khỏi danh sách</Button>
+            }}>{t.removeRow}</Button>
           </div>
         </section>;
       })}
     </fieldset>}
     {changed && <div>
-      <p role="alert">Dữ liệu đã thay đổi. Kiểm tra số tập và bản video rồi xác nhận lại.</p>
+      <p role="alert">{t.remap}</p>
       {latest?.currentReadyAssetId && <Button disabled={busy} onClick={() => open(latest.id, index)}>
-        Đọc lại và mở xem trước
+        {t.reopen}
       </Button>}
     </div>}
     {episode && !changed && <div>
       <h2 tabIndex={-1} ref={heading} className="mb-3 text-xl font-semibold">
-        Tập {episode.ordinal} · {episode.name} {active?.file.name}
+        {t.episodeNumber(episode.ordinal)} · {episode.name} {active?.file.name}
       </h2>
       <Editor key={`${episode.id}:${episode.ordinal}:${episode.currentReadyAssetId}:${index}`}
         episode={episode} row={active} busy={busy} setBusy={setBusy} refresh={refreshPreview}
