@@ -120,6 +120,21 @@ async function boundedBody(response: Response, options: BoundedRead, signal: Abo
   }
 }
 
+// Stop waiting at the caller's deadline without canceling a refresh shared by other requests.
+async function untilAborted<T>(signal: AbortSignal, operation: () => Promise<T>): Promise<T> {
+  signal.throwIfAborted();
+  let abort!: () => void;
+  const canceled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort);
+  });
+  try {
+    return await Promise.race([operation(), canceled]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
 export class ApiClient {
   private readonly baseUrl: string;
   private readonly authController: AuthRequestController;
@@ -143,7 +158,9 @@ export class ApiClient {
     let response = await this.send(path, options, accessToken);
 
     if (initialAuthentication && response.status === 401) {
-      await this.recoverAuthentication(initialAuthentication);
+      const recover = () => this.recoverAuthentication(initialAuthentication);
+      await (options.signal ? untilAborted(options.signal, recover) : recover());
+      options.signal?.throwIfAborted();
       // Read the session again right before sending: it may have changed while the recovery settled.
       const retryAuthentication = this.authController.getAuthenticationSnapshot();
       if (!retryAuthentication || !sameIdentity(initialAuthentication, retryAuthentication)) {
@@ -227,17 +244,10 @@ export class ApiClient {
       }
       throw new AuthenticationSupersededError();
     };
-    signal.throwIfAborted();
-    let abort: () => void;
-    const canceled = new Promise<never>((_, reject) => {
-      abort = () => reject(signal.reason);
-      signal.addEventListener('abort', abort);
-    });
     try {
-      return await Promise.race([read(), canceled]);
+      return await untilAborted(signal, read);
     } finally {
       clearTimeout(timer);
-      signal.removeEventListener('abort', abort!);
     }
   }
 

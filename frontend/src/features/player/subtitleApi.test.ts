@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient, ApiRequestError } from '../../lib/api/client';
 import { decodeVietsub, readSubtitle, subtitleLoadBudget } from './subtitleApi';
 import { isHlsProxyUrl } from './hlsAuthentication';
+import { fetchPlaybackInfo } from './playbackApi';
 
 const asset = '5f1e2d3c-4b5a-4968-8776-655443322110';
 const id = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
@@ -99,6 +100,31 @@ describe('Vietsub transport', () => {
     expect(fetcher).toHaveBeenCalledOnce();
     expect(auth.refreshAccessToken).toHaveBeenCalledOnce();
     expect(auth.onAuthenticationFailure).toHaveBeenCalledOnce();
+  });
+  it('expires the playback recheck while another caller continues the same refresh', async () => {
+    const client = new ApiClient('/api/v1', auth);
+    const abort = new AbortController();
+    const timeout = new DOMException('Deadline reached', 'TimeoutError');
+    let finish!: (token: string) => void;
+    auth.refreshAccessToken.mockImplementationOnce(() => new Promise(resolve => {
+      finish = resolve;
+    }));
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    const rejected = vi.fn();
+    const pending = fetchPlaybackInfo(client, id, abort.signal, identity).catch(rejected);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(auth.refreshAccessToken).toHaveBeenCalledOnce();
+    const other = client.recoverAuthentication(identity);
+    abort.abort(timeout);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rejected).toHaveBeenCalledWith(timeout);
+
+    finish('new');
+    await expect(other).resolves.toMatchObject({ userId: identity.userId });
+    await pending;
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(auth.refreshAccessToken).toHaveBeenCalledOnce();
+    expect(auth.onAuthenticationFailure).not.toHaveBeenCalled();
   });
   it('cancels the delay on logout and never retries invalid bytes', async () => {
     const client = new ApiClient('/api/v1', auth);

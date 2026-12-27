@@ -56,8 +56,9 @@ function subtitleRun({ client, identity, info, updateVietsub }: Props, update: (
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof ApiRequestError && error.status === 404 && !rechecked) {
+        const remaining = Math.floor(budget.deadline - performance.now());
+        if (remaining <= 0) return publish(layer, 'failed');
         rechecked = true;
-        const remaining = Math.max(0, Math.floor(budget.deadline - performance.now()));
         const timeout = AbortSignal.timeout(remaining);
         const next = await fetchPlaybackInfo(client, info.episodeId, AbortSignal.any([signal, timeout]), identity)
           .catch(reason => {
