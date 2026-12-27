@@ -23,13 +23,14 @@ interface Props {
 
 const { methods, anchors } = t;
 type Check = Sample & { delay: number };
+type SampleRange = Pick<Sample, 'startMs' | 'endMs'>;
 
 export function Review({ editable, episode, snapshot, timeline, identity, undo, save, onInvalid }: Props) {
   const media = useRef<HTMLVideoElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const sampleStatus = useRef<HTMLParagraphElement>(null);
   const finishSample = () => {
-    select('');
+    select(undefined);
     const target = opener.current;
     opener.current = null;
     // Playback may have moved the selected cue out of the list or its details may be closed.
@@ -41,7 +42,8 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
   const [cut, setCut] = useState('');
   const [offset, setOffset] = useState('0');
   const [checks, record] = useState<Record<string, Check>>({});
-  const [label, select] = useState('');
+  const [selection, select] = useState<{ label: string; range?: SampleRange }>();
+  const label = selection?.label ?? '';
   const [boundaries, setBoundaries] = useState<Record<string, number>>({});
   const [explanation, explain] = useState('');
   const [delay, measure] = useState('');
@@ -78,15 +80,17 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
     setOffset(value);
     explain('');
     record({});
-    select('');
+    select(undefined);
     measure('');
     describe('');
     hold('');
     warn('');
   };
-  const jump = (name: string, ms: number) => {
+  const jump = (name: string, destination: number | SampleRange) => {
+    // Keep the selected range even when preroll or seeking changes the nearby cue buttons.
+    const ms = typeof destination === 'number' ? destination : destination.startMs;
     opener.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
-    select(name);
+    select({ label: name, range: typeof destination === 'number' ? undefined : destination });
     explain('');
     hold('');
     warn('');
@@ -105,22 +109,27 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
     });
   };
   const positions = samplePositions(cues, duration);
+  const jumpAfter = (name: string, ms: number) => {
+    const speech = cues.find(cue => cue.endMs > ms);
+    jump(name, speech ? { startMs: Math.max(ms, speech.startMs), endMs: speech.endMs } : ms);
+  };
   const setBoundary = (name: string) => {
     const ms = Math.floor(media.current!.currentTime * 1000);
     setBoundaries(current => ({ ...current, [name]: ms }));
-    const speech = cues.find(cue => cue.endMs > ms);
-    jump(name, Math.max(ms, speech?.startMs ?? ms));
+    jumpAfter(name, ms);
   };
   const mark = () => {
     const video = media.current!;
     const startMs = Math.floor(video.currentTime * 1000);
-    const target = warnings.find(flag => flag.label === label);
-    const endMs = Math.min(duration, startMs + 1000);
+    const warning = warnings.find(flag => flag.label === label);
+    const target = selection?.range ?? (label === t.signs
+      ? shifted.signs.find(cue => startMs >= cue.startMs && startMs < cue.endMs) : undefined);
+    const endMs = Math.min(duration, startMs + 1000, target?.endMs ?? duration);
     const boundary = boundaries[label];
-    if (video.seeking || video.readyState < 2 || startMs < 0 || startMs >= endMs
+    if (video.seeking || video.readyState < 2 || !Number.isFinite(startMs) || startMs < 0 || startMs >= endMs
       || (target && (startMs < target.startMs || startMs >= target.endMs))
       || (boundary !== undefined && startMs < boundary)
-      || (label === t.signs && !shifted.signs.some(cue => startMs >= cue.startMs && startMs < cue.endMs))) {
+      || (label === t.signs && !target)) {
       warn(t.needFrame);
       return;
     }
@@ -134,7 +143,7 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
       }
     }
     video.pause();
-    record({ ...checks, [label]: { startMs: target?.startMs ?? startMs, endMs: target?.endMs ?? endMs,
+    record({ ...checks, [label]: { startMs: warning?.startMs ?? startMs, endMs: warning?.endMs ?? endMs,
       delay: Number(delay),
       disposition: `${label} · ${delay} ms · ${finding.trim()}` } });
     warn('');
@@ -194,7 +203,7 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
             {adjusted.slice(from, from + 3).map((cue, i) => {
               const source = timeline[layer][from + i];
               return <button type="button" className="sample text-left" key={from + i}
-                onClick={() => jump(t.jumpCue(name, from + i + 1), cue.startMs)}>
+                onClick={() => jump(t.jumpCue(name, from + i + 1), cue)}>
                 {clock(source.startMs)} – {clock(source.endMs)} → {clock(cue.startMs)} – {clock(cue.endMs)}
                 <br />{cue.lines.map(plainText).join(' ')}
               </button>;
@@ -207,15 +216,14 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
       {positions.map((ms, i) => <Button variant="secondary" key={anchors[i]}
         onClick={() => jump(anchors[i], ms)}>{anchors[i]} · {clock(ms)}</Button>)}
       {!!cues.length && <>
-        <Button variant="secondary" onClick={() => jump(t.first, cues[0].startMs)}>{t.first}</Button>
-        <Button variant="secondary" onClick={() => jump(t.last, cues[cues.length - 1].startMs)}>{t.last}</Button>
+        <Button variant="secondary" onClick={() => jump(t.first, cues[0])}>{t.first}</Button>
+        <Button variant="secondary" onClick={() => jump(t.last, cues[cues.length - 1])}>{t.last}</Button>
       </>}
       {t.boundaryNames.map(name => <div key={name}>
         <Button variant="secondary" onClick={() => setBoundary(name)}>{t.setBoundary(name)}</Button>
-        {boundaries[name] !== undefined && <Button variant="secondary" onClick={() => {
-          const ms = boundaries[name];
-          jump(name, Math.max(ms, cues.find(cue => cue.endMs > ms)?.startMs ?? ms));
-        }}>{name} · {clock(boundaries[name])}</Button>}
+        {boundaries[name] !== undefined && <Button variant="secondary" onClick={() => jumpAfter(name, boundaries[name])}>
+          {name} · {clock(boundaries[name])}
+        </Button>}
       </div>)}
       {!!shifted.signs.length && <Button variant="secondary"
         onClick={() => jump(t.signs, shifted.signs[0].startMs)}>{t.signs}</Button>}
@@ -223,7 +231,7 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
     {!!warnings.length && <details>
       <summary>{t.warningCount(warnings.length)}</summary>
       {warnings.map(flag => <div key={flag.label}>
-        <button type="button" className="underline" onClick={() => jump(flag.label, flag.startMs)}>
+        <button type="button" className="underline" onClick={() => jump(flag.label, flag)}>
           {clock(flag.startMs)} – {clock(flag.endMs)} · {flag.label} {checks[flag.label] && '✓'}
         </button>
       </div>)}

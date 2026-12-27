@@ -11,6 +11,7 @@ vi.mock('./Preview', () => ({
     <video data-testid="preview" ref={media} />
     <button onClick={() => onDuration(1200)}>Short</button>
     <button onClick={() => onDuration(1500)}>Exact</button>
+    <button onClick={() => onDuration(30000)}>Long</button>
   </>
 }));
 
@@ -38,7 +39,6 @@ it('holds the inverse until both layers fit the new playlist and the editor is w
   expect(screen.queryByRole('button', { name: 'Hoàn tác 200 ms' })).toBeNull();
 });
 
-
 it.each(['confirm', 'cancel'])('restores the sample shortcut after %s', action => {
   render(<Review episode={{} as AdminEpisode} identity={{} as AuthenticationSnapshot}
     snapshot={{ durationSeconds: 2, tracks: [], videoAssetId: 'preview', hlsManifestUrl: '', status: 'PENDING',
@@ -63,4 +63,77 @@ it.each(['confirm', 'cancel'])('restores the sample shortcut after %s', action =
   const count = action === 'confirm' ? 1 : 0;
   expect(screen.getByRole('status')).toHaveTextContent(`Đã ghi nhận ${count} mốc`);
   expect(shortcut).toHaveFocus();
+});
+
+function openReview() {
+  const save = vi.fn();
+  render(<Review episode={{} as AdminEpisode} identity={{} as AuthenticationSnapshot}
+    snapshot={{ durationSeconds: 30, tracks: [{ forced: false }, { forced: true }] } as Snapshot}
+    timeline={{
+      dialogue: [
+        { startMs: 1000, endMs: 9000, lines: [['Một']] },
+        { startMs: 10000, endMs: 29000, lines: [['Hai']] }
+      ],
+      signs: [
+        { startMs: 3000, endMs: 7000, lines: [['Biển']] },
+        { startMs: 8000, endMs: 11000, lines: [['Nhà']] }
+      ]
+    }} editable save={save} onInvalid={vi.fn()} />);
+  const video = screen.getByTestId<HTMLVideoElement>('preview');
+  Object.defineProperties(video, {
+    readyState: { value: 2 }, play: { value: async () => undefined }, pause: { value: vi.fn() }
+  });
+  fireEvent.click(screen.getByText('Long'));
+  const fill = (name: string | RegExp, value: string) =>
+    fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  const mark = (time: number) => {
+    video.currentTime = time;
+    fill('Độ lệch còn lại (ms)', '0');
+    fill('Kết quả đối chiếu', 'OK');
+    fireEvent.click(screen.getByText('Xác nhận mốc hiện tại'));
+  };
+  return { video, mark, fill, save };
+}
+
+it.each([
+  ['Câu đầu', 1, 9], ['Câu cuối', 10, 29], [/Một$/, 1, 9], [/Hai$/, 10, 29],
+  [/Biển$/, 3, 7], [/Nhà$/, 8, 11], ['Đặt mốc · Sau mở đầu', 10, 29]
+] as const)('only accepts a frame within the shifted selection for %s', (name, start, end) => {
+  const { video, mark, fill } = openReview();
+  fill(/^Độ dịch/, '500');
+  video.currentTime = 9.75;
+  fireEvent.click(screen.getByRole('button', { name }));
+  expect(video.currentTime).toBe(start - 1);
+  for (const outside of [start - 1, start, end + 0.5]) {
+    mark(outside);
+    expect(screen.getByText('Dừng ở khung hình thuộc đoạn cần kiểm tra.')).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent('Đang kiểm tra');
+  }
+  mark(start + 0.5);
+  expect(screen.getByRole('status')).toHaveTextContent('Đã ghi nhận 1 mốc');
+});
+
+it('keeps the actual frame inside the approved cue and leaves free anchors independent', () => {
+  const { video, mark, fill, save } = openReview();
+  fill('Bản dựng và âm thanh', 'Bản 1');
+  fireEvent.click(screen.getByText('Câu cuối'));
+  expect(video.currentTime).toBe(8.5);
+  mark(8.5);
+  expect(screen.getByRole('status')).toHaveTextContent('Đang kiểm tra Câu cuối');
+  mark(28.75);
+  for (const [name, time] of [[/^Đầu ·/, 0.5], [/^Giữa ·/, 15], [/^Cuối ·/, 29.5], ['Chữ trên hình', 4]] as const) {
+    fireEvent.click(screen.getByRole('button', { name }));
+    mark(time);
+  }
+  fill('Đồng bộ lời thoại, hình và âm thanh', 'ok');
+  fill('Tham chiếu quyền sử dụng', 'QA');
+  fill(/^Phạm vi kiểm tra/, 'QA');
+  fireEvent.click(screen.getByLabelText('Có sẵn'));
+  fireEvent.click(screen.getByLabelText(/^Đã đối chiếu đủ thoại/));
+  fireEvent.click(screen.getByText('Xác nhận duyệt Vietsub'));
+  expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ value: expect.objectContaining({
+    decision: 'APPROVE', samples: expect.arrayContaining([
+      { startMs: 28750, endMs: 29000, disposition: 'Câu cuối · 0 ms · OK' }
+    ])
+  }) }));
 });
