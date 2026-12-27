@@ -1272,6 +1272,39 @@ describe('HlsPlayer', () => {
   describe('progress generation recovery (ADR-022 D3)', () => {
     const superseded = apiError(409, 'PROGRESS_SUPERSEDED');
 
+    it.each(['7', '8'])('ignores a late progress recheck for revision %s after withdrawal', async revision => {
+      const path = `/video-assets/${ASSET_ID}/subtitles/7/${NEW_ASSET_ID}`;
+      const info = playbackInfo({ vietsub: { mode: 'SIDECAR', revision: '7',
+        tracks: [{ id: NEW_ASSET_ID, forced: false, path, byteLength: 10 }] } });
+      const vtt = deferredResponse();
+      let finish!: (answer: PlaybackInfo) => void;
+      const reloadPlaybackInfo = vi.fn(() => new Promise<PlaybackInfo>(resolve => {
+        finish = resolve;
+      }));
+      const reads = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/subtitles/'));
+      fetchMock.mockReturnValueOnce(vtt.promise);
+      const { video } = await renderPlayer({ playbackInfo: info, reloadPlaybackInfo });
+      expect(reads()).toHaveLength(1);
+      startPlaying(video, 10);
+      fetchMock.mockResolvedValueOnce(jsonResponse(superseded, 409));
+      fireEvent.seeked(video);
+      await settle();
+      expect(reloadPlaybackInfo).toHaveBeenCalledOnce();
+
+      fetchMock.mockResolvedValueOnce(new Response(null, { status: 404 }));
+      vtt.resolve(new Response(null, { status: 404 }));
+      await settle();
+      expect(playerAlert()).toHaveTextContent(strings.vietsub.invalid);
+      finish({ ...info, progressGeneration: 1, vietsub: { mode: 'SIDECAR', revision,
+        tracks: [{ id: NEW_ASSET_ID, forced: false, path: path.replace('/7/', '/' + revision + '/'), byteLength: 10 }] } });
+      await settle();
+
+      expect(reads()).toHaveLength(1);
+      expect(playerAlert()).toHaveTextContent(strings.vietsub.invalid);
+      expect(FakeHls.instances).toHaveLength(1);
+      expect(progressSaves().at(-1)).toMatchObject({ progressGeneration: 1 });
+    });
+
     it('drops a queued save and records the current position while playback continues', async () => {
       const slowSave = deferredResponse();
       const reloadPlaybackInfo = vi.fn(async () => playbackInfo({ progressGeneration: 1 }));

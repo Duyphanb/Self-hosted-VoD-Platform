@@ -173,29 +173,32 @@ for (const state of ['invalid', 'withdrawn', 'replaced'] as const) {
   test(`a 404 followed by ${state} playback removes even the successful layer`, async ({ page, request }) => {
     const body = 'WEBVTT\n\n00:00:00.000 --> 00:00:10.000\nChào\n\n';
     const forced = '43767b3b-00d2-42d3-a394-42931510c4bb';
-    let reads = 0;
+    const revisions: string[] = [];
     let playback = 0;
     await page.route('**/episodes/*/playback', async route => {
       const response = await route.fetch();
       const info = await response.json();
       playback++;
-      if (playback > 1) {
+      if (playback === 2) {
         if (state === 'withdrawn') return route.fulfill({ status: 404 });
         if (state === 'replaced') return route.fulfill({ response, json: {
           ...info, videoAssetId: ASSET_B, hlsManifestUrl: `/hls/video-assets/${ASSET_B}/master.m3u8`
         } });
         return route.fulfill({ response, json: { ...info, vietsubMode: 'SIDECAR', subtitles: [] } });
       }
+      const revision = playback < 4 ? '1' : '2';
       const subtitles = [ASSET_B, forced].map(id => ({
         id, language: 'vi', label: 'Tiếng Việt', forced: id === forced, default: id !== forced,
-        path: `/video-assets/${info.videoAssetId}/subtitles/1/${id}`, byteLength: Buffer.byteLength(body)
+        path: `/video-assets/${info.videoAssetId}/subtitles/${revision}/${id}`, byteLength: Buffer.byteLength(body)
       }));
-      await route.fulfill({ response, json: { ...info, vietsubMode: 'SIDECAR', subtitles } });
+      await route.fulfill({ response, json: {
+        ...info, vietsubMode: 'SIDECAR', vietsubRevision: revision, subtitles
+      } });
     });
     const overlay = page.locator('.vod-subtitles');
     await page.route('**/video-assets/*/subtitles/*/*', async route => {
-      reads++;
-      if (route.request().url().endsWith(forced)) {
+      revisions.push(route.request().url().split('/').at(-2)!);
+      if (route.request().url().endsWith('/1/' + forced)) {
         await expect(overlay).toHaveText('Chào');
         return route.fulfill({ status: 404 });
       }
@@ -207,7 +210,16 @@ for (const state of ['invalid', 'withdrawn', 'replaced'] as const) {
     await expect(overlay).toHaveCount(0);
     await expect(page.locator('video track')).toHaveCount(0);
     expect(playback).toBe(2);
-    expect(reads).toBe(2);
+    expect(revisions).toEqual(['1', '1']);
+
+    // Neither a repeated answer nor the new revision should revive the two retired URLs.
+    const repeated = page.waitForResponse('**/episodes/*/playback');
+    await openPlayer(page);
+    await (await repeated).finished();
+    await openPlayer(page);
+    await expect(overlay).toHaveText('Chào');
+    await expect.poll(() => revisions).toEqual(['1', '1', '2', '2']);
+    expect(playback).toBe(4);
     expect(await attempts(request, MANIFEST_A)).toHaveLength(1);
   });
 }

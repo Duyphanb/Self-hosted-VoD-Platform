@@ -75,7 +75,7 @@ export interface PlaybackRunOptions {
   /** Start a new run at `startSeconds`, with the asset of `playbackInfo` when given. */
   reload(startSeconds: number, playbackInfo?: PlaybackInfo): void;
   reloadPlaybackInfo(): Promise<PlaybackInfo>;
-  updateVietsub(info: PlaybackInfo): void;
+  beginVietsubCheck(): (info: PlaybackInfo) => void;
 }
 
 /**
@@ -231,10 +231,12 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
    */
   const checkCurrentAsset = (): Promise<AssetCheckResult> => {
     if (!assetCheck) {
+      // A progress reply still owns its generation, even if its subtitle binding has since changed.
+      const updateVietsub = options.beginVietsubCheck();
       const check = fetchCurrentAsset(options.reloadPlaybackInfo, source.videoAssetId);
       assetCheck = check;
       void check.then(result => {
-        if (!disposed && !reloadRequested && result.kind === 'sameAsset') options.updateVietsub(result.playbackInfo);
+        if (!disposed && !reloadRequested && result.kind === 'sameAsset') updateVietsub(result.playbackInfo);
         if (assetCheck === check) {
           assetCheck = null;
         }

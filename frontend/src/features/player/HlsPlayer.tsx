@@ -65,6 +65,10 @@ export function HlsPlayer(props: HlsPlayerProps) {
   return <PlaybackSession {...props} />;
 }
 
+function initialNavigation(info: PlaybackInfo) {
+  return { info, lastRevision: info.vietsub?.revision };
+}
+
 function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingStartRef, nextSlot }: HlsPlayerProps) {
   const { videoRef, prepareMedia, setPhase } = useContext(FrameContext)!;
   // Subscribing to the session re-renders the player when the signed-in identity changes.
@@ -76,7 +80,11 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
   const [supported] = useState(() => Hls.isSupported());
   const [status, setStatus] = useState<PlayerStatus>('loading');
   const [buffering, setBuffering] = useState(false);
-  const [navigation, setNavigation] = useState(playbackInfo);
+  const [{ info: navigation }, setNavigation] = useState(() => initialNavigation(playbackInfo));
+  const navigationRef = useRef(navigation);
+  useLayoutEffect(() => {
+    navigationRef.current = navigation;
+  }, [navigation]);
   const [source, setSource] = useState<PlayerSource>(() => ({
     videoAssetId: playbackInfo.videoAssetId,
     manifestUrl: playbackInfo.hlsManifestUrl,
@@ -132,20 +140,23 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
     }
   }, [identityLost, saver]);
 
-  const updateVietsub = useCallback((fresh: PlaybackInfo) => {
+  const updateVietsub = useCallback((fresh: PlaybackInfo, expected?: PlaybackInfo) => {
     setNavigation(current => {
-      if (current.episodeId !== fresh.episodeId) return current;
-      const next = current.videoAssetId === fresh.videoAssetId && current.titleId === fresh.titleId
+      const { info, lastRevision } = current;
+      if ((expected && expected !== info) || info.episodeId !== fresh.episodeId) return current;
+      const next = info.videoAssetId === fresh.videoAssetId && info.titleId === fresh.titleId
         ? fresh.vietsub : null;
-      if (next === current.vietsub || (next && current.vietsub
-        && BigInt(next.revision) <= BigInt(current.vietsub.revision))) return current;
-      return { ...current, vietsub: next };
+      // Keep the revision after withdrawal so a late recheck cannot revive the retired tracks.
+      if (next === info.vietsub || (next && lastRevision && BigInt(next.revision) <= BigInt(lastRevision))) {
+        return current;
+      }
+      return { info: { ...info, vietsub: next }, lastRevision: next?.revision ?? lastRevision };
     });
   }, []);
 
   const reload = useCallback((startSeconds: number, nextPlaybackInfo?: PlaybackInfo) => {
     if (pendingStartRef) pendingStartRef.current = false;
-    if (nextPlaybackInfo) setNavigation(nextPlaybackInfo);
+    if (nextPlaybackInfo) setNavigation(initialNavigation(nextPlaybackInfo));
     setStatus('loading');
     setBuffering(false);
     setSource((previous) => ({
@@ -175,7 +186,10 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
       setStatus,
       setBuffering,
       reload,
-      updateVietsub,
+      beginVietsubCheck: () => {
+        const expected = navigationRef.current;
+        return fresh => updateVietsub(fresh, expected);
+      },
       reloadPlaybackInfo: () => reloadPlaybackInfoRef.current()
     });
   }, [assetNotCurrentHandler, client, identityLost, playerIdentity, progressSupersededHandler,
@@ -221,7 +235,8 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
       )}
       {!fatalMessage && playerIdentity && pendingStartRef &&
         <EpisodeSwitch key={source.attempt} info={navigation} identity={playerIdentity}
-          updateVietsub={updateVietsub} pending={pendingStartRef} saver={saver} slot={nextSlot} />}
+          updateVietsub={fresh => updateVietsub(fresh, navigation)}
+          pending={pendingStartRef} saver={saver} slot={nextSlot} />}
       {fatalMessage && (
         <div role="alert" className="space-y-3 bg-slate-900 p-4 text-sm text-white">
           <p>{fatalMessage.text}</p>
