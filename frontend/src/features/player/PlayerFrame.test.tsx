@@ -177,6 +177,22 @@ describe('player controls', () => {
     }
   });
 
+  it('closes the menu and restores focus when the browser consumes Escape to leave fullscreen', () => {
+    render(player('ready'));
+    const speed = button(/Tốc độ/);
+    Object.defineProperty(document, 'fullscreenElement', { value: frame(), configurable: true });
+    try {
+      fireEvent(document, new Event('fullscreenchange'));
+      fireEvent.click(speed);
+      expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement');
+    }
+    fireEvent(document, new Event('fullscreenchange'));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(speed).toHaveFocus();
+  });
+
   it('restores the speed trigger if a fatal error interrupts its menu', () => {
     const view = render(player('ready'));
     const speed = button(/Tốc độ/);

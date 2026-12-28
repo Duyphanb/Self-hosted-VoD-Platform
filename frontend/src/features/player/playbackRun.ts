@@ -75,6 +75,7 @@ export interface PlaybackRunOptions {
   /** Start a new run at `startSeconds`, with the asset of `playbackInfo` when given. */
   reload(startSeconds: number, playbackInfo?: PlaybackInfo): void;
   reloadPlaybackInfo(): Promise<PlaybackInfo>;
+  beginVietsubCheck(): (info: PlaybackInfo) => void;
 }
 
 /**
@@ -86,7 +87,9 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
   // The previous run's cleanup may have recorded its own position; this run starts at its start position.
   memory.lastPosition = source.startSeconds;
   memory.progressGeneration = source.progressGeneration;
-  const authentication = new HlsAuthentication(options.client, options.identity);
+  const authentication = new HlsAuthentication(options.client, options.identity, {
+    asset: options.source.videoAssetId, preview: false
+  });
   const hls = new Hls(createHlsConfig(authentication, source.startSeconds));
   let disposed = false;
   let hlsDestroyed = false;
@@ -228,9 +231,12 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
    */
   const checkCurrentAsset = (): Promise<AssetCheckResult> => {
     if (!assetCheck) {
+      // A progress reply still owns its generation, even if its subtitle binding has since changed.
+      const updateVietsub = options.beginVietsubCheck();
       const check = fetchCurrentAsset(options.reloadPlaybackInfo, source.videoAssetId);
       assetCheck = check;
-      void check.then(() => {
+      void check.then(result => {
+        if (!disposed && !reloadRequested && result.kind === 'sameAsset') updateVietsub(result.playbackInfo);
         if (assetCheck === check) {
           assetCheck = null;
         }
@@ -475,7 +481,7 @@ const LOAD_ERRORS = new Set<string>([
   Hls.ErrorDetails.FRAG_LOAD_ERROR
 ]);
 
-function createHlsConfig(authentication: HlsAuthentication, startSeconds: number): Partial<HlsConfig> {
+export function createHlsConfig(authentication: HlsAuthentication, startSeconds: number): Partial<HlsConfig> {
   // One loader per playlist or fragment load carries that load's D2 budget (ADR-011 2026-11-22 addendum).
   const AuthenticatedLoader = authenticatedLoaderClass(authentication);
   return {

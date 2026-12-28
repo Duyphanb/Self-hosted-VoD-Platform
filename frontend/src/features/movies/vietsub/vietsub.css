@@ -1,0 +1,24 @@
+.vietsub { overflow-wrap: anywhere; }
+.vietsub label { display: grid; gap: .35rem; min-width: 0; align-content: start; }
+.vietsub label:has(input[type=checkbox]) {
+  display: flex; align-items: baseline; gap: .6rem;
+}
+.vietsub input:not([type=checkbox]), .vietsub select, .vietsub textarea {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  background: #14141c;
+  border: 1px solid #898996;
+  border-radius: .45rem;
+  padding: .55rem;
+  color: white;
+}
+.vietsub input[type=checkbox] { accent-color: #ec4899; flex: none; }
+.vietsub fieldset { min-width: 0; }
+.vietsub :focus-visible { outline: 2px solid #f9a8d4; outline-offset: 2px; }
+.vietsub button { white-space: normal; height: auto; min-height: 2.75rem; }
+.vietsub :disabled { cursor: not-allowed; }
+.vietsub .review-grid { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fit, minmax(min(14rem,100%),1fr)); }
+.vietsub p[role=alert] { color: #fde68a; }
+.vietsub details > summary { cursor: pointer; padding-block: .4rem; }
+.vietsub .sample { border-inline-start: 3px solid #ec4899; padding-inline-start: .8rem; }

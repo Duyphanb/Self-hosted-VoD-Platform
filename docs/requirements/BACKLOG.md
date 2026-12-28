@@ -1858,7 +1858,7 @@ When an episode really ends (the media `ended` event, not the 90 % completion ma
 A speed menu, picture-in-picture where the browser supports it and a theater mode on the Issue 8.8 bar; volume, speed and the other player preferences are remembered on the device for each viewer.
 
 **Acceptance Criteria:**
-- Picture-in-picture with captions as a manual row per browser; the browser draws captions in picture-in-picture, so the text style of Issue 8.30 does not apply there
+- Test captions in picture-in-picture per browser. Document PiP keeps the Issue 8.30 renderer. Verified standard video PiP uses browser styling. Check the main-player fallback ([ADR-018 D7](../architecture/adr/ADR-018.md#d7-fullscreen-picture-in-picture-and-theater)).
 - Menus follow the Issue 8.8 menu-button pattern; keyboard rows and axe
 
 **Dependencies:** Issue 8.8
@@ -2727,7 +2727,7 @@ Keyframe-based thumbnail sprites produced in the post-encode stage and shown on 
 **GitHub:** [#248](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/248)
 
 **Description:**  
-Spikes for styled ASS (JASSUB), PGS (libpgs-js) and Document picture-in-picture: performance, sync after seek and resize, teardown and licences. If the spike passes, the owner accepted the LGPL and FreeType obligations: the notices, the location of the corresponding LGPL source and a documented way to replace or relink the LGPL code; the repository stays MIT.
+Spikes for styled ASS (JASSUB) and PGS (libpgs-js), including their behaviour in Document picture-in-picture, cover performance, sync after seek and resize, teardown and licences. Sprint 8 SIDECAR text already follows ADR-018 D7 and ADR-019 D4. If the spike passes, the owner accepted the LGPL and FreeType obligations: the notices, the location of the corresponding LGPL source and a documented way to replace or relink the LGPL code; the repository stays MIT.
 
 **Acceptance Criteria:**
 - Per #248; a recommendation per renderer; production rendering gets its own issue only if adopted

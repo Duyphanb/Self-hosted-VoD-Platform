@@ -1,5 +1,5 @@
 import { AutoNextToggle } from './AutoNextToggle';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { controls as c } from '../../strings/playerControls';
 import { formatPlaybackPosition as clock } from '../progress/playbackTime';
 import { playerKey, qualityLabel } from './playerKeys';
@@ -14,6 +14,8 @@ interface Props {
   media: RefObject<HTMLVideoElement>;
   root: RefObject<HTMLDivElement>;
   series?: boolean;
+  picture: ReactNode;
+  inDocumentPip: boolean;
   ready: boolean;
   theater: boolean;
   toggleTheater(): void;
@@ -30,8 +32,6 @@ function rateText(value: number) {
 
 function snapshot(v: HTMLVideoElement) {
   return {
-    canPip: document.pictureInPictureEnabled && typeof v.requestPictureInPicture === 'function'
-      && typeof document.exitPictureInPicture === 'function',
     playing: !v.paused && !v.ended, ended: v.ended, volume: Math.round(v.volume * 100),
     muted: v.muted, speed: rateText(v.playbackRate), quality: qualityLabel(v.videoWidth, v.videoHeight),
     duration: Number.isFinite(v.duration) ? v.duration : 0
@@ -40,7 +40,7 @@ function snapshot(v: HTMLVideoElement) {
 
 function useMedia(media: Props['media']) {
   const [state, update] = useState({
-    canPip: false, playing: false, ended: false, volume: 100, muted: false, speed: '1x', quality: '', duration: 0
+    playing: false, ended: false, volume: 100, muted: false, speed: '1x', quality: '', duration: 0
   });
   useEffect(() => {
     const v = media.current!;
@@ -54,17 +54,19 @@ function useMedia(media: Props['media']) {
   return state;
 }
 
-export function ControlBar({ series, media, root, ready, theater, toggleTheater, announce }: Props) {
-  const { canPip, playing, ended, volume, muted, speed, quality, duration } = useMedia(media);
-  const { full, enabled, pip, fullscreen, picture } = useDisplay(root, media);
-  useBarVisibility(root, ready && playing);
+export function ControlBar({
+  series, media, root, ready, theater, toggleTheater, announce, picture, inDocumentPip
+}: Props) {
+  const { playing, ended, volume, muted, speed, quality, duration } = useMedia(media);
+  const { full, enabled: canFullscreen, fullscreen } = useDisplay(root);
+  const enabled = canFullscreen && !inDocumentPip;
+  useBarVisibility(root, ready && playing && !inDocumentPip);
   const pendingClick = useRef<{ timer: number; at: number }>();
   const touch = useRef(false);
   const skipTimer = useRef<number>();
   const playLabel = ended ? c.replay : playing ? c.pause : c.play;
   const muteLabel = muted ? c.unmute : c.mute;
   const fullLabel = full ? c.exitFull : c.full;
-  const pipLabel = pip ? c.exitPip : c.pip;
   const canSeek = ready && duration > 0;
 
   function seek(seconds: number) {
@@ -94,7 +96,9 @@ export function ControlBar({ series, media, root, ready, theater, toggleTheater,
     const v = media.current!;
     const press = (event: PointerEvent) => {
       touch.current = event.pointerType === 'touch';
-      if (!frame.contains(document.activeElement) || event.target === v) frame.focus({ preventScroll: true });
+      if (!frame.contains(frame.ownerDocument.activeElement) || event.target === v) {
+        frame.focus({ preventScroll: true });
+      }
     };
     const click = (event: MouseEvent) => {
       if (touch.current) {
@@ -120,13 +124,13 @@ export function ControlBar({ series, media, root, ready, theater, toggleTheater,
       pendingClick.current = { timer, at: event.timeStamp };
     };
     const keydown = (event: KeyboardEvent) => {
-      if (!frame.contains(document.activeElement)) return;
+      if (!frame.contains(frame.ownerDocument.activeElement)) return;
       const key = playerKey(event);
       if (key === 'f' && enabled) {
         void fullscreen().then(result => {
           if (result) announce(result === 'entered' ? c.full : c.exitFull);
         });
-      } else if (key === 't' && !full) {
+      } else if (key === 't' && !full && !inDocumentPip) {
         toggleTheater();
         announce(theater ? c.normal : c.theater);
       } else if (!ready) return;
@@ -197,14 +201,11 @@ export function ControlBar({ series, media, root, ready, theater, toggleTheater,
         }} />
       <PlayerMenu label={`${c.quality}: ${quality || c.unknown}`} text={quality || '–'}
         options={[quality]} hint={c.only} disabled={!ready || !quality} />
-      {canPip && (
-        <button type="button" aria-label={pipLabel} title={pipLabel} aria-disabled={!ready}
-          onClick={() => ready && void picture()}><PlayerIcon name="pip" /></button>
-      )}
-      <button type="button" aria-label={c.theater} title={c.theater} aria-keyshortcuts="T"
+      {picture}
+      {!inDocumentPip && <button type="button" aria-label={c.theater} title={c.theater} aria-keyshortcuts="T"
         aria-pressed={theater} aria-disabled={full} onClick={() => !full && toggleTheater()}>
         <PlayerIcon name="theater" />
-      </button>
+      </button>}
       {enabled && (
         <button type="button" aria-label={fullLabel} title={fullLabel} aria-keyshortcuts="F"
           onClick={fullscreen}><PlayerIcon name={full ? 'exit' : 'full'} /></button>

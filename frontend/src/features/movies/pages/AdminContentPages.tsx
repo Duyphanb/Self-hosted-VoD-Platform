@@ -1,5 +1,5 @@
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { useRef, useState, type FormEvent, type RefObject } from 'react';
+import { lazy, Suspense, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
@@ -20,6 +20,8 @@ import { BulkEpisodes } from '../components/BulkEpisodes';
 import { useAdminMovieDetail } from '../adminMovieQueries';
 import { movieKeys, UNKNOWN_ENUM_VALUE, VIDEO_ASSET_STATUSES, type MovieStatus } from '../moviesApi';
 
+
+const VietsubPanel = lazy(() => import('../vietsub/VietsubPanel'));
 
 function useCatalogMutation() {
   const queryClient = useQueryClient();
@@ -175,6 +177,7 @@ export function AdminEpisodesPage() {
 function Episodes({ titleId }: { titleId: string }) {
   const apiClient = useApiClient();
   const heading = useRef<HTMLHeadingElement>(null);
+  const [vietsub, openVietsub] = useState<AdminEpisode | 'batch'>();
   const [selection, setEditing] = useState<string | null>(null);
   const [created, setCreated] = useState('');
   const [reconciling, setReconciling] = useState(false);
@@ -211,12 +214,26 @@ function Episodes({ titleId }: { titleId: string }) {
     mutation.reset();
     setEditing(null);
   };
-  const refresh = async () => {
-    const [current] = await Promise.all([
+  const refresh = async (reopen?: (items: AdminEpisode[]) => void) => {
+    const [current, latest] = await Promise.all([
       title.refetch({ throwOnError: true }), query.refetch({ throwOnError: true })
     ]);
     if (current.data?.contentType === 'MOVIE') cancel();
+    if (latest.data) reopen?.(latest.data.items);
   };
+  if (vietsub) {
+    const close = () => {
+      const id = vietsub === 'batch' ? 'vietsub-batch' : `vietsub-preview-${vietsub.id}`;
+      flushSync(() => openVietsub(undefined));
+      // The episode may have lost its READY asset during the preview.
+      (document.getElementById(id) ?? heading.current)?.focus();
+    };
+    return <Suspense fallback={<LoadingState label={strings.admin.loading} />}>
+      <VietsubPanel movieStatus={film ? title.data.status : undefined} title={title.data.title}
+        episodes={items} refresh={refresh}
+        initial={vietsub === 'batch' ? undefined : vietsub} close={close} />
+    </Suspense>;
+  }
   const last = items[items.length - 1];
   return <section className="grid min-w-0 grid-cols-1 gap-4">
     <div><LinkButton variant="secondary" to={`/admin/titles/${titleId}/edit`}>{title.data.title}</LinkButton></div>
@@ -225,6 +242,11 @@ function Episodes({ titleId }: { titleId: string }) {
       && <p role="status" className="text-amber-200">
         {strings.series.warning(query.data.page.totalElements, title.data.expectedEpisodeCount)}
       </p>}
+    {!editing && items.length > 0 && <div>
+      <Button id="vietsub-batch" variant="secondary" onClick={() => openVietsub('batch')}>
+        {strings.vietsubAdmin.batch}
+      </Button>
+    </div>}
     {created && <p role="status" className="[overflow-wrap:anywhere]">{created}</p>}
     {reconciling && <p role="status">{strings.bulk.reconciling}</p>}
     {(title.isError || query.isError) && <ErrorState error={title.error ?? query.error} title={strings.admin.loadError}
@@ -304,6 +326,9 @@ function Episodes({ titleId }: { titleId: string }) {
               <LinkButton variant="secondary" to={`/admin/titles/${titleId}/episodes/${item.id}/video`}>
                 {strings.admin.upload}
               </LinkButton>
+              {item.currentReadyAssetId && <Button id={`vietsub-preview-${item.id}`} variant="secondary"
+                disabled={!!editing || mutation.isPending}
+                onClick={() => openVietsub(item)}>{strings.vietsubAdmin.open}</Button>}
               {!film && <ArchiveButton text={strings.admin.archiveEpisode}
                 archived={item.status === 'ARCHIVED'} disabled={!!editing || mutation.isPending} successFocus={heading}
                 archive={() => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE', episodePath(item.id)))} />}

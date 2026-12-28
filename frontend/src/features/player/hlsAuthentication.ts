@@ -36,7 +36,8 @@ export class HlsAuthentication {
 
   constructor(
     private readonly client: ApiClient,
-    private readonly identity: AuthenticationSnapshot
+    private readonly identity: AuthenticationSnapshot,
+    readonly scope: { asset: string; preview: boolean }
   ) {}
 
   /** The authentication an attempt sends now. Throws when the player stopped or the identity changed. */
@@ -156,7 +157,7 @@ export class AuthenticatedHlsLoader extends XhrLoader {
   }
 
   private async prepareAttempt(xhr: XMLHttpRequest, url: string): Promise<void> {
-    if (!isHlsProxyUrl(url)) {
+    if (!isHlsProxyUrl(url, this.authentication.scope)) {
       // A playlist naming another origin or path never receives the bearer token (ADR-011 D3, D4).
       this.failure = 'unavailable';
       throw new Error('HLS request outside the HLS proxy');
@@ -259,10 +260,15 @@ export function failedRequest(data: {
 }
 
 /** Whether `url` is a request to this origin's authenticated HLS proxy. */
-function isHlsProxyUrl(url: string): boolean {
+export function isHlsProxyUrl(url: string, scope: HlsAuthentication['scope']): boolean {
   try {
     const parsed = new URL(url, window.location.href);
-    return parsed.origin === window.location.origin && parsed.pathname.startsWith('/hls/video-assets/');
+    if (parsed.origin !== window.location.origin || parsed.search || parsed.hash
+      || parsed.username || parsed.password) return false;
+    const prefix = `/hls/${scope.preview ? 'admin/' : ''}video-assets/${scope.asset}/`;
+    if (!parsed.pathname.startsWith(prefix)) return false;
+    const resource = parsed.pathname.slice(prefix.length);
+    return resource === 'master.m3u8' || /^segments\/[a-zA-Z0-9._-]+\.ts$/.test(resource);
   } catch {
     return false;
   }

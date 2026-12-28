@@ -30,12 +30,31 @@ export function PlayerMenu({ label, text, disabled, options, select, hint }: Pro
     }
     const selected = element.querySelector<HTMLButtonElement>(last.current ? 'button:last-of-type' : '[aria-checked=true]');
     (selected ?? element).focus();
+    const document = element.ownerDocument;
     const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !element.contains(event.target)
-        && !trigger.current?.contains(event.target)) show(false);
+      if (event.target && !element.contains(event.target as Node)
+        && !trigger.current?.contains(event.target as Node)) show(false);
+    };
+    // Firefox can consume Escape to leave fullscreen without dispatching a keydown to the menu.
+    const doc = document as Document & { webkitFullscreenElement?: Element };
+    const fullscreen = () => doc.fullscreenElement ?? doc.webkitFullscreenElement;
+    const frame = fullscreen();
+    const exit = () => {
+      if (frame?.contains(element) && fullscreen() !== frame) {
+        show(false);
+        if (element.contains(document.activeElement) || document.activeElement === document.body) {
+          trigger.current?.focus({ preventScroll: true });
+        }
+      }
     };
     document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
+    document.addEventListener('fullscreenchange', exit);
+    document.addEventListener('webkitfullscreenchange', exit);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('fullscreenchange', exit);
+      document.removeEventListener('webkitfullscreenchange', exit);
+    };
   }, [open, disabled]);
 
   return (

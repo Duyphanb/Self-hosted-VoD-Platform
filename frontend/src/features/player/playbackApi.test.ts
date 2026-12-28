@@ -8,6 +8,7 @@ const OTHER_ASSET_ID = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
 describe('decodePlaybackInfo', () => {
   it('accepts the playback info of the API contract', () => {
     expect(decodePlaybackInfo(playback())).toEqual({
+      vietsub: { mode: 'HARD', revision: '1', tracks: [] },
       episodeId: MOVIE_ID,
       titleId: MOVIE_ID,
       videoAssetId: ASSET_ID,
@@ -58,6 +59,7 @@ function playback() {
     titleId: MOVIE_ID,
     videoAssetId: ASSET_ID,
     status: 'READY',
+    vietsubMode: 'HARD', vietsubRevision: '1', subtitles: [],
     hlsManifestUrl: `/hls/video-assets/${ASSET_ID}/master.m3u8`,
     resumeSeconds: 754,
     progressGeneration: 0,

@@ -1,0 +1,75 @@
+.vod-frame > .vod-picture, .vod-return button {
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+  min-height: 44px;
+  padding: .5rem 1rem;
+  color: white;
+  background: #292634;
+  border-radius: .6rem;
+  font: 600 .875rem/1.5 system-ui, sans-serif;
+}
+.vod-frame > .vod-picture {
+  width: 44px;
+  padding: 0;
+  justify-content: center;
+  margin: .25rem .5rem .5rem auto;
+}
+.vod-frame > .vod-picture:hover, .vod-return button:hover { background: #4d2641; }
+.vod-return button:focus-visible { outline: 2px solid #f472b6; outline-offset: 2px; }
+.vod-return, .vod-pip-notice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: .75rem;
+  background: #17171f;
+  color: white;
+}
+.vod-return { min-height: 15rem; border-radius: 1rem; }
+.vod-frame:has(.vod-pip-notice) .vod-bar { position: relative; }
+
+/* Size the picture separately from the controls, even when the bar wraps. */
+body.vod-pip {
+  --vod-pip-ready: 1;
+  background: black;
+  margin: 0;
+  overflow: auto;
+}
+.vod-pip .vod-frame {
+  display: grid;
+  width: 100%;
+  height: 100dvh;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(10rem, 1fr) auto;
+  border-radius: 0;
+}
+.vod-pip .vod-frame video {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+}
+.vod-pip .vod-frame .vod-bar {
+  grid-row: 2;
+  position: relative;
+  border-radius: 0;
+}
+.vod-pip .vod-frame video:not([hidden]) ~ .vod-bar .vod-panel {
+  position: absolute;
+  bottom: 100%;
+  right: .5rem;
+  width: min(20rem, 95%);
+  max-height: clamp(4rem, 28dvh, 10rem);
+  overflow: auto;
+  z-index: 2;
+}
+.vod-pip .vod-frame .vod-end { grid-area: 1 / 1; align-self: center; max-height: 90%; }
+.vod-pip .vod-frame:focus-visible { outline-offset: -3px; }
+.vod-pip .vod-frame:has(.vod-below) { grid-template-rows: minmax(10rem, 1fr) auto auto; }
+.vod-pip .vod-frame .vod-subtitles.vod-below { grid-row: 2; }
+.vod-pip .vod-frame:has(.vod-below) .vod-bar { grid-row: 3; }
+.vod-pip .vod-frame:has(.vod-below) .vod-bar .vod-panel { position: static; }

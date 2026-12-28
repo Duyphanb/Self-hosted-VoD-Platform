@@ -1,0 +1,95 @@
+import { vietnameseStrings } from '../../../strings/vi';
+import Hls from 'hls.js';
+import { useEffect, useMemo, useState } from 'react';
+import { ApiRequestError, type AuthenticationSnapshot } from '../../../lib/api/client';
+import { useApiClient } from '../../auth/AuthContext';
+import { compositeCues, mediaTimeMs } from '../../player/compositeCues';
+import { HlsAuthentication, failedRequest } from '../../player/hlsAuthentication';
+import { createHlsConfig } from '../../player/playbackRun';
+import { SubtitleDisplay } from '../../player/SubtitleDisplay';
+import { previewStop, readSnapshot, unchanged, type Snapshot, type Timeline } from './adminApi';
+import { Waveform } from './Waveform';
+import { clock } from './timing';
+import type { AdminEpisode } from '../catalogAdminApi';
+
+const t = vietnameseStrings.vietsubAdmin;
+
+interface Props {
+  identity: AuthenticationSnapshot;
+  snapshot: Snapshot;
+  episode: AdminEpisode;
+  timeline: Timeline;
+  onInvalid: (error?: unknown) => void;
+  onDuration: (ms: number) => void;
+  onTime: (ms: number) => void;
+  media: React.RefObject<HTMLVideoElement>;
+}
+
+export function Preview({ media, identity, snapshot, episode, timeline, onInvalid, onDuration, onTime }: Props) {
+  const client = useApiClient();
+  const [time, setTime] = useState(0);
+  const [end, setEnd] = useState(0);
+  const cues = useMemo(() => compositeCues(timeline.dialogue, timeline.signs), [timeline]);
+  useEffect(() => {
+    const video = media.current!;
+    const auth = new HlsAuthentication(client, identity, { asset: snapshot.videoAssetId, preview: true });
+    const hls = new Hls(createHlsConfig(auth, 0));
+    const controller = new AbortController();
+    let active = true;
+    const close = () => {
+      if (!active) return;
+      active = false;
+      controller.abort();
+      auth.dispose();
+      hls.destroy();
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    };
+    const invalidate = (reason?: unknown) => {
+      if (!active) return;
+      close();
+      onInvalid(reason);
+    };
+    hls.on(Hls.Events.ERROR, (_, error) => {
+      const stop = previewStop(failedRequest(error).status, auth.failureFor(error.networkDetails), error.fatal);
+      if (stop !== undefined) invalidate(stop === 'media' ? undefined : new ApiRequestError(stop, null));
+    });
+    hls.on(Hls.Events.LEVEL_LOADED, (_, { details }) => {
+      if (!active) return;
+      const duration = Math.floor(details.totalduration * 1000 + 1e-6);
+      setEnd(duration);
+      onDuration(duration);
+    });
+    hls.loadSource(snapshot.hlsManifestUrl);
+    hls.attachMedia(video);
+    const verify = () => {
+      if (document.visibilityState !== 'visible') return;
+      void readSnapshot(client, identity, episode, controller.signal).then(fresh => {
+        if (!unchanged(snapshot, fresh)) invalidate();
+      }).catch(invalidate);
+    };
+    document.addEventListener('visibilitychange', verify);
+    window.addEventListener('pagehide', invalidate);
+    return () => {
+      document.removeEventListener('visibilitychange', verify);
+      window.removeEventListener('pagehide', invalidate);
+      close();
+    };
+  }, [client, episode, identity, media, onDuration, onInvalid, snapshot]);
+
+  const sync = () => {
+    const ms = mediaTimeMs(media.current!.currentTime);
+    setTime(ms);
+    onTime(ms);
+  };
+  return <>
+    <div className="relative bg-black [container-type:inline-size]">
+      <video ref={media} controls playsInline className="aspect-video w-full" aria-label={t.previewVideo}
+        onTimeUpdate={sync} onSeeked={sync} onPause={sync} onError={onInvalid} />
+      <SubtitleDisplay media={media} cues={cues} />
+    </div>
+    <p className="font-mono">{clock(time)} / {clock(end)}</p>
+    <Waveform media={media} cues={cues} />
+  </>;
+}

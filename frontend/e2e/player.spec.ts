@@ -85,6 +85,145 @@ test.beforeEach(async ({ request }) => {
   await request.post('/__test/reset');
 });
 
+test('a subtitle 401 and refresh 503 stop at one refresh until manual retry', async ({ page, request }) => {
+  const body = 'WEBVTT\n\n00:00:00.000 --> 00:00:10.000\nChào\n\n';
+  let reads = 0;
+  await page.route('**/episodes/*/playback', async route => {
+    const response = await route.fetch();
+    const info = await response.json();
+    const track = { id: ASSET_B, language: 'vi', label: 'Tiếng Việt', forced: false, default: true,
+      path: `/video-assets/${info.videoAssetId}/subtitles/1/${ASSET_B}`, byteLength: Buffer.byteLength(body) };
+    await route.fulfill({ response, json: { ...info, vietsubMode: 'SIDECAR', subtitles: [track] } });
+  });
+  await page.route('**/video-assets/*/subtitles/*/*', async route => {
+    if (++reads === 1) return route.fulfill({ status: 401 });
+    await route.fulfill({ contentType: 'text/vtt', body });
+  });
+  await signIn(page);
+  await control(request, { refreshStatus: 503 });
+  const before = await refreshCount(request);
+  await openPlayerAndWaitForSegment(page, request);
+  await expect(playerAlert(page)).toContainText(strings.vietsub.failed(strings.vietsub.dialogue));
+  await expect(page.getByTestId('identity')).toHaveText('alice');
+  expect(await refreshCount(request)).toBe(before + 1);
+  expect(reads).toBe(1);
+  await page.getByRole('button', { name: strings.common.retry + ' ' + strings.vietsub.dialogue }).click();
+  await expect(page.locator('.vod-subtitles')).toHaveText('Chào');
+  expect(reads).toBe(2);
+  expect(await attempts(request, MANIFEST_A)).toHaveLength(1);
+});
+
+test('a stale Vietsub revision reloads both layers once without restarting HLS', async ({ page, request }) => {
+  const dialogue = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
+  const forced = '43767b3b-00d2-42d3-a394-42931510c4bb';
+  const reads: string[] = [];
+  const body = (sign: boolean) => 'WEBVTT\n\n00:00:00.000 --> 00:00:10.000\n'
+    + (sign ? '<b>Lối ra</b>\nLối ra' : 'Lối ra\n<i>Chào</i> &amp; <u>bạn</u>') + '\n\n';
+  let revision = 0;
+  await page.route('**/episodes/*/playback', async route => {
+    const response = await route.fetch();
+    const info = await response.json();
+    revision++;
+    const generation = Math.min(revision, 2);
+    const subtitles = [forced, dialogue].map(id => ({
+      id, language: 'vi', label: 'Tiếng Việt', forced: id === forced, default: id === dialogue,
+      path: `/video-assets/${info.videoAssetId}/subtitles/${generation}/${id}`,
+      byteLength: Buffer.byteLength(body(id === forced))
+    }));
+    await route.fulfill({ response, json: { ...info, vietsubMode: 'SIDECAR',
+      vietsubRevision: String(generation), subtitles } });
+  });
+  await page.route('**/video-assets/*/subtitles/*/*', async route => {
+    const url = new URL(route.request().url());
+    expect(url.search).toBe('');
+    expect(url.pathname.startsWith('/api/v1/video-assets/')).toBe(true);
+    const sign = url.pathname.endsWith(forced);
+    const stale = url.pathname.includes('/subtitles/1/');
+    reads.push((stale ? 'old' : 'new') + (sign ? ' signs' : ' dialogue'));
+    if (stale && sign) {
+      await route.fulfill({ status: 404 });
+      return;
+    }
+    await route.fulfill({ contentType: 'text/vtt', body: body(sign) });
+  });
+  await signIn(page);
+  await openPlayerAndWaitForSegment(page, request);
+  await expect.poll(() => reads.slice().sort()).toEqual(['new dialogue', 'new signs', 'old dialogue', 'old signs']);
+  const overlay = page.locator('.vod-subtitles');
+  await expect(overlay.locator('b')).toHaveText('Lối ra');
+  await expect(overlay.locator('i')).toHaveText('Chào');
+  await expect(overlay.locator('u')).toHaveText('bạn');
+  await expect.poll(() => page.locator('video').evaluate((video: HTMLVideoElement) =>
+    (video.textTracks[0]?.cues?.[0] as VTTCue | undefined)?.text
+  )).toBe('<b>Lối ra</b>\n<i>Chào</i> &amp; <u>bạn</u>');
+  expect(revision).toBe(2);
+  const confirmed = page.waitForResponse('**/episodes/*/playback');
+  await openPlayer(page);
+  await confirmed;
+  await expect.poll(() => revision).toBe(3);
+  await expect(overlay.locator('b')).toHaveText('Lối ra');
+  expect(await attempts(request, MANIFEST_A)).toHaveLength(1);
+  await page.getByRole('button', { name: 'Sign in Bob' }).click();
+  await expect(overlay).toHaveCount(0);
+  await expect(page.locator('video track')).toHaveCount(0);
+  expect(reads).toHaveLength(4);
+});
+
+for (const state of ['invalid', 'withdrawn', 'replaced'] as const) {
+  test(`a 404 followed by ${state} playback removes even the successful layer`, async ({ page, request }) => {
+    const body = 'WEBVTT\n\n00:00:00.000 --> 00:00:10.000\nChào\n\n';
+    const forced = '43767b3b-00d2-42d3-a394-42931510c4bb';
+    const revisions: string[] = [];
+    let playback = 0;
+    await page.route('**/episodes/*/playback', async route => {
+      const response = await route.fetch();
+      const info = await response.json();
+      playback++;
+      if (playback === 2) {
+        if (state === 'withdrawn') return route.fulfill({ status: 404 });
+        if (state === 'replaced') return route.fulfill({ response, json: {
+          ...info, videoAssetId: ASSET_B, hlsManifestUrl: `/hls/video-assets/${ASSET_B}/master.m3u8`
+        } });
+        return route.fulfill({ response, json: { ...info, vietsubMode: 'SIDECAR', subtitles: [] } });
+      }
+      const revision = playback < 4 ? '1' : '2';
+      const subtitles = [ASSET_B, forced].map(id => ({
+        id, language: 'vi', label: 'Tiếng Việt', forced: id === forced, default: id !== forced,
+        path: `/video-assets/${info.videoAssetId}/subtitles/${revision}/${id}`, byteLength: Buffer.byteLength(body)
+      }));
+      await route.fulfill({ response, json: {
+        ...info, vietsubMode: 'SIDECAR', vietsubRevision: revision, subtitles
+      } });
+    });
+    const overlay = page.locator('.vod-subtitles');
+    await page.route('**/video-assets/*/subtitles/*/*', async route => {
+      revisions.push(route.request().url().split('/').at(-2)!);
+      if (route.request().url().endsWith('/1/' + forced)) {
+        await expect(overlay).toHaveText('Chào');
+        return route.fulfill({ status: 404 });
+      }
+      await route.fulfill({ contentType: 'text/vtt', body });
+    });
+    await signIn(page);
+    await openPlayerAndWaitForSegment(page, request);
+    await expect(page.getByText(strings.vietsub.invalid)).toBeVisible();
+    await expect(overlay).toHaveCount(0);
+    await expect(page.locator('video track')).toHaveCount(0);
+    expect(playback).toBe(2);
+    expect(revisions).toEqual(['1', '1']);
+
+    // Neither a repeated answer nor the new revision should revive the two retired URLs.
+    const repeated = page.waitForResponse('**/episodes/*/playback');
+    await openPlayer(page);
+    await (await repeated).finished();
+    await openPlayer(page);
+    await expect(overlay).toHaveText('Chào');
+    await expect.poll(() => revisions).toEqual(['1', '1', '2', '2']);
+    expect(playback).toBe(4);
+    expect(await attempts(request, MANIFEST_A)).toHaveLength(1);
+  });
+}
+
 test('every HLS request carries the bearer token, with no cookie and no token in the URL', async ({
   page,
   request

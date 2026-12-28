@@ -9,6 +9,7 @@ import { AdminEpisodesPage, AdminFranchisePage } from './AdminContentPages';
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../../auth/AuthContext', () => ({ useApiClient: () => ({ request }) }));
+vi.mock('../vietsub/Editor', () => ({ Editor: () => null }));
 vi.mock('../adminMovieQueries', () => ({
   useAdminMovieDetail: () => ({ refetch: async () => ({}), data: { title: 'Mùa phim mẫu', contentType: 'TV_SEASON' } })
 }));
@@ -32,6 +33,25 @@ function renderPage(path: string) {
 
 describe('Franchise and episode administration', () => {
   beforeEach(() => request.mockReset());
+
+  it('restores focus to the batch or exact episode after leaving Vietsub', async () => {
+    const items = [episodeId, secondTitleId].map((id, i) => ({
+      id, ordinal: i + 1, status: 'PUBLISHED', videoStatus: 'READY', currentReadyAssetId: id
+    }));
+    request.mockResolvedValue({ items, page });
+    renderPage(`/admin/titles/${titleId}/episodes`);
+    await screen.findByRole('button', { name: 'Ghép tệp Vietsub' });
+    for (const [name, index] of [['Ghép tệp Vietsub', 0], ['Xem trước và duyệt Vietsub', 1]] as const) {
+      const opener = () => screen.getAllByRole('button', { name })[index];
+      opener().focus();
+      fireEvent.click(opener());
+      expect(await screen.findByRole('heading', { name: 'Vietsub · Mùa phim mẫu' })).toHaveFocus();
+      const back = screen.getByRole('button', { name: 'Quay lại danh sách tập' });
+      back.focus();
+      fireEvent.click(back);
+      expect(opener()).toHaveFocus();
+    }
+  });
 
   it('shows newest upload decisions and translated drop reasons in the admin episode list', async () => {
     const sourceStreams = [
