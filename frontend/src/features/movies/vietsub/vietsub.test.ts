@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { fitsReviewBody, previewStop } from './adminApi';
+import { ApiRequestError, AuthenticationSupersededError, type ApiClient,
+  type AuthenticationSnapshot } from '../../../lib/api/client';
+import { fitsReviewBody, previewStop, readSnapshot, readTimeline, type Snapshot } from './adminApi';
 import type { AdminEpisode } from '../catalogAdminApi';
 import { duplicate, matchFile, missingDialogue } from './matching';
 import { cueWarnings, reviewEvidence, samplePositions, sameTimeline, shift, withinBounds } from './timing';
@@ -120,4 +122,43 @@ describe('revision-relative correction', () => {
     expect(samplePositions([], 24000)).toEqual([1200, 12000, 21600]);
     expect(samplePositions([{ ...timeline.signs[0], endMs: 24000 }], 24000)).toEqual([0, 8000, 16000]);
   });
+});
+
+describe('parallel Admin reads cannot hide lost access', () => {
+  const identity = {} as AuthenticationSnapshot;
+  const episode = { currentReadyAssetId: '5f1e2d3c-4b5a-4968-8776-655443322110' } as AdminEpisode;
+  const signal = new AbortController().signal;
+
+  it.each([
+    ['unavailable first', 503, 403, 403],
+    ['denied first', 403, 503, 403],
+    ['expired session', 404, 401, 401],
+    ['stale asset', 503, 404, 404],
+    ['temporary outage only', 503, 503, 503]
+  ] as const)('prioritizes the right metadata failure for %s', async (_, early, late, expected) => {
+    let rejectLater!: (error: unknown) => void;
+    const pending = new Promise<never>((_, reject) => {
+      rejectLater = reject;
+    });
+    const client = { request: (path: string) => {
+      if (path.endsWith('/preview')) return Promise.reject(new ApiRequestError(early, null));
+      return path.endsWith('/subtitles') ? pending : Promise.resolve({});
+    } } as unknown as ApiClient;
+    const check = expect(readSnapshot(client, identity, episode, signal)).rejects.toMatchObject({ status: expected });
+    await Promise.resolve();
+    rejectLater(new ApiRequestError(late, null));
+    await check;
+  });
+
+  it.each([new ApiRequestError(403, null), new AuthenticationSupersededError()])(
+    'propagates %s from the second layer even after invalid dialogue', async denied => {
+      const pending = new Promise<never>((_, reject) => setTimeout(() => reject(denied), 0));
+      const client = { readBounded: (path: string) =>
+        path === 'signs' ? pending : Promise.resolve(new TextEncoder().encode('invalid')) } as unknown as ApiClient;
+      const snapshot = { durationSeconds: 30, tracks: [
+        { path: 'dialogue', forced: false }, { path: 'signs', forced: true }
+      ] } as Snapshot;
+      await expect(readTimeline(client, identity, snapshot, signal)).rejects.toBe(denied);
+    }
+  );
 });

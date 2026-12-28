@@ -2,11 +2,11 @@ import { vietnameseStrings } from '../../../strings/vi';
 import { errorSummary } from '../../../lib/api/errorDetails';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../../components/Button';
-import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
+import { ApiRequestError } from '../../../lib/api/client';
 import { useApiClient, useAuth } from '../../auth/AuthContext';
 import { inspectFile, InvalidSubtitleError, type SubtitleCue } from '../../player/subtitleCues';
 import type { AdminEpisode } from '../catalogAdminApi';
-import { conflict, fitsReviewBody, readSnapshot, readTimeline, StaleMapping, unchanged, writeChange,
+import { canCheckDecision, conflict, fitsReviewBody, readSnapshot, readTimeline, StaleMapping, unchanged, writeChange,
   readDecision, revokeDecision, type Change, type DecisionSnapshot, type Snapshot, type Timeline } from './adminApi';
 import type { Row } from './matching';
 import { Review } from './Review';
@@ -33,11 +33,6 @@ interface Draft {
 function withRequestId(message: string, error: unknown) {
   const requestId = error instanceof ApiRequestError ? error.apiError?.requestId : null;
   return errorSummary({ message, requestId: requestId ?? null });
-}
-
-function canCheckDecision(error: unknown) {
-  return !(error instanceof AuthenticationSupersededError
-    || (error instanceof ApiRequestError && [401, 403].includes(error.status)));
 }
 
 function failure(error: unknown) {

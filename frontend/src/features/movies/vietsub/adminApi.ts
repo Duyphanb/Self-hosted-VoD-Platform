@@ -1,5 +1,5 @@
 import { vietnameseStrings } from '../../../strings/vi';
-import { ApiRequestError, type ApiClient, type AuthenticationSnapshot } from '../../../lib/api/client';
+import { ApiRequestError, AuthenticationSupersededError, type ApiClient, type AuthenticationSnapshot } from '../../../lib/api/client';
 import { isCanonicalUuid } from '../../../lib/uuid';
 import type { HlsAuthenticationFailure } from '../../player/hlsAuthentication';
 import { readSubtitle, subtitleLoadBudget, type SubtitleTrack } from '../../player/subtitleApi';
@@ -74,15 +74,39 @@ export function previewStop(status: number | undefined, failure: HlsAuthenticati
   return fatal || status === 404 ? 'media' : undefined;
 }
 
+export function canCheckDecision(error: unknown) {
+  return !(error instanceof AuthenticationSupersededError
+    || (error instanceof ApiRequestError && [401, 403].includes(error.status)));
+}
+
+// Denial stops the run immediately. Other failures must not mask a later denial or stale binding.
+async function previewReads<T>(reads: Promise<T>[]): Promise<T[]> {
+  const results = await Promise.all(reads.map(read => read.then(
+    value => ({ value }),
+    (error: unknown) => {
+      if (!canCheckDecision(error)) throw error;
+      return { error };
+    }
+  )));
+  for (const result of results) {
+    if ('error' in result && conflict(result.error)) throw result.error;
+  }
+  return results.map(result => {
+    if ('error' in result) throw result.error;
+    return result.value;
+  });
+}
+
 export async function readSnapshot(
   client: ApiClient, identity: AuthenticationSnapshot, episode: AdminEpisode, signal: AbortSignal
 ): Promise<Snapshot> {
   const asset = episode.currentReadyAssetId;
   if (!isCanonicalUuid(asset)) throw new StaleMapping();
+  const bounded = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
   const get = (suffix: string) => client.request<Snapshot>(`/admin/video-assets/${asset}/${suffix}`, {
-    authenticated: true, identity, signal, cache: 'no-store'
+    authenticated: true, identity, signal: bounded, cache: 'no-store'
   });
-  const [list, review, preview] = await Promise.all([get('subtitles'), get('vietsub-review'), get('preview')]);
+  const [list, review, preview] = await previewReads([get('subtitles'), get('vietsub-review'), get('preview')]);
   const current = { ...preview, ordinal: list.ordinal, status: review.status };
   if (current.titleId !== episode.titleId || current.episodeId !== episode.id || current.ordinal !== episode.ordinal
     || current.videoAssetId !== asset || !unchanged(current, list) || !unchanged(current, review)
@@ -104,7 +128,7 @@ export async function readTimeline(
   client: ApiClient, identity: AuthenticationSnapshot, snapshot: Snapshot, signal: AbortSignal
 ): Promise<Timeline> {
   const timeline: Timeline = { signs: [], dialogue: [] };
-  await Promise.all(snapshot.tracks.map(async track => {
+  await previewReads(snapshot.tracks.map(async track => {
     timeline[track.forced ? 'signs' : 'dialogue'] = await readSubtitle(
       client, track, identity, signal, subtitleLoadBudget(), snapshot.durationSeconds
     );
