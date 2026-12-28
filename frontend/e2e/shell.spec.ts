@@ -1,3 +1,4 @@
+import { editorial } from '../src/strings/editorial';
 import { controls } from '../src/strings/playerControls';
 import { vietnameseStrings as strings } from '../src/strings/vi';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
@@ -44,6 +45,9 @@ async function fixtures(page: Page) {
     const responses: Record<string, unknown> = {
       '/api/v1/titles': listing,
       '/api/v1/me/continue-watching': [],
+      '/api/v1/home/hero': [],
+      '/api/v1/home/collections': [],
+      [`/api/v1/titles/${titleId}/collections`]: { items: [], page: 0, size: 20, totalElements: 0 },
       '/api/v1/home/availability': { items: [] },
       '/api/v1/me/recommendations': { seed: null, items: [] },
       '/api/v1/admin/titles': listing,
@@ -72,7 +76,7 @@ async function fixtures(page: Page) {
 
 function homeBrowse(page: Page) {
   // The empty availability panel has its own Browse link.
-  return page.getByRole('link', { name: strings.viewer.browse, exact: true }).and(page.locator('h1 + a'));
+  return page.getByRole('link', { name: strings.viewer.browse, exact: true }).and(page.locator('main > div > section:first-of-type a'));
 }
 
 async function signIn(page: Page) {
@@ -482,6 +486,8 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   await signIn(page);
   const trigger = page.getByRole('button', { name: strings.layout.accountMenu });
   await page.getByRole('link', { name: 'Anime', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: editorial.collections, exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('combobox', { name: strings.search.query })).toBeFocused();
   await page.keyboard.press('Tab');
@@ -1154,7 +1160,7 @@ test('M13 bulk preview, focus, draft confirmation, keyboard and reflow', async (
   await expect(page.getByText('Thư cũ')).toBeVisible();
 });
 
-test('Home keeps the availability tabs in place when Continue Watching fails', async ({ page }) => {
+test('Home queues later rows until Continue Watching fails and keeps Retry in place', async ({ page }) => {
   await signIn(page);
   let release!: () => void;
   const pending = new Promise<void>(resolve => {
@@ -1166,16 +1172,17 @@ test('Home keeps the availability tabs in place when Continue Watching fails', a
   });
   await page.goto('/home');
   await expect(page.getByText(strings.progress.loading)).toBeAttached();
-  await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
-  await expect(page.getByText(strings.discovery.loadingPersonal)).toHaveCount(0);
   const tabs = page.getByRole('tablist');
-  await expect(tabs).toBeVisible();
-  const top = () => tabs.evaluate(el => el.getBoundingClientRect().top);
-  const loadingTop = await top();
+  await expect(tabs).toBeHidden();
+  const top = (locator: ReturnType<Page['locator']>) => locator.evaluate(el => el.getBoundingClientRect().top);
+  const loadingTop = await top(page.getByText(strings.progress.loading).locator('..'));
   release();
   await expect(page.getByRole('alert')).toContainText(strings.viewer.cwFailed);
   await expect(page.getByRole('button', { name: strings.common.retry })).toBeEnabled();
-  expect(await top()).toBe(loadingTop);
+  await expect(tabs).toBeVisible();
+  await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByText(strings.discovery.loadingPersonal)).toHaveCount(0);
+  expect(await top(page.getByRole('alert'))).toBe(loadingTop);
 });
 
 test('P20b Home, Anime and M3 retain server order and recover independently', async ({page}, info) => {

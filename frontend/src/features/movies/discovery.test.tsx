@@ -70,7 +70,10 @@ it('retries only recommendations and preserves the server order, reasons and key
   expect(links[2]).toHaveFocus();
   expect(fireEvent.keyDown(links[2], { key: 'Home', ctrlKey: true })).toBe(true);
   expect(links[2]).toHaveFocus();
-  expect(fetcher).toHaveBeenCalledTimes(4);
+  expect(fetcher).toHaveBeenCalledTimes(6);
+  for (const path of ['/api/v1/home/hero', '/api/v1/home/collections']) {
+    expect(fetcher.mock.calls.filter(([url]) => url === path)).toHaveLength(1);
+  }
   expect(JSON.stringify(queryClient.getQueriesData({}))).not.toContain('Mưa');
 });
 

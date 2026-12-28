@@ -637,7 +637,8 @@ poster_object_key columns stay untouched. Rows without a manifest use fallback. 
   private canonical payloads, review evidence and revision constraints. Keep decision history
   separate from viewer projections. Approval cannot follow a carried track to another asset.
   D6 adds independent per-asset marker sets with ordered chapters and revisioned confirmation.
-- [ADR-021 D1](adr/ADR-021.md#d1-editorial-model) defines editorial_collections, ordered
+- [V30](../../backend/common/src/main/resources/db/migration/V30__editorial_collections.sql) implements
+  [ADR-021 D1](adr/ADR-021.md#d1-editorial-model) with editorial_collections, ordered
   title membership, singleton editorial_home, pins and hero entries. Enforce both position
   and target uniqueness within each list. Serialize the default pin through the singleton.
   These are catalog relations, independent of personal lists and franchise membership.

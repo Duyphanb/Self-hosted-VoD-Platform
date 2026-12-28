@@ -38,6 +38,45 @@ it('rejects cross-owner paths, cap overflow and wrong shapes and chooses stable 
   expect(choose(art, 97, 145, 2).id).toBe('p384');
 });
 
+it('finishes visible transfers before the one speculative backdrop and cancels it on pause', async () => {
+  const cache = images(client)!;
+  const next = { ...grant, ownerId: 'next', kind: 'backdrop' as const };
+  let finish!: (data: Uint8Array) => void;
+  const first = new Promise<Uint8Array>(resolve => {
+    finish = resolve;
+  });
+  const read = vi.spyOn(client, 'readBounded').mockImplementation(path =>
+    path === '/visible' ? first : new Promise<Uint8Array>(() => undefined));
+  const cancel = cache.subscribe(next, { ...size, path: '/next' }, vi.fn(), undefined, () => true);
+  cache.subscribe(grant, { ...size, path: '/visible' }, vi.fn());
+  await vi.advanceTimersByTimeAsync(250);
+  expect(read.mock.calls.map(([path]) => path)).toEqual(['/visible']);
+  finish(new Uint8Array(3));
+  await vi.advanceTimersByTimeAsync(10);
+  expect(read.mock.calls.map(([path]) => path)).toEqual(['/visible', '/next']);
+  const signal = read.mock.calls[1][1].signal;
+  cancel();
+  expect(signal.aborted).toBe(true);
+});
+
+it.each(['/home', '/collections', '/collections/' + id])('shares one 1024 KiB first round on %s', async path => {
+  history.replaceState(null, '', path);
+  try {
+    const cache = images(client)!;
+    const read = vi.spyOn(client, 'readBounded').mockResolvedValue(new Uint8Array(1));
+    for (let i = 0; i < 9; i++) {
+      const large = { ...size, path: '/p576-' + i, byteLength: 144 * 1024, cap: 144 * 1024 };
+      cache.subscribe({ ...grant, ownerId: id + i }, large, vi.fn());
+    }
+    await vi.advanceTimersByTimeAsync(100);
+    expect(read).toHaveBeenCalledTimes(7);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(read).toHaveBeenCalledTimes(9);
+  } finally {
+    history.replaceState(null, '', '/');
+  }
+});
+
 it('keeps viewer and admin paths, bytes and renewal proofs separate for the same tuple', async () => {
   const path = `/titles/${id}/images/poster/${id}/p192`;
   const variant = { id: 'p192', width: 192, height: 288, path: '/admin' + path, byteLength: 3 };

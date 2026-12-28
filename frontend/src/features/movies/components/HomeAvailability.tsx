@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { EmptyState, ErrorState, LoadingState } from '../../../components/StateViews';
 import { TitleRail } from '../../../components/TitleRail';
@@ -12,14 +12,16 @@ import { PosterArt } from './PosterArt';
 const tabs = ['added', 'episodes'] as const;
 const copy = strings.homeAvailability;
 
-export function HomeAvailability() {
+type AvailabilityProps = { onReady?: (ready: boolean) => void };
+
+export function HomeAvailability({ onReady }: AvailabilityProps) {
   const { user, generation } = useAuth();
   if (!user) return null;
   const session = `${user.id}:${generation}`;
-  return <Tabs key={session} session={session} />;
+  return <Tabs key={session} session={session} onReady={onReady} />;
 }
 
-function Tabs({ session }: { session: string }) {
+function Tabs({ session, onReady }: { session: string } & AvailabilityProps) {
   const [tab, select] = useState<AvailabilityTab>('added');
   const id = useId();
   const [host, setHost] = useState<HTMLDivElement | null>(null);
@@ -56,30 +58,34 @@ function Tabs({ session }: { session: string }) {
       <div ref={setHost} className="ml-auto empty:hidden" />
     </div>
     {tabs.map(key => key === tab
-      ? <Panel key={key} tab={key} session={session} id={id} host={host} />
+      ? <Panel key={key} tab={key} session={session} id={id} host={host} onReady={onReady} />
       : <div key={key} role="tabpanel" id={id + '-panel-' + key} aria-labelledby={id + key} hidden />)}
   </section>;
 }
 
-interface PanelProps {
+interface PanelProps extends AvailabilityProps {
   tab: AvailabilityTab;
   session: string;
   id: string;
   host: HTMLElement | null;
 }
 
-function Panel({ tab, session, id, host }: PanelProps) {
+function Panel({ tab, session, id, host, onReady }: PanelProps) {
   const client = useApiClient();
   const panel = useRef<HTMLDivElement>(null);
   const lastFocused = useRef<HTMLElement | null>(null);
   const { data, error, refetch, isFetching } = useQuery({
     queryKey: ['home-availability', session, tab],
     queryFn: async ({ signal }) => decodeAvailability(await client.request(`/home/availability?tab=${tab}`,
-      { authenticated: true, cache: 'no-store', signal }), tab),
+      { authenticated: true, cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) }), tab),
     gcTime: 0,
+    networkMode: 'offlineFirst',
     retry: false,
     refetchOnMount: 'always'
   });
+  useEffect(() => {
+    onReady?.(!!data || !!error);
+  }, [onReady, data, error]);
   // Keep focused cards mounted during a background refresh. If a link or retry button vanishes,
   // restore focus locally before the shell falls back to the page heading.
   useLayoutEffect(() => {

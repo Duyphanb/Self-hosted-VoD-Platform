@@ -51,7 +51,8 @@ describe('AppRoutes guard wiring', () => {
     expect(await screen.findByRole('heading', { name: strings.layout.accessForbidden })).toBeInTheDocument();
   });
 
-  const adminMovieRoutes = ['/admin/titles', '/admin/titles/new', '/admin/titles/6f1c0f55-2d4a-4b64-9a43-1d0f3c7b8e21/edit', '/admin/titles/6f1c0f55-2d4a-4b64-9a43-1d0f3c7b8e21/video'];
+  const adminMovieRoutes = ['/admin/collections', '/admin/collections/home',
+    '/admin/titles', '/admin/titles/new', '/admin/titles/6f1c0f55-2d4a-4b64-9a43-1d0f3c7b8e21/edit', '/admin/titles/6f1c0f55-2d4a-4b64-9a43-1d0f3c7b8e21/video'];
   it.each(adminMovieRoutes)('rejects a regular user on the production route %s before any request', async (path) => {
     persistUser(regularUser);
     renderProductionRoutes(path);

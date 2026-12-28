@@ -1,4 +1,4 @@
-import { type PropsWithChildren, type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type PropsWithChildren, type ReactNode, useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { vietnameseStrings as strings } from '../strings/vi';
 import { Button } from './Button';
@@ -29,7 +29,7 @@ export function TitleRail({ children, label, action, controlsHost }: PropsWithCh
     setRight(canGoRight);
   }, [controlsHost]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);

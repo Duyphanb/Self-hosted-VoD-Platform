@@ -35,6 +35,14 @@ public final class MultipartRouteFilter extends OncePerRequestFilter {
 
     static final String UPLOAD_REQUEST = MultipartRouteFilter.class.getName() + ".upload";
 
+    private static final RequestMatcher EDITORIAL = new org.springframework.security.web.util.matcher.OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern("/api/v1/admin/collections/**"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/admin/home-editorial"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/collections/**"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/titles/{id}/collections"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/home/collections"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/home/hero"));
+
     private static final RequestMatcher UPLOAD =
             PathPatternRequestMatcher.pathPattern(
                     HttpMethod.POST, "/api/v1/admin/episodes/{episodeId}/video");
@@ -80,7 +88,7 @@ public final class MultipartRouteFilter extends OncePerRequestFilter {
                     }, response);
                     return;
                 }
-                dispatchAssetRequest(request, response, chain);
+                dispatchProtectedRequest(request, response, chain);
                 return;
             } finally {
                 if (response.getStatus() >= 400) {
@@ -94,7 +102,12 @@ public final class MultipartRouteFilter extends OncePerRequestFilter {
         }
         if (uri.startsWith("/hls/admin/video-assets/")) {
             // HlsRouteFilter owns correlation, no-store and denial audit for this namespace.
-            dispatchAssetRequest(request, response, chain);
+            dispatchProtectedRequest(request, response, chain);
+            return;
+        }
+        if (EDITORIAL.matches(request)) {
+            response.setHeader("Cache-Control", "private, no-store");
+            dispatchProtectedRequest(request, response, chain);
             return;
         }
         if (SecurityConfiguration.IMAGE_ENDPOINTS.matches(request)) {
@@ -128,14 +141,14 @@ public final class MultipartRouteFilter extends OncePerRequestFilter {
         mapper.writeValue(response.getOutputStream(), body);
     }
 
-    private static void dispatchAssetRequest(HttpServletRequest request, HttpServletResponse response,
+    private static void dispatchProtectedRequest(HttpServletRequest request, HttpServletResponse response,
             FilterChain chain) throws IOException, ServletException {
         if (!isMultipart(request.getContentType())) {
             chain.doFilter(request, response);
             return;
         }
         // Prevent multipart resolution. Reject after fresh bearer authorization, before MVC.
-        request.setAttribute("subtitle.unsupportedMultipart", Boolean.TRUE);
+        request.setAttribute(SecurityConfiguration.UNSUPPORTED_MULTIPART, Boolean.TRUE);
         chain.doFilter(new jakarta.servlet.http.HttpServletRequestWrapper(request) {
             @Override public String getContentType() { return "application/octet-stream"; }
         }, response);

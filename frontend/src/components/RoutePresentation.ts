@@ -1,8 +1,12 @@
 import { vietnameseStrings as strings } from '../strings/vi';
 import { useEffect, useRef, type RefObject } from 'react';
 import { matchPath, useLocation, useNavigationType } from 'react-router-dom';
+import { editorial } from '../strings/editorial';
 
 const titles = [
+  ['/collections', editorial.collections],
+  ['/collections/:id', editorial.collection],
+  ['/admin/collections/:editor?', editorial.admin],
   ['/', strings.layout.home],
   ['/home', strings.layout.home],
   ['/login', strings.auth.signIn],

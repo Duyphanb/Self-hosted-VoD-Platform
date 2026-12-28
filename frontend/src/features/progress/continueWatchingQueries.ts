@@ -12,11 +12,14 @@ export const progressKeys = {
  * The continue-watching list. Positions change while the viewer watches, so every visit fetches it
  * again, and the player calls `refreshContinueWatching` after each save, so an open list refreshes too.
  */
-export function useContinueWatching() {
+export function useContinueWatching(bounded = false) {
   const apiClient = useApiClient();
   return useQuery({
-    queryKey: progressKeys.continueWatching(),
-    queryFn: ({ signal }) => getContinueWatching(apiClient, signal),
+    queryKey: bounded ? [...progressKeys.continueWatching(), bounded] : progressKeys.continueWatching(),
+    queryFn: ({ signal }) => getContinueWatching(apiClient,
+      bounded ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : signal),
+    // Home needs a bounded terminal state to reveal later rows, including on offline visits.
+    ...(bounded ? { retry: false, networkMode: 'offlineFirst' as const } : {}),
     refetchOnMount: 'always'
   });
 }

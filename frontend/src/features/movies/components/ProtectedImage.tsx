@@ -11,7 +11,15 @@ function containsArt(data: unknown, art: Artwork): boolean {
   return !!data && typeof data === 'object' && Object.values(data).some(value => containsArt(value, art));
 }
 
-export function ProtectedImage({ art, fallback }: { art: Artwork; fallback?: Artwork | null }) {
+export function ProtectedImage({ art, fallback, priority = 'auto' }: {
+  art: Artwork;
+  fallback?: Artwork | null;
+  priority?: 'high' | 'auto' | 'low';
+}) {
+  const urgency = useRef(priority);
+  useLayoutEffect(() => {
+    urgency.current = priority;
+  }, [priority]);
   const queries = useQueryClient();
   const client = useApiClient();
   const { user, generation } = useAuth();
@@ -70,7 +78,7 @@ export function ProtectedImage({ art, fallback }: { art: Artwork; fallback?: Art
       release = cache.subscribe(art.grant, size, show, () => {
         key = '';
         load();
-      });
+      }, () => urgency.current === 'low');
     };
     const observer = new IntersectionObserver(entries => {
       if (entries.at(-1)?.isIntersecting) load();
@@ -80,6 +88,12 @@ export function ProtectedImage({ art, fallback }: { art: Artwork; fallback?: Art
       clearTimeout(timer);
       if (release) timer = setTimeout(load, 180);
     });
+    // Admit the visible current backdrop before the rail observers run. Promotion from
+    // speculative to current keeps the existing subscription and any in-flight transfer.
+    if (urgency.current === 'high') {
+      const { top, bottom } = box.getBoundingClientRect();
+      if (bottom > 0 && top < window.innerHeight) load();
+    }
     observer.observe(box);
     resize.observe(box);
     image.onerror = () => {

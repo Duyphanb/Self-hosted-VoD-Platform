@@ -2,6 +2,10 @@
 
 Use this folder for verification evidence and hardening guides.
 
+## Editorial collections and Home
+
+- [P26 verification](EDITORIAL.md) covers editorial administration, viewer queries, images, Home stability and rollback.
+
 ## Media experiments
 
 - [Subtitle preparation and timing](AI-VIETSUB-BENCHMARK.md) covers speech recognition, translation, timing recovery and wrong-source controls.
