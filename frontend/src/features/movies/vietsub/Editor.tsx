@@ -222,9 +222,14 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
       if (change.kind === 'decision') await refresh();
     } catch (error) {
       if (signal.aborted) return;
+      // Losing access retires the preview even before a write or while reconciling a lost response.
+      if (!canCheckDecision(error)) return invalid(error);
       let message = failure(error);
       if (sent && !(error instanceof ApiRequestError || error instanceof StaleMapping)) {
-        const readback = await load(signal).catch(() => null);
+        const readback = await load(signal).catch(reason => {
+          if (!signal.aborted && !canCheckDecision(reason)) invalid(reason);
+          return null;
+        });
         if (signal.aborted) return;
         if (readback) {
           const { setRevision, reviewRevision } = readback.snapshot;

@@ -126,3 +126,49 @@ it.each(['current', 'changed', 'denied', 'readback changed'] as const)(
     });
   }
 );
+
+it.each(['preflight', 'write', 'readback', 'recovery'] as const)(
+  'retires the preview and QC row when access is denied during %s', async phase => {
+    const denied = new ApiRequestError(403, {
+      timestamp: '2026-12-28', code: 'FORBIDDEN', status: 403, message: 'internal detail', requestId: 'qa-denied'
+    });
+    const report = vi.fn();
+    render(<Editor episode={{} as AdminEpisode} report={report} refresh={vi.fn(async () => undefined)}
+      busy={false} setBusy={vi.fn()} editable />);
+    const remove = await screen.findByText('Xác nhận xóa Tiếng Việt');
+    const snapshot = report.mock.lastCall![0] as Snapshot;
+    if (phase === 'write') vi.mocked(writeChange).mockRejectedValueOnce(denied);
+    else {
+      if (phase !== 'preflight') {
+        vi.mocked(readSnapshot).mockResolvedValueOnce(snapshot);
+        if (phase === 'recovery') vi.mocked(writeChange).mockRejectedValueOnce(new TypeError('Network failure'));
+        else vi.mocked(writeChange).mockResolvedValueOnce(undefined);
+      }
+      vi.mocked(readSnapshot).mockRejectedValueOnce(denied);
+    }
+    fireEvent.click(remove);
+    const notice = await screen.findByText(/Mã yêu cầu: qa-denied/);
+    expect(notice).toHaveTextContent('Bản xem trước đã dừng');
+    expect(notice).not.toHaveTextContent('internal detail');
+    expect(screen.queryByText('Media failed')).toBeNull();
+    expect(screen.queryByText('Xác nhận xóa Tiếng Việt')).toBeNull();
+    expect(screen.queryByText('Kiểm tra bản duyệt để thu hồi')).toBeNull();
+    expect(screen.getByText('Đọc lại và mở xem trước')).toBeEnabled();
+    expect(report.mock.lastCall).toEqual([undefined, notice.textContent]);
+    expect(writeChange).toHaveBeenCalledTimes(phase === 'preflight' ? 0 : 1);
+  }
+);
+
+it('keeps the draft after a temporary preflight outage and waits for a new confirmation', async () => {
+  const report = vi.fn();
+  render(<Editor episode={{} as AdminEpisode} report={report} refresh={vi.fn(async () => undefined)}
+    busy={false} setBusy={vi.fn()} editable />);
+  const remove = await screen.findByText('Xác nhận xóa Tiếng Việt');
+  vi.mocked(readSnapshot).mockRejectedValueOnce(new ApiRequestError(503, null));
+  fireEvent.click(remove);
+  await screen.findByText(/Chưa xác nhận được kết quả/);
+  expect(writeChange).not.toHaveBeenCalled();
+  expect(screen.getByText('Media failed')).toBeVisible();
+  expect(report.mock.lastCall?.[0]).toBeDefined();
+  expect(remove).toBeEnabled();
+});
