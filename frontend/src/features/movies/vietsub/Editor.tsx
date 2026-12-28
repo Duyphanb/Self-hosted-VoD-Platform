@@ -77,9 +77,9 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
 
   const load = useCallback(async (signal: AbortSignal) => {
     const snapshot = await readSnapshot(client, identity, episode, signal);
-    // A broken payload blocks preview and approval, but must not block withdrawal (ADR-019 D1).
     const timeline = await readTimeline(client, identity, snapshot, signal).catch(error => {
-      if (signal.aborted || !canCheckDecision(error)) throw error;
+      // ADR-019 D1 invalidates stale revisions. An unreadable payload alone still allows withdrawal.
+      if (signal.aborted || !canCheckDecision(error) || conflict(error)) throw error;
       return undefined;
     });
     return { snapshot, timeline };
@@ -223,6 +223,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
       if (sent && !(error instanceof ApiRequestError || error instanceof StaleMapping)) {
         const readback = await load(signal).catch(reason => {
           if (!signal.aborted && !canCheckDecision(reason)) invalid(reason);
+          if (conflict(reason)) message = failure(reason);
           return null;
         });
         if (signal.aborted) return;
@@ -233,12 +234,13 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
       }
       const rejected = error instanceof ApiRequestError && [400, 413].includes(error.status);
       const stale = conflict(error) || (sent && !rejected);
-      if (stale) {
-        show(undefined);
-        await refresh().catch(() => undefined);
-      }
       notify(message);
       report(stale ? undefined : snapshot, message);
+      if (stale) {
+        show(undefined);
+        setStopped(true);
+        await refresh().catch(() => undefined);
+      }
     } finally {
       setBusy(false);
     }

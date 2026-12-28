@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../../../lib/api/client';
 import type { AdminEpisode } from '../catalogAdminApi';
 import { Editor } from './Editor';
-import { readSnapshot, writeChange, type Snapshot } from './adminApi';
+import { readSnapshot, readTimeline, StaleMapping, writeChange, type Snapshot } from './adminApi';
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock('../../auth/AuthContext', () => {
@@ -21,7 +21,7 @@ beforeEach(() => {
 vi.mock('./adminApi', async importOriginal => ({
   ...await importOriginal<typeof import('./adminApi')>(),
   readSnapshot: vi.fn(async () => ({ tracks: [{ id: 'track', label: 'Tiếng Việt' }], status: 'PENDING' })),
-  readTimeline: async () => ({ dialogue: [], signs: [] }),
+  readTimeline: vi.fn(async () => ({ dialogue: [], signs: [] })),
   writeChange: vi.fn()
 }));
 
@@ -171,4 +171,36 @@ it('keeps the draft after a temporary preflight outage and waits for a new confi
   expect(screen.getByText('Media failed')).toBeVisible();
   expect(report.mock.lastCall?.[0]).toBeDefined();
   expect(remove).toBeEnabled();
+});
+
+it.each([new ApiRequestError(404, null), new ApiRequestError(409, null), new StaleMapping()])(
+  'discards the snapshot if the track binding is stale at open (%s)', async error => {
+    vi.mocked(readTimeline).mockRejectedValueOnce(error);
+    const report = vi.fn();
+    render(<Editor episode={{} as AdminEpisode} report={report} refresh={vi.fn(async () => undefined)}
+      busy={false} setBusy={vi.fn()} editable />);
+    await screen.findByText(/Dữ liệu đã thay đổi/);
+    expect(report.mock.lastCall?.[0]).toBeUndefined();
+    expect(screen.queryByText('Xác nhận xóa Tiếng Việt')).toBeNull();
+    expect(screen.getByText('Kiểm tra bản duyệt để thu hồi')).toBeEnabled();
+  }
+);
+
+it('does not report a successful readback if the remaining track already belongs to a newer set', async () => {
+  const report = vi.fn();
+  const first = { attempt: '1', setRevision: '1', reviewRevision: '1', status: 'PENDING',
+    tracks: [{ id: 'speech', label: 'Tiếng Việt' }, { id: 'signs', forced: true, label: 'Biển' }] } as Snapshot;
+  vi.mocked(readSnapshot).mockResolvedValueOnce(first).mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({ ...first, setRevision: '2', reviewRevision: '2', tracks: first.tracks.slice(1) });
+  render(<Editor episode={{} as AdminEpisode} report={report} refresh={vi.fn(async () => undefined)}
+    busy={false} setBusy={vi.fn()} editable />);
+  const remove = await screen.findByText('Xác nhận xóa Tiếng Việt');
+  vi.mocked(readTimeline).mockRejectedValueOnce(new ApiRequestError(404, null));
+  fireEvent.click(remove);
+  await screen.findByText(/Dữ liệu đã thay đổi/);
+  expect(screen.queryByText(/Đã đọc lại bộ/)).toBeNull();
+  expect(report.mock.lastCall?.[0]).toBeUndefined();
+  expect(screen.getByText('Đọc lại và mở xem trước')).toBeEnabled();
+  expect(screen.getByText('Kiểm tra bản duyệt để thu hồi')).toBeEnabled();
+  expect(writeChange).toHaveBeenCalledOnce();
 });
