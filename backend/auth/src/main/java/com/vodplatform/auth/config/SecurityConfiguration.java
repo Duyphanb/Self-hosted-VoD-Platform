@@ -64,6 +64,7 @@ public class SecurityConfiguration {
             get("/actuator/health/**")
     );
 
+    public static final String UNSUPPORTED_MULTIPART = SecurityConfiguration.class.getName() + ".unsupportedMultipart";
     public static final String IMAGE_DEADLINE = SecurityConfiguration.class.getName() + ".imageDeadline";
     public static final RequestMatcher IMAGE_ENDPOINTS = new OrRequestMatcher(
             PathPatternRequestMatcher.pathPattern("/api/v1/titles/{id}/images/**"),
@@ -112,7 +113,7 @@ public class SecurityConfiguration {
         // MVC synthesizes HEAD and OPTIONS. Enforce the image methods after bearer authorization.
         http.addFilterAfter((request, response, chain) -> {
             var input = (jakarta.servlet.http.HttpServletRequest) request;
-            if (Boolean.TRUE.equals(input.getAttribute("subtitle.unsupportedMultipart"))) {
+            if (Boolean.TRUE.equals(input.getAttribute(UNSUPPORTED_MULTIPART))) {
                 var output = (jakarta.servlet.http.HttpServletResponse) response;
                 output.setStatus(400);
                 output.setContentType("application/json");

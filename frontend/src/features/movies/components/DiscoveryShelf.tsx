@@ -10,16 +10,18 @@ import { PosterArt } from './PosterArt';
 
 const copy = vietnameseStrings.discovery;
 
-export function DiscoveryShelf({ titleId }: { titleId?: string }) {
+type ShelfProps = { titleId?: string; defer?: boolean; onReady?: (ready: boolean) => void };
+
+export function DiscoveryShelf({ titleId, ...rest }: ShelfProps) {
   const { user, generation } = useAuth();
   if (!user) return null;
-  return <Row key={`${user.id}:${generation}:${titleId}`} titleId={titleId} />;
+  return <Row key={`${user.id}:${generation}:${titleId}`} titleId={titleId} {...rest} />;
 }
 
 type State = { data: Shelf } | { error: unknown } | null;
 
 // ADR-015 D13: keep results only in this mounted row, outside the query cache.
-function Row({ titleId }: { titleId?: string }) {
+function Row({ titleId, defer, onReady }: ShelfProps) {
   const client = useApiClient();
   const region = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
@@ -34,7 +36,10 @@ function Row({ titleId }: { titleId?: string }) {
     const controller = new AbortController();
     const { signal } = controller;
     const path = titleId ? `/titles/${titleId}/similar` : '/me/recommendations';
-    client.request(path, { authenticated: true, signal, cache: 'no-store' })
+    client.request(path, {
+      authenticated: true, cache: 'no-store',
+      signal: titleId ? signal : AbortSignal.any([signal, AbortSignal.timeout(8000)])
+    })
       .then(value => {
         if (!signal.aborted) display(decodeShelf(value, !titleId));
       })
@@ -48,12 +53,17 @@ function Row({ titleId }: { titleId?: string }) {
     return () => controller.abort();
   }, [attempt, client, titleId]);
 
+  useEffect(() => {
+    if (state) onReady?.(true);
+  }, [state, onReady]);
+
   function retry() {
     region.current?.focus({ preventScroll: true });
     setState(null);
     setAttempt(value => value + 1);
   }
 
+  if (defer) return null;
   if (state && 'data' in state && !state.data.cards.length) return null;
   return <div ref={region} tabIndex={-1} className="min-w-0 [overflow-wrap:anywhere]">
     {!state ? <LoadingState label={titleId ? copy.loadingSimilar : copy.loadingPersonal}>

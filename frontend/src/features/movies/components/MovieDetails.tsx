@@ -1,3 +1,4 @@
+import { CollectionChips } from '../../editorial/Collections';
 import { ProtectedImage } from './ProtectedImage';
 import { DiscoveryShelf } from './DiscoveryShelf';
 import { useEffect, useRef, useState } from 'react';
@@ -125,6 +126,7 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
             <Credits credits={cast} heading={strings.catalog.cast} id="movie-cast-heading" />
             {otherCredits.length ? <Credits credits={otherCredits} heading={strings.catalog.otherCredits} id="movie-other-credits-heading" /> : null}
         </div>}
+        {movie.status === 'PUBLISHED' && <CollectionChips key={movie.id} titleId={movie.id} />}
         {movie.status === 'PUBLISHED' && <DiscoveryShelf titleId={movie.id} />}
         {isAdmin && <MovieAdministration key={movie.id} movie={movie} />}
       </div>

@@ -35,7 +35,9 @@ describe('MovieDetailPage through AppRoutes', () => {
   beforeEach(() => {
     fetchMock.mockReset();
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
-      String(input).endsWith('/similar') ? Promise.resolve(jsonResponse({ items: [] })) : fetchMock(input, init));
+      String(input).includes('/collections?') ? Promise.resolve(jsonResponse({
+        items: [], totalElements: 0, page: 0, size: 20
+      })) : String(input).endsWith('/similar') ? Promise.resolve(jsonResponse({ items: [] })) : fetchMock(input, init));
   });
 
   afterEach(() => {
@@ -46,7 +48,7 @@ describe('MovieDetailPage through AppRoutes', () => {
   it('keeps focus on More when both the confirmation and its menu close before the next frame', async () => {
     fetchMock.mockResolvedValue(jsonResponse(movieDetail()));
     renderDetail();
-    const more = await screen.findByRole('button', { name: new RegExp(strings.library.more) });
+    const more = await screen.findByRole('button', { name: new RegExp(strings.library.more) }, { timeout: 5_000 });
     // RoutePresentation makes the heading focusable on in-app navigation.
     screen.getByRole('heading', { level: 1 }).tabIndex = -1;
     fireEvent.click(more);

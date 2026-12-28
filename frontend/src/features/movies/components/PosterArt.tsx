@@ -1,6 +1,14 @@
+import { createContext, useContext, type PropsWithChildren } from 'react';
 import { ProtectedImage } from './ProtectedImage';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import type { MovieSummary } from '../moviesApi';
+
+const DeferPoster = createContext(false);
+
+// While Home resolves its first backdrop, render usable cards with their generated art.
+export function PosterLoading({ defer, children }: PropsWithChildren<{ defer: boolean }>) {
+  return <DeferPoster.Provider value={defer}>{children}</DeferPoster.Provider>;
+}
 
 // The light endpoint of every gradient preserves white text contrast (PosterArt.test.tsx).
 const POSTER_GRADIENTS = [
@@ -22,6 +30,7 @@ interface PosterArtProps {
  * technology because the title is always rendered as text next to it.
  */
 export function PosterArt({ movie, className = '', showTitle = true }: PosterArtProps) {
+  const defer = useContext(DeferPoster);
   const firstGenre = movie.genres[0];
   return (
     <div
@@ -37,7 +46,7 @@ export function PosterArt({ movie, className = '', showTitle = true }: PosterArt
       <span className="text-xs font-medium text-white">
         {movie.releaseYear === null ? '' : strings.common.formatYear(movie.releaseYear)}
       </span>
-      {movie.posterImage && <ProtectedImage art={movie.posterImage} />}
+      {!defer && movie.posterImage && <ProtectedImage art={movie.posterImage} />}
     </div>
   );
 }

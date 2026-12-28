@@ -53,6 +53,7 @@ export function images(client: ApiClient) {
 export class ImageCache {
   private entries = new Map<string, Entry>();
   private capacity = new EventTarget();
+  private deferred = new WeakMap<Listener, () => boolean>();
   private rescans = new WeakMap<Listener, () => void>();
   // Terminal notifications have no bytes, pins, reservations or queued work.
   private blocked = new Map<string, { reason: Failure; consumers: Set<Listener> }>();
@@ -84,7 +85,8 @@ export class ImageCache {
       && session.generation === this.identity.generation;
   }
 
-  subscribe(grant: Grant, size: Variant, listener: Listener, rescan?: () => void) {
+  subscribe(grant: Grant, size: Variant, listener: Listener, rescan?: () => void, speculative?: () => boolean) {
+    if (speculative) this.deferred.set(listener, speculative);
     const key = size.path;
     if (!this.current()) return () => listener(null);
     if (rescan) this.rescans.set(listener, rescan);
@@ -273,11 +275,18 @@ export class ImageCache {
       this.roundBytes = 0;
       this.roundEnds = performance.now() + 200;
     }
+    const speculative = (entry: Entry) => [...entry.consumers].every(show => this.deferred.get(show)?.());
+    const critical = [...this.entries.values()].some(entry =>
+      entry.consumers.size && !speculative(entry) && (entry.pending || !entry.proof && !entry.retries));
     const budget = location.pathname.startsWith('/watch/') ? 320
-      : location.pathname === '/home' ? 1024 : location.pathname.startsWith('/titles/') ? 480 : 960;
+      : /^\/(home|collections)(\/|$)/i.test(location.pathname) ? 1024 : location.pathname.startsWith('/titles/') ? 480 : 960;
     fetches.sort((a, b) => Number(b.grant.kind === 'backdrop') - Number(a.grant.kind === 'backdrop'));
     for (const entry of fetches) {
       if (this.active >= this.limits.transfers) break;
+      if (speculative(entry)) {
+        if (!critical && entry.size.byteLength <= 450 * 1024) this.transfer([entry], false);
+        continue;
+      }
       if (this.roundBytes && this.roundBytes + entry.size.byteLength > budget * 1024) break;
       this.roundBytes += entry.size.byteLength;
       this.transfer([entry], false);

@@ -863,6 +863,50 @@ CREATE TABLE public.disk_reservations (
     CONSTRAINT disk_reservations_reserved_bytes_check CHECK ((reserved_bytes > 0))
 );
 
+CREATE TABLE public.editorial_collections (
+    id uuid NOT NULL,
+    name character varying(100) NOT NULL COLLATE pg_catalog."C",
+    description character varying(500) NOT NULL,
+    status character varying(20) NOT NULL,
+    revision bigint DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid NOT NULL,
+    updated_by uuid NOT NULL,
+    CONSTRAINT editorial_collections_name_check CHECK ((((name)::text <> ''::text) AND ((name)::text = btrim((name)::text)))),
+    CONSTRAINT editorial_collections_revision_check CHECK ((revision >= 0)),
+    CONSTRAINT editorial_collections_status_check CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'PUBLISHED'::character varying, 'ARCHIVED'::character varying])::text[])))
+);
+
+CREATE TABLE public.editorial_hero (
+    title_id uuid NOT NULL,
+    "position" smallint NOT NULL,
+    CONSTRAINT editorial_hero_position_check CHECK ((("position" >= 1) AND ("position" <= 5)))
+);
+
+CREATE TABLE public.editorial_home (
+    singleton boolean NOT NULL,
+    revision bigint DEFAULT 0 NOT NULL,
+    default_consumed boolean DEFAULT false NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by uuid,
+    CONSTRAINT editorial_home_revision_check CHECK ((revision >= 0)),
+    CONSTRAINT editorial_home_singleton_check CHECK (singleton)
+);
+
+CREATE TABLE public.editorial_members (
+    collection_id uuid NOT NULL,
+    title_id uuid NOT NULL,
+    "position" smallint NOT NULL,
+    CONSTRAINT editorial_members_position_check CHECK ((("position" >= 1) AND ("position" <= 200)))
+);
+
+CREATE TABLE public.editorial_pins (
+    collection_id uuid NOT NULL,
+    "position" smallint NOT NULL,
+    CONSTRAINT editorial_pins_position_check CHECK ((("position" >= 1) AND ("position" <= 3)))
+);
+
 CREATE TABLE public.encoding_jobs (
     id uuid NOT NULL,
     video_asset_id uuid NOT NULL,
@@ -1347,6 +1391,30 @@ ALTER TABLE ONLY public.disk_ledger_holders
 ALTER TABLE ONLY public.disk_reservations
     ADD CONSTRAINT disk_reservations_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.editorial_collections
+    ADD CONSTRAINT editorial_collections_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.editorial_hero
+    ADD CONSTRAINT editorial_hero_pkey PRIMARY KEY (title_id);
+
+ALTER TABLE ONLY public.editorial_hero
+    ADD CONSTRAINT editorial_hero_position_key UNIQUE ("position");
+
+ALTER TABLE ONLY public.editorial_home
+    ADD CONSTRAINT editorial_home_pkey PRIMARY KEY (singleton);
+
+ALTER TABLE ONLY public.editorial_members
+    ADD CONSTRAINT editorial_members_collection_id_position_key UNIQUE (collection_id, "position");
+
+ALTER TABLE ONLY public.editorial_members
+    ADD CONSTRAINT editorial_members_pkey PRIMARY KEY (collection_id, title_id);
+
+ALTER TABLE ONLY public.editorial_pins
+    ADD CONSTRAINT editorial_pins_pkey PRIMARY KEY (collection_id);
+
+ALTER TABLE ONLY public.editorial_pins
+    ADD CONSTRAINT editorial_pins_position_key UNIQUE ("position");
+
 ALTER TABLE ONLY public.encoding_jobs
     ADD CONSTRAINT encoding_jobs_pkey PRIMARY KEY (id);
 
@@ -1536,6 +1604,10 @@ CREATE INDEX ix_auth_sessions_user_created ON public.auth_sessions USING btree (
 
 CREATE INDEX ix_disk_reservations_holder ON public.disk_reservations USING btree (holder_role, holder_incarnation);
 
+CREATE INDEX ix_editorial_collections_status_name ON public.editorial_collections USING btree (status, name, id);
+
+CREATE INDEX ix_editorial_members_title ON public.editorial_members USING btree (title_id, collection_id);
+
 CREATE INDEX ix_encoding_jobs_status ON public.encoding_jobs USING btree (status);
 
 CREATE INDEX ix_encoding_jobs_video_asset_id ON public.encoding_jobs USING btree (video_asset_id);
@@ -1657,6 +1729,27 @@ ALTER TABLE ONLY public.disk_ledger_holders
 
 ALTER TABLE ONLY public.disk_reservations
     ADD CONSTRAINT disk_reservations_domain_fkey FOREIGN KEY (domain) REFERENCES public.disk_domains(name);
+
+ALTER TABLE ONLY public.editorial_collections
+    ADD CONSTRAINT editorial_collections_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY public.editorial_collections
+    ADD CONSTRAINT editorial_collections_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY public.editorial_hero
+    ADD CONSTRAINT editorial_hero_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY public.editorial_home
+    ADD CONSTRAINT editorial_home_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY public.editorial_members
+    ADD CONSTRAINT editorial_members_collection_id_fkey FOREIGN KEY (collection_id) REFERENCES public.editorial_collections(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY public.editorial_members
+    ADD CONSTRAINT editorial_members_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY public.editorial_pins
+    ADD CONSTRAINT editorial_pins_collection_id_fkey FOREIGN KEY (collection_id) REFERENCES public.editorial_collections(id) ON DELETE RESTRICT;
 
 ALTER TABLE ONLY public.encoding_jobs
     ADD CONSTRAINT encoding_jobs_video_asset_id_fkey FOREIGN KEY (video_asset_id) REFERENCES public.video_assets(id) ON DELETE CASCADE;

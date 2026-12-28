@@ -1,6 +1,7 @@
 import { vietnameseStrings as strings } from '../strings/vi';
 import { useEffect, useRef, type PropsWithChildren, type RefObject } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
+import { editorial } from '../strings/editorial';
 import { AccountMenu } from './AccountMenu';
 import { SearchBox } from '../features/search/SearchBox';
 
@@ -36,6 +37,9 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sea
   }, []);
 
   const link = 'yuume-nav-link inline-flex min-h-9 items-center rounded-control px-2 text-text';
+  // Reserve the signed-in header while a protected editorial route restores its session.
+  // No focus targets, account data or network work until authentication succeeds.
+  const reserving = initializing && /^\/(home|collections)(\/|$)/i.test(location.pathname);
   const showSearch = !initializing && authenticated && !pending && searchEnabled;
   return (
     <header className="z-20 border-b border-line bg-surface lg:sticky lg:top-0" ref={header}>
@@ -47,6 +51,10 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sea
           Yuumé
         </Link>
         <nav aria-busy={initializing} aria-label={strings.layout.mainNav} className="flex flex-wrap gap-1 text-metadata">
+          {reserving && [strings.layout.home, strings.viewer.movies, strings.viewer.series, strings.viewer.anime,
+            editorial.collections].map(text => (
+            <span key={text} aria-hidden="true" className={link + ' invisible'}>{text}</span>
+          ))}
           {!initializing && (authenticated ? (
             <>
               <NavLink className={link} to="/home">{strings.layout.home}</NavLink>
@@ -56,6 +64,7 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sea
                 to="/titles?section=series&type=TV_SEASON&type=OVA&type=ONA&type=SPECIAL">{strings.viewer.series}</Link>
               <Link className={link} aria-current={current === 'anime' ? 'page' : undefined}
                 to="/titles?anime=1">{strings.viewer.anime}</Link>
+              <NavLink className={link} to="/collections">{editorial.collections}</NavLink>
               {!searchEnabled && <Link className={link} to="/titles">{strings.layout.browse}</Link>}
             </>
           ) : !pending && (
@@ -65,6 +74,9 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sea
             </>
           ))}
         </nav>
+        {reserving && <div aria-hidden="true" className="ml-auto h-[calc(1.5rem+18px)] basis-full lg:w-80 lg:basis-auto" />}
+        {reserving && <span aria-hidden="true" className={link + ' invisible'}>{strings.library.nav}</span>}
+        {reserving && <span aria-hidden="true" className="h-9 w-24" />}
         {showSearch && <SearchBox />}
         {!initializing && authenticated && <NavLink className={link} to="/library">{strings.library.nav}</NavLink>}
         {!initializing && (authenticated || pending) && (
@@ -116,6 +128,12 @@ export function AdminShell({ mainRef, children }: ShellProps) {
           to="/admin/franchises"
         >
           {strings.admin.franchises}
+        </NavLink>
+        <NavLink
+          className="yuume-nav-link min-h-9 rounded-control px-3 py-2 text-metadata aria-[current=page]:bg-selected-bg"
+          to="/admin/collections"
+        >
+          {editorial.admin}
         </NavLink>
       </nav>
       <MainRegion className="min-w-0" mainRef={mainRef}>{children}</MainRegion>

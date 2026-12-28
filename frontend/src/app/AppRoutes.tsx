@@ -1,3 +1,7 @@
+import { lazy, Suspense } from 'react';
+import { LoadingState } from '../components/StateViews';
+import { editorial } from '../strings/editorial';
+import { CollectionPage, CollectionsPage } from '../features/editorial/Collections';
 import { FranchisePage } from '../features/movies/FranchisePage';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from '../components/AppLayout';
@@ -21,6 +25,9 @@ import { ViewerHome } from '../pages/ViewerHome';
 import { HomePage } from '../pages/HomePage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 
+const AdminEditorialPage = lazy(() => import('../features/admin/AdminEditorialPage')
+  .then(module => ({ default: module.AdminEditorialPage })));
+
 export function AppRoutes() {
   return (
     <Routes>
@@ -33,6 +40,8 @@ export function AppRoutes() {
         <Route path="forbidden" element={<ForbiddenPage />} />
         <Route element={<ProtectedRoute />}>
           <Route path="home" element={<ViewerHome />} />
+          <Route path="collections" element={<CollectionsPage />} />
+          <Route path="collections/:id" element={<CollectionPage />} />
           <Route path="titles" element={<MovieListPage />} />
           <Route path="library" element={<LibraryPage />} />
           <Route path="search" element={<SearchPage />} />
@@ -46,6 +55,9 @@ export function AppRoutes() {
           <Route path="account" element={<AccountPage />} />
         </Route>
         <Route element={<AdminRoute />}>
+          <Route path="admin/collections/:editor?" element={
+            <Suspense fallback={<LoadingState label={editorial.loading} />}><AdminEditorialPage /></Suspense>
+          } />
           <Route path="admin" element={<Navigate replace to="/admin/titles" />} />
           <Route path="admin/titles" element={<AdminMovieListPage />} />
           <Route path="admin/titles/new" element={<AdminMovieFormPage />} />

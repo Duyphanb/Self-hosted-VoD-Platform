@@ -1621,6 +1621,8 @@ merged R4 amendment (#305), and effective franchise role served by P-B1 (Issue 8
 
 ### Issue 8.15: Editorial Collections
 
+[P26 implementation and verification](../testing/EDITORIAL.md) for #306 covers editorial collections and the shared administration of Issue 8.27.
+
 **Description:**  
 Admin-curated collections with a Collections page, title chips and pinned Home rows (hidden below four visible titles): one pinned collection by default, from 0 to 3 as the admin sets (the owner's forwarded review of 2026-12-12, #327); covers are a collage of visible members. There is no separate "Phim nổi bật" Home row: the hero (Issue 8.27) and a pinned collection fill that role (same review). The "Phim nổi bật" section of the Trending page stays with Issue MU.8. "Bộ sưu tập" appears in the navigation once this ships.
 
@@ -1813,6 +1815,8 @@ continues to use the separate S4 gate (Issue 8.12).
 ---
 
 ### Issue 8.27: Home Hero
+
+[P26 verification](../testing/EDITORIAL.md) covers the signed-in Home and preserves the guest landing page.
 
 **GitHub:** [#306](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/306) (owner decision 2026-12-07, #299)
 

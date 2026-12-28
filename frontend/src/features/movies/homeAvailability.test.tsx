@@ -1,3 +1,5 @@
+import { onlineManager } from '@tanstack/react-query';
+import { editorial } from '../../strings/editorial';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../../app/AppRoutes';
@@ -49,7 +51,7 @@ it('loads only the active tab and keeps keyboard focus and other rows through em
     .mockResolvedValueOnce(jsonResponse({ items: [update] })).mockResolvedValueOnce(jsonResponse({ items: [added] }));
   const fetcher = home(load);
   await screen.findByText(text.added.empty);
-  const first = screen.getByRole('tab', { selected: true });
+  const first = await screen.findByRole('tab', { selected: true });
   expect(first).toHaveTextContent(text.added.label);
   expect(load.mock.calls).toEqual([['added']]);
   fireEvent.keyDown(first, { key: 'End' });
@@ -80,7 +82,7 @@ it('ignores late results after switching tabs or replacing the session', async (
   await screen.findByText(text.added.loading);
   await waitFor(() => expect(load).toHaveBeenCalledOnce());
   const signal = fetcher.mock.calls.find(([path]) => String(path).endsWith('tab=added'))?.[1]?.signal;
-  fireEvent.keyDown(screen.getByRole('tab', { selected: true }), { key: 'ArrowLeft' });
+  fireEvent.keyDown(await screen.findByRole('tab', { selected: true }), { key: 'ArrowLeft' });
   await screen.findByText('+2 tập');
   expect(signal?.aborted).toBe(true);
   session(9);
@@ -132,4 +134,34 @@ it('keeps the focused card through reconnect and rescues focus if the result dis
   reconnect();
   await screen.findByText(text.added.failed);
   expect(tab).toHaveFocus();
+});
+
+it('settles every Home row even on an offline visit and rechecks on reconnect', async () => {
+  session(8);
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    if (!onlineManager.isOnline()) throw new TypeError('Offline');
+    const path = String(input);
+    if (path.includes('/home/availability?')) return jsonResponse({ items: [added] });
+    if (path.endsWith('/recommendations')) return jsonResponse({ seed: null, items: [] });
+    return jsonResponse([]);
+  });
+  vi.stubGlobal('fetch', fetcher);
+  onlineManager.setOnline(false);
+  try {
+    renderWithMemoryRouter(<AuthProvider><AppRoutes /></AuthProvider>, { initialEntries: ['/home'] });
+    await screen.findByRole('heading', { name: text.added.failed });
+    for (const name of [editorial.heroFailed, strings.viewer.cwFailed, editorial.failed,
+      strings.discovery.personalFailed]) {
+      expect(screen.getByRole('heading', { name })).toBeVisible();
+    }
+    expect(fetcher).toHaveBeenCalledTimes(5);
+    act(() => onlineManager.setOnline(true));
+    await screen.findByRole('link', { name: title.title });
+    await screen.findByRole('heading', { name: editorial.explore });
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: strings.common.retry }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  } finally {
+    onlineManager.setOnline(true);
+  }
 });
