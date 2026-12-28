@@ -1269,6 +1269,32 @@ describe('HlsPlayer', () => {
     });
   });
 
+  it('follows the media clock on both sides of an exact millisecond boundary', async () => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    });
+    const text = 'WEBVTT\n\n00:00:00.500 --> 00:00:01.001\nFirst\n\n00:00:01.001 --> 00:00:02.002\nSecond\n\n';
+    const path = '/video-assets/' + ASSET_ID + '/subtitles/7/' + NEW_ASSET_ID;
+    const tracks = [{ id: NEW_ASSET_ID, forced: false, path, byteLength: text.length }];
+    fetchMock.mockResolvedValueOnce(new Response(text, {
+      headers: { 'Content-Type': 'text/vtt', 'Content-Length': String(text.length) }
+    }));
+    const { video } = await renderPlayer({
+      playbackInfo: playbackInfo({ vietsub: { mode: 'SIDECAR', revision: '7', tracks } })
+    });
+    await settle();
+    const at = (time: number) => {
+      video.currentTime = time;
+      fireEvent.timeUpdate(video);
+      return document.querySelector('.vod-subtitles')?.textContent;
+    };
+    expect(at(1.001 - Number.EPSILON)).toBe('First');
+    expect(at(1.001)).toBe('Second');
+    expect(at(1.001 + Number.EPSILON)).toBe('Second');
+    expect(at(2.002)).toBeUndefined();
+  });
+
   it.each([false, true])('uses the manual load deadline for the replacement set (prior signs %s)', async hadSigns => {
     vi.stubGlobal('ResizeObserver', class {
       observe() {}

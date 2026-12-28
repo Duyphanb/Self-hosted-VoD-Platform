@@ -2,7 +2,7 @@ import { vietnameseStrings } from '../../../strings/vi';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../../components/Button';
 import type { AuthenticationSnapshot } from '../../../lib/api/client';
-import { plainText } from '../../player/compositeCues';
+import { mediaTimeMs, plainText } from '../../player/compositeCues';
 import type { Change, Sample, Snapshot, Timeline } from './adminApi';
 import type { AdminEpisode } from '../catalogAdminApi';
 import { Preview } from './Preview';
@@ -114,13 +114,13 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
     jump(name, speech ? { startMs: Math.max(ms, speech.startMs), endMs: speech.endMs } : ms);
   };
   const setBoundary = (name: string) => {
-    const ms = Math.floor(media.current!.currentTime * 1000);
+    const ms = mediaTimeMs(media.current!.currentTime);
     setBoundaries(current => ({ ...current, [name]: ms }));
     jumpAfter(name, ms);
   };
   const mark = () => {
     const video = media.current!;
-    const startMs = Math.floor(video.currentTime * 1000);
+    const startMs = mediaTimeMs(video.currentTime);
     const warning = warnings.find(flag => flag.label === label);
     const target = selection?.range ?? (label === t.signs
       ? shifted.signs.find(cue => startMs >= cue.startMs && startMs < cue.endMs) : undefined);
@@ -251,7 +251,8 @@ export function Review({ editable, episode, snapshot, timeline, identity, undo, 
     </div>}
     <ul>{samples.map(check => <li key={check.disposition}>
       <button type="button" className="underline" onClick={() => {
-        media.current!.currentTime = check.startMs / 1000;
+        // Seek inside the first millisecond. Chromium can land 1 µs before a requested cue boundary.
+        media.current!.currentTime = (check.startMs + 0.5) / 1000;
       }}>{clock(check.startMs)} · {check.disposition}</button>
     </li>)}</ul>
     <label>{t.sync}

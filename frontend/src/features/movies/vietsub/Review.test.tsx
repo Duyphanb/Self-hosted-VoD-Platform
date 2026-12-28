@@ -65,14 +65,14 @@ it.each(['confirm', 'cancel'])('restores the sample shortcut after %s', action =
   expect(shortcut).toHaveFocus();
 });
 
-function openReview() {
+function openReview([firstEnd, lastStart] = [9000, 10000]) {
   const save = vi.fn();
   render(<Review episode={{} as AdminEpisode} identity={{} as AuthenticationSnapshot}
     snapshot={{ durationSeconds: 30, tracks: [{ forced: false }, { forced: true }] } as Snapshot}
     timeline={{
       dialogue: [
-        { startMs: 1000, endMs: 9000, lines: [['Một']] },
-        { startMs: 10000, endMs: 29000, lines: [['Hai']] }
+        { startMs: 1000, endMs: firstEnd, lines: [['Một']] },
+        { startMs: lastStart, endMs: 29000, lines: [['Hai']] }
       ],
       signs: [
         { startMs: 3000, endMs: 7000, lines: [['Biển']] },
@@ -136,4 +136,24 @@ it('keeps the actual frame inside the approved cue and leaves free anchors indep
       { startMs: 28750, endMs: 29000, disposition: 'Câu cuối · 0 ms · OK' }
     ])
   }) }));
+});
+
+it('uses the exact millisecond for adjacent cue samples and a user boundary', () => {
+  const { mark, video } = openReview([1001, 1001]);
+  fireEvent.click(screen.getByText('Câu đầu'));
+  mark(1.001);
+  expect(screen.getByText('Dừng ở khung hình thuộc đoạn cần kiểm tra.')).toBeVisible();
+  mark(1.001 - Number.EPSILON);
+  expect(screen.getByText(/0:01.000 · Câu đầu/)).toBeVisible();
+  fireEvent.click(screen.getByText('Câu cuối'));
+  mark(1.001);
+  const replay = screen.getByText(/0:01.001 · Câu cuối/);
+  expect(replay).toBeVisible();
+  video.currentTime = 5;
+  fireEvent.click(replay);
+  expect(video.currentTime).toBeGreaterThanOrEqual(1.001);
+  expect(video.currentTime).toBeLessThan(1.002);
+  video.currentTime = 1.001;
+  fireEvent.click(screen.getByText('Đặt mốc · Sau mở đầu'));
+  expect(screen.getByText('Sau mở đầu · 0:01.001')).toBeVisible();
 });

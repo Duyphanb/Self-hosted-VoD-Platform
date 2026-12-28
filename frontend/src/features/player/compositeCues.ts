@@ -34,6 +34,13 @@ export function nativeCueText(tokens: CueToken[]): string {
     : `<${token.style}>${nativeCueText(token.children)}</${token.style}>`).join('');
 }
 
+// Compare in the media clock's unit. For example, 1.001 * 1000 falls just below 1001.
+// A genuinely earlier frame must still belong to the preceding millisecond.
+export function mediaTimeMs(seconds: number) {
+  const nearest = Math.round(seconds * 1000);
+  return seconds < nearest / 1000 ? nearest - 1 : nearest;
+}
+
 export function findActiveCue(cues: SubtitleCue[], atMs: number): SubtitleCue | undefined {
   let start = 0;
   let end = cues.length;

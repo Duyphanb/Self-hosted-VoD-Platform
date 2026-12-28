@@ -3,7 +3,7 @@ import Hls from 'hls.js';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiRequestError, type AuthenticationSnapshot } from '../../../lib/api/client';
 import { useApiClient } from '../../auth/AuthContext';
-import { compositeCues } from '../../player/compositeCues';
+import { compositeCues, mediaTimeMs } from '../../player/compositeCues';
 import { HlsAuthentication, failedRequest } from '../../player/hlsAuthentication';
 import { createHlsConfig } from '../../player/playbackRun';
 import { SubtitleDisplay } from '../../player/SubtitleDisplay';
@@ -79,7 +79,7 @@ export function Preview({ media, identity, snapshot, episode, timeline, onInvali
   }, [client, episode, identity, media, onDuration, onInvalid, snapshot]);
 
   const sync = () => {
-    const ms = Math.round(media.current!.currentTime * 1000);
+    const ms = mediaTimeMs(media.current!.currentTime);
     setTime(ms);
     onTime(ms);
   };

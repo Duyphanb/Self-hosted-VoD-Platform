@@ -1,6 +1,6 @@
 import { FrameContext } from './frameContext';
 import { useContext, useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from 'react';
-import { findActiveCue, nativeCueText } from './compositeCues';
+import { findActiveCue, mediaTimeMs, nativeCueText } from './compositeCues';
 import type { CueToken, SubtitleCue } from './subtitleCues';
 import './subtitles.css';
 
@@ -34,7 +34,7 @@ export function SubtitleDisplay({ media, cues }: Props) {
       const doc = video.ownerDocument;
       const native = doc.fullscreenElement === video || doc.pictureInPictureElement === video;
       if (track) track.mode = native && !video.ended ? 'showing' : 'hidden';
-      setActive(native || video.ended ? undefined : findActiveCue(cues, video.currentTime * 1000));
+      setActive(native || video.ended ? undefined : findActiveCue(cues, mediaTimeMs(video.currentTime)));
     };
     // Chromium can clear programmatic cues when an empty track finishes its initial load.
     const install = () => {
