@@ -57,6 +57,20 @@ describe('library routes', () => {
     expect(await screen.findByText(label)).toBeInTheDocument();
   });
 
+  it.each(['library', 'ratings'])('names %s links with the visible type and year for duplicate titles', async tab => {
+    const rows = [2024, 2025].map((releaseYear, i) => ({
+      title: { ...title, id: String(i) + id.slice(1), releaseYear },
+      status: 'WATCHING', userRating: 8, watchedEpisodeCount: 0, activityAt: '2026-01-01T00:00:00Z',
+      rating: 8, ratedAt: '2026-01-01T00:00:00Z'
+    }));
+    request.mockResolvedValueOnce(Response.json(page(rows)));
+    open(tab);
+    for (const row of rows) {
+      const name = `${title.title} ${strings.contentTypes.MOVIE} · ${row.title.releaseYear}`;
+      expect(await screen.findByRole('link', { name })).toHaveAttribute('href', '/titles/' + row.title.id);
+    }
+  });
+
   it('requests UNTRACKED from page zero, preserves the sort and replaces the status filter', async () => {
     const row = { title, status: null, userRating: null, watchedEpisodeCount: 0, activityAt: '2026-01-01T00:00:00Z' };
     request.mockResolvedValueOnce(Response.json(page([{ ...row, status: 'PAUSED' }], 1, 21)))
@@ -284,6 +298,114 @@ describe('library routes', () => {
   const history = page([{ title: { ...title, contentType: 'TV_SEASON' }, episode,
     lastWatchedAt: '2026-01-01T00:00:00Z' }]);
 
+  it.each([
+    ['MOVIE', false], ['TV_SEASON', false], ['MOVIE', true]
+  ] as const)('identifies the %s before clearing history (ambiguous year and part label: %s)', async (contentType, tie) => {
+    const rows = [2024, 2025].map((releaseYear, i) => {
+      const titleId = String(i) + id.slice(1);
+      return {
+        title: { ...title, id: titleId, contentType, slug: i ? 'second' : 'first',
+          releaseYear: tie && i ? null : releaseYear, partLabel: tie && i ? '2024' : null },
+        episode: { ...episode, id: String(i) + episodeId.slice(1), titleId, ordinal: 1, displayLabel: '1' },
+        lastWatchedAt: '2026-01-01T00:00:00Z'
+      };
+    });
+    request.mockResolvedValueOnce(Response.json(page(rows)))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json(page([rows[0]])));
+    open('history');
+    for (const row of rows) {
+      const details = [strings.contentTypes[contentType], row.title.releaseYear ?? row.title.partLabel,
+        contentType === 'MOVIE' ? null : 'Tập 1', tie ? row.title.slug : null].filter(Boolean).join(' · ');
+      const link = await screen.findByRole('link', { name: title.title + ' ' + details });
+      expect(link).toHaveAttribute('href', '/titles/' + row.title.id);
+      expect(screen.getByRole('button', { name: [t.more, title.title, details].join(' · ') })).toBeEnabled();
+    }
+    fireEvent.click(screen.getByRole('button', { name: tie ? /second/ : /2025/ }));
+    fireEvent.click(screen.getByRole('button', { name: t.clearTitle }));
+    const dialog = screen.getByRole('dialog');
+    const target = [title.title, strings.contentTypes[contentType], tie ? 2024 : 2025, tie ? 'second' : null];
+    expect(dialog).toHaveTextContent([...target, t.titleInfo].filter(Boolean).join(' · '));
+    expect(request).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByText(t.confirm));
+    await screen.findByText(t.titleRemoved);
+    expect(request.mock.calls[1][0]).toBe('/api/v1/me/history/titles/' + rows[1].title.id);
+    expect(request.mock.calls[1][1]?.method).toBe('DELETE');
+    expect(screen.getByRole('link', { name: /2024/ })).toBeVisible();
+  });
+
+  it('adds the unique slug only for otherwise indistinguishable titles on this page', async () => {
+    const rows = ['one', 'two', 'later'].map((slug, i) => ({
+      title: { ...title, id: String(i) + id.slice(1), slug, title: i ? title.title.toLowerCase() : title.title,
+        releaseYear: i === 2 ? 2025 : null },
+      rating: 8, ratedAt: '2026-01-01T00:00:00Z'
+    }));
+    request.mockResolvedValueOnce(Response.json(page(rows)));
+    open('ratings');
+    for (const row of rows) {
+      const part = [strings.contentTypes.MOVIE, row.title.releaseYear ?? row.title.slug].join(' · ');
+      expect(await screen.findByRole('link', { name: row.title.title + ' ' + part }))
+        .toHaveAttribute('href', '/titles/' + row.title.id);
+      expect(screen.getByRole('button', { name: new RegExp(part) })).toBeEnabled();
+    }
+  });
+
+  it('checks title actions again when adding a slug creates another visible tie', async () => {
+    const rows = ['phim-a', 'phim-b', 'phim-c', 'phim-d'].map((slug, i) => {
+      const titleId = String(i) + id.slice(1);
+      return {
+        title: { ...title, id: titleId, slug, releaseYear: 2024,
+          title: i === 2 ? 'Fixture · phim-b' : 'Fixture', partLabel: i === 3 ? 'phim-b' : null },
+        episode: { ...episode, id: String(i) + episodeId.slice(1), titleId, ordinal: 1, displayLabel: '1' },
+        lastWatchedAt: '2026-01-01T00:00:00Z'
+      };
+    });
+    request.mockResolvedValueOnce(Response.json(page(rows)))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json(page(rows.filter((_, i) => i !== 1))));
+    open('history');
+    const triggers = await screen.findAllByRole('button', { name: new RegExp(t.more) });
+    expect(new Set(triggers.map(button => button.getAttribute('aria-label'))).size).toBe(4);
+    const target = 'Fixture · ' + strings.contentTypes.MOVIE + ' · 2024 · phim-b';
+    expect(screen.getByRole('link', { name: 'Fixture ' + strings.contentTypes.MOVIE + ' · 2024 · phim-b' }))
+      .toHaveAttribute('href', '/titles/' + rows[1].title.id);
+    fireEvent.click(screen.getByRole('button', { name: t.more + ' · ' + target }));
+    fireEvent.click(screen.getByRole('button', { name: t.clearTitle }));
+    expect(screen.getByRole('dialog')).toHaveTextContent(target + ' · ' + t.titleInfo);
+    fireEvent.click(screen.getByText(t.confirm));
+    await screen.findByText(t.titleRemoved);
+    expect(request.mock.calls[1][0]).toBe('/api/v1/me/history/titles/' + rows[1].title.id);
+    expect(request.mock.calls[1][1]?.method).toBe('DELETE');
+  });
+
+  it('distinguishes history actions for two episodes with identical labels and names', async () => {
+    const rows = [3, 4].map((ordinal, i) => ({
+      title: { ...title, contentType: 'TV_SEASON' },
+      episode: { ...episode, id: String(i) + episodeId.slice(1), ordinal, displayLabel: 'SP1', name: 'Đoàn tàu' },
+      lastWatchedAt: '2026-01-01T00:00:00Z'
+    }));
+    request.mockResolvedValueOnce(Response.json(page(rows)))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json(page([rows[0]])));
+    open('history');
+    for (const ordinal of [3, 4]) {
+      const part = `${strings.contentTypes.TV_SEASON} · Thứ tự ${ordinal} · Tập SP1 · Đoàn tàu`;
+      const link = await screen.findByRole('link', { name: title.title + ' ' + part });
+      expect(link).toHaveAttribute('href', '/titles/' + id);
+      expect(screen.getByRole('button', { name: [t.more, title.title, part].join(' · ') })).toBeEnabled();
+    }
+    fireEvent.click(screen.getByRole('button', { name: /Thứ tự 4 · Tập SP1/ }));
+    fireEvent.click(screen.getByRole('button', { name: t.clearEpisode }));
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      [title.title, strings.contentTypes.TV_SEASON, 'Thứ tự 4 · Tập SP1 · Đoàn tàu'].join(' · '));
+    expect(request).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText(t.confirm));
+    await screen.findByText(t.episodeRemoved);
+    expect(request.mock.calls[1][0]).toBe('/api/v1/me/history/episodes/' + rows[1].episode.id);
+    expect(request.mock.calls[1][1]?.method).toBe('DELETE');
+    expect(screen.getByRole('link', { name: /Thứ tự 3 · Tập SP1/ })).toBeVisible();
+  });
+
   it('identifies a movie and only offers title and account history deletion', async () => {
     request.mockResolvedValueOnce(Response.json(page([{ title, episode, lastWatchedAt: '2026-01-01T00:00:00Z' }])));
     open('history');
@@ -323,7 +445,7 @@ describe('library routes', () => {
       .mockResolvedValueOnce(Response.json(page([])));
     open('history');
     if (label !== t.clear) fireEvent.click(await screen.findByRole('button', {
-      name: t.more + ' · ' + title.title + ' · ' + t.episode(episode.displayLabel)
+      name: [t.more, title.title, strings.contentTypes.TV_SEASON, t.episode(episode.displayLabel)].join(' · ')
     }));
     fireEvent.click(await screen.findByRole('button', { name: label }));
     expect(screen.getByRole('dialog')).toHaveTextContent(info);
@@ -340,7 +462,7 @@ describe('library routes', () => {
     const item = history.items[0] as { episode: typeof episode; title: typeof title };
     const other = { ...title, title: 'Next film', id: '8' + id.slice(1) };
     const next = { ...item, title: other, episode: { ...episode, id: '9' + id.slice(1), titleId: other.id } };
-    const earlier = { ...item, episode: { ...episode, id: 'a' + id.slice(1), displayLabel: '4' } };
+    const earlier = { ...item, episode: { ...episode, id: 'a' + id.slice(1), ordinal: 4, displayLabel: '4' } };
     request.mockResolvedValueOnce(Response.json(page([earlier, item, next])))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(Response.json(page([next])));
@@ -348,7 +470,8 @@ describe('library routes', () => {
     fireEvent.click((await screen.findAllByRole('button', { name: new RegExp(t.more) }))[1]);
     fireEvent.click(screen.getByRole('button', { name: t.clearTitle }));
     fireEvent.click(screen.getByText(t.confirm));
-    await waitFor(() => expect(screen.getByRole('link', { name: other.title })).toHaveFocus());
+    const name = other.title + ' ' + strings.contentTypes.MOVIE;
+    await waitFor(() => expect(screen.getByRole('link', { name })).toHaveFocus());
   });
 
   it('uses the playable count for series and does not infer progress from history', async () => {
