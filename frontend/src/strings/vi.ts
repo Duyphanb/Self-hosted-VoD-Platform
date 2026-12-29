@@ -721,6 +721,15 @@ export const vietnameseStrings = {
     up: 'Lên',
     down: 'Xuống',
     upload: 'Tải video lên',
+    backToEpisodes: 'Về danh sách tập',
+    uploadParentDetails: ({ releaseYear, slug }: { releaseYear: number | null; slug: string }) =>
+      [releaseYear, `Slug: ${slug}`].filter(Boolean).join(' · '),
+    uploadEpisode: (episode: { displayLabel: string | null; ordinal: number; name: string | null }) => {
+      const { displayLabel, ordinal, name } = episode;
+      const label = displayLabel ?? String(ordinal);
+      const order = label === String(ordinal) ? null : `Thứ tự ${ordinal}`;
+      return [order, `Tập ${label}`, name].filter(Boolean).join(' · ');
+    },
     noVideo: 'Chưa có video'
   },
   homeAvailability: {

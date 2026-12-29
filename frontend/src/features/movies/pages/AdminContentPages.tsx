@@ -207,6 +207,8 @@ function Episodes({ titleId }: { titleId: string }) {
         void query.refetch();
       }} />;
   }
+  const parentTitle = title.data.title;
+  const parentDetails = strings.admin.uploadParentDetails(title.data);
   const film = title.data.contentType === 'MOVIE';
   const editing = film && selection === 'bulk' ? null : selection;
   const items = query.data.items;
@@ -236,7 +238,10 @@ function Episodes({ titleId }: { titleId: string }) {
   }
   const last = items[items.length - 1];
   return <section className="grid min-w-0 grid-cols-1 gap-4">
-    <div><LinkButton variant="secondary" to={`/admin/titles/${titleId}/edit`}>{title.data.title}</LinkButton></div>
+    <div>
+      <LinkButton variant="secondary" to={`/admin/titles/${titleId}/edit`}>{parentTitle}</LinkButton>
+      <p className="mt-2 text-sm text-text-muted [overflow-wrap:anywhere]">{parentDetails}</p>
+    </div>
     <h1 className="text-page font-semibold" ref={heading} tabIndex={-1}>{strings.admin.episodes}</h1>
     {!!title.data.expectedEpisodeCount && query.data.page.totalElements > title.data.expectedEpisodeCount
       && <p role="status" className="text-amber-200">
@@ -323,7 +328,8 @@ function Episodes({ titleId }: { titleId: string }) {
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="secondary" disabled={!!editing || mutation.isPending}
                 onClick={() => setEditing(item.id)}>{strings.admin.edit}</Button>
-              <LinkButton variant="secondary" to={`/admin/titles/${titleId}/episodes/${item.id}/video`}>
+              <LinkButton variant="secondary" to={`/admin/titles/${titleId}/episodes/${item.id}/video`}
+                aria-label={[strings.admin.upload, parentTitle, strings.admin.uploadEpisode(item), parentDetails].join(' · ')}>
                 {strings.admin.upload}
               </LinkButton>
               {item.currentReadyAssetId && <Button id={`vietsub-preview-${item.id}`} variant="secondary"

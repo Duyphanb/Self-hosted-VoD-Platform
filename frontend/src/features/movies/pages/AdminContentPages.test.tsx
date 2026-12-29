@@ -11,7 +11,9 @@ const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../../auth/AuthContext', () => ({ useApiClient: () => ({ request }) }));
 vi.mock('../vietsub/Editor', () => ({ Editor: () => null }));
 vi.mock('../adminMovieQueries', () => ({
-  useAdminMovieDetail: () => ({ refetch: async () => ({}), data: { title: 'Mùa phim mẫu', contentType: 'TV_SEASON' } })
+  useAdminMovieDetail: () => ({ refetch: async () => ({}), data: {
+    title: 'Mùa phim mẫu', contentType: 'TV_SEASON', slug: 'mua-mau', releaseYear: null
+  } })
 }));
 
 const franchiseId = '72e16f10-b677-4ce4-a1a0-bcfb1d255f82';
@@ -184,6 +186,20 @@ describe('Franchise and episode administration', () => {
     }));
   });
 
+  it('distinguishes an episode name containing the order of another upload link', async () => {
+    const first = { id: episodeId, titleId, ordinal: 1, displayLabel: null, name: 'Gặp lại · Thứ tự 2',
+      status: 'DRAFT', videoStatus: null };
+    const second = { ...first, id: secondTitleId, ordinal: 2, displayLabel: '1', name: 'Gặp lại' };
+    request.mockResolvedValueOnce({ items: [first, second], page });
+    const path = `/admin/titles/${titleId}/episodes`;
+    renderPage(path);
+    const prefix = 'Tải video lên · Mùa phim mẫu · ';
+    expect(await screen.findByRole('link', { name: prefix + 'Tập 1 · Gặp lại · Thứ tự 2 · Slug: mua-mau' }))
+      .toHaveAttribute('href', path + '/' + first.id + '/video');
+    expect(screen.getByRole('link', { name: prefix + 'Thứ tự 2 · Tập 1 · Gặp lại · Slug: mua-mau' }))
+      .toHaveAttribute('href', path + '/' + second.id + '/video');
+  });
+
   it('publishes an individual episode and links to upload for that episode', async () => {
     const item = { id: episodeId, titleId, ordinal: 1, name: 'Tập A', status: 'DRAFT', videoStatus: null };
     request.mockResolvedValueOnce({ items: [item], page })
@@ -191,7 +207,7 @@ describe('Franchise and episode administration', () => {
       .mockResolvedValueOnce({ items: [{ ...item, status: 'PUBLISHED' }], page });
     renderPage(`/admin/titles/${titleId}/episodes`);
     const row = await screen.findByRole('listitem');
-    expect(within(row).getByRole('link', { name: 'Tải video lên' })).toHaveAttribute(
+    expect(within(row).getByRole('link', { name: 'Tải video lên · Mùa phim mẫu · Tập 1 · Tập A · Slug: mua-mau' })).toHaveAttribute(
       'href', `/admin/titles/${titleId}/episodes/${episodeId}/video`
     );
     fireEvent.click(within(row).getByRole('button', { name: 'Sửa' }));
