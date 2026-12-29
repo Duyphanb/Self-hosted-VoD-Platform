@@ -2054,35 +2054,37 @@ The account page becomes "Cài đặt": the profile (the display-name edit of #1
 
 ### Sprint 8 Definition of Done
 
+[Candidate evidence and open checks](../testing/SPRINT-8-CLOSEOUT.md#definition-of-done) on `d1cf4078`. Release acceptance remains open.
+
 > **[ADR-019](../architecture/adr/ADR-019.md) acceptance criteria.** Replace menu and style checks with the 8.9–8.10 evidence above, including keyboard, zoom and native fallback. Require publication gate and Preview isolation tests.
 
-- [ ] User can add and remove movies from watchlist
-- [ ] User can view their watchlist with pagination (server or client side, as #130 decides)
-- [ ] Watch history records when user starts watching
-- [ ] User can view their watch history ordered by recent
-- [ ] User can rate titles with a personal score from 1.0 to 10.0 in steps of 0.1 (owner decisions 2026-12-09 and 2026-12-14, #327)
-- [ ] User can update their own rating
-- [ ] No average or count of this site's ratings across viewers is shown anywhere; a viewer's own statistics show only their own rating figures (Issue 8.36, confirmed by the owner on 2026-12-14)
-- [ ] Frontend watchlist, history, rating UIs work with loading/error/empty states
-- [ ] All library APIs enforce user ownership
-- [ ] Unit and integration tests cover library features
-- [ ] Postman collection includes watchlist, history, rating endpoints
+- [x] User can add and remove movies from watchlist
+- [x] User can view their watchlist with pagination (server or client side, as #130 decides)
+- [x] Watch history records when user starts watching
+- [x] User can view their watch history ordered by recent
+- [x] User can rate titles with a personal score from 1.0 to 10.0 in steps of 0.1 (owner decisions 2026-12-09 and 2026-12-14, #327)
+- [x] User can update their own rating
+- [x] No average or count of this site's ratings across viewers is shown anywhere; a viewer's own statistics show only their own rating figures (Issue 8.36, confirmed by the owner on 2026-12-14)
+- [x] Frontend watchlist, history, rating UIs work with loading/error/empty states
+- [x] All library APIs enforce user ownership
+- [x] Unit and integration tests cover library features
+- [x] Postman collection includes watchlist, history, rating endpoints
 - [ ] Manual test: add to watchlist, watch, rate, verify in UI
-- [ ] Library features work at the title level (watchlist, rating) and episode level (history), per ADR-013
+- [x] Library features work at the title level (watchlist, rating) and episode level (history), per ADR-013
 - [ ] Own control bar with its keyboard rows passed; always-on Vietnamese dialogue and applicable signs in Chrome and Firefox
-- [ ] Viewer pages, franchise and episode pages, "Tương tự", the personal Home row and editorial collections on real data
-- [ ] Disk admission (#190) and the media sandbox in place before their consumers; stream selection with DTS/TrueHD; protected images and worker frames
-- [ ] Library tracking statuses with the watchlist as one view, hide from Continue Watching, history deletion, mark as watched and restart, rating deletion, and the unified library page (#301)
-- [ ] Profile edit UI (#131), tracked separately
-- [ ] Auto Next on by default with its 3-second countdown, its rules and the "Bạn vẫn đang xem chứ?" prompt, checked in Chrome and Firefox
+- [x] Viewer pages, franchise and episode pages, "Tương tự", the personal Home row and editorial collections on real data
+- [x] Disk admission (#190) and the media sandbox in place before their consumers; stream selection with DTS/TrueHD; protected images and worker frames
+- [x] Library tracking statuses with the watchlist as one view, hide from Continue Watching, history deletion, mark as watched and restart, rating deletion, and the unified library page (#301)
+- [x] Profile edit UI (#131), tracked separately
+- [x] Auto Next on by default with its 3-second countdown, its rules and the "Bạn vẫn đang xem chứ?" prompt, checked in Chrome and Firefox
 - [ ] Speed, picture-in-picture and theater mode on the control bar, responsive Vietsub readability
-- [ ] The Home hero, the pinned collections (one by default) and the "Mới thêm" and "Mới cập nhật tập" tabs on real data, hidden when not eligible
-- [ ] Personal custom lists, basic statistics and the Settings page (Issues 8.34, 8.36 and 8.40)
-- [ ] Advanced Browse filters, bulk episode creation, and franchise viewing order, release order and part roles (Issues 8.37-8.39)
-- [ ] The owner approved the mockups of each screen before its code
+- [x] The Home hero, the pinned collections (one by default) and the "Mới thêm" and "Mới cập nhật tập" tabs on real data, hidden when not eligible
+- [x] Personal custom lists, basic statistics and the Settings page (Issues 8.34, 8.36 and 8.40)
+- [x] Advanced Browse filters, bulk episode creation, and franchise viewing order, release order and part roles (Issues 8.37-8.39)
+- [x] **Owner exception for Sprint 8 only, 2026-12-29.** The owner accepted the [missing pre-code mockup records](../testing/SPRINT-8-CLOSEOUT.md#manual-acceptance-and-approval-history) after implementation. Prior approval is unverified for the listed screens. Sprint 9 still requires approval before code.
 - [ ] Image variants within their budgets and the admin poster and backdrop upload through the media sandbox
 - [ ] Performance and quality evidence of Issue 8.33 recorded in the closeout (#307)
-- [ ] ADR-016 (Sprint 8 part), ADR-018 with its #327 and #341 amendments, ADR-019, ADR-020, ADR-021, ADR-022 with its amendment, the ADR-015 amendment and the ADR-013 amendment of Issues 8.11-8.12 and 8.37-8.39 merged
+- [x] ADR-016 (Sprint 8 part), ADR-018 with its #327 and #341 amendments, ADR-019, ADR-020, ADR-021, ADR-022 with its amendment, the ADR-015 amendment and the ADR-013 amendment of Issues 8.11-8.12 and 8.37-8.39 merged
 
 Under #379 the planned ADR-017 is withdrawn. Keep the [ADR-016](../architecture/adr/ADR-016.md) ledger and its reserved UPLOAD_SESSION kind unchanged and unused for one-shot uploads. Historical scheduling notes predate this decision.
 
