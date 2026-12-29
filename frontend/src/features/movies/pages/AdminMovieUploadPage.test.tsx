@@ -122,7 +122,8 @@ describe('AdminMovieUploadPage through the data router', () => {
     const list = `/admin/titles/${parent.id}/episodes`;
     renderUpload({ path: list + '/' + episode.id + '/video' });
     await screen.findByLabelText(strings.upload.file);
-    expect(screen.getByText(strings.upload.titleLabel + ' Chuyến tàu · Slug: ' + parent.slug)).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1, name: 'Chuyến tàu' })).toBeVisible();
+    expect(screen.getByText('Mã phim ' + parent.slug)).toBeVisible();
     expect(screen.getByText('Tập 1 · Gặp lại')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Về danh sách tập' })).toHaveAttribute('href', list);
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -146,19 +147,20 @@ describe('AdminMovieUploadPage through the data router', () => {
     });
     const { router } = renderUpload({ path: list });
     const prefix = strings.admin.upload + ' · ' + parent.title + ' · ';
-    const suffix = ' · 2026 · Slug: ' + parent.slug;
-    await screen.findByText('2026 · Slug: ' + parent.slug);
+    const suffix = ' · 2026 · Mã phim ' + parent.slug;
+    await screen.findByText('2026 · Mã phim ' + parent.slug);
     const link = await screen.findByRole('link', { name: prefix + 'Thứ tự 1 · Tập SP1 · Gặp lại' + suffix });
     expect(screen.getByRole('link', { name: prefix + 'Thứ tự 3 · Tập SP1 · Gặp lại' + suffix }))
       .toHaveAttribute('href', list + '/' + duplicate.id + '/video');
     expect(screen.getByRole('link', { name: prefix + 'Tập 2' + suffix })).toHaveAttribute('href', list + '/' + assetId + '/video');
     fireEvent.click(link);
     await screen.findByLabelText(strings.upload.file);
-    expect(screen.getByText(strings.upload.titleLabel + ' ' + parent.title + suffix)).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1, name: parent.title })).toBeVisible();
+    expect(screen.getByText('2026 · Mã phim ' + parent.slug)).toBeVisible();
     expect(screen.getByText('Thứ tự 1 · Tập SP1 · Gặp lại')).toBeVisible();
     expect(fetchMock).toHaveBeenCalledTimes(3);
     fireEvent.click(screen.getByRole('link', { name: 'Về danh sách tập' }));
-    expect(await screen.findByRole('link', { name: parent.title })).toBeVisible();
+    expect(await screen.findByRole('heading', { level: 1, name: parent.title })).toBeVisible();
     expect(router.state.location.pathname).toBe(list);
   });
 
@@ -250,7 +252,8 @@ describe('AdminMovieUploadPage through the data router', () => {
     });
     renderUpload({ path: route });
     await start();
-    expect(screen.getByText(strings.upload.titleLabel + ' ' + series[0].title + ' · 2026 · Slug: phim-0')).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1, name: series[0].title })).toBeVisible();
+    expect(screen.getByText('2026 · Mã phim phim-0')).toBeVisible();
     expect(screen.getByText('Tập 2 · Tập thử')).toBeVisible();
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(observed).toEqual([0, 0]);

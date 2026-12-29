@@ -1,12 +1,19 @@
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import {
+  useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject
+} from 'react';
 import { useBlocker } from 'react-router-dom';
 import { FormExitGuardContext } from '../../../components/FormExitGuardContext';
 import { Dialog } from '../../../components/Dialog';
 import { Button } from '../../../components/Button';
 
 /** Navigation may discard a draft, but cannot cancel a mutation already sent to the server. */
-export function UnsavedMovieChanges({ dirty, pending, allowNavigation }: {
+export function UnsavedMovieChanges({
+  dirty, pending, allowNavigation, routeKey = location => location.pathname, children, onStay
+}: {
+  children?: ReactNode;
+  onStay?: () => void;
+  routeKey?: (location: { pathname: string; search: string }) => string;
   dirty: boolean; pending: boolean; allowNavigation: RefObject<boolean>;
 }) {
   const registerExitGuard = useContext(FormExitGuardContext);
@@ -30,7 +37,7 @@ export function UnsavedMovieChanges({ dirty, pending, allowNavigation }: {
   }, []);
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) => (dirty || pending) && !allowNavigation.current
-    && currentLocation.pathname !== nextLocation.pathname
+    && routeKey(currentLocation) !== routeKey(nextLocation)
     // Automatic expiry/revocation redirects still take effect immediately.
     && nextLocation.pathname !== '/login' && nextLocation.pathname !== '/forbidden');
 
@@ -46,6 +53,7 @@ export function UnsavedMovieChanges({ dirty, pending, allowNavigation }: {
   }, [dirty, pending, allowNavigation]);
 
   const stay = () => {
+    onStay?.();
     if (blocker.state === 'blocked') blocker.reset();
     signOutResolver.current?.(false);
     signOutResolver.current = null;
@@ -60,9 +68,10 @@ export function UnsavedMovieChanges({ dirty, pending, allowNavigation }: {
     } else if (blocker.state === 'blocked') blocker.proceed();
   };
 
+  // A browser navigation can supersede a local discard prompt. Never mount two focus traps.
   return blocker.state === 'blocked' || signOutRequested
     ? <ExitDialog onDiscard={discard} onStay={stay} pending={pending} />
-    : null;
+    : children ?? null;
 }
 
 function ExitDialog({ onDiscard, onStay, pending }: { onDiscard: () => void; onStay: () => void; pending: boolean }) {

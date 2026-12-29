@@ -80,7 +80,8 @@ public class EncodingVideoStatusLookup implements VideoStatusLookup {
                     ((Number) row[2]).intValue(), ((Number) row[3]).longValue() > 0,
                     row[4] == null ? null : new ImageDescriptor(UUID.fromString((String) row[4]), new ArrayList<>())));
             if (summary.poster() != null) {
-                String path = "/titles/" + id + "/images/poster/" + row[4] + "/" + row[5];
+                String path = (viewer ? "" : "/admin") + "/titles/" + id + "/images/poster/"
+                        + row[4] + "/" + row[5];
                 summary.poster().variants().add(new ImageDescriptor.Variant((String) row[5],
                         (Integer) row[6], (Integer) row[7], (Integer) row[8], path));
             }

@@ -1,19 +1,26 @@
-import { vietnameseStrings } from '../../../strings/vi';
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../../components/Button';
 import type { AuthenticationSnapshot } from '../../../lib/api/client';
+import { vietnameseStrings } from '../../../strings/vi';
+import { vietsubReview as copy } from '../../../strings/vietsubReview';
 import { mediaTimeMs, plainText } from '../../player/compositeCues';
-import type { Change, Sample, Snapshot, Timeline } from './adminApi';
 import type { AdminEpisode } from '../catalogAdminApi';
+import type { Change, Sample, Snapshot, Timeline } from './adminApi';
 import { Preview } from './Preview';
+import { ReviewDecision, type Attestations } from './ReviewDecision';
+import { SampleForm } from './SampleForm';
 import { clock, cueWarnings, reviewEvidence, samplePositions, shift, withinBounds } from './timing';
 
 const t = vietnameseStrings.vietsubAdmin;
+const { anchors, boundaryNames } = t;
+const empty: Attestations = { sync: '', reason: '', ai: false, covered: false };
 
 interface Props {
   snapshot: Snapshot;
   episode: AdminEpisode;
   editable: boolean;
+  reviewing?: boolean;
+  onDirty?: (dirty: boolean) => void;
   timeline: Timeline;
   identity: AuthenticationSnapshot;
   undo?: number;
@@ -21,282 +28,318 @@ interface Props {
   save: (change: Change, undo?: boolean) => void;
 }
 
-const { methods, anchors } = t;
 type Check = Sample & { delay: number };
 type SampleRange = Pick<Sample, 'startMs' | 'endMs'>;
+type Selection = SampleRange & { label: string; suggestedMs: number };
 
-export function Review({ editable, episode, snapshot, timeline, identity, undo, save, onInvalid }: Props) {
+export function Review({
+  editable, reviewing = true, onDirty, episode, snapshot, timeline, identity, undo, save, onInvalid
+}: Props) {
   const media = useRef<HTMLVideoElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const sampleStatus = useRef<HTMLParagraphElement>(null);
-  const finishSample = () => {
-    select(undefined);
-    const target = opener.current;
-    opener.current = null;
-    // Playback may have moved the selected cue out of the list or its details may be closed.
-    target?.focus();
-    if (document.activeElement !== target) sampleStatus.current?.focus();
-  };
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const [step, setStep] = useState(0);
   const [duration, setDuration] = useState(0);
   const [time, setTime] = useState(0);
   const [cut, setCut] = useState('');
   const [offset, setOffset] = useState('0');
   const [checks, record] = useState<Record<string, Check>>({});
-  const [selection, select] = useState<{ label: string; range?: SampleRange }>();
-  const label = selection?.label ?? '';
+  const [selection, select] = useState<Selection>();
+  const [sections, setSections] = useState<Record<string, boolean>>({});
   const [boundaries, setBoundaries] = useState<Record<string, number>>({});
-  const [explanation, explain] = useState('');
-  const [delay, measure] = useState('');
-  const [finding, describe] = useState('');
-  const [risk, hold] = useState('');
   const [problem, warn] = useState('');
+  const [attestations, update] = useState(empty);
   const delta = Number(offset);
   const integer = /^[+-]?\d+$/.test(offset) && Number.isSafeInteger(delta);
-  const shifted = useMemo(() => shift(timeline, integer ? delta : 0), [timeline, integer, delta]);
-  const limit = Math.min(duration, snapshot.durationSeconds * 1000);
-  const inRange = integer && withinBounds(shifted, limit);
-  const undoInRange = useMemo(() => undo !== undefined && withinBounds(shift(timeline, undo), limit),
-    [timeline, undo, limit]);
+  const shifted = useMemo(() => integer && delta !== 0 ? shift(timeline, delta) : timeline,
+    [timeline, integer, delta]);
+  const inRange = integer && withinBounds(shifted, Math.min(duration, snapshot.durationSeconds * 1000));
+  const undoInRange = useMemo(() => undo !== undefined
+    && withinBounds(shift(timeline, undo), Math.min(duration, snapshot.durationSeconds * 1000)),
+    [timeline, undo, duration, snapshot.durationSeconds]);
   const hard = !snapshot.tracks.length;
+  const missingDialogue = !hard && !timeline.dialogue.length;
   const cues = shifted.dialogue.length ? shifted.dialogue : shifted.signs;
-
-  const warnings = useMemo(() => (['dialogue', 'signs'] as const).flatMap(layer =>
+  const positions = useMemo(() => samplePositions(cues, duration), [cues, duration]);
+  const warnings = useMemo(() => !reviewing || !editable ? [] : (['dialogue', 'signs'] as const).flatMap(layer =>
     cueWarnings(shifted[layer]).map(({ index, flags, startMs, endMs }) => ({
       cue: t.cue(layer === 'dialogue', index + 1),
       label: t.cue(layer === 'dialogue', index + 1) + ' · ' + flags,
       startMs, endMs
-    }))), [shifted]);
+    }))), [shifted, reviewing, editable]);
+
   const samples = Object.values(checks);
   const delays = samples.map(check => check.delay);
   const spread = Math.max(...delays) - Math.min(...delays);
   const excessive = delays.some(value => Math.abs(value) > 300);
   const drift = spread > 300;
-  const needsReason = excessive || spread > 0;
-  const issues = warnings.some(flag => !checks[flag.label]);
-  const verified = !label && [...anchors, ...Object.keys(boundaries)].every(anchor => checks[anchor])
-    && !issues && !drift && risk === 'ok' && (!needsReason || !!explanation.trim())
-    && (!timeline.signs.length || !!checks[t.signs]);
-  const reset = (value: string) => {
-    setOffset(value);
-    explain('');
+  const needed = boundaryNames.filter(name => sections[name]);
+  const range = (i: number) => ({
+    startMs: Math.ceil(duration * i / 3), endMs: Math.ceil(duration * (i + 1) / 3)
+  });
+  const missing = anchors.filter((name, i) => !checks[name] || checks[name].startMs < range(i).startMs
+    || checks[name].startMs >= range(i).endMs);
+  for (const name of needed) {
+    if (!checks[name] || boundaries[name] === undefined || checks[name].startMs < boundaries[name]) missing.push(name);
+  }
+  if (shifted.signs.length && !checks[t.signs]) missing.push(t.signs);
+  const remaining = warnings.filter(flag => !checks[flag.label]).length;
+  const prepared = !!cut.trim() && boundaryNames.every(name => sections[name] !== undefined);
+  const verified = prepared && inRange && !selection && !drift && !missing.length && !remaining
+    && (delta !== 0 || !missingDialogue) && samples.every(check => check.endMs <= duration)
+    && editable && reviewing;
+
+  useLayoutEffect(() => {
+    if (selection || !opener.current) return;
+    const target = opener.current;
+    opener.current = null;
+    target.focus();
+    if (document.activeElement !== target) sampleStatus.current?.focus();
+  }, [selection]);
+  const go = (next: number) => {
+    setStep(next);
+    requestAnimationFrame(() => stepHeading.current?.focus());
+  };
+  const reset = () => {
     record({});
     select(undefined);
-    measure('');
-    describe('');
-    hold('');
+    update(empty);
     warn('');
   };
-  const jump = (name: string, destination: number | SampleRange) => {
-    // Keep the selected range even when preroll or seeking changes the nearby cue buttons.
-    const ms = typeof destination === 'number' ? destination : destination.startMs;
-    opener.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
-    select({ label: name, range: typeof destination === 'number' ? undefined : destination });
-    explain('');
-    hold('');
-    warn('');
+  const forget = (name: string) => {
     record(current => {
       const next = { ...current };
       delete next[name];
       return next;
     });
-    describe('');
-    measure('');
+    update(empty);
+    warn('');
+  };
+  const jump = (label: string, target: SampleRange, suggestedMs = target.startMs) => {
+    if (selection || !inRange || target.startMs >= target.endMs) return;
+    opener.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+    select({ label, startMs: target.startMs, endMs: target.endMs, suggestedMs });
+    warn('');
     const video = media.current!;
-    video.currentTime = Math.max(0, ms - 1500) / 1000;
-    const target = opener.current;
+    video.currentTime = Math.max(0, suggestedMs - 1500) / 1000;
+    const trigger = opener.current;
     void video.play().catch(() => {
-      if (target && document.activeElement === target && opener.current === target) video.focus();
+      if (trigger && document.activeElement === trigger && opener.current === trigger) video.focus();
     });
   };
-  const positions = samplePositions(cues, duration);
   const jumpAfter = (name: string, ms: number) => {
     const speech = cues.find(cue => cue.endMs > ms);
-    jump(name, speech ? { startMs: Math.max(ms, speech.startMs), endMs: speech.endMs } : ms);
+    jump(name, { startMs: Math.max(ms, speech?.startMs ?? ms), endMs: speech?.endMs ?? duration });
   };
   const setBoundary = (name: string) => {
-    const ms = mediaTimeMs(media.current!.currentTime);
+    const video = media.current!;
+    const ms = mediaTimeMs(video.currentTime);
+    const opening = name === boundaryNames[0];
+    const other = boundaries[boundaryNames[opening ? 1 : 0]];
+    if (video.seeking || video.readyState < 2 || !Number.isFinite(ms) || ms < 0 || ms >= duration
+      || (other !== undefined && (opening ? ms >= other : ms <= other))) {
+      warn(copy.needBoundary);
+      return;
+    }
     setBoundaries(current => ({ ...current, [name]: ms }));
+    forget(name);
+    onDirty?.(true);
     jumpAfter(name, ms);
   };
-  const mark = () => {
-    const video = media.current!;
-    const startMs = mediaTimeMs(video.currentTime);
+  const seek = (ms: number) => {
+    // Seek inside the first millisecond to avoid landing just before a cue in Chromium.
+    media.current!.currentTime = (ms + 0.5) / 1000;
+  };
+  const mark = (startMs: number, delay: number, finding: string) => {
+    if (!selection || !inRange || !reviewing || !editable || step !== 1 || selection.endMs > duration) return;
+    const label = selection.label;
     const warning = warnings.find(flag => flag.label === label);
-    const target = selection?.range ?? (label === t.signs
-      ? shifted.signs.find(cue => startMs >= cue.startMs && startMs < cue.endMs) : undefined);
-    const endMs = Math.min(duration, startMs + 1000, target?.endMs ?? duration);
-    const boundary = boundaries[label];
-    if (video.seeking || video.readyState < 2 || !Number.isFinite(startMs) || startMs < 0 || startMs >= endMs
-      || (target && (startMs < target.startMs || startMs >= target.endMs))
-      || (boundary !== undefined && startMs < boundary)
-      || (label === t.signs && !target)) {
-      warn(t.needFrame);
-      return;
-    }
-    if (anchors.includes(label)) {
-      const other = anchors.filter(name => name !== label).some(name => checks[name]?.startMs === startMs);
-      if (other || (label === anchors[0] && startMs > duration / 3)
-        || (label === anchors[1] && (startMs < duration / 3 || startMs > 2 * duration / 3))
-        || (label === anchors[2] && startMs < 2 * duration / 3)) {
-        warn(t.needAnchors);
-        return;
-      }
-    }
-    video.pause();
+    const endMs = Math.min(startMs + 1000, selection.endMs);
     record({ ...checks, [label]: { startMs: warning?.startMs ?? startMs, endMs: warning?.endMs ?? endMs,
-      delay: Number(delay),
-      disposition: `${label} · ${delay} ms · ${finding.trim()}` } });
-    warn('');
-    finishSample();
+      delay, disposition: label + ' · ' + delay + ' ms · ' + finding } });
+    update(empty);
+    onDirty?.(true);
+    select(undefined);
   };
-  const approve = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const field = (key: string) => String(form.get(key) ?? '').trim();
-    const sourceMethods = form.getAll('source').map(String);
-    const aiAttested = form.has('ai');
-    if (!sourceMethods.length || !field('rights') || !cut.trim() || !field('scope')
-      || (!aiAttested && sourceMethods.some(method => ['AI', 'ASR'].includes(method)))) {
-      warn(t.needEvidence);
-      return;
-    }
-    const evidence = reviewEvidence(checks, warnings);
-    save({ kind: 'decision', value: {
-      decision: 'APPROVE', mode: hard ? 'HARD' : 'SIDECAR', rightsReference: field('rights'),
-      cutIdentity: cut.trim(), qaScope: field('scope').replace(/[\r\n\t]+/g, ' '),
-      sourceMethods, aiAttested, hardsubConfirmed: hard,
-      samples: evidence.samples,
-      flagDispositions: [...evidence.flagDispositions,
-        ...(needsReason ? [t.exception(explanation.trim())] : [])]
-    } });
-  };
-
-  return <>
-    {editable && <label>{t.audioCut}
-      <input value={cut} onChange={event => {
-        setCut(event.target.value);
-        reset(offset);
-      }} />
-    </label>}
-    <Preview episode={episode} media={media} snapshot={snapshot} identity={identity}
-      timeline={inRange ? shifted : timeline}
-      onTime={setTime} onDuration={setDuration} onInvalid={onInvalid} />
-    {!hard && <>
-      <div className="review-grid">
-        <label>{t.offset}
-          <input type="number" step="1" value={offset} onChange={event => reset(event.target.value)} />
-        </label>
-        <Button variant="secondary" onClick={() => reset('0')}>{t.reset}</Button>
-        {editable && undo !== undefined && <Button variant="secondary" disabled={!integer || delta !== 0 || !undoInRange}
-          onClick={() => save({ kind: 'offset', delta: undo }, true)}>{t.undo(undo)}</Button>}
-      </div>
-      {!inRange && !!duration && <p role="alert">{t.invalidOffset}</p>}
-      <div className="review-grid">
-        {(['dialogue', 'signs'] as const).map(layer => {
-          const adjusted = shifted[layer];
-          if (!adjusted.length) return null;
-          const name = layer === 'dialogue' ? t.dialogue : t.signs;
-          const nearby = adjusted.findIndex(cue => cue.endMs > time);
-          const from = Math.max(0, (nearby === -1 ? adjusted.length - 1 : nearby) - 1);
-          return <div key={layer} className="grid content-start gap-2">
-            <h3 className="font-semibold">{name}</h3>
-            {adjusted.slice(from, from + 3).map((cue, i) => {
-              const source = timeline[layer][from + i];
-              return <button type="button" className="sample text-left" key={from + i}
-                onClick={() => jump(t.jumpCue(name, from + i + 1), cue)}>
-                {clock(source.startMs)} – {clock(source.endMs)} → {clock(cue.startMs)} – {clock(cue.endMs)}
-                <br />{cue.lines.map(plainText).join(' ')}
-              </button>;
-            })}
-          </div>;
-        })}
-      </div>
-    </>}
-    <div className="flex flex-wrap gap-2">
-      {positions.map((ms, i) => <Button variant="secondary" key={anchors[i]}
-        onClick={() => jump(anchors[i], ms)}>{anchors[i]} · {clock(ms)}</Button>)}
-      {!!cues.length && <>
-        <Button variant="secondary" onClick={() => jump(t.first, cues[0])}>{t.first}</Button>
-        <Button variant="secondary" onClick={() => jump(t.last, cues[cues.length - 1])}>{t.last}</Button>
-      </>}
-      {t.boundaryNames.map(name => <div key={name}>
-        <Button variant="secondary" onClick={() => setBoundary(name)}>{t.setBoundary(name)}</Button>
-        {boundaries[name] !== undefined && <Button variant="secondary" onClick={() => jumpAfter(name, boundaries[name])}>
-          {name} · {clock(boundaries[name])}
-        </Button>}
-      </div>)}
-      {!!shifted.signs.length && <Button variant="secondary"
-        onClick={() => jump(t.signs, shifted.signs[0].startMs)}>{t.signs}</Button>}
+  const edit = reviewing && editable;
+  const keepDraft = edit || !!cut || Object.keys(sections).length > 0;
+  return <div className={edit ? 'review-workspace' : 'preview-only'}>
+    <div className="review-media">
+      <Preview episode={episode} media={media} snapshot={snapshot} identity={identity} reviewing={reviewing}
+        timeline={edit && inRange ? shifted : timeline}
+        onTime={setTime} onDuration={setDuration} onInvalid={onInvalid} />
+      {edit && inRange && delta !== 0 && <p>{copy.pendingShift(delta)}</p>}
     </div>
-    {!!warnings.length && <details>
-      <summary>{t.warningCount(warnings.length)}</summary>
-      {warnings.map(flag => <div key={flag.label}>
-        <button type="button" className="underline" onClick={() => jump(flag.label, flag)}>
-          {clock(flag.startMs)} – {clock(flag.endMs)} · {flag.label} {checks[flag.label] && '✓'}
-        </button>
-      </div>)}
-    </details>}
-    {label && <Button variant="secondary" onClick={finishSample}>{t.cancel}</Button>}
-    <p role="status" ref={sampleStatus} tabIndex={-1}>{label ? t.checking(label) : t.recorded(samples.length)}</p>
-    {label && <div className="review-grid">
-      <label>{t.delay}
-        <input type="number" step="1" value={delay} onChange={event => measure(event.target.value)} />
-      </label>
-      <label>{t.result}
-        <input value={finding} onChange={event => describe(event.target.value)} />
-      </label>
-      <Button disabled={!inRange || !finding.trim() || !/^[+-]?\d+$/.test(delay)
-        || !Number.isSafeInteger(Number(delay))}
-        onClick={mark}>{t.mark}</Button>
-    </div>}
-    <ul>{samples.map(check => <li key={check.disposition}>
-      <button type="button" className="underline" onClick={() => {
-        // Seek inside the first millisecond. Chromium can land 1 µs before a requested cue boundary.
-        media.current!.currentTime = (check.startMs + 0.5) / 1000;
-      }}>{clock(check.startMs)} · {check.disposition}</button>
-    </li>)}</ul>
-    <label>{t.sync}
-      <select value={risk} onChange={event => {
-        if (event.target.value !== 'ok') record({});
-        hold(event.target.value);
-      }}>
-        <option value="">{t.assess}</option>
-        <option value="ok">{t.ok}</option>
-        <option value="drift">{t.drift}</option>
-        <option value="cut">{t.mismatch}</option>
-      </select>
-    </label>
-    {(drift || (risk && risk !== 'ok')) && <p role="alert">{t.recheck}</p>}
-    {excessive && <p role="alert">{t.excessive}</p>}
-    {needsReason && !drift && <label>{t.reason}
-      <input value={explanation} onChange={event => explain(event.target.value)} />
-    </label>}
-    {problem && <p role="alert">{problem}</p>}
-    {editable && !verified && <p className="text-sm text-text-muted">
-      {t.instructions}
-    </p>}
-    {editable && (delta !== 0 && !hard ? <Button disabled={!inRange || !verified || excessive}
-      onClick={() => save({ kind: 'offset', delta })}>{t.confirmOffset(delta)}</Button> :
-      <form onSubmit={approve} className="grid gap-4">
-        <h3 className="font-semibold">{hard ? t.hard : t.sidecar}</h3>
-        {!hard && !timeline.dialogue.length && <p role="alert">{t.missingDialogue}</p>}
-        <div className="review-grid">
-          <label>{t.rightsReference}<input name="rights" required /></label>
-          <label>{t.scope}<textarea name="scope" required /></label>
+    {keepDraft && <div hidden={!edit}>
+      <div className="review-card">
+        <div role="group" aria-label={copy.controls} className="review-steps">
+          {copy.steps.map((name, i) => <button type="button" key={name}
+            aria-current={step === i ? 'step' : undefined}
+            disabled={!!selection || (i === 1 && !prepared) || (i === 2 && !verified)}
+            onClick={() => go(i)}>{i + 1}. {name}</button>)}
         </div>
-        <fieldset className="flex flex-wrap gap-3">
-          <legend>{t.source}</legend>
-          {Object.entries(methods).map(([key, name]) => <label key={key}>
-            <input type="checkbox" name="source" value={key} />{name}
-          </label>)}
-        </fieldset>
-        <label><input type="checkbox" name="ai" />{t.aiChecked}</label>
-        <label><input type="checkbox" required />
-          {hard ? t.hardChecked : t.sidecarChecked}
-        </label>
-        <Button type="submit" disabled={!verified || !inRange || (!hard && !timeline.dialogue.length)}>
-          {t.approve}
-        </Button>
-      </form>)}
-  </>;
+        <h3 tabIndex={-1} ref={stepHeading} className="text-lg font-semibold">
+          {copy.step(step + 1)} · {copy.steps[step]}
+        </h3>
+        {missingDialogue && <p role="alert">{copy.missingDialogue}</p>}
+        {step === 0 && <>
+          <h4 className="font-semibold">{hard ? copy.hard : copy.sidecar}</h4>
+          <p>{hard ? copy.hardHelp : copy.sidecarHelp}</p>
+          <label>{t.audioCut}
+            <input value={cut} onChange={event => {
+              setCut(event.target.value);
+              setBoundaries({});
+              reset();
+            }} />
+          </label>
+          <p className="text-sm text-text-muted">{copy.cutHelp}</p>
+          <p className="font-semibold">{copy.sections}</p>
+          <p className="text-sm text-text-muted">{copy.sectionsHint}</p>
+          {boundaryNames.map((name, index) => <fieldset key={name} className="flex flex-wrap gap-x-4 gap-y-2">
+            <legend className="mb-1 font-semibold">{copy.sectionsLabel[index]}</legend>
+            {[true, false].map(applies => <label key={String(applies)}>
+              <input type="radio" name={name} checked={sections[name] === applies} onChange={() => {
+                setSections({ ...sections, [name]: applies });
+                const next = { ...boundaries };
+                delete next[name];
+                setBoundaries(next);
+                forget(name);
+              }} />
+              {applies ? copy.applicable : copy.omitted}
+            </label>)}
+          </fieldset>)}
+          {!!samples.length && <p>{copy.invalidate}</p>}
+          {!cut.trim() && <p className="text-sm text-text-muted">{copy.needCut}</p>}
+          {boundaryNames.some(name => sections[name] === undefined)
+            && <p className="text-sm text-text-muted">{copy.needSections}</p>}
+        </>}
+        {step === 1 && <>
+          {!duration ? <p>{copy.needDuration}</p>
+            : duration < 3 ? <p role="alert">{copy.tooShort}</p>
+              : !inRange && <p role="alert">{t.invalidOffset}</p>}
+          <p role="status" ref={sampleStatus} tabIndex={-1} hidden={!!selection}>
+            {t.recorded(samples.length)}
+          </p>
+          {selection && <SampleForm {...selection} media={media}
+            onCancel={() => select(undefined)} onMark={mark} onSeek={seek} />}
+          <div hidden={!!selection}>
+            <fieldset className="grid min-w-0 grid-cols-1 gap-3" disabled={!inRange || duration < 3}>
+              <p>{copy.startHelp}</p>
+              <p className="text-sm text-text-muted">{copy.seekHelp}</p>
+              <div className="flex flex-wrap gap-2">
+                {positions.map((ms, i) => <Button variant="secondary" key={anchors[i]}
+                  onClick={() => jump(anchors[i], range(i), ms)}>
+                  {anchors[i]} · {clock(ms)}{checks[anchors[i]] && ' · ' + copy.checked}
+                </Button>)}
+                {!!shifted.signs.length && <Button variant="secondary"
+                  onClick={() => jump(t.signs, shifted.signs[0])}>
+                  {t.signs}{checks[t.signs] && ' · ' + copy.checked}
+                </Button>}
+              </div>
+              {!!needed.length && <>
+                <p>{copy.boundaryHelp}</p>
+                {needed.map(name => <div key={name} className="flex flex-wrap gap-2">
+                  <Button variant="secondary" onClick={() => setBoundary(name)}>
+                    {boundaries[name] === undefined ? t.setBoundary(name) : copy.changeBoundary(name)}
+                  </Button>
+                  {boundaries[name] !== undefined &&
+                    <Button variant="secondary" onClick={() => jumpAfter(name, boundaries[name])}>
+                      {name} · {clock(boundaries[name])}{checks[name] && ' · ' + copy.checked}
+                    </Button>}
+                </div>)}
+                {problem && <p role="alert">{problem}</p>}
+              </>}
+              {!!warnings.length && <>
+                <p className="font-semibold">{copy.warnings(remaining, warnings.length)}</p>
+                <p className="text-sm text-text-muted">{copy.warningHelp}</p>
+                <div className="review-warnings">
+                  {warnings.map(flag => <button type="button" key={flag.label} className="sample text-left"
+                    onClick={() => jump(flag.label, flag)}>
+                    {clock(flag.startMs)} – {clock(flag.endMs)} · {flag.label}
+                    {checks[flag.label] && ' · ' + copy.checked}
+                  </button>)}
+                </div>
+              </>}
+              {!!cues.length && <details>
+                <summary>{copy.near}</summary>
+                <div className="mb-2 flex flex-wrap gap-2">
+                  <Button variant="secondary" onClick={() => jump(t.first, cues[0])}>{t.first}</Button>
+                  <Button variant="secondary" onClick={() => jump(t.last, cues[cues.length - 1])}>{t.last}</Button>
+                </div>
+                <div className="review-grid">
+                  {(['dialogue', 'signs'] as const).map(layer => {
+                    const adjusted = shifted[layer];
+                    if (!adjusted.length) return null;
+                    const name = layer === 'dialogue' ? t.dialogue : t.signs;
+                    const nearby = adjusted.findIndex(cue => cue.endMs > time);
+                    const from = Math.max(0, (nearby === -1 ? adjusted.length - 1 : nearby) - 1);
+                    return <div key={layer} className="grid content-start gap-2">
+                      <h4 className="font-semibold">{name}</h4>
+                      {adjusted.slice(from, from + 3).map((cue, i) => {
+                        const source = timeline[layer][from + i];
+                        return <button type="button" className="sample text-left" key={from + i}
+                          onClick={() => jump(t.jumpCue(name, from + i + 1), cue)}>
+                          {clock(source.startMs)} – {clock(source.endMs)} → {clock(cue.startMs)} – {clock(cue.endMs)}
+                          <br />{cue.lines.map(plainText).join(' ')}
+                        </button>;
+                      })}
+                    </div>;
+                  })}
+                </div>
+              </details>}
+            </fieldset>
+          </div>
+          {!hard && !selection && <details>
+            <summary>{copy.offset}</summary>
+            <div className="grid gap-3">
+              <p>{copy.offsetHelp}</p>
+              <p className="text-sm text-text-muted">{copy.invalidate}</p>
+              <label>{t.offset}
+                <input type="number" step="1" value={offset} onChange={event => {
+                  setOffset(event.target.value);
+                  reset();
+                }} />
+              </label>
+              <Button variant="secondary" onClick={() => {
+                setOffset('0');
+                reset();
+              }} disabled={integer && delta === 0}>{t.reset}</Button>
+            </div>
+          </details>}
+          {!!missing.length && <p className="review-remaining">{copy.remaining(missing)}</p>}
+          {verified && <p>{copy.warningsComplete}</p>}
+        </>}
+        {step > 0 && <>
+          {drift && <p role="alert">{t.recheck}</p>}
+          {excessive && <p role="alert">{t.excessive}</p>}
+          {!!samples.length && <details hidden={!!selection}>
+            <summary>{copy.reviewSamples}</summary>
+            <ul>{samples.map(check => <li key={check.disposition}>
+              <button type="button" className="underline" onClick={() => seek(check.startMs)}>
+                {clock(check.startMs)} · {check.disposition}
+              </button>
+            </li>)}</ul>
+          </details>}
+        </>}
+        {undo !== undefined && edit && step !== 2 && !selection && <Button variant="secondary"
+          disabled={!integer || delta !== 0 || !undoInRange}
+          onClick={() => save({ kind: 'offset', delta: undo }, true)}>{t.undo(undo)}</Button>}
+        <div hidden={step !== 2}>
+          <ReviewDecision cut={cut} hard={hard} delta={delta} ready={step === 2 && verified}
+            attestations={attestations} needsReason={excessive || spread > 0} excessive={excessive}
+            update={next => {
+              if (next.sync !== 'ok' && next.sync !== attestations.sync) record({});
+              update(next);
+            }} evidence={() => reviewEvidence(checks, warnings)} save={save} />
+        </div>
+        {!selection && <div className="flex flex-wrap gap-2">
+          {step > 0 && <Button variant="secondary" onClick={() => go(step - 1)}>{copy.back}</Button>}
+          {step < 2 && <Button disabled={step === 0 ? !prepared : !verified} onClick={() => go(step + 1)}>
+            {copy.next(copy.steps[step + 1])}
+          </Button>}
+        </div>}
+      </div>
+    </div>}
+  </div>;
 }

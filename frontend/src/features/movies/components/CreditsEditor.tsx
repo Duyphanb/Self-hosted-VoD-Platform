@@ -1,3 +1,4 @@
+import { OrderControls } from '../../../components/OrderControls';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -22,18 +23,8 @@ let nextCreditKey = 0;
 
 export function CreditsEditor({ value, onChange, errors = {}, disabled = false, onForbidden }: CreditsEditorProps) {
   const latest = useRef(value);
-  const moveFocus = useRef<{ key: string; direction: 'up' | 'down' } | null>(null);
   useLayoutEffect(() => {
     latest.current = value;
-    const moved = moveFocus.current;
-    if (!moved) return;
-    moveFocus.current = null;
-    const position = value.findIndex((credit) => credit.key === moved.key);
-    if (position < 0) return;
-    const preferred = document.getElementById(`movie-people-${position}-move-${moved.direction}`);
-    const opposite = document.getElementById(`movie-people-${position}-move-${moved.direction === 'up' ? 'down' : 'up'}`);
-    if (preferred instanceof HTMLButtonElement && !preferred.disabled) preferred.focus();
-    else opposite?.focus();
   }, [value]);
 
   const change = (next: MovieFormCredit[]) => {
@@ -62,7 +53,6 @@ export function CreditsEditor({ value, onChange, errors = {}, disabled = false, 
     const destination = index + step;
     if (destination < 0 || destination >= next.length) return;
     [next[index], next[destination]] = [next[destination], next[index]];
-    moveFocus.current = { key: next[destination].key, direction: step < 0 ? 'up' : 'down' };
     change(next);
   };
 
@@ -339,14 +329,8 @@ function CreditRow({
       </Select>
       {roleError ? <p className="text-sm text-danger" id={`${roleId}-error`} role="alert">{roleError}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button aria-label={strings.credits.moveUp(index + 1)} variant="secondary" disabled={index === 0}
-          id={`movie-people-${index}-move-up`} onClick={() => onMove(-1)}>
-          {strings.credits.up}
-        </Button>
-        <Button aria-label={strings.credits.moveDown(index + 1)} variant="secondary" disabled={index === total - 1}
-          id={`movie-people-${index}-move-down`} onClick={() => onMove(1)}>
-          {strings.credits.down}
-        </Button>
+        <OrderControls index={index} count={total} save="manual" onMove={onMove}
+          label={credit.name.trim() || strings.credits.creditAt(index + 1)} disabled={disabled || creating} />
         <Button aria-label={strings.credits.removeCredit(index + 1)} variant="secondary" onClick={onRemove}>
           {strings.credits.remove}
         </Button>

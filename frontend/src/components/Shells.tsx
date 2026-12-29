@@ -2,6 +2,7 @@ import { vietnameseStrings as strings } from '../strings/vi';
 import { useEffect, useRef, type PropsWithChildren, type RefObject } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { editorial } from '../strings/editorial';
+import { workspace } from '../strings/adminWorkspace';
 import { AccountMenu } from './AccountMenu';
 import { SearchBox } from '../features/search/SearchBox';
 
@@ -40,17 +41,21 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sea
   // Reserve the signed-in header while a protected editorial route restores its session.
   // No focus targets, account data or network work until authentication succeeds.
   const reserving = initializing && /^\/(home|collections)(\/|$)/i.test(location.pathname);
+  const managing = authenticated && isAdmin && /^\/admin(?:\/|$)/i.test(location.pathname);
   const showSearch = !initializing && authenticated && !pending && searchEnabled;
   return (
     <header className="z-20 border-b border-line bg-surface lg:sticky lg:top-0" ref={header}>
       <div className="shell-frame flex flex-wrap items-center gap-x-5 gap-y-2 py-3">
         <Link
           className="inline-flex min-h-9 items-center text-2xl font-extrabold tracking-[-0.03em]"
-          to={authenticated ? '/home' : '/'}
+          to={managing ? '/admin/titles' : authenticated ? '/home' : '/'}
         >
           Yuumé
         </Link>
-        <nav aria-busy={initializing} aria-label={strings.layout.mainNav} className="flex flex-wrap gap-1 text-metadata">
+        {managing ? <>
+          <span className="border-l border-line pl-4 font-semibold text-pink-300">{strings.layout.admin}</span>
+          <Link className={link} to="/home"><span aria-hidden="true" className="mr-2">←</span>{workspace.home}</Link>
+        </> : <nav aria-busy={initializing} aria-label={strings.layout.mainNav} className="flex flex-wrap gap-1 text-metadata">
           {reserving && [strings.layout.home, strings.viewer.movies, strings.viewer.series, strings.viewer.anime,
             editorial.collections].map(text => (
             <span key={text} aria-hidden="true" className={link + ' invisible'}>{text}</span>
@@ -73,12 +78,12 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sea
               <NavLink className={link} to="/register">{strings.auth.register}</NavLink>
             </>
           ))}
-        </nav>
+        </nav>}
         {reserving && <div aria-hidden="true" className="ml-auto h-[calc(1.5rem+18px)] basis-full lg:w-80 lg:basis-auto" />}
         {reserving && <span aria-hidden="true" className={link + ' invisible'}>{strings.library.nav}</span>}
         {reserving && <span aria-hidden="true" className="h-9 w-24" />}
         {showSearch && <SearchBox />}
-        {!initializing && authenticated && <NavLink className={link} to="/library">{strings.library.nav}</NavLink>}
+        {!initializing && authenticated && !managing && <NavLink className={link} to="/library">{strings.library.nav}</NavLink>}
         {!initializing && (authenticated || pending) && (
           <div className={showSearch ? 'ml-auto text-metadata lg:ml-0' : 'ml-auto text-metadata'}>
             <AccountMenu isAdmin={isAdmin} pending={pending} signOut={signOut} />
@@ -112,16 +117,17 @@ export function GuestShell({ mainRef, children }: ShellProps) {
 
 export function AdminShell({ mainRef, children }: ShellProps) {
   return (
-    <div className="shell-frame grid min-w-0 gap-6 py-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-0">
+    <div className="shell-frame admin-shell grid min-w-0 grid-cols-1 gap-5 py-5 xl:grid-cols-[200px_minmax(0,1fr)] xl:gap-7">
       <nav
         aria-label={strings.layout.administration}
-        className="flex flex-wrap self-start border-b border-line pb-3 lg:border-b-0 lg:pr-6"
+        className="admin-nav flex flex-wrap gap-1 self-start rounded-panel border border-line bg-surface p-2 xl:grid"
       >
+        <span className="hidden px-3 py-2 text-sm font-semibold text-text-muted xl:block">{workspace.area}</span>
         <NavLink
           className="yuume-nav-link min-h-9 rounded-control px-3 py-2 text-metadata aria-[current=page]:bg-selected-bg"
           to="/admin/titles"
         >
-          {strings.layout.content}
+          {workspace.library}
         </NavLink>
         <NavLink
           className="yuume-nav-link min-h-9 rounded-control px-3 py-2 text-metadata aria-[current=page]:bg-selected-bg"

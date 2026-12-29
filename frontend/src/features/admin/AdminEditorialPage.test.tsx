@@ -3,6 +3,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../../app/AppRoutes';
+import { ApiClient } from '../../lib/api/client';
+import { order as position } from '../../strings/order';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { installCookieSession } from '../../test/cookieSession';
 import { jsonResponse } from '../../test/http';
@@ -145,6 +147,73 @@ describe('Admin editorial workflows', () => {
     expect(cache.getQueryState(['editorial', 'hero'])?.isInvalidated).toBe(true);
   });
 
+  it.each([detail, base + '/home'])('uses the admin page for posters and matching names at %s', async path => {
+    const version = uuid(91);
+    const poster = (id: string, prefix: string) => ({
+      version, variants: [{ id: 'p192', width: 192, height: 288, byteLength: 3,
+        path: `${prefix}/titles/${id}/images/poster/${version}/p192` }]
+    });
+    const twins = titles.slice(0, 2).map((title, index) => ({
+      ...title, title: 'Chuyến tàu', releaseYear: 2024, slug: index ? 'chuyen-tau-b' : 'chuyen-tau-a',
+      status: index ? 'PUBLISHED' : 'DRAFT', posterImage: poster(title.id, index ? '' : '/admin')
+    }));
+    get.mockImplementation(url => {
+      if (url === detail) return jsonResponse({ ...item, titleIds: home.heroTitleIds });
+      if (url !== '/admin/titles' && url !== '/titles') return;
+      const items = url === '/admin/titles' ? twins : [twins[1]];
+      return jsonResponse({ items, page: { page: 0, size: 100, totalElements: items.length, totalPages: 1 } });
+    });
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private observeBox: (items: { isIntersecting: boolean }[]) => void) {}
+      observe() { this.observeBox([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+      createObjectURL: () => 'blob:private-poster', revokeObjectURL: vi.fn()
+    }));
+    const read = vi.spyOn(ApiClient.prototype, 'readBounded').mockResolvedValue(new Uint8Array(3));
+    open(path);
+    expect(await screen.findByText(t.hiddenDraft)).toBeVisible();
+    const list = screen.getByRole('region', { name: new RegExp(path === detail ? t.members : t.hero) });
+    const [first, second] = within(list).getAllByRole('listitem');
+    expect(first).toHaveTextContent('Chuyến tàu (2024)');
+    expect(first).toHaveTextContent(t.titleCode(twins[0].slug));
+    expect(first).toHaveTextContent(strings.catalog.draft);
+    await waitFor(() => expect(first.querySelector('img')).toHaveAttribute('src', 'blob:private-poster'));
+    expect(second).toHaveTextContent(t.titleCode(twins[1].slug));
+    expect(second).toHaveTextContent(strings.catalog.published);
+    expect(second.querySelector('img')).toBeNull();
+    expect(read.mock.calls.map(([path]) => path)).toEqual([twins[0].posterImage.variants[0].path]);
+    expect(get.mock.calls.filter(([url]) => url.startsWith('/admin/titles'))).toHaveLength(1);
+    const name = t.action(strings.admin.down, 'Chuyến tàu (2024) · chuyen-tau-a', 1);
+    const down = within(first).getByRole('button', { name });
+    expect(down).toHaveAccessibleDescription(`${position.target(2, 2)} ${position.manual}`);
+    down.focus();
+    fireEvent.click(down);
+    expect(down).toHaveFocus();
+    expect(down).toHaveAttribute('aria-disabled', 'true');
+    expect(within(list).getAllByRole('listitem')[1]).toBe(first);
+    expect(first).toHaveTextContent(position.position(2, 2));
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it('previews the chosen title and adds it only on request without saving or publishing', async () => {
+    open(base + '/new');
+    const picker = await screen.findByLabelText(t.chooseTitle);
+    const option = await within(picker).findByRole('option', { name: 'Gió biển · title-2' });
+    fireEvent.change(picker, { target: { value: titles[2].id } });
+    expect(screen.getByText(t.noMembers)).toBeVisible();
+    expect(screen.getByText(t.titleCode(titles[2].slug))).toBeVisible();
+    expect(screen.getByText(strings.catalog.draft)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: t.add }));
+    expect(option).not.toBeInTheDocument();
+    expect(picker).toHaveFocus();
+    expect(screen.getByText(t.hiddenDraft)).toBeVisible();
+    expect(screen.getByText(position.position(1, 1))).toBeVisible();
+    expect(writes).not.toHaveBeenCalled();
+  });
+
   it.each([detail, base + '/home'])('counts empty series but not unreleased Browse movies at %s', async path => {
     const published = titles.map(title => ({ ...title, status: 'PUBLISHED' }));
     const unavailable = { playableEpisodeCount: 0, availability: 'UNAVAILABLE' };
@@ -260,6 +329,34 @@ describe('Admin editorial workflows', () => {
       [homePath, 'PUT', { expectedHomeRevision: '6', heroTitleIds: reordered.heroTitleIds }],
       [homePath, 'PUT', { expectedHomeRevision: '7', pinIds: [] }]
     ]);
+  });
+
+  it('keeps the reordered pin on a 409 and locks both Home orders until explicit reload', async () => {
+    const next: Collection = { ...item, id: uuid(11), name: 'Đêm đông', status: 'PUBLISHED' };
+    const pinned = { ...home, pinIds: [item.id, next.id], defaultConsumed: true };
+    get.mockImplementation(url => {
+      if (url === homePath) return jsonResponse(pinned);
+      if (url === base) return listing([{ ...item, status: 'PUBLISHED' }, next]);
+    });
+    writes.mockImplementation(() => fail(409));
+    open(base + '/home');
+    const up = await screen.findByRole('button', { name: t.action(strings.admin.up, next.name, 2) });
+    up.focus();
+    fireEvent.click(up);
+    expect(up).toHaveFocus();
+    expect(up).toHaveAccessibleDescription(`${position.first} ${position.manual}`);
+    fireEvent.click(up);
+    expect(writes).not.toHaveBeenCalled();
+    const save = screen.getByRole('button', { name: t.saveHome });
+    fireEvent.click(save);
+    const reload = await screen.findByRole('button', { name: t.reload });
+    expect(save).toBeDisabled();
+    expect(up).toBeDisabled();
+    expect(up).toHaveAccessibleName(t.action(strings.admin.up, next.name, 1));
+    expect(screen.getByRole('button', { name: t.action(strings.admin.down, 'Mùa mưa', 1) })).toBeDisabled();
+    fireEvent.click(reload);
+    expect(await screen.findByRole('button', { name: t.action(strings.admin.up, next.name, 2) })).toBeEnabled();
+    expect(writes.mock.calls).toEqual([[homePath, 'PUT', { expectedHomeRevision: '6', pinIds: [next.id, item.id] }]]);
   });
 
   it('resolves later catalog pages for selected members and stops as soon as all IDs are covered', async () => {

@@ -1,3 +1,5 @@
+import { workspace as t } from '../../../strings/adminWorkspace';
+import { AdminTitleHeader } from '../components/AdminTitleHeader';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { useState } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
@@ -9,7 +11,7 @@ import { ApiRequestError } from '../../../lib/api/client';
 import { isCanonicalUuid } from '../../../lib/uuid';
 import { ForbiddenPage } from '../../../pages/AccessPages';
 import { NotFoundPage } from '../../../pages/NotFoundPage';
-import { getAdminMoviesReturnTo } from '../adminMovieNavigation';
+import { adminTitleNavigation, getAdminMoviesReturnTo } from '../adminMovieNavigation';
 import { UploadExitGuard } from '../components/UploadExitGuard';
 import { useAdminMovieDetail } from '../adminMovieQueries';
 import { useApiClient } from '../../auth/AuthContext';
@@ -86,21 +88,21 @@ function MovieUploadRequest({ movieId, episode }: { movieId: string; episode?: A
   </>;
   const videoStatus = !episode ? movie.data.videoStatus : episode.videoStatus === null ? null
     : VIDEO_ASSET_STATUSES.find(candidate => candidate === episode.videoStatus) ?? UNKNOWN_ENUM_VALUE;
-  const title = episode ? [movie.data.title, strings.admin.uploadParentDetails(movie.data)].join(' · ') : movie.data.title;
-  return <MovieUploadForm movieId={movieId} title={title} videoStatus={videoStatus}
+  return <MovieUploadForm movieId={movieId} movie={movie.data} videoStatus={videoStatus}
     episode={episode} returnTo={episode ? `/admin/titles/${movieId}/episodes` : returnTo} />;
 }
 
 interface MovieUploadFormProps {
   movieId: string;
   episode?: AdminEpisode;
-  title: string;
+  movie: MovieDetail;
   /** The film episode's exact status; viewer pages show only availability, and only for published titles. */
   videoStatus: MovieDetail['videoStatus'];
   returnTo: string;
 }
 
-function MovieUploadForm({ movieId, episode, title, videoStatus, returnTo }: MovieUploadFormProps) {
+function MovieUploadForm({ movieId, episode, movie, videoStatus, returnTo }: MovieUploadFormProps) {
+  const { origin } = adminTitleNavigation(useLocation().state, movie.franchise?.id);
   const backLabel = episode ? strings.admin.backToEpisodes : strings.catalog.backToTitles;
   const { phase, file, validation, percent, outcome, pending, canUpload, selectFile, submit, cancel,
     statusRef, outcomeRef, fileInputRef } = useVideoUpload(movieId, episode?.id);
@@ -114,16 +116,20 @@ function MovieUploadForm({ movieId, episode, title, videoStatus, returnTo }: Mov
     </div>
   </>;
   const guidance = outcome && ['accepted', 'unknown', 'cancelled'].includes(outcome.kind);
-  return <section className="max-w-2xl">
+  return <section className="min-w-0">
     {guard}
-    <h1 className="text-page font-semibold">{episode ? strings.admin.upload : strings.upload.heading}</h1>
-    <p className="mt-2 [overflow-wrap:anywhere]">{strings.upload.titleLabel} {title}</p>
-    {episode && <p className="mt-2 [overflow-wrap:anywhere]">{strings.admin.uploadEpisode(episode)}</p>}
+    <AdminTitleHeader movie={movie} section="video" />
+    <div className="admin-block mt-5 max-w-3xl">
+    <h2 className="text-xl font-semibold">{episode ? strings.admin.upload : strings.upload.heading}</h2>
+    {episode && <div className="mt-2 grid gap-1">
+      <strong>{strings.admin.uploadEpisode(episode)}</strong>
+      <p className="text-sm text-text-muted">{t.uploadHint}</p>
+    </div>}
     <p className="mt-2">
       {strings.upload.videoStatusLabel}{' '}
       {videoStatus === null ? strings.common.none : strings.videoStatuses[videoStatus]}
     </p>
-    <LinkButton className="mt-4" variant="secondary" to={returnTo}>{backLabel}</LinkButton>
+    <LinkButton className="mt-4" variant="secondary" state={origin} to={returnTo}>{backLabel}</LinkButton>
     <form className="mt-6 grid gap-4" onSubmit={(event) => {
       event.preventDefault();
       void submit();
@@ -164,5 +170,6 @@ function MovieUploadForm({ movieId, episode, title, videoStatus, returnTo }: Mov
         {outcome.kind === 'cancelled' ? <p>{strings.upload.cancelCaveat}</p> : null}
       </div> : null}
     </div> : null}
+    </div>
   </section>;
 }

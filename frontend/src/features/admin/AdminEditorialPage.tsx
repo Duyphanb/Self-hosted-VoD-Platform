@@ -47,8 +47,11 @@ function Directory() {
   };
   const target = (editor: string) => ({ pathname: `/admin/collections/${editor}`, search: search.toString() });
   return <>
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 ref={heading} tabIndex={-1} className="text-page font-semibold">{t.title}</h1>
+    <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="grid min-w-0 flex-1 basis-72 gap-2">
+        <h1 ref={heading} tabIndex={-1} className="text-section font-semibold sm:text-3xl">{t.title}</h1>
+        <p className="text-metadata text-text-muted">{t.directoryHelp}</p>
+      </div>
       <div className="flex flex-wrap gap-2">
         <LinkButton variant="secondary" to={target('home')}>{t.home}</LinkButton>
         <LinkButton to={target('new')}>{t.new}</LinkButton>
@@ -100,8 +103,9 @@ function EditorRequest({ editor }: { editor: string }) {
   });
   if (query.error instanceof ApiRequestError && query.error.status === 403) return <ForbiddenPage />;
   return <>
-    <Link className="min-h-6 w-fit text-accent" to={{ pathname: '/admin/collections', search: search.toString() }}>
-      {t.back}
+    <Link className="min-h-6 w-fit text-metadata font-semibold text-accent hover:underline"
+      to={{ pathname: '/admin/collections', search: search.toString() }}>
+      <span aria-hidden="true">← </span>{t.back}
     </Link>
     {query.isError ? <ErrorState title={strings.admin.loadError} error={query.error} headingLevel={1}
       isRetrying={query.isFetching} onRetry={() => void query.refetch()} />

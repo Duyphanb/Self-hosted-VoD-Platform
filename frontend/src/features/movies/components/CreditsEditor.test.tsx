@@ -89,14 +89,14 @@ describe('CreditsEditor', () => {
       { key: 'one', personId: '', name: '', role: 'ACTOR' },
       { key: 'two', personId: '', name: '', role: 'ACTOR' }
     ] });
-    const down = await screen.findByRole('button', { name: strings.credits.moveDown(1) });
+    const down = await screen.findByRole('button', { name: /^Xuống · .+, vị trí 1/ });
     down.focus();
     fireEvent.click(down);
-    await waitFor(() => expect(screen.getByRole('button', { name: strings.credits.moveUp(2) })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Lên · .+, vị trí 2/ })).toHaveFocus());
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: strings.credits.moveUp(2) }));
-    await waitFor(() => expect(screen.getByRole('button', { name: strings.credits.moveDown(1) })).toHaveFocus());
+    fireEvent.click(screen.getByRole('button', { name: /^Lên · .+, vị trí 2/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Xuống · .+, vị trí 1/ })).toHaveFocus());
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -123,7 +123,7 @@ describe('CreditsEditor', () => {
     renderEditor({ initial: [credit(firstId, 'First Person'), credit(secondId, 'Second Person')] });
     await screen.findByRole('combobox', { name: strings.credits.personAt(1) });
     fireEvent.change(screen.getByRole('combobox', { name: strings.credits.roleAt(1) }), { target: { value: 'DIRECTOR' } });
-    fireEvent.click(screen.getByRole('button', { name: strings.credits.moveUp(2) }));
+    fireEvent.click(screen.getByRole('button', { name: /^Lên · .+, vị trí 2/ }));
     expect(credits().map((row) => row.personId)).toEqual([secondId, firstId]);
     expect(credits()[1].role).toBe('DIRECTOR');
     fireEvent.click(screen.getByRole('button', { name: strings.credits.removeCredit(1) }));

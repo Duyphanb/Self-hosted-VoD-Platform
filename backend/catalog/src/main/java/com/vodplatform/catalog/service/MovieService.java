@@ -377,8 +377,7 @@ public class MovieService {
         return movies.map(movie -> {
             var counts = availability.getOrDefault(movie.getId(), VideoStatusLookup.Availability.EMPTY);
             return MovieMapper.toSummary(movie, genresByMovie.getOrDefault(movie.getId(), List.of()),
-                    counts, reference(movie, franchises),
-                    visibility == MovieVisibility.PUBLISHED_ONLY ? new MovieSummary.Artwork(counts.poster()) : null);
+                    counts, reference(movie, franchises), new MovieSummary.Artwork(counts.poster()));
         });
     }
 

@@ -89,7 +89,10 @@ function HomeEditor({ initial, ...request }: Request & { initial: Home }) {
   }));
   if (status(save.error) === 403) return <ForbiddenPage />;
   return <>
-    <h1 className="text-page font-semibold">{t.home}</h1>
+    <div className="grid gap-2">
+      <h1 className="text-section font-semibold sm:text-3xl">{t.home}</h1>
+      <p className="text-metadata text-text-muted">{t.homeHelp}</p>
+    </div>
     <UnsavedMovieChanges dirty={dirty} pending={save.isPending} allowNavigation={allowNavigation} />
     <fieldset className="grid min-w-0 gap-4" disabled={save.isPending || status(save.error) === 409}>
       <EditorialOrder kind="hero" ids={heroTitleIds} change={setHero} />
@@ -159,9 +162,14 @@ function CollectionEditor({ initial, ...request }: Request & { initial: Collecti
   }
 
   return <>
-    <div className="flex flex-wrap items-center gap-3">
-      <h1 className="min-w-0 text-page font-semibold [overflow-wrap:anywhere]">{item?.name ?? t.new}</h1>
-      {item && <MovieStatusBadge status={item.status} />}
+    <div className="grid min-w-0 gap-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="min-w-0 text-section font-semibold [overflow-wrap:anywhere] sm:text-3xl">
+          {item?.name ?? t.new}
+        </h1>
+        {item && <MovieStatusBadge status={item.status} />}
+      </div>
+      <p className="text-metadata text-text-muted">{archived ? t.archived : published ? t.published : t.draftHelp}</p>
     </div>
     <UnsavedMovieChanges dirty={dirty} pending={save.isPending} allowNavigation={allowNavigation} />
     <form onSubmit={event => {
@@ -180,7 +188,7 @@ function CollectionEditor({ initial, ...request }: Request & { initial: Collecti
         </Field>
         <EditorialOrder kind="members" ids={titleIds} change={setIds} readOnly={archived} />
         {!archived && !titleIds.length && <p className="text-warning">{t.needTitles}</p>}
-        {!archived && <p className="text-metadata text-text-muted">{published ? t.published : t.firstPin}</p>}
+        {!archived && !published && <p className="text-metadata text-text-muted">{t.firstPin}</p>}
         {item && dirty && <p className="text-metadata">{t.saveFirst}</p>}
         <div className="flex flex-wrap gap-3">
           {!archived && <Button type="submit" disabled={!dirty || invalid} loading={save.isPending}>

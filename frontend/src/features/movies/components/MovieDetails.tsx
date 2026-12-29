@@ -107,7 +107,7 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
         </dl>}
       </div>
       <div className="grid min-w-0 grid-cols-1 gap-6 md:col-start-2 md:row-start-2">
-        {(movie.franchise || series || !!movie.people.length) && (
+        {(movie.franchise || !!movie.people.length) && (
           <nav aria-label={strings.series.sections} className="flex flex-wrap gap-4 text-accent [&_a:hover]:underline
             [&_a:focus-visible]:ring-2 [&_a]:rounded-control [&_a]:py-1">
             {movie.franchise && <a href="#phan-heading">{strings.series.parts}</a>}

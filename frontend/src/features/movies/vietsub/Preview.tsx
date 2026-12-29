@@ -1,5 +1,6 @@
 import { vietnameseStrings } from '../../../strings/vi';
 import Hls from 'hls.js';
+import { vietsubReview as copy } from '../../../strings/vietsubReview';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiRequestError, type AuthenticationSnapshot } from '../../../lib/api/client';
 import { useApiClient } from '../../auth/AuthContext';
@@ -23,9 +24,12 @@ interface Props {
   onDuration: (ms: number) => void;
   onTime: (ms: number) => void;
   media: React.RefObject<HTMLVideoElement>;
+  reviewing: boolean;
 }
 
-export function Preview({ media, identity, snapshot, episode, timeline, onInvalid, onDuration, onTime }: Props) {
+export function Preview({
+  media, identity, snapshot, episode, timeline, onInvalid, onDuration, onTime, reviewing
+}: Props) {
   const client = useApiClient();
   const [time, setTime] = useState(0);
   const [end, setEnd] = useState(0);
@@ -89,7 +93,13 @@ export function Preview({ media, identity, snapshot, episode, timeline, onInvali
         onTimeUpdate={sync} onSeeked={sync} onPause={sync} onError={onInvalid} />
       <SubtitleDisplay media={media} cues={cues} />
     </div>
-    <p className="font-mono">{clock(time)} / {clock(end)}</p>
-    <Waveform media={media} cues={cues} />
+    <p className="flex flex-wrap justify-between gap-1 text-sm text-text-muted">
+      <span>{copy.current}</span>
+      <span className="font-mono text-text">{clock(time)} / {clock(end)}</span>
+    </p>
+    <details hidden={!reviewing}>
+      <summary>{copy.waveform}</summary>
+      <Waveform media={media} cues={cues} />
+    </details>
   </>;
 }

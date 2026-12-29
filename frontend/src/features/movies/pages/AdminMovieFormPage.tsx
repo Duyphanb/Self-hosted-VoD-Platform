@@ -1,3 +1,5 @@
+import { workspace as t } from '../../../strings/adminWorkspace';
+import { AdminTitleHeader } from '../components/AdminTitleHeader';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { Field, Select, TextArea, TextInput } from '../../../components/Primitives';
 import { useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -12,7 +14,7 @@ import { ForbiddenPage } from '../../../pages/AccessPages';
 import { NotFoundPage } from '../../../pages/NotFoundPage';
 import { useApiClient } from '../../auth/AuthContext';
 import { createMovie, updateMovie, type UpsertMovieRequest } from '../adminMoviesApi';
-import { getAdminMoviesReturnTo } from '../adminMovieNavigation';
+import { adminTitleNavigation } from '../adminMovieNavigation';
 import { TitleArtwork } from '../components/TitleArtwork';
 import { CreditsEditor } from '../components/CreditsEditor';
 import { GenreEditor } from '../components/GenreEditor';
@@ -33,11 +35,22 @@ export function AdminMovieFormPage() {
 
 function EditMovieRequest({ movieId }: { movieId: string }) {
   const { data, error, isError, isFetching, isFetchedAfterMount, isSuccess, refetch } = useAdminMovieDetail(movieId, { refetchOnMount: 'always' });
+  const { hash, key } = useLocation();
   const [initialMovie, setInitialMovie] = useState<MovieDetail | null>(null);
+  useEffect(() => {
+    if (!initialMovie || !['#title-art', '#credits'].includes(hash)) return;
+    const id = requestAnimationFrame(() => {
+      const target = document.getElementById(hash.slice(1));
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView?.({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [hash, key, initialMovie]);
   // Only a settled GET from this visit may initialize a full-replacement edit form.
   if (initialMovie === null && isFetchedAfterMount && isSuccess && !isFetching) setInitialMovie(data);
   const failed = isError && !(error instanceof AuthenticationSupersededError);
-  if (!isCanonicalUuid(movieId) || (failed && error instanceof ApiRequestError && [400, 404].includes(error.status))) {
+  if (!isCanonicalUuid(movieId) || (data && data.id !== movieId)
+    || (failed && error instanceof ApiRequestError && [400, 404].includes(error.status))) {
     return <NotFoundPage title={strings.catalog.titleMissing} description={strings.catalog.titleMissingDescription}
       link={{ to: '/admin/titles', label: strings.catalog.backToTitles }} />;
   }
@@ -50,7 +63,8 @@ function EditMovieRequest({ movieId }: { movieId: string }) {
   </>;
   // Initial state is captured once: background refetches must not overwrite an unsaved draft.
   return (
-    <div className="grid gap-6">
+    <div className="grid min-w-0 grid-cols-1 gap-6">
+      <AdminTitleHeader movie={data ?? initialMovie} section="edit" />
       {failed ? <ErrorState error={error} isRetrying={isFetching}
         onRetry={() => void refetch()} title={strings.catalog.titleRefreshFailed} /> : null}
       <MovieForm
@@ -58,7 +72,7 @@ function EditMovieRequest({ movieId }: { movieId: string }) {
         movieId={movieId}
         initialFranchise={initialMovie.franchise?.name}
       />
-      <TitleArtwork movie={data ?? initialMovie} />
+      <div id="title-art" tabIndex={-1}><TitleArtwork movie={data ?? initialMovie} /></div>
     </div>
   );
 }
@@ -104,7 +118,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   });
   const film = !values.contentType || values.contentType === 'MOVIE';
   const navigate = useNavigate();
-  const returnTo = getAdminMoviesReturnTo(useLocation().state);
+  const { back: returnTo } = adminTitleNavigation(useLocation().state, initialValues.franchiseId);
   const dirty = formSnapshot(values) !== initialSnapshot || genreDraft;
   const mutation = useMutation({
     mutationFn: async (payload: UpsertMovieRequest) => {
@@ -203,7 +217,8 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
     label: string,
     control?: (attributes: { id: string; 'aria-invalid': boolean; 'aria-describedby'?: string }) => ReactNode
   ) => (
-    <Field id={`movie-${name}`} label={label} error={errors[name]}>{attributes =>
+    <Field id={`movie-${name}`} label={label} error={errors[name]}
+      help={name === 'slug' && !errors.slug ? movieId ? t.existingCode : t.codeHelp : undefined}>{attributes =>
       control?.(attributes) ?? <TextInput {...attributes} name={name} onBlur={() => validateField(name)}
         onChange={event => update({ [name]: event.target.value })}
         type="text" inputMode={name === 'releaseYear' ? 'numeric' : undefined} value={values[name]} />
@@ -211,15 +226,10 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   );
 
   return (
-    <section className="max-w-3xl">
+    <section className="min-w-0 max-w-5xl">
       <UnsavedMovieChanges allowNavigation={allowNavigation} dirty={dirty} pending={pending} />
-      <h1 className="text-page font-semibold text-text">
-        {movieId ? strings.catalog.editTitle : strings.catalog.newTitle}
-      </h1>
-      {movieId && <LinkButton variant="secondary" className="mt-3" to={`/admin/titles/${movieId}/episodes`}>
-        {strings.admin.episodes}
-      </LinkButton>}
-      <form className="mt-6 grid gap-6" noValidate onSubmit={(event) => void submit(event)}>
+      {!movieId && <h1 className="text-page font-semibold text-text">{strings.catalog.newTitle}</h1>}
+      <form className="mt-2 grid grid-cols-1 gap-6" noValidate onSubmit={(event) => void submit(event)}>
         {hasSubmitted && (Object.keys(errors).length || generalErrors.length) ? (
           <div className="rounded-panel border border-danger bg-raised p-4" ref={summaryRef} role="alert" tabIndex={-1}>
             <h2 className="font-semibold">{strings.catalog.titleSaveFailed}</h2>
@@ -236,7 +246,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
             </ul>
           </div>
         ) : null}
-        <fieldset className="grid gap-6" disabled={pending}>
+        <fieldset className="admin-block grid grid-cols-1 gap-5" disabled={pending}>
           <legend className="mb-4 text-xl font-semibold">{strings.catalog.formBasics}</legend>
           {field('title', strings.catalog.title)}
           {field('slug', strings.admin.slug)}
@@ -268,11 +278,11 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
               <TextInput {...props} inputMode="numeric" value={values.expectedEpisodeCount ?? ''}
                 onChange={event => update({ expectedEpisodeCount: event.target.value, expectationChanged: true })} />}
           </Field>}
-          <Field id="movie-partLabel" label={strings.admin.partLabel} error={errors.partLabel}>{props =>
+          <Field id="movie-partLabel" label={strings.admin.partLabel} help={t.partHelp} error={errors.partLabel}>{props =>
             <TextInput {...props} maxLength={100} value={values.partLabel ?? ''}
               onChange={event => update({ partLabel: event.target.value || null })} />}
           </Field>
-          <Field id="movie-franchiseId" label={strings.admin.franchises} error={errors.franchiseId}>{props =>
+          <Field id="movie-franchiseId" label={strings.admin.franchises} help={t.franchiseHelp} error={errors.franchiseId}>{props =>
             <Select {...props} value={values.franchiseId ?? ''} onFocus={() => setLoadFranchises(true)}
               onChange={event => {
                 const franchiseId = event.target.value;
@@ -283,13 +293,14 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
               <option value="">{strings.admin.noFranchise}</option>
               {initialValues.franchiseId && !franchises.data?.items.some(item => item.id === initialValues.franchiseId)
                 && <option value={initialValues.franchiseId}>{initialFranchise}</option>}
-              {franchises.data?.items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              {franchises.data?.items.map(item =>
+                <option key={item.id} value={item.id}>{item.name} · {item.slug}</option>)}
             </Select>}
           </Field>
           {loadFranchises && franchises.isFetching && <LoadingState label={strings.admin.loading} />}
           {loadFranchises && franchises.isError && <ErrorState error={franchises.error} title={strings.admin.loadError}
             onRetry={() => void franchises.refetch()} />}
-          {values.franchiseId && <Field id="movie-franchiseOrder" label={strings.admin.partOrder}
+          {values.franchiseId && <Field id="movie-franchiseOrder" label={strings.admin.partOrder} help={t.orderHelp}
             error={errors.franchiseOrder}>{props => <TextInput {...props} inputMode="numeric"
               value={values.franchiseOrder ?? ''} onChange={event => update({ franchiseOrder: event.target.value })} />}
           </Field>}
@@ -312,7 +323,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
             </ul>
           </div>}
         </fieldset>
-        <fieldset className="grid gap-6" disabled={pending}>
+        <fieldset className="admin-block grid grid-cols-1 gap-5" disabled={pending}>
           <legend className="mb-4 text-xl font-semibold">{strings.catalog.formClassification}</legend>
           {field('maturityRating', strings.catalog.maturity, attributes => <Select
             {...attributes}
@@ -328,7 +339,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
           </Select>)}
           <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('genres'); }}><GenreEditor disabled={pending} errors={errors} onChange={(genres) => update({ genres })} onDraftChange={setGenreDraft} onForbidden={() => setForbidden(true)} value={values.genres} /></div>
         </fieldset>
-        <fieldset className="grid gap-6" disabled={pending}>
+        <fieldset className="admin-block grid grid-cols-1 gap-5" id="credits" tabIndex={-1} disabled={pending}>
           <legend className="mb-4 text-xl font-semibold">{strings.catalog.formCredits}</legend>
           <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('people'); }}><CreditsEditor disabled={pending} errors={errors} onChange={(people) => update({ people })} onForbidden={() => setForbidden(true)} value={values.people} /></div>
         </fieldset>

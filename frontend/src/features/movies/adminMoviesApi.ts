@@ -84,7 +84,7 @@ export async function listAdminMovies(
 ): Promise<MoviePage> {
   const search = new URLSearchParams({ page: String(query.page), size: String(query.size), sort: query.sort });
   if (query.status !== null) search.set('status', query.status);
-  return decodeMoviePage(await client.request<unknown>(`/admin/titles?${search}`, { authenticated: true, signal }));
+  return decodeMoviePage(await client.request<unknown>(`/admin/titles?${search}`, { authenticated: true, signal }), 'admin');
 }
 
 export async function createMovie(

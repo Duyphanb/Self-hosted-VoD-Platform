@@ -77,7 +77,9 @@ describe('AppRoutes guard wiring', () => {
     }));
     renderRoutes('/admin');
 
-    expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titles })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Kho phim' })).toBeInTheDocument();
+    expect(screen.queryByRole('search')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Về trang xem phim' })).toHaveAttribute('href', '/home');
     expect(screen.getByRole('link', { name: strings.catalog.newTitle })).toHaveAttribute('href', '/admin/titles/new');
   });
 

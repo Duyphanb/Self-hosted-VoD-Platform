@@ -7,8 +7,8 @@ const clockPart = new Intl.NumberFormat('vi-VN', { useGrouping: false, minimumIn
 /** App-authored Vietnamese copy and accessible names. */
 export const vietnameseStrings = {
   vietsubAdmin: {
-    batch: 'Ghép tệp Vietsub',
-    open: 'Xem trước và duyệt Vietsub',
+    batch: 'Ghép tệp phụ đề',
+    open: 'Xem thử',
     back: 'Quay lại danh sách tập',
     title: (title: string) => `Vietsub · ${title}`,
     season: 'Mùa của tựa phim này',
@@ -490,7 +490,7 @@ export const vietnameseStrings = {
     stay: "Ở lại trang",
     waitSave: "Đang lưu thay đổi. Hãy chờ kết quả trước khi rời trang.",
     unsaved: "Các thay đổi chưa lưu sẽ bị mất.",
-    invalidSlug: "Nhập slug từ 1–255 ký tự gồm chữ thường Latinh, chữ số và dấu gạch nối đơn.",
+    invalidSlug: "Nhập mã phim từ 1–255 ký tự gồm chữ thường Latinh, chữ số và dấu gạch nối đơn.",
     invalidYear: "Nhập năm phát hành là số nguyên từ 1888 đến 2100.",
     invalidMaturity: "Hãy chọn mức phân loại độ tuổi hợp lệ.",
     invalidStatus: "Hãy chọn trạng thái tựa phim hợp lệ.",
@@ -505,7 +505,7 @@ export const vietnameseStrings = {
     genreName: "Tên thể loại",
     genreRequiresLetter: "Tên thể loại phải có chữ cái hoặc chữ số.",
     personName: "Tên người",
-    slugUsed: "Slug này đã được sử dụng.",
+    slugUsed: "Mã phim đã được sử dụng. Hãy thêm năm hoặc ký hiệu để phân biệt.",
     requiredText: (field: string) => `Hãy nhập ${field.toLocaleLowerCase('vi-VN')}.`,
     controls: (field: string) => `${field} không được chứa ký tự điều khiển.`,
     textMaximum: (field: string, maximum: number) => `${field} chỉ được dài tối đa ${number.format(maximum)} ký tự.`
@@ -696,7 +696,7 @@ export const vietnameseStrings = {
     loadError: 'Không thể tải dữ liệu.',
     saveError: 'Không thể lưu thay đổi.',
     name: 'Tên',
-    slug: 'Slug',
+    slug: 'Mã phim (slug)',
     description: 'Mô tả',
     synopsis: 'Tóm tắt',
     streams: {
@@ -726,7 +726,7 @@ export const vietnameseStrings = {
     upload: 'Tải video lên',
     backToEpisodes: 'Về danh sách tập',
     uploadParentDetails: ({ releaseYear, slug }: { releaseYear: number | null; slug: string }) =>
-      [releaseYear, `Slug: ${slug}`].filter(Boolean).join(' · '),
+      [releaseYear, `Mã phim ${slug}`].filter(Boolean).join(' · '),
     uploadEpisode: (episode: { displayLabel: string | null; ordinal: number; name: string | null }) => {
       const { displayLabel, ordinal, name } = episode;
       const label = displayLabel ?? String(ordinal);
@@ -887,8 +887,8 @@ export const vietnameseStrings = {
       GENRE_NOT_FOUND: 'Không tìm thấy thể loại.',
       PERSON_NOT_FOUND: 'Không tìm thấy người đã chọn.',
       FRANCHISE_NOT_FOUND: 'Không tìm thấy loạt phim.',
-      TITLE_SLUG_CONFLICT: 'Slug này đã được sử dụng.',
-      FRANCHISE_SLUG_CONFLICT: 'Slug của loạt phim đã được sử dụng.',
+      TITLE_SLUG_CONFLICT: 'Mã phim đã được sử dụng. Hãy thêm năm hoặc ký hiệu để phân biệt.',
+      FRANCHISE_SLUG_CONFLICT: 'Mã loạt phim đã được sử dụng. Hãy chọn mã khác.',
       GENRE_CONFLICT: 'Thể loại này đã tồn tại.',
       TITLE_CONTENT_TYPE_CONFLICT: 'Loại nội dung không phù hợp với các tập hiện có.',
       EPISODE_ORDER_CONFLICT: 'Danh sách tập đã thay đổi. Hãy tải lại trước khi sắp xếp.',
