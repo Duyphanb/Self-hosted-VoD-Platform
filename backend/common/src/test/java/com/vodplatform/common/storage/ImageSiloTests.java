@@ -59,6 +59,12 @@ class ImageSiloTests {
                     for (int slot = 0; slot < 4; slot++) burst.add(reads.fetch(file));
                 }
                 for (var result : burst) assertThat(result.get(6, TimeUnit.SECONDS)).isEqualTo(bytes);
+                // The pinned Silo closes idle connections after about 30 s. The very first reads
+                // after a pause must succeed without retrying a failed signed GET.
+                TimeUnit.SECONDS.sleep(36);
+                for (int slot = 0; slot < 4; slot++) {
+                    assertThat(reads.fetch(file).get(6, TimeUnit.SECONDS)).isEqualTo(bytes);
+                }
                 assertThat(reads.fetch(new ImageReads.Manifest(key + ".missing", 1, hash))
                         .get(6, TimeUnit.SECONDS)).isNull();
                 for (var invalid : java.util.List.of(new ImageReads.Manifest(key, bytes.length, "0".repeat(64)),
