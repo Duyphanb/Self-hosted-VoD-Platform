@@ -453,7 +453,11 @@ test('Chrome publishes a series and checks the immediate successor before starti
     await expect(page.locator('#danh-sach-tap')).toBeFocused();
     report({ seriesStep: 'episode anchor' });
     await page.locator('#danh-sach-tap li').first().scrollIntoViewIfNeeded();
-    await expect(page.getByText('Một chuyến đi xuyên Việt.')).toBeVisible();
+    // Both published fixture episodes share a synopsis and now render it inline.
+    for (const id of [first, second]) {
+      const row = page.locator('#danh-sach-tap li').filter({ has: page.locator('a[href="/watch/' + id + '"]') });
+      await expect(row.getByText('Một chuyến đi xuyên Việt.', { exact: true })).toBeVisible();
+    }
     await expect(page.locator('a[href="/watch/' + third + '"]')).toHaveCount(0);
     await page.getByRole('button', { name: strings.library.watched, exact: true }).first().press('Enter');
     report({ seriesStep: 'mark first watched' });
