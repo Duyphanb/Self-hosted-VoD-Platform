@@ -59,7 +59,7 @@ export function FranchiseParts({ id, current }: { id: string; current?: string }
                 {t.position(item.franchise.order)}
               </span>
             </div>
-            <strong className="group-hover:underline">{item.partLabel || item.title}</strong>
+            <strong className="group-hover:text-accent-hover">{item.partLabel || item.title}</strong>
             {item.partLabel && <span>{item.title}</span>}
             <span className="text-sm text-text-muted">
               {strings.partRoles[item.role]} · {item.releaseYear ?? strings.common.unspecified}
@@ -93,7 +93,7 @@ function PartStrip({ items, current }: {
     <ul ref={list} aria-label={t.viewing}
       className="grid grid-cols-2 gap-3 p-1 min-[321px]:flex min-[321px]:overflow-x-auto">
       {items.map(item => <li key={item.id} className="min-w-0 min-[321px]:w-40 xl:w-44 min-[321px]:shrink-0">
-        <Link className="grid content-start gap-1 rounded-lg p-1 text-sm hover:underline aria-[current=page]:ring-2 ring-accent"
+        <Link className="viewer-card grid content-start gap-1 p-1 text-sm aria-[current=page]:ring-2 ring-accent"
           aria-current={item.id === current ? 'page' : undefined} to={`/titles/${item.id}`}>
           <PosterArt movie={item} showTitle={false} className="rounded-lg" />
           <strong>{item.title}</strong>

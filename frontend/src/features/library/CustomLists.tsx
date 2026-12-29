@@ -48,7 +48,9 @@ export function ListReturn({ context }: { context?: URLSearchParams }) {
   return isCanonicalUuid(id) ? <Link className="underline" to={listPath(id)}>← {t.back}</Link> : null;
 }
 
-function Popup({ label, hint, children }: { label: string; hint: string; children: (close: () => void) => ReactNode }) {
+function Popup({ label, hint, children, status }: {
+  label: string; hint: string; children: (close: () => void) => ReactNode; status?: string;
+}) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const refresh = useContext(Refresh);
@@ -59,10 +61,10 @@ function Popup({ label, hint, children }: { label: string; hint: string; childre
     <Button aria-haspopup="dialog" variant={label === t.create ? 'primary' : 'secondary'}
       size={label === t.pick ? 'compact' : 'default'}
       className={label === t.pick ? 'min-h-10' : ''}
-      aria-label={label} onClick={() => setOpen(true)}>
-      {label === t.pick ? <><span aria-hidden="true" className="mr-1">＋</span>{strings.series.lists}</> : label}
+      aria-label={status ? label + ' · ' + status : label} onClick={() => setOpen(true)}>
+      {status ?? (label === t.pick ? <><span aria-hidden="true" className="mr-1">＋</span>{strings.series.lists}</> : label)}
     </Button>
-    {open && <Dialog labelledBy={id} describedBy={id + '-hint'} dialogRef={dialog}
+    {open && <Dialog portal labelledBy={id} describedBy={id + '-hint'} dialogRef={dialog}
       initialFocusRef={heading} onEscape={close}>
       <div className="grid min-w-0 grid-cols-1 gap-3 [overflow-wrap:anywhere]">
         <h2 ref={heading} tabIndex={-1} id={id} className="text-xl font-bold">{label}</h2>
@@ -181,7 +183,7 @@ function Overview() {
       className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 min-[951px]:grid-cols-3">
       {query.data.map(list => <li key={list.id}
         className="grid grid-cols-1 gap-2 rounded-panel border border-line bg-surface p-4 sm:grid-cols-[1fr_auto]">
-        <Link className="grid min-w-0 flex-1 gap-2 hover:underline" to={listPath(list.id)}>
+        <Link className="viewer-card grid min-w-0 flex-1 gap-2" to={listPath(list.id)}>
           <span aria-hidden="true" className="text-2xl text-accent">▤</span>
           <h3 className="text-lg font-semibold">{list.name}</h3>
           <span className="text-sm text-text-muted">{l.countFilms(list.itemCount)}
@@ -258,11 +260,15 @@ function Membership({ list, titleId, remove }: { list: PersonalList; titleId: st
 }
 
 export function ListPicker({ titleId, title }: { titleId: string; title: string }) {
+  const query = useLists(titleId);
+  const saved = query.data?.filter(list => list.checked).length;
+  const status = query.isFetching || query.isPending ? t.checking
+    : query.isError ? t.unverified : saved ? t.saved(saved) : undefined;
   return <>
     <ListReturn />
-    <Popup label={t.pick} hint={t.hint}>{close => <>
+    <Popup label={t.pick} hint={t.hint} status={status}>{close => <>
       <strong>{title}</strong>
-      <Choices titleId={titleId} />
+      <Choices titleId={titleId} query={query} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link className="text-accent-hover underline" to={overview}>{l.tabs.lists} →</Link>
         <Button variant="secondary" onClick={close}>{t.done}</Button>
@@ -271,12 +277,11 @@ export function ListPicker({ titleId, title }: { titleId: string; title: string 
   </>;
 }
 
-function Choices({ titleId }: { titleId: string }) {
-  const query = useLists(titleId);
+function Choices({ titleId, query }: { titleId: string; query: ReturnType<typeof useLists> }) {
   const failure = readFailure(query);
-  if (!query.data || unavailable(query)) return failure ?? <LoadingState label={l.loading} />;
+  if (failure) return failure;
+  if (!query.data) return <LoadingState label={l.loading} />;
   return <>
-    {failure}
     <p>{t.quota(query.data.length)} · {t.private}</p>
     {!query.data.length && <p>{t.empty}</p>}
     <div className="max-h-[35vh] overflow-y-auto px-1">

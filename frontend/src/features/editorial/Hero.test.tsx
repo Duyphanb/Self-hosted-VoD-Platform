@@ -43,11 +43,11 @@ const advance = (ms: number) => act(() => {
 const button = (name: string) => screen.getByRole('button', { name });
 const heading = () => screen.getByRole('heading').textContent;
 
-it('wraps every four seconds, exposes only the current targets and announces only manual changes', () => {
+it('wraps every 2.5 seconds, exposes only the current targets and announces only manual changes', () => {
   const { unmount } = mount();
   const live = document.querySelector('[aria-live=polite]');
   for (let index = 0; index < slides.length; index++) {
-    advance(3999);
+    advance(2499);
     expect(heading()).toBe(slides[index].title);
     expect(screen.getAllByRole('link').map(link => link.getAttribute('href')))
       .toEqual(['/watch/' + id(index + 5), '/titles/' + id(index)]);
@@ -60,7 +60,7 @@ it('wraps every four seconds, exposes only the current targets and announces onl
   expect(live).toHaveTextContent(copy.position(5, 5, slides[4].title));
   expect(heading()).toBe(slides[4].title);
   fireEvent.click(button(copy.play));
-  advance(4000);
+  advance(2500);
   expect(heading()).toBe(slides[0].title);
   unmount();
   expect(vi.getTimerCount()).toBe(0);
@@ -69,15 +69,15 @@ it('wraps every four seconds, exposes only the current targets and announces onl
 it('restarts a full interval after hover and visibility, while focus and manual pause survive live motion changes', () => {
   const { hidden, motion } = mount();
   const target = button(copy.next);
-  advance(3200);
+  advance(1900);
   fireEvent.mouseEnter(target);
   advance(6000);
   fireEvent.mouseLeave(target);
-  advance(3800);
+  advance(2300);
   hidden(true);
   advance(8100);
   hidden(false);
-  advance(3999);
+  advance(2499);
   expect(heading()).toBe('Phim 0');
   advance(1);
   expect(heading()).toBe('Phim 1');
@@ -89,7 +89,7 @@ it('restarts a full interval after hover and visibility, while focus and manual 
   expect(target).toHaveFocus();
   expect(heading()).toBe('Phim 1');
   fireEvent.click(button(copy.play));
-  advance(4000);
+  advance(2500);
   expect(heading()).toBe('Phim 2');
   fireEvent.click(button(copy.pause));
   motion(true);
@@ -103,19 +103,19 @@ it('starts with no timer in reduce mode, responds instantly to manual steps and 
   advance(8200);
   expect(heading()).toBe('Phim 0');
   motion(false);
-  advance(4000);
+  advance(2500);
   expect(heading()).toBe('Phim 1');
   motion(true);
   fireEvent.click(button(copy.next));
   expect(heading()).toBe('Phim 2');
   motion(false);
-  advance(4000);
+  advance(2500);
   expect(heading()).toBe('Phim 2');
 });
 
 it.each([0, 1])('omits controls for %i slides and never shows stale art', count => {
   mount(false, count);
-  advance(4100);
+  advance(2600);
   expect(screen.queryAllByRole('button')).toHaveLength(0);
   expect(heading()).toBe(count ? 'Phim 0' : copy.explore);
   if (!count) expect(screen.getByRole('link')).toHaveAttribute('href', '/titles');
@@ -177,7 +177,7 @@ it.each(['failure', 'empty'])('preserves manual pause through %s and recovery un
   advance(9000);
   expect(heading()).toBe(current);
   fireEvent.click(button(copy.play));
-  advance(4000);
+  advance(2500);
   expect(heading()).not.toBe(current);
 });
 
@@ -188,14 +188,14 @@ it('does not repeat an earlier manual announcement on focus after automatic rota
   expect(live).toHaveTextContent(copy.position(2, 3, slides[1].title));
   fireEvent.click(button(copy.play));
   expect(live).toBeEmptyDOMElement();
-  advance(4100);
+  advance(2600);
   const watch = screen.getByRole('link', { name: copy.WATCH });
   act(() => watch.focus());
   expect(watch).toHaveFocus();
   expect(watch).toHaveAttribute('href', '/watch/' + slides[2].episodeId);
   expect(heading()).toBe(slides[2].title);
   expect(live).toBeEmptyDOMElement();
-  advance(4100);
+  advance(2600);
   expect(heading()).toBe(slides[2].title);
   fireEvent.click(button(copy.previous));
   expect(live).toHaveTextContent(copy.position(2, 3, slides[1].title));

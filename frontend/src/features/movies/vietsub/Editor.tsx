@@ -1,4 +1,5 @@
 import { vietnameseStrings } from '../../../strings/vi';
+import { vietsubReview as copy } from '../../../strings/vietsubReview';
 import { errorSummary } from '../../../lib/api/errorDetails';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../../components/Button';
@@ -18,6 +19,8 @@ interface Props {
   episode: AdminEpisode;
   editable: boolean;
   row?: Row;
+  reviewing?: boolean;
+  onDirty?: (dirty: boolean) => void;
   report: (preview?: Snapshot, message?: string, cut?: string) => void;
   refresh: (reopen?: boolean) => Promise<void>;
   busy: boolean;
@@ -51,7 +54,9 @@ function failureMessage(error: unknown) {
   return t.uncertain;
 }
 
-export function Editor({ episode, editable, row, report, refresh, busy, setBusy }: Props) {
+export function Editor({
+  episode, editable, row, report, refresh, busy, setBusy, reviewing = true, onDirty
+}: Props) {
   const client = useApiClient();
   useAuth();
   const [identity] = useState(() => client.getAuthenticationSnapshot()!);
@@ -69,11 +74,12 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
   const invalid = useCallback((error?: unknown) => {
     controller.current?.abort();
     show(undefined);
+    onDirty?.(false);
     setStopped(canCheckDecision(error));
     const message = withRequestId(t.stopped, error);
     notify(message);
     report(undefined, message);
-  }, [report]);
+  }, [report, onDirty]);
 
   const load = useCallback(async (signal: AbortSignal) => {
     const snapshot = await readSnapshot(client, identity, episode, signal);
@@ -109,7 +115,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
   if (!valid) return null;
   // Both entry points stop Preview before checking the independent decision endpoint.
   const check = async (expected?: DecisionSnapshot, reason?: string) => {
-    if (busy || decisionRun.current) return;
+    if (!reviewing || busy || decisionRun.current) return;
     if (expected && reason && !fitsReviewBody(expected, { decision: 'REVOKE', reason })) {
       notify(t.evidenceLimit);
       return;
@@ -118,6 +124,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
     decisionRun.current = run;
     const signal = AbortSignal.any([run.signal, AbortSignal.timeout(25_000)]);
     setBusy(true);
+    onDirty?.(false);
     setApproval(undefined);
     show(undefined);
     notify(t.saving);
@@ -152,26 +159,27 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
     <p role="status" ref={status} tabIndex={-1}>{notice || t.loading}</p>
     {notice && <Button disabled={busy} onClick={() => {
       setStopped(false);
+      onDirty?.(false);
       setApproval(undefined);
       notify('');
       void refresh(true).then(() => reopen(round + 1)).catch(error => {
         notify(withRequestId(t.readFailed, error));
       });
     }}>{t.reopen}</Button>}
-    {notice && stopped && <Button variant="secondary" disabled={busy} onClick={() => void check()}>
+    {reviewing && notice && stopped && <Button variant="secondary" disabled={busy} onClick={() => void check()}>
       {t.checkApproval}
     </Button>}
-    {approval && <>
+    {approval && <div hidden={!reviewing} onChange={() => onDirty?.(true)}>
       <p>{t.episodeNumber(approval.episodeId)} · {t.confirmAsset(approval.videoAssetId, approval.attempt)}</p>
       <p>{t.revisions(approval.setRevision, approval.reviewRevision)} · {t.status[approval.status]}</p>
       <Withdrawal approval={approval} busy={busy} confirm={check} />
-    </>}
+    </div>}
   </div>;
 
   const { snapshot, timeline } = draft;
   const save = async (change: Change, undo = false, cut?: string) => {
     const signal = controller.current!.signal;
-    if (busy || signal.aborted) return;
+    if (!reviewing || !editable || busy || signal.aborted) return;
     if (change.kind === 'decision' && !fitsReviewBody(snapshot, change.value)) {
       notify(t.evidenceLimit);
       return;
@@ -211,6 +219,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
         if (JSON.stringify(actual) !== JSON.stringify(imported)) throw new StaleMapping();
       }
       show(next);
+      onDirty?.(false);
       const message = t.readBack(fresh.setRevision, fresh.reviewRevision);
       notify(message);
       report(fresh, message, cut);
@@ -238,6 +247,7 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
       report(stale ? undefined : snapshot, message);
       if (stale) {
         show(undefined);
+        onDirty?.(false);
         setStopped(true);
         await refresh().catch(() => undefined);
       }
@@ -246,34 +256,54 @@ export function Editor({ episode, editable, row, report, refresh, busy, setBusy 
     }
   };
 
-  return <div className="grid min-w-0 grid-cols-1 gap-4">
-    <div className="text-sm text-text-muted">
-      <p>{t.episodeNumber(snapshot.episodeId)}</p>
-      <p>{t.encode(snapshot.videoAssetId, snapshot.attempt, snapshot.durationSeconds)}</p>
-      <p>{t.revisions(snapshot.setRevision, snapshot.reviewRevision)} · {t.status[snapshot.status]}</p>
+  return <div className="grid min-w-0 grid-cols-1 gap-3">
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+      <strong>{t.status[snapshot.status]}</strong>
+      <p className="text-text-muted">{reviewing ? copy.reviewOnly : copy.readOnly}</p>
     </div>
-    <p role="status">{busy ? t.saving : notice}</p>
-    <fieldset disabled={busy} className="grid min-w-0 grid-cols-1 gap-4" key={snapshot.reviewRevision}>
-      {!editable && <p role="status">{t.requireDraft}</p>}
-      {editable && row && <ImportTrack snapshot={snapshot} row={row}
-        save={(change, cut) => void save(change, false, cut)} />}
-      {snapshot.tracks.map(track => <details key={track.id}>
-        <summary>{t.trackSize(track.label, track.byteLength)}</summary>
-        <Button disabled={!editable} variant="secondary" onClick={() => void save({ kind: 'delete', id: track.id })}>
-          {t.confirmDelete(track.label)}
-        </Button>
-      </details>)}
-      {snapshot.status === 'APPROVED' && <Withdrawal approval={snapshot} busy={busy} confirm={check} />}
+    {(busy || notice) && <p role="status">{busy ? t.saving : notice}</p>}
+    <fieldset disabled={busy} className="grid min-w-0 grid-cols-1 gap-4" key={snapshot.reviewRevision}
+      onChange={() => onDirty?.(true)}>
+      {reviewing && !editable && <p role="status">{t.requireDraft}</p>}
+      {editable && row && <div hidden={!reviewing}>
+        <ImportTrack snapshot={snapshot} row={row} save={(change, cut) => void save(change, false, cut)} />
+      </div>}
       {timeline ? <Review episode={episode} editable={editable} snapshot={snapshot} timeline={timeline}
-        undo={draft.undo?.delta} save={save} identity={identity} onInvalid={invalid} /> : <>
+        reviewing={reviewing} onDirty={onDirty} undo={draft.undo?.delta} save={save}
+        identity={identity} onInvalid={invalid} /> : <>
         <p role="alert">{t.blocked}</p>
         <Button variant="secondary" onClick={() => {
           show(undefined);
+          onDirty?.(false);
           notify('');
           reopen(round + 1);
         }}>{t.reload}</Button>
       </>}
+      {(!!snapshot.tracks.length || snapshot.status === 'APPROVED') && <details hidden={!reviewing}>
+        <summary>{snapshot.status === 'APPROVED' ? copy.managed : copy.uploaded}</summary>
+        <div className="grid gap-3 py-2">
+          {!!snapshot.tracks.length && <p className="text-sm text-text-muted">
+            {editable ? copy.editWarning : copy.manageHint}
+          </p>}
+          {snapshot.tracks.map(track => <details key={track.id}>
+            <summary>{t.trackSize(track.label, track.byteLength)}</summary>
+            <Button disabled={!editable} variant="secondary" onClick={() => void save({ kind: 'delete', id: track.id })}>
+              {t.confirmDelete(track.label)}
+            </Button>
+          </details>)}
+          {snapshot.status === 'APPROVED' && <>
+            <p>{copy.withdrawalHint}</p>
+            <Withdrawal approval={snapshot} busy={busy} confirm={check} />
+          </>}
+        </div>
+      </details>}
     </fieldset>
+    <details className="text-sm text-text-muted">
+      <summary>{copy.info}</summary>
+      <p>{t.episodeNumber(snapshot.episodeId)}</p>
+      <p>{t.encode(snapshot.videoAssetId, snapshot.attempt, snapshot.durationSeconds)}</p>
+      <p>{t.revisions(snapshot.setRevision, snapshot.reviewRevision)}</p>
+    </details>
   </div>;
 }
 
@@ -304,6 +334,7 @@ function ImportTrack({ snapshot, row, save }: {
     }
   };
   return <form className="grid gap-3 rounded-panel border border-line p-4" onSubmit={submit}>
+    <p className="text-sm text-text-muted">{copy.editWarning}</p>
     <div className="review-grid">
       <label>{t.checkedCut}<input name="cut" required pattern=".*\S.*" /></label>
       <label>{t.rights}<input name="rights" required maxLength={512} pattern=".*\S.*" /></label>

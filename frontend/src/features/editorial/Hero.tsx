@@ -92,7 +92,7 @@ function Carousel({ slides, settled, paused, pause }: {
       const image = preview.current?.querySelector('img');
       if (image && (!image.src || !image.complete)) timer = setTimeout(advance, 1000);
       else advance();
-    }, 4000);
+    }, 2500);
     return () => clearTimeout(timer);
   }, [rotation, current.titleId, next.titleId]);
 

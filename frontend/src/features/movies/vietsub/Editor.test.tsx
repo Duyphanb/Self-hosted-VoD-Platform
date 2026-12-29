@@ -108,7 +108,8 @@ it.each(['current', 'changed', 'denied', 'readback changed'] as const)(
       .mockResolvedValueOnce(state === 'current' ? revoked : { ...revoked, reviewRevision: '5' });
     render(<Editor episode={episode} report={vi.fn()} refresh={vi.fn(async () => undefined)}
       busy={false} setBusy={vi.fn()} editable={false} />);
-    fireEvent.change(await screen.findByLabelText('Lý do thu hồi'), { target: { value: '  Bản cũ  ' } });
+    fireEvent.click(await screen.findByText('Tệp phụ đề và thu hồi'));
+    fireEvent.change(screen.getByLabelText('Lý do thu hồi'), { target: { value: '  Bản cũ  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thu hồi và ngừng phát hành' }));
     if (state === 'current') await screen.findByText('Đã thu hồi Vietsub.');
     else await screen.findByText('Dữ liệu đã thay đổi hoặc chưa đủ điều kiện. Mở lại và xác nhận bản mới.');

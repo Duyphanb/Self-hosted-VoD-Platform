@@ -30,13 +30,14 @@ interface Props {
 }
 
 export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, slot }: Props) {
-  const { videoRef, custom, prefs, advancesRef, announce, inDocumentPip } = useContext(FrameContext)!;
+  const { videoRef, custom, prefs, advancesRef, announce, inDocumentPip, autoNext } = useContext(FrameContext)!;
   const client = useApiClient();
   const navigate = useNavigate();
   const location = useLocation();
   const [next, setNext] = useState(info.nextEpisode);
   const [unavailable, setUnavailable] = useState(info.nextEpisodeUnavailable);
   const [ended, setEnded] = useState(false);
+  const [startedAuto, setStartedAuto] = useState(false);
   const [finished, setFinished] = useState(false);
   const [failed, setFailed] = useState(false);
   const [blocked, setBlocked] = useState(false);
@@ -160,6 +161,7 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
       atEnd.current = true;
       followAction.current = !!card.current?.contains(card.current.ownerDocument.activeElement);
       setEnded(true);
+      setStartedAuto(prefs.current.autoNext);
       if (!next || !prefs.current.autoNext || request.current || failed) return;
       tick(3);
       setMode(advancesRef.current >= 3 ? 'question' : 'countdown');
@@ -306,6 +308,10 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
         {asking ? c.stop : c.cancel}
       </button>}
     </div>}
+    {ended && next && mode === 'manual' && <>
+      {!failed && <span className="text-sm">{!autoNext ? c.disabled : startedAuto ? c.cancelled : c.enabledLater}</span>}
+      {custom && <AutoNextToggle future />}
+    </>}
     {ended && !custom && <AutoNextToggle />}
   </div>;
   // In normal view the manual action follows the title in tab order. Fullscreen and end cards

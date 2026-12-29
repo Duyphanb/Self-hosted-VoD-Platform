@@ -1,6 +1,6 @@
 import { onlineManager } from '@tanstack/react-query';
 import { renderWithQueryClient } from '../../../test/queryClient';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { vietnameseStrings as strings } from '../../../strings/vi';
@@ -11,7 +11,9 @@ const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../../auth/AuthContext', () => ({ useApiClient: () => ({ request }) }));
 vi.mock('../vietsub/Editor', () => ({ Editor: () => null }));
 vi.mock('../adminMovieQueries', () => ({
-  useAdminMovieDetail: () => ({ refetch: async () => ({}), data: { title: 'Mùa phim mẫu', contentType: 'TV_SEASON' } })
+  useAdminMovieDetail: () => ({ refetch: async () => ({}), data: {
+    id: titleId, title: 'Mùa phim mẫu', contentType: 'TV_SEASON', slug: 'mua-mau', releaseYear: null, status: 'DRAFT'
+  } })
 }));
 
 const franchiseId = '72e16f10-b677-4ce4-a1a0-bcfb1d255f82';
@@ -36,21 +38,36 @@ describe('Franchise and episode administration', () => {
 
   it('restores focus to the batch or exact episode after leaving Vietsub', async () => {
     const items = [episodeId, secondTitleId].map((id, i) => ({
-      id, ordinal: i + 1, status: 'PUBLISHED', videoStatus: 'READY', currentReadyAssetId: id
+      id, titleId, ordinal: i + 1, status: 'PUBLISHED', videoStatus: 'READY', currentReadyAssetId: id
     }));
     request.mockResolvedValue({ items, page });
     renderPage(`/admin/titles/${titleId}/episodes`);
-    await screen.findByRole('button', { name: 'Ghép tệp Vietsub' });
-    for (const [name, index] of [['Ghép tệp Vietsub', 0], ['Xem trước và duyệt Vietsub', 1]] as const) {
+    await screen.findByRole('button', { name: 'Ghép tệp phụ đề' });
+    for (const [name, index] of [['Ghép tệp phụ đề', 0], [/^Xem thử ·/, 1]] as const) {
       const opener = () => screen.getAllByRole('button', { name })[index];
       opener().focus();
       fireEvent.click(opener());
-      expect(await screen.findByRole('heading', { name: 'Vietsub · Mùa phim mẫu' })).toHaveFocus();
+      expect(await screen.findByRole('heading', { name: 'Mùa phim mẫu', level: 1 })).toHaveFocus();
       const back = screen.getByRole('button', { name: 'Quay lại danh sách tập' });
       back.focus();
       fireEvent.click(back);
       expect(opener()).toHaveFocus();
     }
+  });
+
+  it('preserves the selected review on a transient error and drops it on a denied refresh', async () => {
+    const episode = { id: episodeId, titleId, ordinal: 1, status: 'DRAFT', currentReadyAssetId: secondTitleId };
+    request.mockResolvedValueOnce({ items: [episode], page })
+      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockRejectedValueOnce(new ApiRequestError(403, null));
+    const { queryClient } = renderPage(`/admin/titles/${titleId}/episodes?episode=${episodeId}&mode=review`);
+    const back = await screen.findByRole('button', { name: 'Quay lại danh sách tập' });
+    await act(() => queryClient.refetchQueries());
+    expect(await screen.findByRole('alert')).toHaveTextContent(strings.admin.loadError);
+    expect(screen.getByRole('button', { name: 'Quay lại danh sách tập' })).toBe(back);
+    await act(() => queryClient.refetchQueries());
+    await waitFor(() => expect(back).not.toBeInTheDocument());
+    expect(screen.queryByRole('heading', { name: 'Mùa phim mẫu' })).not.toBeInTheDocument();
   });
 
   it('shows newest upload decisions and translated drop reasons in the admin episode list', async () => {
@@ -157,7 +174,7 @@ describe('Franchise and episode administration', () => {
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce({ franchise, items: [second, first], page });
     renderPage(path);
-    fireEvent.click(await screen.findByRole('button', { name: 'Lên · Phần B' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Lên · Phần B,/ }));
     await waitFor(() => expect(request).toHaveBeenCalledWith(`${path}/titles/order`, {
       method: 'PUT', authenticated: true, json: { ids: [secondTitleId, titleId] }
     }));
@@ -178,10 +195,44 @@ describe('Franchise and episode administration', () => {
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce({ franchise, items: [second, third, first], page: threeItems });
     renderPage(path);
-    fireEvent.click(await screen.findByRole('button', { name: 'Lên · Phần C' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Lên · Phần C,/ }));
     await waitFor(() => expect(request).toHaveBeenCalledWith(`${path}/titles/order`, {
       method: 'PUT', authenticated: true, json: { ids: [secondTitleId, thirdTitleId, titleId] }
     }));
+  });
+
+  it.each(['franchise', 'episodes'])('stops when the selected %s row has already moved', async target => {
+    const series = target === 'franchise';
+    const path = series ? `/admin/franchises/${franchiseId}` : `/admin/titles/${titleId}/episodes`;
+    const franchise = { id: franchiseId, name: 'Loạt mẫu', status: 'PUBLISHED' };
+    const rows = [episodeId, secondTitleId, titleId, franchiseId].map((id, index) => ({
+      id, titleId, status: 'DRAFT', title: 'Phần ' + index, name: 'Mục ' + index, videoStatus: null,
+      ordinal: index + 1, displayLabel: null
+    }));
+    const meta = { franchise, page: { ...page, totalElements: 4 } };
+    const moved = [rows[0], rows[2], rows[1], rows[3]].map((row, i) => ({ ...row, ordinal: i + 1 }));
+    request.mockResolvedValueOnce({ ...meta, items: rows }).mockResolvedValue({ ...meta, items: moved });
+    renderPage(path);
+    const down = await screen.findAllByRole('button', { name: /^Xuống ·/ });
+    expect(down[1]).toHaveTextContent('#3');
+    fireEvent.click(down[1]);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Vị trí đã thay đổi');
+    expect(screen.getAllByRole('listitem')[2]).toHaveTextContent(series ? 'Phần 1' : 'Mục 1');
+    expect(request.mock.calls.some(([, options]) => options.method === 'PUT')).toBe(false);
+  });
+
+  it('distinguishes an episode name containing the order of another upload link', async () => {
+    const first = { id: episodeId, titleId, ordinal: 1, displayLabel: null, name: 'Gặp lại · Thứ tự 2',
+      status: 'DRAFT', videoStatus: null };
+    const second = { ...first, id: secondTitleId, ordinal: 2, displayLabel: '1', name: 'Gặp lại' };
+    request.mockResolvedValueOnce({ items: [first, second], page });
+    const path = `/admin/titles/${titleId}/episodes`;
+    renderPage(path);
+    const prefix = 'Tải video lên · Mùa phim mẫu · ';
+    expect(await screen.findByRole('link', { name: prefix + 'Tập 1 · Gặp lại · Thứ tự 2 · Mã phim mua-mau' }))
+      .toHaveAttribute('href', path + '/' + first.id + '/video');
+    expect(screen.getByRole('link', { name: prefix + 'Thứ tự 2 · Tập 1 · Gặp lại · Mã phim mua-mau' }))
+      .toHaveAttribute('href', path + '/' + second.id + '/video');
   });
 
   it('publishes an individual episode and links to upload for that episode', async () => {
@@ -191,7 +242,7 @@ describe('Franchise and episode administration', () => {
       .mockResolvedValueOnce({ items: [{ ...item, status: 'PUBLISHED' }], page });
     renderPage(`/admin/titles/${titleId}/episodes`);
     const row = await screen.findByRole('listitem');
-    expect(within(row).getByRole('link', { name: 'Tải video lên' })).toHaveAttribute(
+    expect(within(row).getByRole('link', { name: 'Tải video lên · Mùa phim mẫu · Tập 1 · Tập A · Mã phim mua-mau' })).toHaveAttribute(
       'href', `/admin/titles/${titleId}/episodes/${episodeId}/video`
     );
     fireEvent.click(within(row).getByRole('button', { name: 'Sửa' }));
@@ -226,7 +277,7 @@ describe('Franchise and episode administration', () => {
     dialog = screen.getByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: strings.admin.archive }));
     await waitFor(() => expect(screen.getByRole('heading', {
-      level: 1, name: isFranchise ? franchise.name : strings.admin.episodes
+      level: 1, name: isFranchise ? franchise.name : 'Mùa phim mẫu'
     })).toHaveFocus());
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: strings.admin.archive })).not.toBeInTheDocument();

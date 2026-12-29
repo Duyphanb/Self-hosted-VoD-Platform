@@ -15,6 +15,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import okhttp3.Call;
+import okhttp3.ConnectionPool;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import org.slf4j.Logger;
@@ -59,6 +60,9 @@ public final class ImageReads {
             throw new IllegalArgumentException("Invalid thumbnail bucket");
         }
         var http = new OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+                // Retire idle sockets before the pinned Silo closes them at about 30 s.
+                // Keep OkHttp's five idle slots and fail a broken read without retrying it.
+                .connectionPool(new ConnectionPool(5, 20, TimeUnit.SECONDS))
                 .retryOnConnectionFailure(false).callTimeout(5, TimeUnit.SECONDS)
                 .dns(new BoundedStorageDns(Math.min(5000, storage.connectTimeoutMs()))).build();
         String base = storage.endpoint().replaceAll("/$", "") + "/" + bucket + "/";

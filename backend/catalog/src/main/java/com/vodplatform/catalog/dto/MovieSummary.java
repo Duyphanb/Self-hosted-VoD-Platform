@@ -28,7 +28,7 @@ public record MovieSummary(
         FranchiseReference franchise,
         Artwork artwork
 ) {
-    /** Absent for unprojected admin responses. A projected viewer poster may itself be null. */
+    /** A projected poster may be null in either scope. Omit the wrapper only for unprojected artwork. */
     public record Artwork(ImageDescriptor posterImage) {}
 
     public MovieSummary(UUID id, String title, String slug, String description, Integer releaseYear,

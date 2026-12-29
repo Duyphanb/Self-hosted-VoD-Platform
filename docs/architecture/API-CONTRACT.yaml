@@ -5708,6 +5708,17 @@ components:
             - $ref: "#/components/schemas/ProgressResponse"
             - $ref: "#/components/schemas/NoProgress"
 
+    ViewerEpisodePageItem:
+      allOf:
+        - $ref: "#/components/schemas/EpisodeSummary"
+        - type: object
+          required: [synopsis]
+          properties:
+            synopsis:
+              description: The visible episode's synopsis, or null when absent. Only episode list rows inline it.
+              type: string
+              nullable: true
+
     EpisodePage:
       type: object
       required: [items, page]
@@ -5715,7 +5726,7 @@ components:
         items:
           type: array
           items:
-            $ref: "#/components/schemas/EpisodeSummary"
+            $ref: "#/components/schemas/ViewerEpisodePageItem"
         page:
           $ref: "#/components/schemas/PageMeta"
 

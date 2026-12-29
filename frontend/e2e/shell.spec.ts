@@ -45,6 +45,7 @@ async function fixtures(page: Page) {
     const responses: Record<string, unknown> = {
       '/api/v1/titles': listing,
       '/api/v1/me/continue-watching': [],
+      '/api/v1/me/lists': [],
       '/api/v1/home/hero': [],
       '/api/v1/home/collections': [],
       [`/api/v1/titles/${titleId}/collections`]: { items: [], page: 0, size: 20, totalElements: 0 },
@@ -508,10 +509,10 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   await expect(page.getByRole('menuitem', { name: strings.layout.admin })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveTitle(strings.layout.adminTitles + ' · Yuumé');
-  await expect(page.getByRole('heading', { name: strings.catalog.titles, level: 1 })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Kho phim', level: 1 })).toBeFocused();
   // A heading that takes focus after keyboard navigation shows the focus ring (no focus:outline-none).
-  await expect(page.getByRole('heading', { name: strings.catalog.titles, level: 1 })).not.toHaveCSS('outline-style', 'none');
-  await expect(page.getByRole('link', { name: strings.layout.content, exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { name: 'Kho phim', level: 1 })).not.toHaveCSS('outline-style', 'none');
+  await expect(page.getByRole('link', { name: 'Kho phim', exact: true })).toHaveAttribute('aria-current', 'page');
   await scan(page);
   const archive = page.getByRole('button', { name: strings.catalog.archiveAction(title.title), exact: true });
   await archive.focus();
@@ -548,6 +549,92 @@ test('the open account menu passes the accessibility scan', async ({ page }) => 
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: strings.common.account })).toBeFocused();
   await scan(page);
+});
+
+test('P31 Admin keeps duplicate titles and episodes distinct from the account menu to reload', async ({ page }) => {
+  await fixtures(page);
+  const films = [titleId, franchiseId].map((id, index) => ({
+    ...title, id, title: 'Chuyến tàu', releaseYear: 2024, slug: 'uat-draft-' + (index ? 'b' : 'a'),
+    status: 'DRAFT', contentType: 'TV_SEASON', episodeCount: index + 1
+  }));
+  const second = '9f1e2d3c-4b5a-4968-8776-655443322110';
+  const episodes = [episodeId, second].map((id, index) => ({
+    ...adminEpisode, id, titleId: franchiseId, ordinal: index + 1, displayLabel: 'SP1',
+    name: index ? null : 'Gặp lại', status: 'DRAFT',
+    currentReadyAssetId: index ? titleId : null, videoStatus: index ? 'READY' : null
+  }));
+  const requests: string[] = [];
+  await page.route('**/api/v1/admin/titles**', route => {
+    const url = new URL(route.request().url());
+    requests.push(url.pathname);
+    const json = url.pathname.endsWith('/episodes')
+      ? { items: episodes, page: { ...onePage, totalElements: 2 } }
+      : url.pathname.endsWith('/titles')
+        ? { items: films, page: { ...listing.page, totalElements: 2 } }
+        : { ...detail, ...films[1], franchiseRole: null, episode: undefined };
+    return route.fulfill({ json });
+  });
+  await page.goto('/home');
+  await page.getByRole('button', { name: strings.layout.accountMenu }).click();
+  await page.getByRole('menuitem', { name: strings.layout.admin }).click();
+  const filter = page.getByRole('searchbox');
+  await filter.pressSequentially('chuyen tau');
+  await expect(filter).toHaveValue('chuyen tau');
+  await expect(page.locator('tbody tr')).toHaveCount(2);
+  await filter.fill('uat-draft-b');
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  expect(requests).toEqual(['/api/v1/admin/titles']);
+  await page.getByRole('link', { name: 'Tập phim', exact: true }).click();
+  await expect(page).toHaveURL('/admin/titles/' + franchiseId + '/episodes');
+  const rows = page.locator('main ol > li');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first().getByRole('link', { name: /Tải video lên/ }))
+    .toHaveAttribute('href', `/admin/titles/${franchiseId}/episodes/${episodeId}/video`);
+  await expect(rows.first().getByRole('button', { name: /^Xem thử/ })).toHaveCount(0);
+  await expect(rows.last()).toContainText('Chưa đặt tên');
+  await rows.last().getByRole('button', { name: /^Xem thử/ }).click();
+  await expect(page).toHaveURL(new RegExp('episode=' + second + '&mode=preview'));
+  await page.reload();
+  const close = page.getByRole('button', { name: 'Quay lại danh sách tập' });
+  await expect(close).toBeVisible();
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await close.click();
+  await expect(rows.last().getByRole('button', { name: /^Xem thử/ })).toBeFocused();
+  await page.goBack();
+  await expect(filter).toHaveValue('uat-draft-b');
+  await page.getByRole('link', { name: 'Kho phim', exact: true }).click();
+  await expect(filter).toHaveValue('');
+  await expect(page.locator('tbody tr')).toHaveCount(2);
+  await page.goBack();
+  await expect(filter).toHaveValue('uat-draft-b');
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await page.goto(`/admin/titles/${franchiseId}/episodes?episode=${second}&mode=review`);
+  await close.click();
+  await expect(page).toHaveURL(`/admin/titles/${franchiseId}/episodes`);
+  await expect(rows.last().getByRole('button', { name: /^Duyệt phụ đề/ })).toBeFocused();
+});
+
+test('P31 Admin carries the series origin through upload, reload, episode list and edit', async ({ page }) => {
+  await fixtures(page);
+  const part = { ...detail, episode: undefined, contentType: 'TV_SEASON',
+    franchise: { id: franchiseId, name: franchise.name, order: 1 }, franchiseRole: 'MAIN' };
+  await page.route(`**/api/v1/admin/titles/${titleId}`, route => route.fulfill({ json: part }));
+  await page.route(`**/api/v1/admin/episodes/${episodeId}`, route => route.fulfill({ json: adminEpisode }));
+  const seriesUrl = '/admin/franchises/' + franchiseId;
+  await page.goto(seriesUrl);
+  await page.getByRole('link', { name: title.title }).click();
+  const back = page.getByRole('link', { name: 'Về loạt phim' });
+  await expect(back).toHaveAttribute('href', seriesUrl);
+  await page.getByRole('link', { name: 'Tập phim', exact: true }).click();
+  await page.getByRole('link', { name: /^Tải video lên/ }).click();
+  await expect(page).toHaveURL(`/admin/titles/${titleId}/episodes/${episodeId}/video`);
+  await page.reload();
+  await expect(back).toHaveAttribute('href', seriesUrl);
+  await page.getByRole('link', { name: strings.admin.backToEpisodes }).click();
+  await expect(back).toHaveAttribute('href', seriesUrl);
+  await page.getByRole('link', { name: 'Thông tin', exact: true }).click();
+  await page.getByRole('link', { name: strings.common.cancel, exact: true }).click();
+  await expect(page).toHaveURL(seriesUrl);
 });
 
 test('archive confirmation scans clean while pending and after a recoverable error', async ({ page }) => {
@@ -675,7 +762,7 @@ test('the franchise and episode admin pages render through fixture APIs and scan
 
   await page.goto(`/admin/titles/${titleId}/episodes`);
   await expect(page).toHaveTitle(strings.admin.episodes + ' · Yuumé');
-  await expect(page.getByRole('heading', { name: strings.admin.episodes, level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: title.title, level: 1 })).toBeVisible();
   await expect(page.getByText(adminEpisode.name)).toBeVisible();
   await scan(page);
 });
@@ -688,11 +775,11 @@ test('the admin rail stays outside the main region and hands focus to the destin
   await expect(page.getByRole('link', { name: strings.layout.skip })).toBeFocused();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: strings.layout.content, exact: true })).not.toBeFocused();
-  await page.getByRole('link', { name: strings.layout.content, exact: true }).focus();
+  await expect(page.getByRole('link', { name: 'Kho phim', exact: true })).not.toBeFocused();
+  await page.getByRole('link', { name: 'Kho phim', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveTitle(strings.layout.adminTitles + ' · Yuumé');
-  await expect(page.getByRole('heading', { name: strings.catalog.titles, level: 1 })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Kho phim', level: 1 })).toBeFocused();
 });
 
 test('the account menu leaves focus on its trigger or on the page when the menu goes away', async ({ page }) => {
@@ -715,6 +802,11 @@ test('the account menu leaves focus on its trigger or on the page when the menu 
 });
 
 test('viewer routes and admin form and upload shells render through fixture APIs', async ({ page }) => {
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', event => {
+      if (event.effectiveDirective === 'img-src') document.documentElement.dataset.blockedImage = 'true';
+    });
+  });
   await signIn(page);
   for (const [path, documentTitle, heading] of [
     ['/titles', strings.catalog.titles, strings.catalog.titles],
@@ -723,12 +815,13 @@ test('viewer routes and admin form and upload shells render through fixture APIs
     ['/continue-watching', strings.progress.continueWatching, strings.progress.continueWatching],
     ['/account', strings.common.account, strings.common.account],
     ['/admin/titles/new', strings.catalog.newTitle, strings.catalog.newTitle],
-    [`/admin/titles/${titleId}/edit`, strings.catalog.editTitle, strings.catalog.editTitle],
-    [`/admin/titles/${titleId}/video`, strings.upload.heading, strings.upload.heading]
+    [`/admin/titles/${titleId}/edit`, strings.catalog.editTitle, title.title],
+    [`/admin/titles/${titleId}/video`, strings.upload.heading, title.title]
   ]) {
     await page.goto(path);
     await expect(page).toHaveTitle(`${documentTitle} · Yuumé`);
     await expect(page.getByRole('heading', { name: heading, level: 1, exact: true })).toBeVisible();
+    await expect(page.locator('html')).not.toHaveAttribute('data-blocked-image', 'true');
     await scan(page);
   }
 });
@@ -748,7 +841,7 @@ test('admin status filter exposes its visible selection in normal and forced col
   await expect(draft).toHaveCSS('background-color', 'rgb(58, 20, 40)');
   await expect(all).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByRole('table', { name: strings.catalog.adminCaption })).toBeVisible();
-  const heading = page.getByRole('heading', { level: 1, name: strings.catalog.titles });
+  const heading = page.getByRole('heading', { level: 1, name: 'Kho phim' });
   await heading.focus();
   await expect(heading).toBeFocused();
   await expect(draft).not.toBeFocused();
@@ -844,11 +937,11 @@ test('shell reflows, keeps focus and selected indicators, and captures desktop f
     content: '* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; }'
   });
   await assertReflow(page);
-  const selected = page.getByRole('link', { name: strings.layout.content, exact: true });
+  const selected = page.getByRole('link', { name: 'Kho phim', exact: true });
   // Owner decision 2026-11-29: no underlines; the current link carries a 2 px accent ring instead.
   await expect(selected).toHaveCSS('text-decoration-line', 'none');
   await expect(selected).toHaveCSS('box-shadow', /0px 0px 0px 2px inset/);
-  await expect(page.getByRole('link', { name: strings.layout.browse, exact: true })).toHaveCSS('box-shadow', 'none');
+  await expect(page.getByRole('link', { name: 'Về trang xem phim', exact: true })).toHaveCSS('box-shadow', 'none');
   await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' });
   await page.keyboard.press('Tab');
   await selected.focus();
@@ -862,8 +955,8 @@ test('shell reflows, keeps focus and selected indicators, and captures desktop f
 test('admin form and upload keep actions visible when text grows and the viewport narrows', async ({ page }, info) => {
   await signIn(page);
   for (const [name, path, heading] of [
-    ['admin-form', `/admin/titles/${titleId}/edit`, strings.catalog.editTitle],
-    ['admin-upload', `/admin/titles/${titleId}/video`, strings.upload.heading]
+    ['admin-form', `/admin/titles/${titleId}/edit`, title.title],
+    ['admin-upload', `/admin/titles/${titleId}/video`, title.title]
   ]) {
     await page.goto(path);
     await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
@@ -1300,9 +1393,10 @@ test('S4 loads parts and episodes independently, retries and keeps hidden gaps o
   const series = { ...detail, contentType: 'TV_SEASON', franchise: ref, episode: undefined,
     expectedEpisodeCount: 10, completedPlayableEpisodeCount: 1, episodeCount: 2,
     playableEpisodeCount: 2, availability: 'PLAYABLE' };
-  const start = { ...episode, videoStatus: 'READY', name: 'Ga đầu',
+  const start = { ...episode, videoStatus: 'READY', name: 'Ga đầu', synopsis: null,
     progress: { episodeId, currentSeconds: 60, durationSeconds: 60, finished: true, lastPlayedAt: '2026-01-01T00:00:00Z' } };
-  const later = { ...episode, id: franchiseId, durationSeconds: 92, ordinal: 3, displayLabel: '3', videoStatus: 'READY' };
+  const later = { ...episode, id: franchiseId, durationSeconds: 92, ordinal: 3, displayLabel: '3',
+    videoStatus: 'READY', synopsis: null };
   let release!: () => void;
   const gate = new Promise<void>(resolve => {
     release = resolve;
@@ -1450,6 +1544,7 @@ async function seriesFixture(page: Page) {
   await signIn(page);
   const items = Array.from({ length: 40 }, (_, index) => ({
     ...episode, ordinal: index + 1, displayLabel: String(index + 1), durationSeconds: 90, videoStatus: 'READY',
+    synopsis: index ? null : 'Chuyến đi đầu tiên.',
     id: index ? episodeId.slice(0, -4) + String(index).padStart(4, '0') : episodeId
   }));
   await page.route('**/api/v1/titles/*/episodes?*', route => route.fulfill({ json: {
@@ -1554,6 +1649,7 @@ test('M7 panel fits the player with long lists and stacks on narrow screens or i
   const panel = page.locator('.vod-episodes');
   const list = panel.locator('ol');
   await expect(list.getByRole('link')).toHaveCount(items.length);
+  await expect(list.getByText('Chuyến đi đầu tiên.')).toBeVisible();
   await expect(list.locator('a[aria-current=page] > span').first()).toHaveCSS('width', '128px');
   await expect.poll(() => list.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
   await expect.poll(() => panel.evaluate(node =>
@@ -1610,6 +1706,134 @@ test('M7 panel fits the player with long lists and stacks on narrow screens or i
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test('P31 Home separates progress and tracking and opens card actions without shifting the row', async ({ page }) => {
+  await fixtures(page);
+  const items = Array.from({ length: 8 }, (_, i) => {
+    const id = episodeId.slice(0, -1) + i;
+    const movie = { ...title, id: titleId.slice(0, -1) + (i + 1), availability: 'PLAYABLE', playableEpisodeCount: 1 };
+    const progress = { episodeId: id, currentSeconds: 2, durationSeconds: 30, finished: false };
+    return { kind: 'RESUME', title: movie, progress,
+      episode: { ...episode, id, titleId: movie.id, videoStatus: 'READY', progress } };
+  });
+  await page.route('**/api/v1/me/continue-watching', route => route.fulfill({ json: items }));
+  await page.goto('/home');
+  await expect(page.getByRole('heading', { name: strings.viewer.watching, exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: strings.viewer.trackedWatching }))
+    .toHaveAttribute('href', '/library?status=WATCHING');
+  const row = page.getByRole('listitem').filter({ has: page.locator('a[href="/watch/' + episodeId + '"]') });
+  const trigger = row.getByRole('button', { name: strings.library.more + ' · ' + title.title });
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 820 });
+    const link = row.locator('a').first();
+    await link.hover();
+    await expect(link).toHaveCSS('text-decoration-line', 'none');
+    await trigger.scrollIntoViewIfNeeded();
+    const before = await row.boundingBox();
+    await trigger.click();
+    const panel = row.locator('.library-actions');
+    await expect(panel).toBeInViewport({ ratio: 0.99 });
+    await panel.getByRole('button', { name: strings.library.hide }).click({ trial: true });
+    expect(await row.boundingBox()).toEqual(before);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(panel).toHaveCount(0);
+  }
+  await page.setViewportSize({ width: 390, height: 820 });
+  await trigger.click();
+  await expect(row.locator('.library-actions')).toBeVisible();
+  await row.evaluate(item => item.parentElement!.scrollTo({ left: item.parentElement!.scrollWidth }));
+  await expect(trigger).not.toBeInViewport();
+  await expect(row.locator('.library-actions')).toHaveCount(0);
+});
+
+test('P31 uses the latest zero-second episode, shows saved lists and keeps overlays above the grid', async ({ page }) => {
+  await signIn(page);
+  const synopsis = 'Con tàu rời bến lúc bình minh.';
+  const rows = [2, 0, 21].map((position, index) => {
+    const id = episodeId.slice(0, -1) + index;
+    return { ...episode, id, ordinal: index + 1, displayLabel: index ? 'SP1' : '1', durationSeconds: 30,
+      synopsis: index === 0 ? synopsis : index === 1 ? null : 'Một chuyến đi. '.repeat(90),
+      videoStatus: 'READY', progress: { episodeId: id, finished: false, currentSeconds: position,
+        durationSeconds: 30, lastPlayedAt: '2026-01-0' + [2, 3, 1][index] + 'T00:00:00Z' } };
+  });
+  const series = { ...detail, episode: undefined, title: 'Bến cảng A', contentType: 'TV_SEASON', availability: 'PLAYABLE',
+    episodeCount: 3, playableEpisodeCount: 3, libraryStatus: 'WATCHING' };
+  await page.route('**/api/v1/titles/' + titleId, route => route.fulfill({ json: series }));
+  await page.route('**/api/v1/titles/*/episodes?*', route => route.fulfill({ json: {
+    items: rows, page: { ...onePage, totalElements: rows.length }
+  } }));
+  const reads: string[] = [];
+  await page.route('**/api/v1/episodes/*', route => {
+    reads.push(route.request().url());
+    return route.abort();
+  });
+  let saved = true;
+  let lookups = 0;
+  const lists = strings.lists;
+  await page.route('**/api/v1/me/lists**', route => {
+    if (route.request().method() === 'DELETE') {
+      expect(route.request().url()).toContain('/' + franchiseId + '/items/' + titleId);
+      saved = false;
+      return route.fulfill({ status: 204 });
+    }
+    expect(new URL(route.request().url()).search).toBe('?titleId=' + titleId);
+    lookups++;
+    return route.fulfill({ json: [{ id: franchiseId, name: 'a', itemCount: Number(saved), containsTitle: saved }] });
+  });
+  await page.goto('/titles/' + titleId);
+  const picker = page.getByRole('button', { name: new RegExp(lists.pick) });
+  await expect(picker).toHaveText(lists.saved(1));
+  await expect(page.getByText(strings.series.zeroAnchor('SP1'))).toBeVisible();
+  await expect(page.locator('article header a[href^="/watch/"]')).toHaveAttribute('href', '/watch/' + rows[1].id);
+  await expect(page.getByText(synopsis)).toBeVisible();
+  await expect(page.locator('.vod-episodes details')).toHaveCount(0);
+  await expect(page.locator('.vod-episodes li').nth(1).locator('p')).toHaveCount(0);
+  await expect(page.locator('.vod-episodes li').last()).toContainText('Một chuyến đi.');
+  expect(reads).toEqual([]);
+  await page.reload();
+  await expect(picker).toHaveText(lists.saved(1));
+  await picker.click();
+  await expect(page.getByRole('checkbox')).toBeChecked();
+  expect(lookups).toBe(2);
+  // The server confirms the removal before the controlled checkbox changes.
+  await page.getByRole('checkbox').click();
+  await expect(page.getByRole('checkbox')).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeFocused();
+  await expect(picker).toContainText(strings.series.lists);
+  await page.evaluate(() => window.scrollBy(0, 120));
+  const actions = page.locator('.library-more > button');
+  const bounds = await actions.boundingBox();
+  await actions.click();
+  expect(await actions.boundingBox()).toEqual(bounds);
+  const reset = page.getByRole('button', { name: strings.library.reset });
+  await reset.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: strings.common.cancel })).toBeFocused();
+  await expect(page.locator('main').locator('xpath=ancestor-or-self::*[@inert]')).toHaveCount(1);
+  await page.mouse.click(40, 150);
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(reset).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(actions).toBeFocused();
+  await page.locator('.library-tracking > button').press('ArrowDown');
+  await page.keyboard.press('End');
+  const last = page.getByRole('menuitemradio').last();
+  await expect(last).toBeFocused();
+  await last.click({ trial: true });
+  await page.keyboard.press('Escape');
+  const tracking = page.locator('.library-tracking > button');
+  await expect(tracking).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 620 });
+  await tracking.click();
+  await expect(last).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(tracking).not.toBeInViewport();
+  await expect(last).toHaveCount(0);
+  await expect(tracking).toBeFocused();
+});
+
 test('S4 detail uses real counts, private progress and compact controls across widths', async ({ page }) => {
   await signIn(page);
   const t = strings.series;
@@ -1618,7 +1842,7 @@ test('S4 detail uses real counts, private progress and compact controls across w
     expectedEpisodeCount: 2 as number | null };
   const rows = [1, 2, 3].map(n => {
     const id = episodeId.slice(0, -1) + n;
-    return { ...episode, id, ordinal: n, displayLabel: String(n), videoStatus: n < 3 ? 'READY' : null,
+    return { ...episode, id, ordinal: n, displayLabel: String(n), videoStatus: n < 3 ? 'READY' : null, synopsis: null,
       durationSeconds: n < 3 ? 90 : null, progress: n === 3 ? null : {
         episodeId: id, finished: n === 1, currentSeconds: n === 1 ? 90 : 36, durationSeconds: 90,
         lastPlayedAt: '2026-01-0' + n + 'T00:00:00Z'
@@ -1650,7 +1874,7 @@ test('S4 detail uses real counts, private progress and compact controls across w
     probe.remove();
     return color;
   }));
-  await expect(grid.locator('details[open]')).toHaveCount(0);
+  await expect(grid.locator('details')).toHaveCount(0);
   const admin = page.getByRole('button', { name: strings.catalog.adminSection });
   await expect(admin).toHaveAttribute('aria-expanded', 'false');
   await admin.press('Enter');
@@ -2025,7 +2249,7 @@ test('Home availability keeps both tabs accessible and links to the selected epi
   });
   await page.route('**/titles/' + titleId, route => route.fulfill({ json: { ...detail, ...series, episode: null } }));
   await page.route('**/titles/' + titleId + '/episodes*', route => route.fulfill({ json: {
-    items: [{ ...episode, videoStatus: 'READY' }], page: onePage
+    items: [{ ...episode, videoStatus: 'READY', synopsis: null }], page: onePage
   } }));
   await page.route('**/titles/' + titleId + '/similar', route => route.fulfill({ json: { items: [] } }));
   await page.goto('/home');

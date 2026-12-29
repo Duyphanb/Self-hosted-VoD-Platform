@@ -122,6 +122,29 @@ class ViewerEpisodeApiIntegrationTests implements PostgresTestDatabase {
     }
 
     @Test
+    void episodePagesInlineOnlyVisibleSynopsesAndKeepEpisodeDetailUnchanged() throws Exception {
+        UUID title = title("PUBLISHED");
+        UUID visible = releasedEpisode(title, 1);
+        UUID hidden = episode(title, 2, "DRAFT");
+        UUID withoutSynopsis = releasedEpisode(title, 3);
+        String synopsis = "Bến cảng\n" + "a".repeat(4991);
+        jdbc.update("update episodes set synopsis=? where id=?", synopsis, visible);
+        jdbc.update("update episodes set synopsis='Draft only' where id=?", hidden);
+
+        JsonNode items = list(title, 0, 20).path("items");
+        assertThat(items.size()).isEqualTo(2);
+        assertThat(items.get(0).path("id").asString()).isEqualTo(visible.toString());
+        assertThat(items.get(0).path("synopsis").asString()).isEqualTo(synopsis);
+        assertThat(items.get(1).path("id").asString()).isEqualTo(withoutSynopsis.toString());
+        assertThat(items.get(1).path("synopsis").isNull()).isTrue();
+
+        mvc.perform(get("/api/v1/episodes/{episodeId}", visible).header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.synopsis").value(synopsis))
+                .andExpect(jsonPath("$.episode.synopsis").doesNotHaveJsonPath());
+    }
+
+    @Test
     void hiddenOrMissingTitleHasNoEpisodeList() throws Exception {
         UUID draft = title("DRAFT");
         episode(draft, 1, "PUBLISHED");
@@ -160,7 +183,7 @@ class ViewerEpisodeApiIntegrationTests implements PostgresTestDatabase {
                 .andExpect(status().isOk())
                 .andReturn()
                 .getResponse()
-                .getContentAsString();
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         return mapper.readTree(body);
     }
 

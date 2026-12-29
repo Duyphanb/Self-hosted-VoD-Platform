@@ -9,6 +9,8 @@ import Hls from 'hls.js';
 import { useContext, useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react';
 import { AuthenticationSupersededError, type AuthenticationSnapshot } from '../../lib/api/client';
 import { useApiClient, useAuth } from '../auth/AuthContext';
+import { libraryKey } from '../library/libraryApi';
+import { movieKeys } from '../movies/moviesApi';
 import { refreshEpisodes } from '../movies/seriesApi';
 import { refreshContinueWatching } from '../progress/continueWatchingQueries';
 import { registerClosingPlayerSaves } from './closingPlayerSaves';
@@ -112,6 +114,10 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
         return saveProgress(client, episodeId, snapshot, playerIdentity).then(() => {
           // The saved position changes the continue-watching list; an open list fetches it again.
           void refreshContinueWatching(queryClient);
+          // Navigation may start the first Library or Detail read before the closing save settles.
+          for (const queryKey of [libraryKey, movieKeys.detail(playbackInfo.titleId)]) {
+            void queryClient.cancelQueries({ queryKey }).then(() => queryClient.invalidateQueries({ queryKey }));
+          }
           if (pendingStartRef) void refreshEpisodes(queryClient, playbackInfo.titleId);
         });
       },

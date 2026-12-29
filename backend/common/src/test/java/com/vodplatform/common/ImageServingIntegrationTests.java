@@ -102,11 +102,27 @@ class ImageServingIntegrationTests implements PostgresTestDatabase {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.posterImage.variants[0].path")
                         .value(path.substring("/api/v1".length())));
         mvc.perform(get("/api/v1/admin/titles").header("Authorization", "Bearer " + sessions.token("ROLE_ADMIN")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].posterImage").doesNotHaveJsonPath());
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].posterImage.variants[0].path")
+                        .value("/admin" + path.substring("/api/v1".length())));
         jdbc.update("UPDATE titles SET status='DRAFT' WHERE id=?", title);
         mvc.perform(post("/api/v1/images/grants").contentType("application/json").content(batch)
                         .header("Authorization", bearer)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0]").value(false));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void adminListProjectsExplicitNullForMissingPoster() throws Exception {
+        UUID draft = UUID.randomUUID();
+        DatabaseFixtures.insertTitle(jdbc, draft, "No poster", "draft-" + draft, "Fixture",
+                "DRAFT", "TV_SEASON", 2026, null, null);
+        mvc.perform(get("/api/v1/admin/titles").param("status", "DRAFT")
+                        .header("Authorization", "Bearer " + sessions.token("ROLE_ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(draft.toString()))
+                .andExpect(jsonPath("$.items[0].posterImage").hasJsonPath())
+                .andExpect(jsonPath("$.items[0].posterImage").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.items[0].backdropImage").doesNotHaveJsonPath());
     }
 
     @Test
@@ -160,6 +176,9 @@ class ImageServingIntegrationTests implements PostgresTestDatabase {
             jdbc.update("UPDATE titles SET status=? WHERE id=?", state, title);
             mvc.perform(get("/api/v1/admin/titles/" + title).header("Authorization", admin))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.posterImage.variants[0].path")
+                            .value(adminPath.substring("/api/v1".length())));
+            mvc.perform(get("/api/v1/admin/titles").param("status", state).header("Authorization", admin))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].posterImage.variants[0].path")
                             .value(adminPath.substring("/api/v1".length())));
             var request = mvc.perform(get(adminPath).header("Authorization", admin)).andReturn();
             mvc.perform(asyncDispatch(request)).andExpect(status().isOk())
@@ -283,6 +302,7 @@ class ImageServingIntegrationTests implements PostgresTestDatabase {
             stats.setStatisticsEnabled(true);
             try {
                 Long baseline = null;
+                Long adminBaseline = null;
                 for (int size : java.util.List.of(1, 24, 100)) {
                     // All pages start cold even though the rollback fixture shares one transaction.
                     persistence.clear();
@@ -294,7 +314,18 @@ class ImageServingIntegrationTests implements PostgresTestDatabase {
                     assertThat(page.items()).hasSize(size).allSatisfy(part ->
                             assertThat(part.title().artwork().posterImage().variants()).extracting(v -> v.width())
                                     .containsExactly(192, 384));
-                    org.slf4j.LoggerFactory.getLogger(getClass()).info("Nested size={} SQL={}", size, statements);
+                    persistence.clear();
+                    long start = stats.getPrepareStatementCount();
+                    var admin = franchises.get(franchise, 0, size, MovieVisibility.ANY_STATUS);
+                    long adminSql = stats.getPrepareStatementCount() - start;
+                    if (adminBaseline == null) adminBaseline = adminSql;
+                    assertThat(adminSql).isBetween(5L, 6L).isEqualTo(adminBaseline);
+                    assertThat(admin.items()).hasSize(size).allSatisfy(part ->
+                            assertThat(part.title().artwork().posterImage().variants())
+                                    .hasSize(2).allSatisfy(v -> assertThat(v.path())
+                                            .startsWith("/admin/titles/" + part.title().id() + "/images/poster/")));
+                    org.slf4j.LoggerFactory.getLogger(getClass()).info("Nested size={} SQL={} adminSQL={}",
+                            size, statements, adminSql);
                 }
             } finally {
                 stats.setStatisticsEnabled(enabled);

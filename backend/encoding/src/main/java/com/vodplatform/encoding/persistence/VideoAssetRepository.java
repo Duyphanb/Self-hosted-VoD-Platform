@@ -130,7 +130,13 @@ public interface VideoAssetRepository extends JpaRepository<VideoAsset, UUID> {
                    p.variant, p.width, p.height, p.byte_length
             FROM titles t
             LEFT JOIN counts c ON c.title_id = t.id
-            LEFT JOIN viewer_image_variants p ON p.owner_id = t.id AND p.kind = 'poster' AND :viewer
+            LEFT JOIN (
+                SELECT owner_id, version, variant, width, height, byte_length
+                FROM viewer_image_variants WHERE :viewer AND kind = 'poster' AND owner_id IN (:titleIds)
+                UNION ALL
+                SELECT owner_id, version, variant, width, height, byte_length
+                FROM admin_image_variants WHERE NOT :viewer AND kind = 'poster' AND owner_id IN (:titleIds)
+            ) p ON p.owner_id = t.id
             WHERE t.id IN (:titleIds)
             ORDER BY t.id, p.width
             """, nativeQuery = true)

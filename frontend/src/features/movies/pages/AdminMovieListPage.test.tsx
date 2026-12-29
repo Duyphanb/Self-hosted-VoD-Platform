@@ -43,7 +43,7 @@ describe('AdminMovieListPage', () => {
 
     const table = await screen.findByRole('table', { name: strings.catalog.adminCaption }, { timeout: 5_000 });
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(strings.catalog.titles);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Kho phim');
     expect(within(table).getByRole('link', { name: 'Movie 1' })).toHaveAttribute('href', `/admin/titles/${movie(1).id}/edit`);
     expect(within(table).queryByRole('link', { name: strings.catalog.viewAction("Movie 1") })).not.toBeInTheDocument();
     expect(within(table).queryByRole('link', { name: strings.catalog.viewAction("Movie 2") })).not.toBeInTheDocument();
@@ -94,7 +94,7 @@ describe('AdminMovieListPage', () => {
     fireEvent.click(screen.getByRole('button', { name: strings.common.next }));
     await waitFor(() => expect(apiQueries().slice(-1)[0]?.page).toBe('1'));
     expect(currentLocation()).toBe('/admin/titles?status=PUBLISHED&page=2');
-    expect(screen.getByRole('heading', { level: 1, name: strings.catalog.titles })).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: 'Kho phim' })).toHaveFocus();
     expect(await screen.findByRole('link', { name: 'Movie 2' })).toBeInTheDocument();
   });
 
@@ -145,7 +145,7 @@ describe('AdminMovieListPage', () => {
     await screen.findByRole('heading', { name: strings.catalog.titlesLoadFailed });
     fireEvent.click(screen.getByRole('button', { name: strings.common.retry }));
     expect(await screen.findByRole('table')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: strings.catalog.titles })).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: 'Kho phim' })).toHaveFocus();
   });
 
   it('does not display stale rows when the status filter changes', async () => {
@@ -166,7 +166,7 @@ describe('AdminMovieListPage', () => {
     renderList({ state: { message: strings.catalog.created } });
     await screen.findByRole('table');
     expect(await screen.findByText(strings.catalog.created)).toHaveAttribute('role', 'status');
-    expect(screen.getByRole('heading', { level: 1, name: strings.catalog.titles })).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: 'Kho phim' })).toHaveFocus();
     await waitFor(() => expect(screen.getByTestId('location-state')).toHaveTextContent('null'));
     fireEvent.click(screen.getByRole('button', { name: strings.common.next }));
     await waitFor(() => expect(currentLocation()).toContain('page=2'));
@@ -307,7 +307,7 @@ describe('AdminMovieListPage', () => {
     await waitFor(() => expect(screen.getByRole('status', { name: strings.catalog.adminUpdates })).toHaveTextContent(strings.catalog.archived));
     await waitFor(() => expect(screen.queryByRole('button', { name: strings.catalog.archiveAction("Movie 1") })).not.toBeInTheDocument());
     expect(queryClient.getQueryState(movieKeys.detail(movie(1).id))).toBeUndefined();
-    expect(screen.getByRole('heading', { level: 1, name: strings.catalog.titles })).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: 'Kho phim' })).toHaveFocus();
   });
 
   it('keeps archive errors in the dialog and lets the user retry', async () => {

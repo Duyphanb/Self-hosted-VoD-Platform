@@ -1,24 +1,101 @@
-.vietsub { overflow-wrap: anywhere; }
-.vietsub label { display: grid; gap: .35rem; min-width: 0; align-content: start; }
-.vietsub label:has(input[type=checkbox]) {
-  display: flex; align-items: baseline; gap: .6rem;
+.vietsub {
+  overflow-wrap: anywhere;
 }
-.vietsub input:not([type=checkbox]), .vietsub select, .vietsub textarea {
+
+.vietsub [hidden] { display: none; }
+.vietsub label { display: grid; gap: .35rem; min-width: 0; align-content: start; }
+.vietsub label:has(input:is([type=checkbox], [type=radio])) {
+  display: flex;
+  align-items: baseline;
+  gap: .6rem;
+  cursor: pointer;
+  padding-block: .25rem;
+}
+
+.vietsub input:not([type=checkbox], [type=radio]), .vietsub select, .vietsub textarea {
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  background: #14141c;
-  border: 1px solid #898996;
+  background: rgb(var(--bg));
+  border: 1px solid rgb(var(--control-boundary));
   border-radius: .45rem;
   padding: .55rem;
-  color: white;
+  color: rgb(var(--text));
 }
-.vietsub input[type=checkbox] { accent-color: #ec4899; flex: none; }
-.vietsub fieldset { min-width: 0; }
-.vietsub :focus-visible { outline: 2px solid #f9a8d4; outline-offset: 2px; }
+.vietsub input:is([type=checkbox], [type=radio]) { accent-color: rgb(var(--accent)); flex: none; }
+.vietsub fieldset, .vietsub button, .vietsub details { min-width: 0; }
 .vietsub button { white-space: normal; height: auto; min-height: 2.75rem; }
 .vietsub :disabled { cursor: not-allowed; }
-.vietsub .review-grid { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fit, minmax(min(14rem,100%),1fr)); }
-.vietsub p[role=alert] { color: #fde68a; }
-.vietsub details > summary { cursor: pointer; padding-block: .4rem; }
-.vietsub .sample { border-inline-start: 3px solid #ec4899; padding-inline-start: .8rem; }
+.vietsub :is(input, button, select, summary, [tabindex]) { scroll-margin-block: .8rem; }
+.vietsub p[role=alert] { color: rgb(var(--warning)); }
+.vietsub details > summary { cursor: pointer; padding-block: .6rem; font-weight: 600; }
+.vietsub .mode-switch { display: flex; flex-wrap: wrap; gap: .25rem; }
+.vietsub .review-grid {
+  display: grid;
+  gap: .8rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+}
+
+.vietsub .review-workspace, .vietsub .review-media, .vietsub .review-card, .vietsub .sample-form {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: .85rem;
+}
+.vietsub .review-workspace { align-items: start; gap: 1.25rem; }
+.vietsub .preview-only { width: min(100%, 64rem); margin-inline: auto; }
+.vietsub .review-media { gap: .5rem; }
+.vietsub .review-media video { display: block; max-height: 66dvh; }
+.vietsub .review-card {
+  padding: clamp(.8rem, 2vw, 1.4rem);
+  background: rgb(var(--surface));
+  border: 1px solid rgb(var(--line));
+  border-radius: .9rem;
+}
+.vietsub .review-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .4rem;
+}
+.vietsub .review-steps button {
+  border-bottom: .2rem solid rgb(var(--control-boundary));
+  padding: .35rem;
+  font-size: .875rem;
+  font-weight: 600;
+}
+.vietsub .review-steps button[aria-current] {
+  color: rgb(var(--accent-hover));
+  border-color: currentColor;
+}
+.vietsub .review-steps button:disabled:not([aria-current]) { color: rgb(var(--text-muted)); }
+.vietsub .review-remaining, .vietsub .sample {
+  border-inline-start: 3px solid rgb(var(--accent));
+  padding: .65rem .85rem;
+  font-size: .875rem;
+  background: rgb(var(--raised));
+}
+.vietsub .review-warnings {
+  display: grid;
+  gap: .5rem;
+  max-height: 16rem;
+  overflow: auto;
+  padding: .3rem;
+}
+.vietsub .sample:hover { text-decoration: underline; }
+
+@media (min-width: 62rem) {
+  .vietsub .review-workspace { grid-template-columns: minmax(0, 1.15fr) minmax(23rem, 1fr); }
+}
+@media (min-width: 62rem) and (min-height: 36rem) {
+  .vietsub .review-workspace .review-media {
+    position: sticky;
+    top: calc(var(--shell-header-height, 0px) + .8rem);
+  }
+  .vietsub .review-workspace .review-media video { max-height: 52dvh; }
+}
+@media (forced-colors: active) {
+  .vietsub .review-steps button[aria-current], .vietsub .mode-switch [aria-pressed=true] {
+    border: 2px solid Highlight;
+  }
+}

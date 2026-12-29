@@ -2,6 +2,7 @@ package com.vodplatform.common;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.vodplatform.common.support.BearerSessionFixture;
@@ -28,6 +29,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.test.json.JsonCompareMode;
@@ -63,6 +65,7 @@ class ContinueWatchingApiIntegrationTests implements PostgresTestDatabase {
 
     @AfterEach
     void cleanup() {
+        jdbc.update("delete from library_entries where user_id=?", user);
         for (UUID id : movies) EpisodeFixtures.removeTitle(jdbc, id);
         for (UUID id : genres) jdbc.update("delete from genres where id=?", id);
         for (UUID id : users) {
@@ -343,6 +346,50 @@ class ContinueWatchingApiIntegrationTests implements PostgresTestDatabase {
         rawProgress(user, anchor, 0, false, T0.plusSeconds(10));
 
         assertThat(list(token)).isEmpty();
+    }
+
+    @Test
+    void watchingDoesNotOverrideTheLatestZeroPositionEvenWithDuplicateLabels() throws Exception {
+        Instant earlier = Instant.now().minusSeconds(60);
+        UUID title = valid(2, 30, earlier);
+        jdbc.update("update titles set content_type='TV_SEASON' where id=?", title);
+        UUID second = extraEpisode(title, 2, "PUBLISHED");
+        UUID third = extraEpisode(title, 3, "PUBLISHED");
+        jdbc.update("update episodes set display_label='SP1' where title_id=? and ordinal in (2,3)", title);
+        UUID secondAsset = UUID.randomUUID();
+        rawAsset(second, secondAsset, "READY", 30, T0);
+        rawAsset(third, UUID.randomUUID(), "READY", 30, T0);
+        rawProgress(user, third, 21, false, earlier.plusSeconds(1));
+
+        saveSecondEpisode(second, secondAsset, 0);
+        mvc.perform(put("/api/v1/me/library/{id}", title).header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"WATCHING\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/me/library").param("status", "WATCHING").header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].title.id").value(title.toString()))
+                .andExpect(jsonPath("$.items[0].title.playableEpisodeCount").value(3))
+                .andExpect(jsonPath("$.items[0].watchedEpisodeCount").value(0));
+        assertThat(list(token)).isEmpty();
+
+        saveSecondEpisode(second, secondAsset, 3);
+        JsonNode cards = list(token);
+        assertThat(ids(cards)).containsExactly(title);
+        JsonNode card = cards.get(0);
+        assertThat(card.path("kind").asString()).isEqualTo("RESUME");
+        assertThat(card.path("episode").path("id").asString()).isEqualTo(second.toString());
+        assertThat(card.path("episode").path("displayLabel").asString()).isEqualTo("SP1");
+        assertThat(card.path("progress").path("currentSeconds").asInt()).isEqualTo(3);
+    }
+
+    private void saveSecondEpisode(UUID episode, UUID asset, int position) throws Exception {
+        mvc.perform(put("/api/v1/episodes/{id}/progress", episode).header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"videoAssetId":"%s","currentSeconds":%d,"finished":false,"progressGeneration":0}
+                                """.formatted(asset, position)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentSeconds").value(position))
+                .andExpect(jsonPath("$.finished").value(false));
     }
 
     /** A series title whose first episode alone would give a RESUME card at 32 of 100 seconds. */

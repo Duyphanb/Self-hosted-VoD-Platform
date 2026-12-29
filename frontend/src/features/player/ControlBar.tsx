@@ -1,5 +1,5 @@
 import { AutoNextToggle } from './AutoNextToggle';
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { controls as c } from '../../strings/playerControls';
 import { formatPlaybackPosition as clock } from '../progress/playbackTime';
 import { playerKey, qualityLabel } from './playerKeys';
@@ -187,6 +187,7 @@ export function ControlBar({
         <PlayerIcon name={muted ? 'mute' : 'sound'} />
       </button>
       <input type="range" min="0" max="100" step="5" value={volume} aria-label={c.volume}
+        style={{ '--volume': volume + '%' } as CSSProperties}
         aria-valuetext={volume + '%'} aria-disabled={!ready} aria-keyshortcuts="ArrowUp ArrowDown"
         onPointerDown={event => !ready && event.preventDefault()}
         onKeyDown={event => {

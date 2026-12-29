@@ -1,6 +1,5 @@
-import { ProtectedImage } from './components/ProtectedImage';
 import { useQuery } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { primaryButtonClass, secondaryButtonClass } from '../../components/buttonStyles';
 import { ErrorState, LoadingState } from '../../components/StateViews';
@@ -9,8 +8,9 @@ import { useApiClient } from '../auth/AuthContext';
 import { Mark } from '../library/Controls';
 import { fetchPlaybackInfo } from '../player/playbackApi';
 import { formatPlaybackPosition } from '../progress/playbackTime';
-import { movieKeys, type EpisodeSummary, type MovieDetail } from './moviesApi';
-import { getEpisodes, getSynopsis, latestEpisode, resumePosition } from './seriesApi';
+import { ProtectedImage } from './components/ProtectedImage';
+import { movieKeys, type MovieDetail } from './moviesApi';
+import { getEpisodes, latestEpisode, resumePosition, type EpisodeListItem } from './seriesApi';
 
 const t = strings.series;
 
@@ -58,6 +58,9 @@ export function SeriesAction({ movie, controls }: {
       <span>{t.progress(done, playable)}</span>
       <progress className="yuume-progress h-1.5 w-full max-w-lg" value={done} max={playable} aria-label={t.episodes} />
     </>}
+    {anchor?.videoStatus === 'READY' && anchor.progress?.currentSeconds === 0 && !anchor.progress.finished && (
+      <p className="text-sm text-text-muted">{t.zeroAnchor(anchor.displayLabel)}</p>
+    )}
     <div className="relative flex flex-wrap items-center gap-2">
       {action && <Link className={primaryButtonClass} to={`/watch/${action.id}`}>{label}</Link>}
       {controls(!!anchor)}
@@ -88,7 +91,7 @@ export function EpisodeList({ titleId, current, duration, backdrop }: {
     </div>
     {!items.length ? <p>{t.noEpisodes}</p> :
       <ol className={current ? 'grid content-start gap-3 p-1'
-        : 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3'}>
+        : 'grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3'}>
         {items.map(item => <EpisodeRow key={item.id} item={item} backdrop={backdrop} compact={!!current}
           active={item.id === current} duration={item.id === current ? duration : undefined} />)}
       </ol>}
@@ -97,17 +100,8 @@ export function EpisodeList({ titleId, current, duration, backdrop }: {
 
 function EpisodeRow({ item, compact, active, duration, backdrop }: {
   backdrop?: MovieDetail['backdropImage'];
-  item: EpisodeSummary; compact: boolean; active: boolean; duration?: number | null;
+  item: EpisodeListItem; compact: boolean; active: boolean; duration?: number | null;
 }) {
-  const apiClient = useApiClient();
-  const [open, setOpen] = useState(false);
-  const { id, titleId } = item;
-  const synopsis = useQuery({
-    queryKey: [...movieKeys.all, 'synopsis', titleId, id],
-    queryFn: ({ signal }) => getSynopsis(apiClient, titleId, id, signal),
-    enabled: open,
-    gcTime: 0
-  });
   const ready = item.videoStatus === 'READY';
   const label = strings.library.episode(item.displayLabel);
   const progress = item.progress;
@@ -115,7 +109,7 @@ function EpisodeRow({ item, compact, active, duration, backdrop }: {
   const resume = resumePosition(item, seconds);
   const status = !ready ? strings.catalog.unavailable : progress?.finished ? t.watched
     : resume ? strings.progress.resumeAt(formatPlaybackPosition(resume))
-    : progress?.currentSeconds ? t.fromStart : seconds ? t.unstarted : t.unknownLength;
+    : progress ? t.fromStart : seconds ? t.unstarted : t.unknownLength;
   const caption = <>
     <span className={compact ? 'relative grid w-[128px] shrink-0' : 'relative grid w-full'}>
       <span className="relative flex aspect-video items-center justify-center rounded-lg
@@ -140,14 +134,11 @@ function EpisodeRow({ item, compact, active, duration, backdrop }: {
   const row = compact ? 'flex items-center gap-3' : 'grid gap-3';
   return <li className={`min-w-0 space-y-2 rounded-lg border p-2 [overflow-wrap:anywhere]
     ${active || (!compact && ready && resume > 0) ? 'border-accent bg-selected-bg' : 'border-transparent'}`}>
-    {ready ? <Link aria-current={active ? 'page' : undefined} className={row + ' hover:underline'}
+    {ready ? <Link aria-current={active ? 'page' : undefined} className={row + ' viewer-card'}
       to={`/watch/${item.id}`}>{caption}</Link> : <div className={row}>{caption}</div>}
-    <details onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer text-sm text-text-muted">{t.synopsis} · {label}</summary>
-      {open && (synopsis.isError ? <ErrorState title={t.failedSynopsis} error={synopsis.error}
-        onRetry={() => void synopsis.refetch()} /> : synopsis.isPending ? <LoadingState label={strings.admin.loading} />
-        : <p className="mt-2 whitespace-pre-line">{synopsis.data || t.noSynopsis}</p>)}
-    </details>
+    {item.synopsis?.trim() && (
+      <p className="whitespace-pre-line text-sm leading-relaxed text-text-muted">{item.synopsis}</p>
+    )}
     {!compact && <Mark compact episode={item} completed={!!progress?.finished} />}
   </li>;
 }

@@ -7,8 +7,8 @@ const clockPart = new Intl.NumberFormat('vi-VN', { useGrouping: false, minimumIn
 /** App-authored Vietnamese copy and accessible names. */
 export const vietnameseStrings = {
   vietsubAdmin: {
-    batch: 'Ghép tệp Vietsub',
-    open: 'Xem trước và duyệt Vietsub',
+    batch: 'Ghép tệp phụ đề',
+    open: 'Xem thử',
     back: 'Quay lại danh sách tập',
     title: (title: string) => `Vietsub · ${title}`,
     season: 'Mùa của tựa phim này',
@@ -159,8 +159,9 @@ export const vietnameseStrings = {
     position: (n: number) => `Thứ tự xem · ${n}`,
     total: (n: number) => `${n} phần`,
     episodes: 'Danh sách tập', noEpisodes: 'Chưa có tập', loadingEpisodes: 'Đang tải danh sách tập…',
-    failedEpisodes: 'Không tải được danh sách tập', synopsis: 'Tóm tắt', noSynopsis: 'Chưa có tóm tắt.',
-    failedSynopsis: 'Không tải được tóm tắt', more: 'Xem thêm', less: 'Thu gọn', current: 'Đang mở',
+    failedEpisodes: 'Không tải được danh sách tập',
+    zeroAnchor: (label: string) => `Tiến độ mới nhất ở tập ${label} là 0 giây nên phim chưa hiện trong Tiếp tục xem.`,
+    more: 'Xem thêm', less: 'Thu gọn', current: 'Đang mở',
     unstarted: 'Chưa xem', unknownLength: 'Chưa xem · chưa rõ thời lượng', fromStart: 'Xem từ đầu',
     clearPart: 'Xóa lịch sử phần này',
     expected: 'Số tập dự kiến (không bắt buộc)', invalid: 'Nhập số nguyên từ 1 đến 2147483647.',
@@ -174,6 +175,8 @@ export const vietnameseStrings = {
     progressLabel: 'Tiến độ tập', playBlocked: 'Trình duyệt chưa cho phép tự phát. Nhấn Phát để xem.'
   },
   lists: {
+    saved: (count: number) => `✓ Đã lưu (${count})`,
+    checking: 'Đang kiểm tra…', unverified: 'Kiểm tra danh sách',
     nameHint: 'Tối đa 100 ký tự.',
     changed: 'cập nhật', many: 'Bạn có thể lưu một phim vào nhiều danh sách.',
     quick: 'Tạo danh sách mới', saving: 'Đang lưu…',
@@ -487,7 +490,7 @@ export const vietnameseStrings = {
     stay: "Ở lại trang",
     waitSave: "Đang lưu thay đổi. Hãy chờ kết quả trước khi rời trang.",
     unsaved: "Các thay đổi chưa lưu sẽ bị mất.",
-    invalidSlug: "Nhập slug từ 1–255 ký tự gồm chữ thường Latinh, chữ số và dấu gạch nối đơn.",
+    invalidSlug: "Nhập mã phim từ 1–255 ký tự gồm chữ thường Latinh, chữ số và dấu gạch nối đơn.",
     invalidYear: "Nhập năm phát hành là số nguyên từ 1888 đến 2100.",
     invalidMaturity: "Hãy chọn mức phân loại độ tuổi hợp lệ.",
     invalidStatus: "Hãy chọn trạng thái tựa phim hợp lệ.",
@@ -502,7 +505,7 @@ export const vietnameseStrings = {
     genreName: "Tên thể loại",
     genreRequiresLetter: "Tên thể loại phải có chữ cái hoặc chữ số.",
     personName: "Tên người",
-    slugUsed: "Slug này đã được sử dụng.",
+    slugUsed: "Mã phim đã được sử dụng. Hãy thêm năm hoặc ký hiệu để phân biệt.",
     requiredText: (field: string) => `Hãy nhập ${field.toLocaleLowerCase('vi-VN')}.`,
     controls: (field: string) => `${field} không được chứa ký tự điều khiển.`,
     textMaximum: (field: string, maximum: number) => `${field} chỉ được dài tối đa ${number.format(maximum)} ký tự.`
@@ -693,7 +696,7 @@ export const vietnameseStrings = {
     loadError: 'Không thể tải dữ liệu.',
     saveError: 'Không thể lưu thay đổi.',
     name: 'Tên',
-    slug: 'Slug',
+    slug: 'Mã phim (slug)',
     description: 'Mô tả',
     synopsis: 'Tóm tắt',
     streams: {
@@ -721,6 +724,15 @@ export const vietnameseStrings = {
     up: 'Lên',
     down: 'Xuống',
     upload: 'Tải video lên',
+    backToEpisodes: 'Về danh sách tập',
+    uploadParentDetails: ({ releaseYear, slug }: { releaseYear: number | null; slug: string }) =>
+      [releaseYear, `Mã phim ${slug}`].filter(Boolean).join(' · '),
+    uploadEpisode: (episode: { displayLabel: string | null; ordinal: number; name: string | null }) => {
+      const { displayLabel, ordinal, name } = episode;
+      const label = displayLabel ?? String(ordinal);
+      const order = label === String(ordinal) ? null : `Thứ tự ${ordinal}`;
+      return [order, `Tập ${label}`, name].filter(Boolean).join(' · ');
+    },
     noVideo: 'Chưa có video'
   },
   homeAvailability: {
@@ -763,7 +775,11 @@ export const vietnameseStrings = {
     controls: 'Phim này với bạn',
     browse: 'Duyệt phim',
     cwFailed: 'Không tải được phim đang xem',
-    watching: 'Đang xem',
+    watching: 'Tiếp tục xem',
+    resumeLink: 'Xem theo tiến độ',
+    trackedWatching: 'Đã đánh dấu Đang xem',
+    resumeHint: 'Tiếp tục xem dựa trên tiến độ tập gần nhất. Nếu tập đó ở 0 giây, phim có thể chưa hiện ở đây.',
+    trackingHint: 'Đang xem là trạng thái bạn tự đặt. Số tập đã xem chỉ tính các tập đã hoàn thành.',
     allTitles: 'Xem tất cả',
     detail: 'Chi tiết',
     added: 'Mới thêm vào Yuumé',
@@ -871,8 +887,8 @@ export const vietnameseStrings = {
       GENRE_NOT_FOUND: 'Không tìm thấy thể loại.',
       PERSON_NOT_FOUND: 'Không tìm thấy người đã chọn.',
       FRANCHISE_NOT_FOUND: 'Không tìm thấy loạt phim.',
-      TITLE_SLUG_CONFLICT: 'Slug này đã được sử dụng.',
-      FRANCHISE_SLUG_CONFLICT: 'Slug của loạt phim đã được sử dụng.',
+      TITLE_SLUG_CONFLICT: 'Mã phim đã được sử dụng. Hãy thêm năm hoặc ký hiệu để phân biệt.',
+      FRANCHISE_SLUG_CONFLICT: 'Mã loạt phim đã được sử dụng. Hãy chọn mã khác.',
       GENRE_CONFLICT: 'Thể loại này đã tồn tại.',
       TITLE_CONTENT_TYPE_CONFLICT: 'Loại nội dung không phù hợp với các tập hiện có.',
       EPISODE_ORDER_CONFLICT: 'Danh sách tập đã thay đổi. Hãy tải lại trước khi sắp xếp.',

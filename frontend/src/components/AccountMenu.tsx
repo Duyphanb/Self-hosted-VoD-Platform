@@ -91,7 +91,7 @@ export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
         }}
         type="button"
       >
-        <span className="block max-w-32 truncate">
+        <span className="block max-w-[min(60vw,15rem)] whitespace-normal text-left [overflow-wrap:anywhere]">
           {pending ? strings.auth.signingOut : user?.displayName ?? strings.layout.accountMenu}
         </span>
       </button>

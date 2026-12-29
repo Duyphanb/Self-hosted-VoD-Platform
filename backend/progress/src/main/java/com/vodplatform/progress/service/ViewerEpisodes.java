@@ -46,7 +46,10 @@ public class ViewerEpisodes {
                                 ImageDescriptor frameImage) {
     }
 
-    public record EpisodePage(List<ViewerEpisode> items, PageMeta page) {
+    public record ViewerEpisodePageItem(@JsonUnwrapped ViewerEpisode episode, String synopsis) {
+    }
+
+    public record EpisodePage(List<ViewerEpisodePageItem> items, PageMeta page) {
     }
 
     public record ParentTitle(@JsonUnwrapped MovieSummaryResponse summary, ImageDescriptor backdropImage) {}
@@ -58,9 +61,9 @@ public class ViewerEpisodes {
         var found = episodes.visibleEpisodes(titleId, PageRequest.of(page, size));
         var ids = found.map(episode -> episode.getId()).getContent();
         var views = projections(ids, userId);
-        return new EpisodePage(found.stream().map(episode ->
-                views.get(episode.getId()).viewerEpisode()).toList(),
-                PageMeta.of(found));
+        var items = found.stream().map(episode -> new ViewerEpisodePageItem(
+                views.get(episode.getId()).viewerEpisode(), episode.getSynopsis())).toList();
+        return new EpisodePage(items, PageMeta.of(found));
     }
 
     public EpisodeDetail get(UUID episodeId, UUID userId) {

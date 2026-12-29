@@ -68,11 +68,18 @@ export function usePictureInPicture(media: RefObject<HTMLVideoElement>, ready: b
         && typeof document.exitPictureInPicture === 'function');
     };
     const leave = () => close(false);
+    const fullscreenChanged = () => {
+      if (!fullscreenElement()) notify(message => message === c.pipFull ? '' : message);
+    };
+    document.addEventListener('fullscreenchange', fullscreenChanged);
+    document.addEventListener('webkitfullscreenchange', fullscreenChanged);
     const events = ['canplay', 'loadedmetadata', 'enterpictureinpicture', 'leavepictureinpicture'];
     events.forEach(name => video.addEventListener(name, sync));
     window.addEventListener('pagehide', leave);
     sync();
     return () => {
+      document.removeEventListener('fullscreenchange', fullscreenChanged);
+      document.removeEventListener('webkitfullscreenchange', fullscreenChanged);
       window.removeEventListener('pagehide', leave);
       events.forEach(name => video.removeEventListener(name, sync));
       leave();
@@ -116,10 +123,13 @@ export function usePictureInPicture(media: RefObject<HTMLVideoElement>, ready: b
     try {
       if (document.pictureInPictureElement === video) {
         await document.exitPictureInPicture();
-      } else if (captions === 'SIDECAR' && api?.requestWindow && !fullscreenElement()) {
+      } else if (captions === 'SIDECAR' && fullscreenElement() && (api?.requestWindow || (allowStandard && supported))) {
+        notify(c.pipFull);
+      } else if (captions === 'SIDECAR' && api?.requestWindow) {
         const pip = await api.requestWindow({ width: 720, height: 490 });
         if (pending.current !== token || !home.current || pip.closed || fullscreenElement()) {
           pip.close();
+          if (pending.current === token) notify(fullscreenElement() ? c.pipFull : c.pipFailed);
           return;
         }
         const leave = () => finish(true);
@@ -152,10 +162,12 @@ export function usePictureInPicture(media: RefObject<HTMLVideoElement>, ready: b
           await document.exitPictureInPicture();
         }
       } else {
-        notify(c.pipUnavailable);
+        notify(captions === 'pending' ? c.pipPending : captions === 'failed' ? c.pipTextError : c.pipUnavailable);
       }
-    } catch {
-      if (pending.current === token) notify(needsText ? c.pipUnavailable : c.pipDenied);
+    } catch (error) {
+      if (pending.current !== token) return;
+      const denied = error instanceof DOMException && ['NotAllowedError', 'SecurityError'].includes(error.name);
+      notify(denied ? c.pipBlocked : needsText ? c.pipFailed : c.pipDenied);
     } finally {
       if (pending.current === token) pending.current = undefined;
     }

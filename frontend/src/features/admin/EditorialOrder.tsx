@@ -3,12 +3,16 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { ApiRequestError } from '../../lib/api/client';
 import { Button } from '../../components/Button';
+import { OrderControls } from '../../components/OrderControls';
 import { Select } from '../../components/Primitives';
 import { ErrorState } from '../../components/StateViews';
 import { MAX_LIST_PAGE } from '../../lib/pagination';
+import { order } from '../../strings/order';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { useApiClient } from '../auth/AuthContext';
 import { movedOrder } from '../movies/catalogAdminApi';
+import { AdminPoster } from '../movies/components/AdminPoster';
+import { MovieStatusBadge } from '../movies/components/MovieStatusBadges';
 import { choices, type Choice, type Source } from './editorialApi';
 import { editorial as t } from './editorialStrings';
 
@@ -28,7 +32,8 @@ function useChoices(source: Source, needed: string[]) {
     const byName = new Map<string, number>();
     for (const { label } of entries.values()) byName.set(label, (byName.get(label) ?? 0) + 1);
     for (const [id, item] of entries) {
-      if (byName.get(item.label) !== 1) entries.set(id, { ...item, label: `${item.label} · ${id}` });
+      if (byName.get(item.label) === 1) continue;
+      entries.set(id, { ...item, label: t.withCode(item.label, item.movie?.slug ?? id) });
     }
     return entries;
   }, [data]);
@@ -64,6 +69,21 @@ function warning(item: Choice | undefined, visible: Map<string, Choice>, hero: b
   return hero && !viewer.playable ? t.noVideo : null;
 }
 
+function ChoiceSummary({ item, label, note }: { item?: Choice; label: string; note?: string | null }) {
+  const movie = item?.movie;
+  return <div className="flex min-w-0 flex-1 basis-56 items-center gap-3 [overflow-wrap:anywhere]">
+    {movie && <AdminPoster movie={movie} />}
+    <div className="grid min-w-0 gap-1">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="min-w-0 font-semibold">{movie?.title ?? label}</span>
+        {item && <MovieStatusBadge status={item.status} />}
+      </div>
+      {movie && <span className="text-metadata text-text-muted">{t.titleCode(movie.slug)}</span>}
+      {note && <p className="text-metadata text-warning">{note}</p>}
+    </div>
+  </div>;
+}
+
 export function EditorialOrder({ kind, ids, change, readOnly }: OrderProps) {
   const limit = { members: 200, pins: 3, hero: 5 }[kind];
   const pins = kind === 'pins';
@@ -78,6 +98,7 @@ export function EditorialOrder({ kind, ids, change, readOnly }: OrderProps) {
   const incomplete = ids.some(id => !options.items.has(id));
   const [message, setMessage] = useState('');
   const [selected, setSelected] = useState('');
+  const selection = options.items.get(selected);
   const picker = useRef<HTMLSelectElement>(null);
   const refocus = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -108,18 +129,26 @@ export function EditorialOrder({ kind, ids, change, readOnly }: OrderProps) {
     <h2 className="text-lg font-semibold" id={`${kind}-heading`}>{t[kind]} · {ids.length}/{limit}</h2>
     {kind !== 'members' && <p className="text-metadata text-text-muted">{pins ? t.threshold : t.heroHelp}</p>}
     {!readOnly && <>
-      <label className="text-metadata" htmlFor={kind}>{pins ? t.chooseCollection : t.chooseTitle}</label>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="grid gap-1">
+        <label className="text-metadata font-semibold" htmlFor={kind}>{pins ? t.chooseCollection : t.chooseTitle}</label>
+        {!pins && <p className="text-metadata text-text-muted" id={`${kind}-help`}>{t.pickHelp}</p>}
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Select id={kind} className="min-w-0 flex-1 basis-52" ref={picker} value={selected}
-          onChange={event => setSelected(event.target.value)}>
+          aria-describedby={pins ? undefined : `${kind}-help`} onChange={event => setSelected(event.target.value)}>
           <option value="">{t.choiceHelp}</option>
           {[...options.items.values()].filter(item => !ids.includes(item.id)).map(item =>
-            <option key={item.id} value={item.id}>{item.label}</option>)}
+            <option key={item.id} value={item.id}>
+              {item.movie ? t.withCode(item.movie.title, item.movie.slug) : item.label}
+            </option>)}
         </Select>
-        <Button variant="secondary" onClick={add} disabled={!selected || ids.length >= limit}>{t.add}</Button>
+        <Button variant="secondary" onClick={add} disabled={!selection || ids.length >= limit}>{t.add}</Button>
         {options.hasNextPage && <Button variant="ghost" disabled={options.isFetching}
           onClick={() => void options.fetchNextPage()}>{t.loadMore}</Button>}
       </div>
+      {selection?.movie && <div className="min-w-0 rounded-control bg-raised p-3">
+        <ChoiceSummary item={selection} label={selection.label} />
+      </div>}
     </>}
     <div className="sr-only" role="status">{message}</div>
     {failed ? <ErrorState error={failed} title={strings.admin.loadError}
@@ -129,35 +158,30 @@ export function EditorialOrder({ kind, ids, change, readOnly }: OrderProps) {
         : kind === 'members' && <p className="text-metadata text-text-muted">
           {incomplete ? t.unverified : visibility(published.filter(id => viewer.items.get(id)?.eligible).length)}
         </p>}
-    {ids.length === 0 ? <p className="text-text-muted">{strings.admin.empty}</p> :
+    {ids.length === 0 ? <p className="text-text-muted">
+      {pins ? t.noPins : kind === 'hero' ? t.noHero : t.noMembers}
+    </p> :
       <ol className="grid min-w-0 divide-y divide-line" role="list">
         {ids.map((id, index) => {
           const item = options.items.get(id);
           const label = item?.label ?? id;
           const note = failed || pending ? null : warning(item, viewer.items, kind === 'hero');
           return <li key={id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-3">
-            <div className="min-w-0 flex-1 basis-56 [overflow-wrap:anywhere]">
-              <span className="mr-2 tabular-nums text-text-muted">{index + 1}.</span>{label}
-              {note && <p className="text-metadata text-warning">{note}</p>}
-            </div>
-            {!readOnly && <div className="flex flex-wrap gap-2">
-              {[-1, 1].map(offset => {
-                const verb = offset === -1 ? strings.admin.up : strings.admin.down;
-                const blocked = index + offset < 0 || index + offset >= ids.length;
-                return <Button size="compact" key={offset} variant="secondary" aria-disabled={blocked}
-                  className="aria-disabled:cursor-not-allowed aria-disabled:text-disabled-text"
-                  aria-label={t.action(verb, label, index + 1)}
-                  onClick={event => {
+            <ChoiceSummary item={item} label={label} note={note} />
+            {readOnly ? <span className="text-metadata text-text-muted">{order.position(index + 1, ids.length)}</span>
+              : <div className="flex min-w-0 flex-wrap items-end gap-2">
+                <OrderControls index={index} count={ids.length} label={label} save="manual" retainDirection
+                  onMove={offset => {
                     const next = movedOrder(ids, id, offset);
                     if (!next) return;
-                    refocus.current = event.currentTarget;
                     change(next);
                     setMessage(t.moved(label, index + offset + 1, next.length));
-                  }}>{verb}</Button>;
-              })}
-              <Button size="compact" variant="ghost" aria-label={t.action(t.remove, label, index + 1)}
-                onClick={() => remove(id, label)}>{t.remove}</Button>
-            </div>}
+                  }} />
+                <Button size="compact" className="min-h-9" variant="ghost"
+                  aria-label={t.action(t.remove, label, index + 1)} onClick={() => remove(id, label)}>
+                  {t.remove}
+                </Button>
+              </div>}
           </li>;
         })}
       </ol>}

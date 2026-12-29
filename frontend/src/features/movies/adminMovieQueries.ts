@@ -20,13 +20,13 @@ export const adminCatalogKeys = {
   people: (q: string, page: number) => ['admin-catalog', 'people', q, page] as const
 };
 
-export function useAdminMovieDetail(titleId: string, options: { refetchOnMount?: 'always' } = {}) {
+export function useAdminMovieDetail(titleId: string, options: { refetchOnMount?: 'always'; staleTime?: number } = {}) {
   const apiClient = useApiClient();
   return useQuery({
     queryKey: movieKeys.adminDetail(titleId),
     queryFn: ({ signal }) => getAdminMovie(apiClient, titleId, signal),
     enabled: isCanonicalUuid(titleId),
-    refetchOnMount: options.refetchOnMount
+    ...options
   });
 }
 

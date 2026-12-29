@@ -1,5 +1,6 @@
 export const editorial = {
   collections: 'Bộ sưu tập',
+  belongsTo: 'Thuộc bộ sưu tập',
   admin: 'Bộ sưu tập và trang chủ',
   collection: 'Chi tiết bộ sưu tập',
   count: (n: number) => `${n} tựa phim`,

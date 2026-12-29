@@ -28,6 +28,7 @@ export const MOVIE_SORTS: readonly MovieSort[] = ['latest', 'title'];
 export const MOVIE_PAGE_SIZE = 20;
 
 export interface MovieSummary {
+  episodeCount?: number;
   /** Canonical lower-case UUID; the decoder rejects anything else, so it is safe in a route path. */
   id: string;
   title: string;
@@ -161,12 +162,12 @@ export class InvalidMovieResponseError extends Error {
   }
 }
 
-export function decodeMoviePage(value: unknown): MoviePage {
+export function decodeMoviePage(value: unknown, scope: 'viewer' | 'admin' = 'viewer'): MoviePage {
   if (!isRecord(value) || !Array.isArray(value.items)) {
     throw new InvalidMovieResponseError();
   }
   const page = decodePageMeta(value.page);
-  const items = value.items.map(decodeMovieSummary);
+  const items = value.items.map(item => decodeSummary(item, scope));
   if (!page || items.some((item) => item === null)) {
     throw new InvalidMovieResponseError();
   }
@@ -191,6 +192,10 @@ export function decodePageMeta(value: unknown): PageMeta | null {
 
 // Checks the shape of every contract field. An unknown status string decodes to UNKNOWN_ENUM_VALUE.
 export function decodeMovieSummary(value: unknown): MovieSummary | null {
+  return decodeSummary(value, 'viewer');
+}
+
+function decodeSummary(value: unknown, scope: 'viewer' | 'admin'): MovieSummary | null {
   if (!isRecord(value)
     || !isCanonicalUuid(value.id)
     || typeof value.title !== 'string'
@@ -215,9 +220,10 @@ export function decodeMovieSummary(value: unknown): MovieSummary | null {
     description: value.description,
     releaseYear: value.releaseYear as number | null,
     posterUrl: value.posterUrl,
-    ...(value.posterImage === undefined ? {} : { posterImage: decodeArt(value.posterImage, value.id, 'poster') }),
+    ...(value.posterImage === undefined ? {} : { posterImage: decodeArt(value.posterImage, value.id, 'poster', scope) }),
     ...(value.backdropImage === undefined ? {}
-      : { backdropImage: decodeArt(value.backdropImage, value.id, 'backdrop') }),
+      : { backdropImage: decodeArt(value.backdropImage, value.id, 'backdrop', scope) }),
+    ...(scope === 'admin' ? { episodeCount: value.episodeCount } : {}),
     genres: [...value.genres] as string[],
     status: knownOrUnknown(MOVIE_STATUSES, value.status),
     contentType: knownOrUnknown(CONTENT_TYPES, value.contentType),

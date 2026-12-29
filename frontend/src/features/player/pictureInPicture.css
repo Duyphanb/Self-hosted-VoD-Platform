@@ -29,6 +29,16 @@
 }
 .vod-return { min-height: 15rem; border-radius: 1rem; }
 .vod-frame:has(.vod-pip-notice) .vod-bar { position: relative; }
+/* A full-height video otherwise pushes the explanation and exit control below the viewport. */
+.vod-frame:fullscreen:has(.vod-pip-notice) {
+  display: flex;
+  flex-direction: column;
+}
+.vod-frame:fullscreen:has(.vod-pip-notice) video {
+  min-height: 0;
+  flex: 1 1 0;
+}
+.vod-frame:fullscreen:has(.vod-pip-notice) > :not(video) { flex-shrink: 0; }
 
 /* Size the picture separately from the controls, even when the bar wraps. */
 body.vod-pip {

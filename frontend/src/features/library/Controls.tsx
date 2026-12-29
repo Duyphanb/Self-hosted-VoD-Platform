@@ -1,4 +1,5 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react';
+import { useMenuPosition } from './useMenuPosition';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { vietnameseStrings as strings } from '../../strings/vi';
@@ -96,7 +97,7 @@ export function Rating({ id, score, title, compact, hero }: {
       <span className="sr-only"> · {title}</span>
     </Button>
     {draft === null ? (action.isSuccess && <Feedback action={action} />) : (
-      <Dialog wide labelledBy={label} describedBy={label + '-privacy'} dialogRef={dialog}
+      <Dialog portal wide labelledBy={label} describedBy={label + '-privacy'} dialogRef={dialog}
         initialFocusRef={input} onEscape={close} returnFocus={returnFocus}>
         <form className="grid min-w-0 grid-cols-1 gap-5 [overflow-wrap:anywhere]" onSubmit={event => {
           event.preventDefault();
@@ -165,14 +166,12 @@ export function Tracking({ id, status, pagePath }: {
   id: string; status: MovieDetail['libraryStatus']; pagePath?: string
 }) {
   const action = useChange();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
+  const { trigger, menu, open, setOpen } = useMenuPosition();
   const options = [null, ...LIBRARY_STATUSES];
   useEffect(() => {
     if (open) (menu.current?.querySelector<HTMLButtonElement>('[aria-checked=true]')
       ?? menu.current?.querySelector('button'))?.focus();
-  }, [open]);
+  }, [menu, open]);
 
   function close() {
     setOpen(false);
@@ -203,7 +202,7 @@ export function Tracking({ id, status, pagePath }: {
       <span aria-hidden="true" className="ml-2">⌄</span>
     </Button>
     {open && <div ref={menu} role="menu" aria-label={t.status}
-      className="absolute left-0 z-20 grid max-h-[45vh] w-52 max-w-full overflow-auto rounded-control border border-line bg-raised p-1 shadow-xl">
+      className="fixed z-30 grid w-52 max-w-[90vw] overflow-auto overscroll-contain rounded-control border border-line bg-raised p-1 shadow-xl">
       {options.map((item, index) => <button key={item ?? 'none'} type="button" tabIndex={-1}
         role="menuitemradio" aria-checked={item === status} onClick={() => choose(item)}
         className="rounded-control p-2 text-left text-sm hover:bg-surface aria-checked:bg-selected-bg"
@@ -250,7 +249,7 @@ export function Action({ change, label, description, destructive, compact }: {
       if (description) setOpen(true);
       else submit();
     }}>{label}</Button>
-    {open ? <Dialog labelledBy={id} describedBy={id + '-info'} dialogRef={dialog}
+    {open ? <Dialog portal labelledBy={id} describedBy={id + '-info'} dialogRef={dialog}
       initialFocusRef={cancel} onEscape={close} returnFocus={returnFocus}>
       <h2 className="text-xl font-semibold" id={id}>{label}</h2>
       <p className="my-4 [overflow-wrap:anywhere]" id={id + '-info'}>{description}</p>

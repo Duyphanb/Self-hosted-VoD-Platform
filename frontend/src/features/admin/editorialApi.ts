@@ -86,6 +86,7 @@ export type Choice = {
   eligible?: boolean;
   playable?: boolean;
   members?: string[];
+  movie?: Pick<MovieSummary, 'id' | 'title' | 'slug' | 'posterImage'>;
 };
 
 export type Source = 'titles' | 'visible' | 'pins';
@@ -105,12 +106,17 @@ export async function choices(client: ApiClient, source: Source, page: number, s
   const result = source === 'titles'
     ? await listAdminMovies(client, { ...query, status: null }, signal)
     : await listMovies(client, { ...query, year: null, genre: null }, signal);
-  for (const { id, title, releaseYear, status, contentType, videoStatus } of result.items) {
+  for (const { id, title, slug, releaseYear, status, contentType, videoStatus, posterImage } of result.items) {
     const label = releaseYear === null ? title : `${title} (${releaseYear})`;
+    // Only the admin projection may supply the poster, including for unpublished titles.
+    if (source === 'titles') {
+      items.push({ id, label, status, movie: { id, title: label, slug, posterImage } });
+      continue;
+    }
     // Keep resolved IDs for pagination. Browse can list a movie without a released asset,
     // but ADR-021 D3 admits only playable movies and allows published series shells.
     const playable = videoStatus === 'READY';
-    const eligible = source === 'visible' && status === 'PUBLISHED' && contentType !== 'UNKNOWN'
+    const eligible = status === 'PUBLISHED' && contentType !== 'UNKNOWN'
       && (contentType !== 'MOVIE' || playable);
     items.push({ id, label, status, eligible, playable });
   }

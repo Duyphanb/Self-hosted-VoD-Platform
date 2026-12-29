@@ -2,6 +2,50 @@
 @tailwind components;
 @tailwind utilities;
 
+.admin-nav a[aria-current] {
+  @apply font-semibold text-pink-200;
+}
+.admin-shell main, .admin-shell fieldset { min-width: 0; overflow-wrap: anywhere; }
+.admin-shell main > section > h1, .admin-shell h1 { font-size: clamp(1.6rem, 3vw, 2.25rem); line-height: 1.2; }
+.admin-shell .admin-block {
+  @apply min-w-0 rounded-panel border border-line bg-surface p-4 sm:p-6;
+}
+.admin-shell .admin-tabs a {
+  @apply inline-flex min-h-10 items-center rounded-control px-3 py-2 text-sm font-medium hover:bg-raised;
+}
+.admin-tabs [aria-current] { @apply bg-selected-bg text-pink-200; }
+
+/* Native controls keep the platform keyboard and mobile picker. */
+select:not([multiple]):not([size]) {
+  color-scheme: dark;
+  appearance: none;
+  padding-right: 2.25rem;
+  /* Two CSS triangles keep the arrow visible under img-src 'self' blob:. */
+  background-image: linear-gradient(45deg, transparent 50%, #f9a8d4 50%),
+    linear-gradient(135deg, #f9a8d4 50%, transparent 50%);
+  background-position: right 1.125rem center, right .75rem center;
+  background-size: .375rem .375rem;
+  background-repeat: no-repeat;
+}
+select option { background-color: rgb(var(--surface)); color: rgb(var(--text)); }
+select option:checked { background-color: rgb(var(--selected-bg)); color: #fbcfe8; }
+@supports (appearance: base-select) {
+  /* The speed setting uses native ArrowUp/ArrowDown selection without opening a picker. */
+  select:not([multiple]):not([size]):where(:not(#speed)),
+  select:not([multiple]):not([size]):where(:not(#speed))::picker(select) {
+    appearance: base-select;
+  }
+  select:not([multiple]):not([size])::picker-icon { display: none; }
+  select:not([multiple]):not([size])::picker(select) {
+    @apply mt-1 max-h-[50vh] rounded-control border border-line bg-raised p-1 text-text shadow-xl;
+  }
+  select option { @apply min-h-9 whitespace-normal rounded-control px-3 py-2; }
+  select option:is(:hover, :focus-visible) { @apply bg-selected-bg text-pink-100; }
+}
+@media (forced-colors: active) {
+  select:not([multiple]):not([size]) { appearance: auto; background-image: none; padding-right: .5rem; }
+  select:not([multiple]):not([size])::picker(select) { appearance: auto; }
+}
 .library-select {
   @apply min-h-10 min-w-0 max-w-full rounded-control border border-control-boundary bg-bg px-2 text-text;
 }
@@ -44,19 +88,11 @@
 }
 
 .library-actions {
-  @apply absolute right-0 z-20 grid w-56 max-w-[80vw] gap-1 rounded-control border border-line bg-raised p-2 shadow-xl;
+  @apply fixed z-30 grid w-56 max-w-[90vw] gap-1 overflow-auto overscroll-contain rounded-control border border-line bg-raised p-2 shadow-xl;
 }
 
-/* A wrapped trigger may land anywhere in the hero. Anchor the disclosure to the action row. */
-.library-more.detail-more { position: static; }
-.library-actions.detail-actions { left: 0; right: auto; margin-top: .25rem; }
-@media (min-width: 1024px) {
-  .library-more.detail-more { position: relative; }
-  .library-actions.detail-actions { left: auto; right: 0; }
-}
-
-.library-actions:has([role=dialog]) {
-  z-index: auto;
+.viewer-card {
+  @apply rounded-lg transition-colors hover:bg-raised hover:text-accent-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent;
 }
 
 .library-actions > div > button {

@@ -1,8 +1,14 @@
+import { workspace as t } from '../../../strings/adminWorkspace';
+import { OrderControls } from '../../../components/OrderControls';
+import { AdminPoster } from '../components/AdminPoster';
+import { AdminTitleHeader } from '../components/AdminTitleHeader';
+import { UnsavedMovieChanges } from '../components/UnsavedMovieChanges';
+import { adminTitleNavigation } from '../adminMovieNavigation';
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { lazy, Suspense, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { lazy, Suspense, useContext, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useParams } from 'react-router-dom';
+import { Link, UNSAFE_DataRouterContext, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button, LinkButton } from '../../../components/Button';
 import { Dialog } from '../../../components/Dialog';
 import { Field, Select, StatusBadge, TextArea, TextInput } from '../../../components/Primitives';
@@ -23,6 +29,14 @@ import { movieKeys, UNKNOWN_ENUM_VALUE, VIDEO_ASSET_STATUSES, type MovieStatus }
 
 const VietsubPanel = lazy(() => import('../vietsub/VietsubPanel'));
 
+class StalePosition extends Error {}
+
+function CatalogSaveError({ error }: { error: unknown }) {
+  return error instanceof StalePosition
+    ? <p role="alert" className="text-amber-200">{t.positionChanged}</p>
+    : <ErrorState error={error} title={strings.admin.saveError} />;
+}
+
 function useCatalogMutation() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -34,9 +48,11 @@ function useCatalogMutation() {
     ]),
     onError: error => {
       const code = error instanceof ApiRequestError ? error.apiError?.code : undefined;
-      if (code === 'FRANCHISE_ORDER_CONFLICT' || code === 'EPISODE_ORDER_CONFLICT') {
-        void queryClient.invalidateQueries({ queryKey: franchiseKey });
-        void queryClient.invalidateQueries({ queryKey: episodeKey });
+      if (error instanceof StalePosition || code === 'FRANCHISE_ORDER_CONFLICT' || code === 'EPISODE_ORDER_CONFLICT') {
+        return Promise.all([
+          queryClient.invalidateQueries({ queryKey: franchiseKey }),
+          queryClient.invalidateQueries({ queryKey: episodeKey })
+        ]);
       }
     }
   });
@@ -66,14 +82,17 @@ export function AdminFranchisesPage() {
         mutation.reset();
         setCreating(false);
       }} />}
-    {mutation.isError && <ErrorState error={mutation.error} title={strings.admin.saveError} />}
+    {mutation.isError && <CatalogSaveError error={mutation.error} />}
     {query.isPending && <LoadingState label={strings.admin.loading} />}
     {query.isError && <ErrorState error={query.error} title={strings.admin.loadError}
       onRetry={() => void query.refetch()} />}
     {query.data && (query.data.items.length === 0 ? <p>{strings.admin.empty}</p> :
       <ul className="divide-y divide-line">
         {query.data.items.map(item => <li key={item.id} className="flex items-center justify-between gap-3 py-3">
-          <LinkButton variant="secondary" to={`${franchisesPath}/${item.id}`}>{item.name}</LinkButton>
+          <div className="grid min-w-0 gap-1">
+            <Link className="inline-flex min-h-7 items-center font-semibold text-accent hover:underline" to={`${franchisesPath}/${item.id}`}>{item.name}</Link>
+            <span className="text-sm text-text-muted">{item.slug}</span>
+          </div>
           <StatusBadge>{strings.catalogStatuses[item.status]}</StatusBadge>
         </li>)}
       </ul>)}
@@ -126,17 +145,22 @@ function FranchiseDetails({ id }: { id: string }) {
         archive={() => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE', path))} />
     </div>}
     {franchise.description && !editing && <p className="whitespace-pre-line">{franchise.description}</p>}
-    {mutation.isError && <ErrorState error={mutation.error} title={strings.admin.saveError} />}
+    {mutation.isError && <CatalogSaveError error={mutation.error} />}
     <h2 className="text-xl font-semibold">{strings.admin.parts}</h2>
     {items.length === 0 && <p>{strings.admin.empty}</p>}
     <ul className="divide-y divide-line">
       {items.map((item, index) => <li key={item.id} className="flex flex-wrap items-center gap-3 py-3">
-        <LinkButton variant="secondary" to={`/admin/titles/${item.id}/edit`}>{item.title}</LinkButton>
+        <AdminPoster movie={item} />
+        <div className="grid min-w-0 flex-1 gap-1">
+          <Link className="inline-flex min-h-7 items-center font-semibold text-accent hover:underline" state={{ series: id }}
+            to={`/admin/titles/${item.id}/edit`}>{item.title}</Link>
+          <span className="text-sm text-text-muted">{[item.releaseYear, item.slug].filter(Boolean).join(' · ')}</span>
+        </div>
         <StatusBadge>{strings.partRoles[item.franchiseRole]}</StatusBadge>
         <StatusBadge>{strings.catalogStatuses[item.status]}</StatusBadge>
-        <OrderButtons index={index} count={items.length} label={item.title} pending={mutation.isPending || editing}
-          move={offset => mutation.mutate(() => moveInCurrentOrder(
-            async () => (await getFranchise(apiClient, id)).items.map(part => part.id), item.id, offset,
+        <OrderControls index={index} count={items.length} label={[item.title, item.slug].filter(Boolean).join(' · ')}
+          save="immediate" disabled={mutation.isPending || editing} onMove={offset => mutation.mutate(() => moveInCurrentOrder(
+            async () => (await getFranchise(apiClient, id)).items.map(part => part.id), item.id, index, offset,
             ids => writeCatalog(apiClient, 'PUT', `${path}/titles/order`, { ids })))} />
       </li>)}
     </ul>
@@ -151,12 +175,14 @@ function FranchiseEditor({ current, pending, save, cancel }: {
 }) {
   const [name, setName] = useState(current?.name ?? '');
   const [slug, setSlug] = useState<string | null>(current?.slug ?? null);
-  return <form onSubmit={event => submitForm(event, save)}>
+  const [dirty, setDirty] = useState(false);
+  return <form onChange={() => setDirty(true)} onSubmit={event => submitForm(event, save)}>
+    <DraftGuard dirty={dirty} pending={pending} />
     <fieldset className="grid gap-4 rounded-panel border border-line p-4" disabled={pending}>
       <legend>{current ? strings.admin.editFranchise : strings.admin.newFranchise}</legend>
       <Field id="franchise-name" label={strings.admin.name}>{props => <TextInput {...props} name="name" required
         maxLength={255} value={name} onChange={event => setName(event.target.value)} />}</Field>
-      <Field id="franchise-slug" label={strings.admin.slug}>{props => <TextInput {...props} name="slug" required
+      <Field id="franchise-slug" label={t.seriesCode}>{props => <TextInput {...props} name="slug" required
         maxLength={255} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={slug ?? slugify(name)}
         onChange={event => setSlug(event.target.value)} />}</Field>
       <Field id="franchise-description" label={strings.admin.description}>
@@ -177,7 +203,17 @@ export function AdminEpisodesPage() {
 function Episodes({ titleId }: { titleId: string }) {
   const apiClient = useApiClient();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [vietsub, openVietsub] = useState<AdminEpisode | 'batch'>();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const [batch, setBatch] = useState(false);
+  const requested = params.get('episode');
+  const mode = params.get('mode') === 'review' ? 'review' : 'preview';
+  const focusAfterClose = useRef<string>();
+  const show = (episode: string, next: 'preview' | 'review') => {
+    const state = requested ? location.state : { ...location.state, episodeList: titleId };
+    setParams({ episode, mode: next }, { replace: !!requested, state });
+  };
   const [selection, setEditing] = useState<string | null>(null);
   const [created, setCreated] = useState('');
   const [reconciling, setReconciling] = useState(false);
@@ -199,14 +235,28 @@ function Episodes({ titleId }: { titleId: string }) {
       // Preserve the form values on failure.
     }
   };
+  const match = query.data?.items.find(item => item.id === requested && item.titleId === titleId);
+  const active = match?.currentReadyAssetId ? match : undefined;
+  // Keep the mounted review on a transient refresh error, but never after losing access.
+  const denial = [title.error, query.error].find(error =>
+    error instanceof ApiRequestError && [401, 403, 404].includes(error.status));
+  useLayoutEffect(() => {
+    if (!focusAfterClose.current || batch || requested) return;
+    (document.getElementById(focusAfterClose.current) ?? heading.current)?.focus();
+    focusAfterClose.current = undefined;
+  }, [batch, requested]);
   if (title.isPending || query.isPending) return <LoadingState label={strings.admin.loading} />;
-  if (!title.data || !query.data) {
-    return <ErrorState error={title.error ?? query.error} title={strings.admin.loadError}
+  if (denial || !title.data || !query.data) {
+    return <ErrorState error={denial ?? title.error ?? query.error} title={strings.admin.loadError}
       onRetry={() => {
         void title.refetch();
         void query.refetch();
       }} />;
   }
+  if (title.data.id !== titleId) return <NotFoundPage />;
+  const { origin } = adminTitleNavigation(location.state, title.data.franchise?.id);
+  const parentTitle = title.data.title;
+  const parentDetails = strings.admin.uploadParentDetails(title.data);
   const film = title.data.contentType === 'MOVIE';
   const editing = film && selection === 'bulk' ? null : selection;
   const items = query.data.items;
@@ -221,29 +271,35 @@ function Episodes({ titleId }: { titleId: string }) {
     if (current.data?.contentType === 'MOVIE') cancel();
     if (latest.data) reopen?.(latest.data.items);
   };
-  if (vietsub) {
+  if (batch || active) {
     const close = () => {
-      const id = vietsub === 'batch' ? 'vietsub-batch' : `vietsub-preview-${vietsub.id}`;
-      flushSync(() => openVietsub(undefined));
-      // The episode may have lost its READY asset during the preview.
-      (document.getElementById(id) ?? heading.current)?.focus();
+      focusAfterClose.current = batch ? 'vietsub-batch' : `vietsub-${mode}-${requested}`;
+      // Pop only an entry we pushed from this list. A direct link may have no local history.
+      if (batch) setBatch(false);
+      else if (location.state?.episodeList === titleId) navigate(-1);
+      else setParams({}, { replace: true, state: origin });
     };
     return <Suspense fallback={<LoadingState label={strings.admin.loading} />}>
-      <VietsubPanel movieStatus={film ? title.data.status : undefined} title={title.data.title}
-        episodes={items} refresh={refresh}
-        initial={vietsub === 'batch' ? undefined : vietsub} close={close} />
+      {(title.isError || query.isError) && <ErrorState error={title.error ?? query.error}
+        title={strings.admin.loadError} onRetry={() => void refresh().catch(() => undefined)} />}
+      <VietsubPanel key={active?.id ?? 'batch'} movieStatus={film ? title.data.status : undefined}
+        title={parentTitle} titleCode={title.data.slug} releaseYear={title.data.releaseYear}
+        episodes={items} refresh={refresh} mode={active ? mode : undefined}
+        onModeChange={active ? next => show(active.id, next) : undefined}
+        initial={active} close={close} />
     </Suspense>;
   }
   const last = items[items.length - 1];
   return <section className="grid min-w-0 grid-cols-1 gap-4">
-    <div><LinkButton variant="secondary" to={`/admin/titles/${titleId}/edit`}>{title.data.title}</LinkButton></div>
-    <h1 className="text-page font-semibold" ref={heading} tabIndex={-1}>{strings.admin.episodes}</h1>
+    <AdminTitleHeader movie={title.data} section="episodes" heading={heading} />
+    {requested && <p role="alert" className="text-amber-200">{t.invalid}</p>}
+    <h2 className="text-xl font-semibold">{t.video}</h2>
     {!!title.data.expectedEpisodeCount && query.data.page.totalElements > title.data.expectedEpisodeCount
       && <p role="status" className="text-amber-200">
         {strings.series.warning(query.data.page.totalElements, title.data.expectedEpisodeCount)}
       </p>}
-    {!editing && items.length > 0 && <div>
-      <Button id="vietsub-batch" variant="secondary" onClick={() => openVietsub('batch')}>
+    {!editing && items.some(item => item.currentReadyAssetId) && <div>
+      <Button id="vietsub-batch" variant="secondary" onClick={() => setBatch(true)}>
         {strings.vietsubAdmin.batch}
       </Button>
     </div>}
@@ -254,6 +310,10 @@ function Episodes({ titleId }: { titleId: string }) {
         void title.refetch();
         void query.refetch();
       }} />}
+    {!items.length && !editing && <div className="rounded-panel border border-dashed border-control-boundary p-5">
+      <h3 className="font-semibold">{t.first}</h3>
+      {!film && <p className="mt-1 text-sm text-text-muted">{t.firstHelp}</p>}
+    </div>}
     {!film && (!editing || editing === 'bulk') && <div className="flex flex-wrap items-center gap-3">
       {last && <span className="[overflow-wrap:anywhere]">
         {strings.bulk.current(items.length, last.displayLabel ?? String(last.ordinal))}
@@ -285,19 +345,21 @@ function Episodes({ titleId }: { titleId: string }) {
         }
       }} />}
     {editing === 'new' && <EpisodeEditor film={false} pending={mutation.isPending} save={save} cancel={cancel} />}
-    {mutation.isError && <ErrorState error={mutation.error} title={strings.admin.saveError} />}
-    {items.length === 0 && <p>{strings.admin.empty}</p>}
-    <ol className="divide-y divide-line">
+    {mutation.isError && <CatalogSaveError error={mutation.error} />}
+    <ol className="grid min-w-0 grid-cols-1 gap-3">
       {items.map((item, index) => {
-        const label = item.name ?? item.displayLabel ?? String(item.ordinal);
+        const label = strings.admin.uploadEpisode(item);
         const videoStatus = item.videoStatus === null ? null
           : VIDEO_ASSET_STATUSES.find(candidate => candidate === item.videoStatus) ?? UNKNOWN_ENUM_VALUE;
-        return <li className="grid gap-3 py-3" key={item.id}>
+        return <li className="admin-block grid grid-cols-1 gap-3" key={item.id}>
           <div className="flex flex-wrap items-center gap-3">
-            <span className="font-semibold [overflow-wrap:anywhere]">{label}</span>
-            {item.name && <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {strings.admin.episodeLabel} · {item.displayLabel ?? String(item.ordinal)}
-            </span>}
+            <div className="mr-auto grid min-w-0 gap-1">
+              <span className="text-sm font-medium text-pink-300">{t.episode(item.ordinal)}
+                {item.displayLabel && item.displayLabel !== String(item.ordinal)
+                  && ' · ' + strings.admin.episodeLabel + ' ' + item.displayLabel}
+              </span>
+              <strong className="text-lg">{item.name || t.unnamed}</strong>
+            </div>
             <StatusBadge>{strings.catalogStatuses[item.status]}</StatusBadge>
             <StatusBadge>
               {videoStatus === null ? strings.admin.noVideo : strings.videoStatuses[videoStatus]}
@@ -323,20 +385,25 @@ function Episodes({ titleId }: { titleId: string }) {
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="secondary" disabled={!!editing || mutation.isPending}
                 onClick={() => setEditing(item.id)}>{strings.admin.edit}</Button>
-              <LinkButton variant="secondary" to={`/admin/titles/${titleId}/episodes/${item.id}/video`}>
+              {item.currentReadyAssetId && <>
+                <Button id={`vietsub-preview-${item.id}`} disabled={!!editing || mutation.isPending}
+                  aria-label={t.preview + ' · ' + label} onClick={() => show(item.id, 'preview')}>{t.preview}</Button>
+                <Button id={`vietsub-review-${item.id}`} variant="secondary" disabled={!!editing || mutation.isPending}
+                  aria-label={t.check + ' · ' + label} onClick={() => show(item.id, 'review')}>{t.check}</Button>
+              </>}
+              <LinkButton variant={item.currentReadyAssetId ? 'ghost' : 'primary'} state={origin}
+                to={`/admin/titles/${titleId}/episodes/${item.id}/video`}
+                aria-label={[strings.admin.upload, parentTitle, strings.admin.uploadEpisode(item), parentDetails].join(' · ')}>
                 {strings.admin.upload}
               </LinkButton>
-              {item.currentReadyAssetId && <Button id={`vietsub-preview-${item.id}`} variant="secondary"
-                disabled={!!editing || mutation.isPending}
-                onClick={() => openVietsub(item)}>{strings.vietsubAdmin.open}</Button>}
               {!film && <ArchiveButton text={strings.admin.archiveEpisode}
                 archived={item.status === 'ARCHIVED'} disabled={!!editing || mutation.isPending} successFocus={heading}
                 archive={() => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE', episodePath(item.id)))} />}
-              {!film && <OrderButtons index={index} count={items.length} label={label}
-                pending={!!editing || mutation.isPending}
-                move={offset => mutation.mutate(() => moveInCurrentOrder(
+              {!film && <OrderControls index={index} count={items.length} label={label}
+                save="immediate" disabled={!!editing || mutation.isPending}
+                onMove={offset => mutation.mutate(() => moveInCurrentOrder(
                   async () => (await loadAll<AdminEpisode>(apiClient, path)).items.map(episode => episode.id),
-                  item.id, offset, ids => writeCatalog(apiClient, 'PUT', `${path}/order`, { ids })))} />}
+                  item.id, index, offset, ids => writeCatalog(apiClient, 'PUT', `${path}/order`, { ids })))} />}
             </div>}
         </li>;
       })}
@@ -351,7 +418,9 @@ function EpisodeEditor({ current, film, pending, save, cancel }: {
   save: (form: FormData) => Promise<void>;
   cancel: () => void;
 }) {
-  return <form onSubmit={event => submitForm(event, save)}>
+  const [dirty, setDirty] = useState(false);
+  return <form onChange={() => setDirty(true)} onSubmit={event => submitForm(event, save)}>
+    <DraftGuard dirty={dirty} pending={pending} />
     <fieldset className="grid gap-4 rounded-panel border border-line p-4" disabled={pending}>
       <legend>{current ? strings.admin.editEpisode : strings.admin.newEpisode}</legend>
       <Field id="episode-label" label={strings.admin.episodeLabel}>{props => <TextInput {...props} name="displayLabel"
@@ -435,29 +504,25 @@ function ArchiveButton({ text, disabled, archived, archive, successFocus }: {
   </>;
 }
 
-function OrderButtons({ index, count, label, pending, move }: {
-  index: number;
-  count: number;
-  label: string;
-  pending: boolean;
-  move: (offset: number) => void;
-}) {
-  return <div className="flex flex-wrap gap-2">
-    <Button variant="secondary" aria-label={`${strings.admin.up} · ${label}`} disabled={pending || index === 0}
-      onClick={() => move(-1)}>{strings.admin.up}</Button>
-    <Button variant="secondary" aria-label={`${strings.admin.down} · ${label}`}
-      disabled={pending || index === count - 1} onClick={() => move(1)}>{strings.admin.down}</Button>
-  </div>;
+function DraftGuard({ dirty, pending }: { dirty: boolean; pending: boolean }) {
+  const allowed = useRef(false);
+  const router = useContext(UNSAFE_DataRouterContext);
+  return router ? <UnsavedMovieChanges allowNavigation={allowed} dirty={dirty} pending={pending}
+    routeKey={location => location.pathname + location.search} /> : null;
 }
 
 /**
  * Moves one item within the order the server holds now, read just before the write, and writes the result only when
  * the item can still move. A stale page therefore never restores an order another admin has replaced since.
  */
-async function moveInCurrentOrder(currentIds: () => Promise<string[]>, id: string, offset: number,
+async function moveInCurrentOrder(currentIds: () => Promise<string[]>, id: string, index: number, offset: number,
                                   write: (ids: string[]) => Promise<unknown>) {
-  const ids = movedOrder(await currentIds(), id, offset);
-  if (ids) await write(ids);
+  const current = await currentIds();
+  // Do not apply a relative move twice if another administrator has already moved the selected row.
+  if (current[index] !== id) throw new StalePosition();
+  const ids = movedOrder(current, id, offset);
+  if (!ids) throw new StalePosition();
+  await write(ids);
 }
 
 function submitForm(event: FormEvent<HTMLFormElement>, save: (form: FormData) => Promise<void>) {

@@ -1,5 +1,8 @@
+import { workspace as t } from '../../../strings/adminWorkspace';
+import { AdminTitleHeader } from '../components/AdminTitleHeader';
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Field, ProgressBar, TextInput } from '../../../components/Primitives';
 import { useLocation, useParams } from 'react-router-dom';
 import { ErrorState, LoadingState } from '../../../components/StateViews';
@@ -8,11 +11,11 @@ import { ApiRequestError } from '../../../lib/api/client';
 import { isCanonicalUuid } from '../../../lib/uuid';
 import { ForbiddenPage } from '../../../pages/AccessPages';
 import { NotFoundPage } from '../../../pages/NotFoundPage';
-import { getAdminMoviesReturnTo } from '../adminMovieNavigation';
+import { adminTitleNavigation, getAdminMoviesReturnTo } from '../adminMovieNavigation';
 import { UploadExitGuard } from '../components/UploadExitGuard';
 import { useAdminMovieDetail } from '../adminMovieQueries';
 import { useApiClient } from '../../auth/AuthContext';
-import { episodeKey, getAdminEpisode } from '../catalogAdminApi';
+import { episodeKey, getAdminEpisode, type AdminEpisode } from '../catalogAdminApi';
 import { UNKNOWN_ENUM_VALUE, VIDEO_ASSET_STATUSES, type MovieDetail } from '../moviesApi';
 import { MAX_UPLOAD_SIZE_MB } from '../uploadLimits';
 import { useVideoUpload } from '../useVideoUpload';
@@ -28,6 +31,14 @@ export function AdminMovieUploadPage() {
     : <MovieUploadRequest key={movieId} movieId={movieId} />;
 }
 
+// Route keys reset this flag. After first display a background refresh must not discard the
+// selected file or the focused 202 receipt. ID mismatches and access denials still take precedence.
+function useUploadDataReady(query: UseQueryResult) {
+  const [ready, setReady] = useState(false);
+  if (!ready && query.isSuccess && query.fetchStatus === 'idle') setReady(true);
+  return ready;
+}
+
 function EpisodeUploadRequest({ movieId, episodeId }: { movieId: string; episodeId: string }) {
   const apiClient = useApiClient();
   const valid = isCanonicalUuid(movieId) && isCanonicalUuid(episodeId);
@@ -37,72 +48,88 @@ function EpisodeUploadRequest({ movieId, episodeId }: { movieId: string; episode
     queryFn: ({ signal }) => getAdminEpisode(apiClient, episodeId, signal),
     enabled: valid
   });
+  const ready = useUploadDataReady(episode);
   const status = episode.error instanceof ApiRequestError ? episode.error.status : undefined;
-  if (!valid || status === 404 || (episode.data && episode.data.titleId !== movieId)) {
-    return <NotFoundPage link={{ to: returnTo, label: strings.admin.episodes }} />;
+  if (!isCanonicalUuid(movieId)) {
+    return <NotFoundPage link={{ to: '/admin/titles', label: strings.catalog.backToTitles }} />;
+  }
+  if (!valid || status === 404 || status === 400
+    || (episode.data && (episode.data.titleId !== movieId || episode.data.id !== episodeId))) {
+    return <NotFoundPage link={{ to: returnTo, label: strings.admin.backToEpisodes }} />;
   }
   if (status === 403) return <ForbiddenPage />;
-  if (episode.isError) {
+  if (episode.isError && (!ready || !episode.data)) {
     return <ErrorState title={strings.admin.loadError} error={episode.error} onRetry={() => void episode.refetch()} />;
   }
-  if (!episode.data) return <LoadingState label={strings.admin.loading} />;
-  const data = episode.data;
-  const videoStatus = data.videoStatus === null ? null
-    : VIDEO_ASSET_STATUSES.find(candidate => candidate === data.videoStatus) ?? UNKNOWN_ENUM_VALUE;
-  return <MovieUploadForm episodeId={episodeId} movieId={movieId} title={data.name ?? data.displayLabel
-    ?? String(data.ordinal)} videoStatus={videoStatus} returnTo={returnTo} />;
+  if (!episode.data || !ready) {
+    return <LoadingState label={strings.admin.loading} />;
+  }
+  return <MovieUploadRequest movieId={movieId} episode={episode.data} />;
 }
 
-function MovieUploadRequest({ movieId }: { movieId: string }) {
-  const movie = useAdminMovieDetail(movieId);
+function MovieUploadRequest({ movieId, episode }: { movieId: string; episode?: AdminEpisode }) {
+  // Reuse the parent just loaded by the episode list. Submit still checks the selected episode afresh.
+  const movie = useAdminMovieDetail(movieId, episode ? { staleTime: 30_000 } : undefined);
+  const ready = useUploadDataReady(movie);
   const returnTo = getAdminMoviesReturnTo(useLocation().state);
-  if (!isCanonicalUuid(movieId)
+  if (!isCanonicalUuid(movieId) || (movie.data && movie.data.id !== movieId)
     || (movie.isError && movie.error instanceof ApiRequestError && [400, 404].includes(movie.error.status))) {
     return <NotFoundPage title={strings.catalog.titleMissing} description={strings.catalog.titleMissingDescription}
       link={{ to: returnTo, label: strings.catalog.backToTitles }} />;
   }
   if (movie.isError && movie.error instanceof ApiRequestError && movie.error.status === 403) return <ForbiddenPage />;
-  if (!movie.data && movie.isError) return <ErrorState title={strings.catalog.titleLoadFailed} error={movie.error}
-    headingLevel={1} onRetry={() => void movie.refetch()} isRetrying={movie.isFetching} />;
-  if (!movie.data) return <>
-    <h1 className="text-page font-semibold">{strings.upload.heading}</h1>
+  if (movie.isError && (!movie.data || (episode && !ready))) {
+    return <ErrorState title={strings.catalog.titleLoadFailed} error={movie.error}
+      headingLevel={1} onRetry={() => void movie.refetch()} isRetrying={movie.isFetching} />;
+  }
+  if (!movie.data || (episode && !ready)) return <>
+    <h1 className="text-page font-semibold">{episode ? strings.admin.upload : strings.upload.heading}</h1>
     <LoadingState label={strings.catalog.loadingTitle} />
   </>;
-  return <MovieUploadForm movieId={movieId} title={movie.data.title} videoStatus={movie.data.videoStatus}
-    returnTo={returnTo} />;
+  const videoStatus = !episode ? movie.data.videoStatus : episode.videoStatus === null ? null
+    : VIDEO_ASSET_STATUSES.find(candidate => candidate === episode.videoStatus) ?? UNKNOWN_ENUM_VALUE;
+  return <MovieUploadForm movieId={movieId} movie={movie.data} videoStatus={videoStatus}
+    episode={episode} returnTo={episode ? `/admin/titles/${movieId}/episodes` : returnTo} />;
 }
 
 interface MovieUploadFormProps {
   movieId: string;
-  episodeId?: string;
-  title: string;
+  episode?: AdminEpisode;
+  movie: MovieDetail;
   /** The film episode's exact status; viewer pages show only availability, and only for published titles. */
   videoStatus: MovieDetail['videoStatus'];
   returnTo: string;
 }
 
-function MovieUploadForm({ movieId, episodeId, title, videoStatus, returnTo }: MovieUploadFormProps) {
+function MovieUploadForm({ movieId, episode, movie, videoStatus, returnTo }: MovieUploadFormProps) {
+  const { origin } = adminTitleNavigation(useLocation().state, movie.franchise?.id);
+  const backLabel = episode ? strings.admin.backToEpisodes : strings.catalog.backToTitles;
   const { phase, file, validation, percent, outcome, pending, canUpload, selectFile, submit, cancel,
-    statusRef, outcomeRef, fileInputRef } = useVideoUpload(movieId, episodeId);
+    statusRef, outcomeRef, fileInputRef } = useVideoUpload(movieId, episode?.id);
   const guard = <UploadExitGuard pending={pending} sending={phase === 'sending'} cancel={cancel}
     outcomeRef={outcomeRef} statusRef={statusRef} />;
   if (outcome?.kind === 'forbidden' || outcome?.kind === 'notFound') return <>{guard}
     <div ref={outcomeRef} tabIndex={-1}>
       {outcome.kind === 'forbidden' ? <ForbiddenPage />
         : <NotFoundPage title={strings.catalog.titleMissing} description={strings.catalog.titleMissingDescription}
-          link={{ to: returnTo, label: strings.catalog.backToTitles }} />}
+          link={{ to: returnTo, label: backLabel }} />}
     </div>
   </>;
   const guidance = outcome && ['accepted', 'unknown', 'cancelled'].includes(outcome.kind);
-  return <section className="max-w-2xl">
+  return <section className="min-w-0">
     {guard}
-    <h1 className="text-page font-semibold">{episodeId ? strings.admin.upload : strings.upload.heading}</h1>
-    <p className="mt-2">{strings.upload.titleLabel} {title}</p>
+    <AdminTitleHeader movie={movie} section="video" />
+    <div className="admin-block mt-5 max-w-3xl">
+    <h2 className="text-xl font-semibold">{episode ? strings.admin.upload : strings.upload.heading}</h2>
+    {episode && <div className="mt-2 grid gap-1">
+      <strong>{strings.admin.uploadEpisode(episode)}</strong>
+      <p className="text-sm text-text-muted">{t.uploadHint}</p>
+    </div>}
     <p className="mt-2">
       {strings.upload.videoStatusLabel}{' '}
       {videoStatus === null ? strings.common.none : strings.videoStatuses[videoStatus]}
     </p>
-    <LinkButton className="mt-4" variant="secondary" to={returnTo}>{strings.catalog.backToTitles}</LinkButton>
+    <LinkButton className="mt-4" variant="secondary" state={origin} to={returnTo}>{backLabel}</LinkButton>
     <form className="mt-6 grid gap-4" onSubmit={(event) => {
       event.preventDefault();
       void submit();
@@ -143,5 +170,6 @@ function MovieUploadForm({ movieId, episodeId, title, videoStatus, returnTo }: M
         {outcome.kind === 'cancelled' ? <p>{strings.upload.cancelCaveat}</p> : null}
       </div> : null}
     </div> : null}
+    </div>
   </section>;
 }

@@ -30,12 +30,15 @@ const otherUser: UserProfile = {
   displayName: 'Other viewer'
 };
 const fetchMock = vi.fn<typeof fetch>();
+const membership = vi.fn<typeof fetch>();
 
 describe('MovieDetailPage through AppRoutes', () => {
   beforeEach(() => {
     fetchMock.mockReset();
+    membership.mockReset().mockImplementation(async () => jsonResponse([]));
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
-      String(input).includes('/collections?') ? Promise.resolve(jsonResponse({
+      String(input).includes('/me/lists?titleId=') ? membership(input, init)
+      : String(input).includes('/collections?') ? Promise.resolve(jsonResponse({
         items: [], totalElements: 0, page: 0, size: 20
       })) : String(input).endsWith('/similar') ? Promise.resolve(jsonResponse({ items: [] })) : fetchMock(input, init));
   });
@@ -63,6 +66,37 @@ describe('MovieDetailPage through AppRoutes', () => {
     expect(more).toHaveFocus();
     act(() => callbacks.forEach(callback => callback(0)));
     expect(more).toHaveFocus();
+  });
+
+  it('shows confirmed list membership on load and shares one query with the picker', async () => {
+    const response = deferredResponse();
+    membership.mockReturnValueOnce(response.promise);
+    fetchMock.mockResolvedValue(jsonResponse(movieDetail()));
+    renderDetail();
+    const picker = await screen.findByRole('button', { name: new RegExp(strings.lists.checking) });
+    expect(membership).toHaveBeenCalledTimes(1);
+    expect(String(membership.mock.calls[0][0])).toBe('/api/v1/me/lists?titleId=' + movieId);
+    fireEvent.click(picker);
+    response.release(jsonResponse([movieId, nextMovieId].map(id => ({
+      id, name: 'a', containsTitle: true, itemCount: 1
+    }))));
+    expect(await screen.findAllByRole('checkbox', { checked: true })).toHaveLength(2);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(picker).toHaveTextContent(strings.lists.saved(2));
+    expect(membership).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not report an unconfirmed list state and lets the viewer retry', async () => {
+    membership.mockRejectedValueOnce(new TypeError('offline'));
+    fetchMock.mockResolvedValue(jsonResponse(movieDetail()));
+    renderDetail();
+    const picker = await screen.findByRole('button', { name: new RegExp(strings.lists.unverified) });
+    fireEvent.click(picker);
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: strings.common.retry }));
+    expect(await dialog.findByText(strings.lists.empty)).toBeVisible();
+    expect(picker).toHaveTextContent(strings.series.lists);
+    expect(membership).toHaveBeenCalledTimes(2);
   });
 
   it('fetches the movie with authentication and shows metadata in the agreed order', async () => {
@@ -549,6 +583,24 @@ describe('MovieDetailPage through AppRoutes', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'The Long Night' })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(authorizationOf(1)).toBe('Bearer rotated-access-token');
+  });
+
+  it('drops a delayed private membership answer across accounts', async () => {
+    const prior = deferredResponse();
+    membership.mockReturnValueOnce(prior.promise);
+    fetchMock.mockImplementation(async () => jsonResponse(movieDetail()));
+    renderDetail();
+    await screen.findByRole('button', { name: new RegExp(strings.lists.checking) });
+    persistSession(otherUser, 'other');
+    announceStoredSession();
+    await waitFor(() => expect(membership).toHaveBeenCalledTimes(2));
+    expect(membership.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    prior.release(jsonResponse([{ id: movieId, name: 'private', itemCount: 1, containsTitle: true }]));
+    const picker = await screen.findByRole('button', { name: strings.lists.pick });
+    expect(picker).not.toHaveTextContent(strings.lists.saved(1));
+    fireEvent.click(picker);
+    expect(await screen.findByText(strings.lists.empty)).toBeVisible();
+    expect(screen.queryByText('private')).toBeNull();
   });
 
   it('drops an admin result and personal data when a different regular user signs in', async () => {

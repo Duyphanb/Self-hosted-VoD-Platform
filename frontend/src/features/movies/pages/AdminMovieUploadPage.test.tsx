@@ -16,6 +16,7 @@ import { createAuthSession} from '../../auth/authStorage';
 import { installCookieSession as writeAuthSession } from '../../../test/cookieSession';
 import { movieKeys, type MovieDetail } from '../moviesApi';
 import { MAX_UPLOAD_SIZE_BYTES } from '../uploadLimits';
+import { AdminEpisodesPage } from './AdminContentPages';
 import { AdminMovieUploadPage } from './AdminMovieUploadPage';
 
 const movieId = '6f1c0f55-2d4a-4b64-9a43-1d0f3c7b8e21';
@@ -107,12 +108,142 @@ describe('AdminMovieUploadPage through the data router', () => {
     expect(FakeXhr.instances[1].url).toBe(`/api/v1/admin/episodes/${filmEpisodeId(movieId)}/video`);
   });
 
+  const secondMovie = '9a9e4ff8-128e-42a7-8bd2-6ee9643defb2';
+  const series = [movieId, secondMovie].map((id, index) => ({
+    ...detail({ id, title: ['Phim thứ nhất', 'Phim thứ hai'][index], contentType: 'TV_SEASON', slug: 'phim-' + index }),
+    episodeCount: 3, playableEpisodeCount: 0, availability: 'UNAVAILABLE', expectedEpisodeCount: null
+  }));
+
+  it.each(series)('distinguishes direct upload links for same-named parents by $slug', async parent => {
+    const sameName = { ...parent, title: 'Chuyến tàu', releaseYear: null };
+    const episode = { id: filmEpisodeId(parent.id), titleId: parent.id, ordinal: 1, displayLabel: '1',
+      name: 'Gặp lại', status: 'DRAFT', videoStatus: null };
+    fetchMock.mockResolvedValueOnce(json(episode)).mockResolvedValueOnce(json(sameName));
+    const list = `/admin/titles/${parent.id}/episodes`;
+    renderUpload({ path: list + '/' + episode.id + '/video' });
+    await screen.findByLabelText(strings.upload.file);
+    expect(screen.getByRole('heading', { level: 1, name: 'Chuyến tàu' })).toBeVisible();
+    expect(screen.getByText('Mã phim ' + parent.slug)).toBeVisible();
+    expect(screen.getByText('Tập 1 · Gặp lại')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Về danh sách tập' })).toHaveAttribute('href', list);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(series)('keeps the selected parent $title from list to upload and back', async parent => {
+    const list = `/admin/titles/${parent.id}/episodes`;
+    const episode = { id: filmEpisodeId(parent.id), titleId: parent.id, ordinal: 1, displayLabel: 'SP1',
+      name: 'Gặp lại', status: 'DRAFT', videoStatus: null };
+    const other = { ...episode, id: assetId, ordinal: 2, displayLabel: null, name: null };
+    const duplicate = { ...episode, id: '5587386c-97d3-441e-9eb2-18de025fab29', ordinal: 3 };
+    const episodePath = '/api/v1/admin/episodes/' + episode.id;
+    const parentPath = '/api/v1/admin/titles/' + parent.id;
+    fetchMock.mockImplementation(async input => {
+      if (String(input) === parentPath) return json(parent);
+      if (String(input) === episodePath) return json(episode);
+      if (String(input) === '/api/v1' + list + '?page=0&size=100') return json({
+        items: [episode, other, duplicate], page: { page: 0, size: 100, totalPages: 1, totalElements: 3 }
+      });
+      throw new Error('Unexpected request');
+    });
+    const { router } = renderUpload({ path: list });
+    const prefix = strings.admin.upload + ' · ' + parent.title + ' · ';
+    const suffix = ' · 2026 · Mã phim ' + parent.slug;
+    await screen.findByText('2026 · Mã phim ' + parent.slug);
+    const link = await screen.findByRole('link', { name: prefix + 'Thứ tự 1 · Tập SP1 · Gặp lại' + suffix });
+    expect(screen.getByRole('link', { name: prefix + 'Thứ tự 3 · Tập SP1 · Gặp lại' + suffix }))
+      .toHaveAttribute('href', list + '/' + duplicate.id + '/video');
+    expect(screen.getByRole('link', { name: prefix + 'Tập 2' + suffix })).toHaveAttribute('href', list + '/' + assetId + '/video');
+    fireEvent.click(link);
+    await screen.findByLabelText(strings.upload.file);
+    expect(screen.getByRole('heading', { level: 1, name: parent.title })).toBeVisible();
+    expect(screen.getByText('2026 · Mã phim ' + parent.slug)).toBeVisible();
+    expect(screen.getByText('Thứ tự 1 · Tập SP1 · Gặp lại')).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByRole('link', { name: 'Về danh sách tập' }));
+    expect(await screen.findByRole('heading', { level: 1, name: parent.title })).toBeVisible();
+    expect(router.state.location.pathname).toBe(list);
+  });
+
+  it.each([
+    ['bad title', 'invalid', assetId, 0],
+    ['bad episode', movieId, 'invalid', 0],
+    ['wrong parent', secondMovie, assetId, 1],
+    ['wrong episode', movieId, filmEpisodeId(movieId), 1]
+  ] as const)('blocks %s before reading parent detail', async (_, parent, episode, count) => {
+    fetchMock.mockImplementation(async () => json({ id: assetId, titleId: movieId, ordinal: 1 }));
+    renderUpload({ path: `/admin/titles/${parent}/episodes/${episode}/video` });
+    await screen.findByRole('heading', { name: strings.layout.notFound });
+    expect(fetchMock).toHaveBeenCalledTimes(count);
+    expect(screen.queryByLabelText(strings.upload.file)).not.toBeInTheDocument();
+    expect(FakeXhr.instances).toHaveLength(0);
+  });
+
+  it.each(['forbidden', 'wrong id'])('does not offer a file picker for a parent with %s', async failure => {
+    fetchMock.mockResolvedValueOnce(json({ id: assetId, titleId: movieId, ordinal: 1 }))
+      .mockResolvedValueOnce(failure === 'forbidden' ? apiError(403, 'FORBIDDEN') : json(series[1]));
+    renderUpload({ path: `/admin/titles/${movieId}/episodes/${assetId}/video` });
+    const name = failure === 'forbidden' ? strings.layout.accessForbidden : strings.catalog.titleMissing;
+    expect(await screen.findByRole('heading', { name })).toBeVisible();
+    expect(screen.queryByLabelText(strings.upload.file)).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('handles a missing episode on submit with a link to its own episode list', async () => {
+    const list = `/admin/titles/${movieId}/episodes`;
+    fetchMock.mockResolvedValueOnce(json({ id: assetId, titleId: movieId, ordinal: 7, name: null, videoStatus: null }))
+      .mockResolvedValueOnce(json(series[0]))
+      .mockResolvedValueOnce(apiError(404, 'EPISODE_NOT_FOUND'));
+    renderUpload({ path: list + '/' + assetId + '/video' });
+    expect(await screen.findByText('Tập 7')).toBeVisible();
+    choose();
+    fireEvent.click(uploadButton());
+    await screen.findByRole('heading', { name: strings.catalog.titleMissing });
+    expect(screen.getByRole('link', { name: 'Về danh sách tập' })).toHaveAttribute('href', list);
+    expect(FakeXhr.instances).toHaveLength(0);
+  });
+
+  it.each(['parent', 'episode'])('keeps the accepted receipt through a slow or failed %s refresh', async resource => {
+    const episode = { id: assetId, titleId: movieId, ordinal: 1, name: 'Gặp lại', videoStatus: null };
+    const reload = deferred<Response>();
+    const list = `/admin/titles/${movieId}/episodes`;
+    let episodeReads = 0;
+    let parentReads = 0;
+    fetchMock.mockImplementation(async input => {
+      if (String(input) === '/api/v1/admin/titles/' + movieId) {
+        parentReads += 1;
+        return parentReads === 2 && resource === 'parent' ? reload.promise : json(series[0]);
+      }
+      if (String(input) === '/api/v1' + list + '?page=0&size=100') {
+        return json({ items: [episode], page: { page: 0, size: 100, totalPages: 1, totalElements: 1 } });
+      }
+      expect(String(input)).toBe('/api/v1/admin/episodes/' + assetId);
+      episodeReads += 1;
+      return episodeReads === 3 && resource === 'episode' ? reload.promise : json(episode);
+    });
+    const { queryClient } = renderUpload({ path: list });
+    fireEvent.click(await screen.findByRole('link', { name: /^Tải video lên · / }));
+    await start();
+    expect(parentReads).toBe(1);
+    expect(episodeReads).toBe(2);
+    const accepted = { videoAssetId: filmEpisodeId(movieId), status: 'QUEUED' };
+    act(() => FakeXhr.instances[0].respond(202, JSON.stringify(accepted)));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(6));
+    const message = strings.upload.accepted(strings.videoStatuses.QUEUED);
+    const receipt = await outcome(message);
+    await waitFor(() => expect(queryClient.isFetching()).toBe(1));
+    reload.resolve(apiError(503, 'UNAVAILABLE'));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(await outcome(message)).toBe(receipt);
+    expect(FakeXhr.instances).toHaveLength(1);
+  });
+
   it('checks the explicitly selected series episode before opening the upload request', async () => {
     const episodeId = filmEpisodeId(movieId);
     const detailPath = `/api/v1/admin/episodes/${episodeId}`;
     const route = `/admin/titles/${movieId}/episodes/${episodeId}/video`;
     const observed: number[] = [];
     fetchMock.mockImplementation(async input => {
+      if (String(input) === '/api/v1/admin/titles/' + movieId) return json(series[0]);
       expect(String(input)).toBe(detailPath);
       observed.push(FakeXhr.instances.length);
       return json({
@@ -121,6 +252,10 @@ describe('AdminMovieUploadPage through the data router', () => {
     });
     renderUpload({ path: route });
     await start();
+    expect(screen.getByRole('heading', { level: 1, name: series[0].title })).toBeVisible();
+    expect(screen.getByText('2026 · Mã phim phim-0')).toBeVisible();
+    expect(screen.getByText('Tập 2 · Tập thử')).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(observed).toEqual([0, 0]);
     expect(FakeXhr.instances[0].url).toBe(`${detailPath}/video`);
   });
@@ -130,7 +265,8 @@ describe('AdminMovieUploadPage through the data router', () => {
     const otherTitleId = '0f0e0d0c-0b0a-4908-8706-050403020100';
     const route = `/admin/titles/${movieId}/episodes/${episodeId}/video`;
     let reads = 0;
-    fetchMock.mockImplementation(async () => {
+    fetchMock.mockImplementation(async input => {
+      if (String(input) === '/api/v1/admin/titles/' + movieId) return json(series[0]);
       reads += 1;
       // The page load sees the expected title; the check made by the click sees another one.
       const titleId = reads === 1 ? movieId : otherTitleId;
@@ -647,6 +783,7 @@ function renderUpload({ path = uploadPath, returnTo, cached, strict = false, she
   const routes = [
       { element: <AdminRoute />, children: [
         { path: '/admin/titles/:movieId/video', element: <AdminMovieUploadPage /> },
+        { path: '/admin/titles/:movieId/episodes', element: <AdminEpisodesPage /> },
         { path: '/admin/titles/:movieId/episodes/:episodeId/video', element: <AdminMovieUploadPage /> }
       ] },
       { path: '/admin/titles', element: <h1>Movies list</h1> },

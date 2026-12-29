@@ -53,7 +53,12 @@ export function LibraryPage() {
     </h2>
     <TabFeedback key={current}>
       {current === 'lists' ? <CustomLists />
-        : current === 'resume' ? <Resume />
+        : current === 'resume' ? <>
+          <p className="text-sm text-text-muted">{strings.viewer.resumeHint}{' '}
+            <Link className="text-accent underline" to="/library?status=WATCHING">{strings.viewer.trackedWatching}</Link>
+          </p>
+          <Resume />
+        </>
           : current === 'stats' ? <Stats /> : <Paged section={current} />}
     </TabFeedback>
   </div>;
@@ -112,6 +117,9 @@ function Paged({ section }: { section: Section }) {
     return <Navigate replace to={at(Math.max(0, data.totalPages - 1))} />;
   }
   return <>
+    {section === 'library' && <p className="text-sm text-text-muted">{strings.viewer.trackingHint}{' '}
+      <Link className="text-accent underline" to="?tab=resume">{strings.viewer.resumeLink} →</Link>
+    </p>}
     {section === 'library' && <div className="flex flex-wrap items-center gap-1.5" data-library-filters role="group" aria-label={t.filter}>
       {[...views, ...LIBRARY_STATUSES].map(key => {
         const selected = key === (status ?? view);
@@ -150,13 +158,13 @@ function Paged({ section }: { section: Section }) {
               {section === 'library' && <><span>{t.status}</span><span>{t.progress}</span></>}
               <span>{t.score}</span><span>{section === 'ratings' ? t.ratedAt : t.activity}</span>
             </div>}
-            {data.rows.map((row, i) => {
+            {labelRows(data.rows).map(({ row, titleLabel, subtitle }, i) => {
               const prev = data.rows[i - 1];
               const day = row.section === 'history' ? t.day(row.date) : null;
               return <div key={row.section === 'history' ? row.episode.id : section + row.title.id}>
                 {day && (prev?.section !== 'history' || day !== t.day(prev.date))
                   && <h2 className="mt-4 text-sm font-semibold text-text-muted">{day}</h2>}
-                <Row row={row} pagePath={path} />
+                <Row row={row} pagePath={path} titleLabel={titleLabel} subtitle={subtitle} />
               </div>;
             })}
           </div>}
@@ -168,20 +176,60 @@ function Paged({ section }: { section: Section }) {
   </>;
 }
 
-function Row({ row, pagePath }: { row: ReturnType<typeof decodePage>['rows'][number]; pagePath: string }) {
+type LibraryRow = ReturnType<typeof decodePage>['rows'][number];
+
+function labelRows(rows: LibraryRow[]) {
+  const labels = rows.map(row => {
+    const { contentType, releaseYear, partLabel } = row.title;
+    const type = contentType === 'UNKNOWN' ? strings.common.unknown : strings.contentTypes[contentType];
+    const details = [type, releaseYear, partLabel].filter(Boolean).join(' · ');
+    const episode = row.section === 'history' && contentType !== 'MOVIE' ? row.episode : null;
+    const subtitle = episode ? [
+      details,
+      episode.displayLabel === String(episode.ordinal) ? null : `${strings.bulk.order} ${episode.ordinal}`,
+      t.episode(episode.displayLabel), episode.name
+    ].filter(Boolean).join(' · ') : details;
+    return { row, details, subtitle };
+  });
+
+  // A year and a free-form label can read identically. A new suffix can also match
+  // another label. Each repeat marks at least one more title on this page (at most 20).
+  const ambiguous = new Set<string>();
+  let previousSize: number;
+  let result;
+  do {
+    previousSize = ambiguous.size;
+    const seen = new Map<string, string>();
+    result = labels.map(({ row, details, subtitle }) => {
+      const { id, title, slug } = row.title;
+      const suffix = ambiguous.has(id) ? ' · ' + slug : '';
+      for (const text of [details, subtitle]) {
+        const key = (title + ' ' + text + suffix).normalize().toLowerCase().replace(/[\s·]+/g, ' ').trim();
+        const previous = seen.get(key);
+        if (previous && previous !== id) {
+          ambiguous.add(previous);
+          ambiguous.add(id);
+        }
+        seen.set(key, id);
+      }
+      return { row, titleLabel: title + ' · ' + details + suffix, subtitle: subtitle + suffix };
+    });
+  } while (ambiguous.size !== previousSize);
+  return result;
+}
+
+function Row({ row, pagePath, titleLabel, subtitle }: {
+  row: LibraryRow; pagePath: string; titleLabel: string; subtitle: string
+}) {
   const { id, title } = row.title;
   const movie = row.title.contentType === 'MOVIE';
-  const type = row.title.contentType === 'UNKNOWN' ? strings.common.unknown : strings.contentTypes[row.title.contentType];
-  const subtitle = row.section === 'history'
-    ? movie ? type : [t.episode(row.episode.displayLabel), row.episode.name].filter(Boolean).join(' · ')
-    : [type, row.title.releaseYear].filter(Boolean).join(' · ');
-  return <article aria-label={title} className={'library-row ' + row.section}>
-    <Link className="group flex min-w-0 items-center gap-3" aria-label={title} to={'/titles/' + id}>
+  return <article className={'library-row ' + row.section}>
+    <Link className="group flex min-w-0 items-center gap-3" to={'/titles/' + id}>
       {row.section !== 'history' && <div className="w-12 shrink-0">
         <PosterArt movie={row.title} showTitle={false} className="rounded-control [&>span]:hidden" />
       </div>}
       <div className="min-w-0">
-        <span className="font-semibold group-hover:underline">{title}</span>
+        <span className="font-semibold group-hover:text-accent-hover">{title}</span>
         <p className="text-sm text-text-muted">{subtitle}</p>
       </div>
     </Link>
@@ -190,12 +238,12 @@ function Row({ row, pagePath }: { row: ReturnType<typeof decodePage>['rows'][num
         {row.completed ? strings.catalog.completed : t.incomplete}
       </span>
       <time dateTime={row.date}>{strings.common.formatDateTime(row.date)}</time>
-      <More label={movie ? title : title + ' · ' + subtitle}>
+      <More label={title + ' · ' + subtitle}>
         <Mark episode={row.episode} completed={row.completed} />
         {!movie && <Action label={t.clearEpisode}
-          description={[title, t.episode(row.episode.displayLabel), t.clearInfo, t.retained].join(' · ')}
+          description={[title, subtitle, t.clearInfo, t.retained].join(' · ')}
           change={{ path: '/me/history/episodes/' + row.episode.id, method: 'DELETE', feedback: t.episodeRemoved }} />}
-        <Action label={t.clearTitle} description={[title, t.titleInfo, t.retained].join(' · ')}
+        <Action label={t.clearTitle} description={[titleLabel, t.titleInfo, t.retained].join(' · ')}
           change={{ path: '/me/history/titles/' + id, method: 'DELETE', feedback: t.titleRemoved }} />
       </More>
     </> : <>
@@ -210,12 +258,14 @@ function Row({ row, pagePath }: { row: ReturnType<typeof decodePage>['rows'][num
           {row.total > 0 && row.total === row.watched && <span className="text-xs text-success">{t.available}</span>}
         </div>}
       </>}
-      <Rating compact title={title} id={id} score={row.score} />
+      <Rating compact title={titleLabel} id={id} score={row.score} />
       <time dateTime={row.date}>
         <span className="sr-only">{row.section === 'ratings' ? t.ratedAt : t.activity} </span>
         {strings.common.formatDateTime(row.date)}
       </time>
-      {row.section === 'library' && row.watched > 0 && <More label={title}><ResetProgress id={id} title={title} /></More>}
+      {row.section === 'library' && row.watched > 0 && <More label={titleLabel}>
+        <ResetProgress id={id} title={titleLabel} />
+      </More>}
     </>}
   </article>;
 }
@@ -237,7 +287,7 @@ function Stats() {
     <section>
       <h3 className="mb-2 text-xl font-bold">{t.status}</h3>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 min-[900px]:grid-cols-6">
-        {data.statuses.map(({ status, n }) => <Link key={status} className="library-tile hover:underline"
+        {data.statuses.map(({ status, n }) => <Link key={status} className="library-tile viewer-card"
           to={'?status=' + status}><strong>{n}</strong><span><StatusLabel status={status} /></span></Link>)}
       </div>
     </section>
@@ -269,7 +319,7 @@ function Stats() {
     <section className="library-tile">
       <h3>{t.score}</h3>
       <div className="flex flex-wrap gap-8">
-        <Link className="hover:underline" to="?tab=ratings"><strong>{data.ratedTitleCount}</strong>{t.rated}</Link>
+        <Link className="viewer-card" to="?tab=ratings"><strong>{data.ratedTitleCount}</strong>{t.rated}</Link>
         <p><strong>{data.meanRating === null ? t.unrated : t.format(data.meanRating)}</strong>{t.mean}</p>
       </div>
       <p>{t.distribution}</p>

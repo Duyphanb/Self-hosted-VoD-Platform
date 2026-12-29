@@ -131,7 +131,7 @@ test('P26 directory, detail and chips page independently and preserve Back', asy
   await expect(page.getByRole('link', { name: /Phim 20/ })).toBeVisible();
   await audit(page);
   await page.getByRole('link', { name: /Phim 20/ }).click();
-  const chips = page.getByRole('region', { name: copy.collections });
+  const chips = page.getByRole('region', { name: copy.belongsTo });
   await expect(chips.getByRole('link')).toHaveCount(20);
   await next.click();
   await expect(chips.getByRole('link', { name: 'Bộ 20' })).toHaveAttribute('href', '/collections/' + id(220));
@@ -204,7 +204,7 @@ test('P26 one delayed slide can wait only one second past the boundary and a den
     await expect(hero.getByRole('heading')).toHaveText('Phim 0');
     await page.clock.runFor(400);
     await expect.poll(() => waiting).toBe(true);
-    await page.clock.runFor(3650);
+    await page.clock.runFor(2150);
     await expect(hero.getByRole('heading')).toHaveText('Phim 0');
     await page.clock.runFor(1000);
     await expect(hero.getByRole('heading')).toHaveText('Phim 1');

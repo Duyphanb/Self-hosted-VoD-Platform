@@ -103,22 +103,40 @@ describe('picture-in-picture policy', () => {
     const media = video();
     await open();
     expect(video()).toBe(media);
-    expect(screen.getByText(c.pipUnavailable)).toBeVisible();
+    const message = mode === 'pending' ? c.pipPending : mode === 'failed' ? c.pipTextError : c.pipUnavailable;
+    expect(screen.getByText(message)).toBeVisible();
     expect(requestWindow).not.toHaveBeenCalled();
     expect(standard).not.toHaveBeenCalled();
   });
 
+  it('asks to leave fullscreen before opening a captioned window', async () => {
+    const { requestWindow } = windowFixture();
+    render(player());
+    Object.defineProperty(document, 'fullscreenElement', { value: video(), configurable: true });
+    try {
+      await open();
+      expect(screen.getByText(c.pipFull)).toBeVisible();
+      Reflect.deleteProperty(document, 'fullscreenElement');
+      fireEvent(document, new Event('fullscreenchange'));
+      expect(screen.queryByText(c.pipFull)).toBeNull();
+      expect(requestWindow).not.toHaveBeenCalled();
+      expect(standard).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement');
+    }
+  });
+
   it('keeps playback in the page if the request is denied or styling fails', async () => {
     const { child, close, requestWindow } = windowFixture();
-    requestWindow.mockRejectedValueOnce(new Error());
+    requestWindow.mockRejectedValueOnce(new DOMException('', 'NotAllowedError'));
     render(player());
     const media = video();
     await open();
-    expect(screen.getByText(c.pipUnavailable)).toBeVisible();
+    expect(screen.getByText(c.pipBlocked)).toBeVisible();
     child.document.body.style.removeProperty('--vod-pip-ready');
     await open();
     expect(close).toHaveBeenCalledOnce();
-    expect(screen.getByText(c.pipUnavailable)).toBeVisible();
+    expect(screen.getByText(c.pipFailed)).toBeVisible();
     expect(video()).toBe(media);
     expect(standard).not.toHaveBeenCalled();
   });
@@ -182,7 +200,7 @@ describe('picture-in-picture policy', () => {
     expect(video()).toHaveAttribute('disablepictureinpicture');
     await open();
     expect(standard).not.toHaveBeenCalled();
-    expect(screen.getByText(c.pipUnavailable)).toBeVisible();
+    expect(screen.getByText(mode === 'pending' ? c.pipPending : c.pipTextError)).toBeVisible();
   });
 
   it('preserves a verified Firefox video PiP path', async () => {

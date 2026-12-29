@@ -197,7 +197,7 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(screen.getByLabelText(strings.admin.slug)).toHaveValue('existing-movie');
     change(strings.catalog.status, status);
     change(strings.catalog.optionalYear, '');
-    fireEvent.click(screen.getByLabelText(strings.credits.moveUp(2)));
+    fireEvent.click(screen.getByRole('button', { name: /^Lên · Existing director, vị trí 2/ }));
     fireEvent.click(screen.getByText(strings.common.saveChanges, { selector: 'button' }));
     expect(await screen.findByText(strings.catalog.updated)).toHaveAttribute('role', 'status');
     expect(router.state.location.pathname).toBe('/admin/titles');
@@ -482,6 +482,16 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(JSON.parse(String(mutations()[0][1]?.body))).toMatchObject({ title: 'Unsaved archived title', status: 'ARCHIVED' });
   });
 
+  it('never pairs another title’s form or artwork with the requested edit URL', async () => {
+    serve(url => url.pathname === `/api/v1/admin/titles/${movieId}`
+      ? json(movieDetail({ id: directorId, title: 'Another movie' })) : undefined);
+    renderForm({ path: `/admin/titles/${movieId}/edit` });
+    expect(await screen.findByRole('heading', { name: strings.catalog.titleMissing })).toBeInTheDocument();
+    expect(screen.queryByLabelText(strings.catalog.title)).not.toBeInTheDocument();
+    expect(screen.queryByText('Another movie')).not.toBeInTheDocument();
+    expect(mutations()).toHaveLength(0);
+  });
+
   it('rejects an invalid edit UUID without calling any API', async () => {
     renderForm({ path: '/admin/titles/not-a-uuid/edit' });
     expect(await screen.findByRole('heading', { name: strings.catalog.titleMissing })).toBeInTheDocument();
@@ -622,18 +632,17 @@ describe('AdminMovieFormPage through the data router', () => {
     fireEvent.click(cancel);
     fireEvent.click(await screen.findByText(strings.catalog.discard, { selector: 'button' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/admin/titles'));
-    expect(await screen.findByRole('heading', { level: 1, name: strings.catalog.titles })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Kho phim' })).toBeInTheDocument();
   });
 
   it('warns for header navigation and allows the confirmed destination', async () => {
     const { router } = renderForm();
     await screen.findByLabelText(strings.catalog.title);
     change(strings.catalog.title, 'Unsaved movie');
-    const nav = screen.getByRole('navigation', { name: strings.layout.mainNav });
-    fireEvent.click(within(nav).getByRole('link', { name: strings.layout.browse }));
+    fireEvent.click(screen.getByRole('link', { name: 'Về trang xem phim' }));
     expect(await screen.findByRole('dialog', { name: strings.catalog.discardPrompt })).toBeInTheDocument();
     fireEvent.click(screen.getByText(strings.catalog.discard, { selector: 'button' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/titles'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/home'));
     expect(screen.queryByLabelText(strings.catalog.title)).not.toBeInTheDocument();
   });
 
@@ -699,7 +708,7 @@ describe('AdminMovieFormPage through the data router', () => {
     fireEvent.click(screen.getByText(mode === 'new' ? strings.catalog.createTitle : strings.common.saveChanges, { selector: 'button' }));
     expect(await screen.findByText(mode === 'new' ? strings.catalog.created : strings.catalog.updated)).toBeInTheDocument();
     expect(`${router.state.location.pathname}${router.state.location.search}`).toBe(listPath);
-    expect(screen.getByRole('heading', { level: 1, name: strings.catalog.titles })).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: 'Kho phim' })).toHaveFocus();
     await act(async () => {
       await router.navigate(-1);
     });

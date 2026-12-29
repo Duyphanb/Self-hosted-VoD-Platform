@@ -51,9 +51,9 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
     || maturity || movie.genres.length > 0 || !series;
   return (
     <article aria-labelledby="movie-title"
-      className="grid min-w-0 grid-cols-1 items-start gap-6 [overflow-wrap:anywhere]
+      className="isolate grid min-w-0 grid-cols-1 items-start gap-6 [overflow-wrap:anywhere]
         md:grid-rows-[auto_1fr] md:grid-cols-[clamp(180px,19vw,280px)_minmax(0,1fr)]">
-      <header className="relative isolate grid min-w-0 grid-cols-1 gap-4 md:col-start-2 md:row-start-1">
+      <header className="relative grid min-w-0 grid-cols-1 gap-4 md:col-start-2 md:row-start-1">
         {movie.backdropImage && <div aria-hidden="true" className="absolute inset-0 -z-10 opacity-15">
           <ProtectedImage art={movie.backdropImage} />
         </div>}
@@ -107,7 +107,7 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
         </dl>}
       </div>
       <div className="grid min-w-0 grid-cols-1 gap-6 md:col-start-2 md:row-start-2">
-        {(movie.franchise || series || !!movie.people.length) && (
+        {(movie.franchise || !!movie.people.length) && (
           <nav aria-label={strings.series.sections} className="flex flex-wrap gap-4 text-accent [&_a:hover]:underline
             [&_a:focus-visible]:ring-2 [&_a]:rounded-control [&_a]:py-1">
             {movie.franchise && <a href="#phan-heading">{strings.series.parts}</a>}
@@ -126,7 +126,7 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
             <Credits credits={cast} heading={strings.catalog.cast} id="movie-cast-heading" />
             {otherCredits.length ? <Credits credits={otherCredits} heading={strings.catalog.otherCredits} id="movie-other-credits-heading" /> : null}
         </div>}
-        {movie.status === 'PUBLISHED' && <CollectionChips key={movie.id} titleId={movie.id} />}
+        {movie.status === 'PUBLISHED' && <CollectionChips key={movie.id} movie={movie} />}
         {movie.status === 'PUBLISHED' && <DiscoveryShelf titleId={movie.id} />}
         {isAdmin && <MovieAdministration key={movie.id} movie={movie} />}
       </div>

@@ -1,5 +1,6 @@
 import type { ApiClient } from '../../lib/api/client';
 import type { PageMeta } from '../../lib/api/types';
+import { decodeArt, type Artwork } from './artwork';
 import type { MovieStatus } from './moviesApi';
 
 export type FranchiseInput = {
@@ -34,7 +35,10 @@ export type AdminEpisode = EpisodeInput & {
 };
 export const partRoles = ['MAIN', 'SIDE_STORY', 'SPIN_OFF', 'SPECIAL', 'RECAP', 'ALTERNATIVE'] as const;
 export type PartRole = typeof partRoles[number];
-export type FranchisePart = { id: string; title: string; status: MovieStatus; franchiseRole: PartRole };
+export type FranchisePart = {
+  id: string; title: string; status: MovieStatus; franchiseRole: PartRole;
+  slug?: string; releaseYear?: number | null; posterImage?: Artwork | null;
+};
 type Page<T> = { items: T[]; page: PageMeta };
 type FranchiseDetail = Page<FranchisePart> & { franchise: Franchise };
 
@@ -60,8 +64,12 @@ export async function loadAll<T, P extends Page<T> = Page<T>>(
 export const listFranchises = (client: ApiClient, signal: AbortSignal) =>
   loadAll<Franchise>(client, franchisesPath, signal);
 
-export const getFranchise = (client: ApiClient, id: string, signal?: AbortSignal) =>
-  loadAll<FranchisePart, FranchiseDetail>(client, `${franchisesPath}/${id}`, signal);
+export async function getFranchise(client: ApiClient, id: string, signal?: AbortSignal) {
+  const page = await loadAll<FranchisePart, FranchiseDetail>(client, `${franchisesPath}/${id}`, signal);
+  return { ...page, items: page.items.map(part => ({
+    ...part, posterImage: decodeArt(part.posterImage, part.id, 'poster', 'admin')
+  })) };
+}
 
 /**
  * The order with `id` moved by `offset` places, or null when it is not in the order or would leave it. A move reads

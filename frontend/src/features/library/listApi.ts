@@ -35,10 +35,19 @@ export type PersonalList = ReturnType<typeof decodeList>;
 
 export function useLists(titleId?: string) {
   const api = useApiClient();
+  const { userId, generation } = api.getAuthenticationSnapshot() ?? {};
   return useQuery({
-    queryKey: [root, titleId ?? null],
+    queryKey: [root, titleId ?? null, userId, generation],
+    gcTime: 0,
+    refetchOnMount: 'always',
     queryFn: async ({ signal }) => {
-      const data = await api.request(root + (titleId ? '?titleId=' + titleId : ''), { authenticated: true, signal });
+      const identity = api.getAuthenticationSnapshot();
+      if (!identity || userId !== identity.userId || generation !== identity.generation) {
+        throw new AuthenticationSupersededError();
+      }
+      const data = await api.request(root + (titleId ? '?titleId=' + titleId : ''), {
+        authenticated: true, signal, identity
+      });
       valid(Array.isArray(data) && data.length <= 50);
       return data.map(row => decodeList(row, !!titleId));
     }

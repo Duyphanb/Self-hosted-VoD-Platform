@@ -1,5 +1,9 @@
 import { vietnameseStrings } from '../../../strings/vi';
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { UNSAFE_DataRouterContext } from 'react-router-dom';
+import { vietsubReview as copy } from '../../../strings/vietsubReview';
+import { Dialog } from '../../../components/Dialog';
+import { UnsavedMovieChanges } from '../components/UnsavedMovieChanges';
 import { Button } from '../../../components/Button';
 import type { AdminEpisode } from '../catalogAdminApi';
 import { duplicate, matchFile, missingDialogue, type Row } from './matching';
@@ -9,7 +13,17 @@ import './vietsub.css';
 
 const t = vietnameseStrings.vietsubAdmin;
 
+type Mode = 'preview' | 'review';
+
+function routeKey({ pathname, search }: { pathname: string; search: string }) {
+  return pathname + '/' + (new URLSearchParams(search).get('episode') ?? '');
+}
+
 interface Props {
+  titleCode?: string;
+  releaseYear?: number | null;
+  mode?: Mode;
+  onModeChange?: (mode: Mode) => void;
   title: string;
   movieStatus?: string;
   episodes: AdminEpisode[];
@@ -18,7 +32,18 @@ interface Props {
   refresh: (reopen?: (items: AdminEpisode[]) => void) => Promise<void>;
 }
 
-export default function VietsubPanel({ title, movieStatus, episodes, initial, close, refresh }: Props) {
+export default function VietsubPanel({
+  title, titleCode, releaseYear, movieStatus, episodes, initial, close, refresh, mode, onModeChange
+}: Props) {
+  const router = useContext(UNSAFE_DataRouterContext);
+  const allowNavigation = useRef(false);
+  const [localMode, setLocalMode] = useState<Mode>(initial ? 'preview' : 'review');
+  const activeMode = mode ?? localMode;
+  const [dirty, setDirty] = useState(false);
+  const [exit, setExit] = useState<'row' | 'panel'>();
+  const dialog = useRef<HTMLDivElement>(null);
+  const stay = useRef<HTMLButtonElement>(null);
+  const batchHeading = useRef<HTMLHeadingElement>(null);
   const [season, setSeason] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
   // A catalog refetch may invalidate a preview, but must never open another encode automatically.
@@ -26,6 +51,7 @@ export default function VietsubPanel({ title, movieStatus, episodes, initial, cl
     initial ? { episode: initial } : null
   );
   const [busy, setBusy] = useState(false);
+  const unsaved = dirty || rows.length > 0;
   const episode = selected?.episode;
   const latest = episodes.find(item => item.id === episode?.id);
   const changed = episode && (latest?.ordinal !== episode.ordinal
@@ -69,13 +95,53 @@ export default function VietsubPanel({ title, movieStatus, episodes, initial, cl
   const open = (id: string, position?: number) => {
     const target = episodes.find(item => item.id === id);
     if (!target) return;
+    setDirty(false);
     select({ episode: target, index: position });
     requestAnimationFrame(() => heading.current?.focus());
   };
+  const prompt = exit && <Dialog portal labelledBy="vietsub-exit" describedBy="vietsub-discard" dialogRef={dialog}
+      initialFocusRef={stay} onEscape={() => setExit(undefined)}>
+      <h2 id="vietsub-exit" className="text-lg font-semibold">{copy.unsaved}</h2>
+      <p id="vietsub-discard" className="my-4">{copy.discardHint}</p>
+      <div className="flex flex-wrap gap-3">
+        <Button ref={stay} variant="secondary" onClick={() => setExit(undefined)}>
+          {vietnameseStrings.catalog.keepEditing}
+        </Button>
+        <Button variant="danger" disabled={busy} onClick={() => {
+          setExit(undefined);
+          if (exit === 'row') {
+            select(null);
+            setDirty(false);
+            requestAnimationFrame(() => batchHeading.current?.focus());
+          } else {
+            allowNavigation.current = true;
+            close();
+          }
+        }}>{vietnameseStrings.catalog.discard}</Button>
+      </div>
+    </Dialog>;
   return <section className="vietsub grid min-w-0 grid-cols-1 gap-4">
-    <div><Button variant="secondary" disabled={busy} onClick={close}>{t.back}</Button></div>
-    <h1 ref={titleRef} tabIndex={-1} className="text-page font-semibold">{t.title(title)}</h1>
-    {!initial && <fieldset disabled={busy} className="grid min-w-0 grid-cols-1 gap-3">
+    {router ? <UnsavedMovieChanges dirty={unsaved} pending={busy} routeKey={routeKey}
+      allowNavigation={allowNavigation} onStay={() => setExit(undefined)}>
+      {prompt}
+    </UnsavedMovieChanges> : prompt}
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0">
+        <h1 ref={titleRef} tabIndex={-1} className="text-page font-semibold">{titleCode ? title : t.title(title)}</h1>
+        {titleCode && <p className="text-sm text-text-muted">
+          {[releaseYear, copy.metadata(titleCode)].filter(Boolean).join(' · ')}
+        </p>}
+      </div>
+      <Button variant="secondary" disabled={busy} onClick={() => unsaved ? setExit('panel') : close()}>
+        {t.back}
+      </Button>
+    </div>
+    {!initial && <h2 ref={batchHeading} tabIndex={-1} className="text-xl font-semibold">{copy.batch}</h2>}
+    {!initial && dirty && <div>
+      <p>{copy.protectBatch}</p>
+      <Button variant="secondary" disabled={busy} onClick={() => setExit('row')}>{copy.leaveRow}</Button>
+    </div>}
+    {!initial && <fieldset disabled={busy || dirty} className="grid min-w-0 grid-cols-1 gap-3">
       <label>{t.season}
         <input type="number" min="1" max="999" value={season} onChange={event => {
           const value = event.target.value;
@@ -87,7 +153,7 @@ export default function VietsubPanel({ title, movieStatus, episodes, initial, cl
       <label className="rounded-panel border border-dashed border-line p-4"
         onDragOver={event => event.preventDefault()} onDrop={event => {
           event.preventDefault();
-          if (!busy) add(event.dataTransfer.files);
+          if (!busy && !dirty) add(event.dataTransfer.files);
         }}>{t.drop}
         <input type="file" multiple accept=".srt,.vtt" onChange={event => {
           if (event.target.files) add(event.target.files);
@@ -152,14 +218,28 @@ export default function VietsubPanel({ title, movieStatus, episodes, initial, cl
         {t.reopen}
       </Button>}
     </div>}
-    {episode && !changed && <div>
-      <h2 tabIndex={-1} ref={heading} className="mb-3 text-xl font-semibold">
-        {t.episodeNumber(episode.ordinal)} · {episode.name} {active?.file.name}
-      </h2>
+    {episode && !changed && <div className="grid min-w-0 grid-cols-1 gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 tabIndex={-1} ref={heading} className="min-w-0 text-xl font-semibold">
+          {[t.episodeNumber(episode.ordinal),
+            episode.displayLabel === String(episode.ordinal) ? null : episode.displayLabel,
+            episode.name || copy.noName, active?.file.name]
+            .filter(Boolean).join(' · ')}
+        </h2>
+        <div className="mode-switch" role="group" aria-label={copy.mode}>
+          {(['preview', 'review'] as const).map(option =>
+            <Button variant={activeMode === option ? 'primary' : 'ghost'} key={option}
+              aria-pressed={activeMode === option} disabled={busy} onClick={() => {
+                if (activeMode === option) return;
+                setLocalMode(option);
+                onModeChange?.(option);
+              }}>{copy[option]}</Button>)}
+        </div>
+      </div>
       <Editor key={`${episode.id}:${episode.ordinal}:${episode.currentReadyAssetId}:${index}`}
         episode={episode} row={active} busy={busy} setBusy={setBusy} refresh={refreshPreview}
         editable={(movieStatus ?? latest?.status) === 'DRAFT'}
-        report={report} />
+        reviewing={activeMode === 'review'} onDirty={setDirty} report={report} />
     </div>}
   </section>;
 }
