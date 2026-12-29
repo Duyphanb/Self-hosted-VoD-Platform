@@ -696,9 +696,20 @@ hardware or UI test was repeated. The Library recheck is recorded separately.
 | #323 1–3, #325 1–4 | PASS H `5a0b3ce`, `e0e550e` and W. Skeleton Maven cache and Sprint 7 Newman plus Admin reads. No guarantee against future registry throttling. |
 | [#381](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/381#issuecomment-7939785340) 1–5 | PASS H `9429202`, [research index](../INDEX.md#yuumé-research-and-planning). Research provenance only. |
 
-Unmarked issue lists on #130, #299, #331, #341 and #381 were checked against the linked comments.
+The original snapshot had unticked boxes on #130, #299, #331, #341 and #381.
+Their linked comments supplied the evidence. Later checklist updates on closed issues or
+merged PRs record retrospective reconciliation. They do not establish what was checked
+at merge time or when a screen was approved.
+
+The [documentation index](../INDEX.md) and [ADR register](../architecture/README.md)
+now distinguish the Sprint 8 deliveries from open acceptance and future work. Current-only
+Preview and sidecars shipped in #384 and #385, including ADR-018 D7 support in #385.
+P26 shipped in #386. #387 updated PiP, review and the 2.5 s Hero. The [D4 checks](#vietsub-and-preview)
+remain open. S5 (#371) and markers (#377 and #378) remain separate. For Library, compare
+#334 and #340 for #300, #352 for #301, and #342 and #354 for #331. The #367 native countdown,
+#370 availability tabs and #374 post-encode frame delivery were already recorded.
 The four open issues are mapped below and in [#307](#performance-and-closeout).
-Interpret their older wording through the frozen ADRs. The issue numbers below refer to the live
+Interpret their older wording through the frozen ADRs. The row numbers below follow the original
 checklists in order, with ranges sharing one verdict.
 
 ### Protected images
