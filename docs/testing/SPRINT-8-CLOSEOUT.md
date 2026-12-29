@@ -113,8 +113,9 @@ the controls, info and loading state shifted. CI F recorded Home/Browse/detail s
 Additional DPR 1 checks bring the total to 540 distinct navigations. Direct loading and these
 short observation windows do not verify every interaction or field CLS.
 
-- At 320/768/1280, add 160 ms to fixture API responses except refresh and change the image hold
-  and observation periods to 880/510 ms. Of 33 Chrome samples, 12 exceeded 0.1. Six recorded a
+- At 320/768/1280, delay ordinary JSON fixture responses by 160 ms. Refresh, image grants,
+  HLS and VTT bypass that delay. Hold images separately for 880 ms and observe for 510 ms
+  after release. Of 33 Chrome samples, 12 exceeded 0.1. Six recorded a
   post-release shift up to 0.000422, three each on M4-A and M5 with `library-more` in the records.
   Temporal overlap alone cannot attribute this to image bytes. Firefox added 33 geometry checks.
 - At 320/390/1440 set root font size to 200%. **FAIL** for M6 at 320, with horizontal overflow
@@ -274,8 +275,9 @@ Percentiles aggregate the two routes. These short loopback stages cannot establi
 
 ### Candidate read measurements
 
-Reuse the [Q definitions](#catalogue-measurements) on the sandbox lab. Confirm five published
-items with the `synopsis` field and a frame descriptor. Use a fresh Library viewer with the same
+Reuse the [Q definitions](#catalogue-measurements) on the sandbox lab. Confirm that the episode
+page contains five items, the first includes the `synopsis` key and the target episode has
+a frame descriptor. Use a fresh Library viewer with the same
 25 PLANNING, rating and list writes, and one progress save. Restart only the backend, alternating
 Home and Library three times each. Keep DB and OS caches. Warm group and individual measurements
 each discard five then measure 50. Values are median / nearest-rank p95 in ms. For the three
