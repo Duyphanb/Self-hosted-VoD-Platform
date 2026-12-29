@@ -802,6 +802,11 @@ test('the account menu leaves focus on its trigger or on the page when the menu 
 });
 
 test('viewer routes and admin form and upload shells render through fixture APIs', async ({ page }) => {
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', event => {
+      if (event.effectiveDirective === 'img-src') document.documentElement.dataset.blockedImage = 'true';
+    });
+  });
   await signIn(page);
   for (const [path, documentTitle, heading] of [
     ['/titles', strings.catalog.titles, strings.catalog.titles],
@@ -816,6 +821,7 @@ test('viewer routes and admin form and upload shells render through fixture APIs
     await page.goto(path);
     await expect(page).toHaveTitle(`${documentTitle} · Yuumé`);
     await expect(page.getByRole('heading', { name: heading, level: 1, exact: true })).toBeVisible();
+    await expect(page.locator('html')).not.toHaveAttribute('data-blocked-image', 'true');
     await scan(page);
   }
 });

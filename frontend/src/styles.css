@@ -20,15 +20,19 @@ select:not([multiple]):not([size]) {
   color-scheme: dark;
   appearance: none;
   padding-right: 2.25rem;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23f9a8d4' stroke-width='1.8' stroke-linecap='round' d='m3 6 5 5 5-5'/%3E%3C/svg%3E");
-  background-position: right .75rem center;
-  background-size: 1rem;
+  /* Two CSS triangles keep the arrow visible under img-src 'self' blob:. */
+  background-image: linear-gradient(45deg, transparent 50%, #f9a8d4 50%),
+    linear-gradient(135deg, #f9a8d4 50%, transparent 50%);
+  background-position: right 1.125rem center, right .75rem center;
+  background-size: .375rem .375rem;
   background-repeat: no-repeat;
 }
 select option { background-color: rgb(var(--surface)); color: rgb(var(--text)); }
 select option:checked { background-color: rgb(var(--selected-bg)); color: #fbcfe8; }
 @supports (appearance: base-select) {
-  select:not([multiple]):not([size]), select:not([multiple]):not([size])::picker(select) {
+  /* The speed setting uses native ArrowUp/ArrowDown selection without opening a picker. */
+  select:not([multiple]):not([size]):where(:not(#speed)),
+  select:not([multiple]):not([size]):where(:not(#speed))::picker(select) {
     appearance: base-select;
   }
   select:not([multiple]):not([size])::picker-icon { display: none; }
