@@ -30,7 +30,9 @@ covers the series slice. [Auto Next](#auto-next-828) builds on S4. Recommendatio
 The title page displays visible, playable and expected totals separately from progress. M13 uses the admin
 total including archived episodes. Only the viewer franchise detail supplies roles. The release-year view
 keeps the admin's viewing position on each poster. The compact part strip scrolls horizontally above 320 CSS px. At 320 px the cards
-wrap to satisfy [UI-BRIEF section 7](../design/UI-BRIEF.md). The list fetches synopsis on demand from episode detail.
+wrap to satisfy [UI-BRIEF section 7](../design/UI-BRIEF.md). Episode cards show nonblank synopsis text directly.
+The viewer episode page includes a nullable synopsis per row (ADR-013 D11). Verify that long text
+wraps, missing text reserves no space and neither scrolling nor opening Detail starts per-row episode GETs.
 Viewer episode lists and details project current duration independently of progress (ADR-020 D3).
 The UI uses a placeholder until protected thumbnails ship.
 Use the latest visible progress timestamp, including microseconds, then episode ID to resolve ties.

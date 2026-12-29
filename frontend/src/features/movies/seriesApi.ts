@@ -85,21 +85,18 @@ export async function refreshEpisodes(cache: QueryClient, titleId: string) {
   await cache.invalidateQueries({ queryKey });
 }
 
+export type EpisodeListItem = EpisodeSummary & { synopsis: string | null };
+
 export async function getEpisodes(client: ApiClient, id: string, signal: AbortSignal) {
   let ordinal = 0;
   const { items } = await collection(client, `/titles/${id}/episodes`, signal, raw => {
     const item = decodeEpisodeSummary(raw);
     requireValid(item && item.titleId === id && item.ordinal > ordinal);
+    requireValid(raw && typeof raw === 'object' && 'synopsis' in raw);
+    const { synopsis } = raw;
+    requireValid(synopsis === null || typeof synopsis === 'string');
     ordinal = item.ordinal;
-    return item;
+    return { ...item, synopsis } satisfies EpisodeListItem;
   });
   return items;
-}
-
-export async function getSynopsis(client: ApiClient, titleId: string, id: string, signal: AbortSignal) {
-  const data = await client.request<Record<string, unknown>>(`/episodes/${id}`, { authenticated: true, signal });
-  const episode = decodeEpisodeSummary(data?.episode);
-  requireValid(episode?.id === id && episode.titleId === titleId
-    && (data.synopsis === null || typeof data.synopsis === 'string'));
-  return data.synopsis;
 }

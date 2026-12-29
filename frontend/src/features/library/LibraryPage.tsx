@@ -53,7 +53,12 @@ export function LibraryPage() {
     </h2>
     <TabFeedback key={current}>
       {current === 'lists' ? <CustomLists />
-        : current === 'resume' ? <Resume />
+        : current === 'resume' ? <>
+          <p className="text-sm text-text-muted">{strings.viewer.resumeHint}{' '}
+            <Link className="text-accent underline" to="/library?status=WATCHING">{strings.viewer.trackedWatching}</Link>
+          </p>
+          <Resume />
+        </>
           : current === 'stats' ? <Stats /> : <Paged section={current} />}
     </TabFeedback>
   </div>;
@@ -112,6 +117,9 @@ function Paged({ section }: { section: Section }) {
     return <Navigate replace to={at(Math.max(0, data.totalPages - 1))} />;
   }
   return <>
+    {section === 'library' && <p className="text-sm text-text-muted">{strings.viewer.trackingHint}{' '}
+      <Link className="text-accent underline" to="?tab=resume">{strings.viewer.resumeLink} →</Link>
+    </p>}
     {section === 'library' && <div className="flex flex-wrap items-center gap-1.5" data-library-filters role="group" aria-label={t.filter}>
       {[...views, ...LIBRARY_STATUSES].map(key => {
         const selected = key === (status ?? view);
@@ -221,7 +229,7 @@ function Row({ row, pagePath, titleLabel, subtitle }: {
         <PosterArt movie={row.title} showTitle={false} className="rounded-control [&>span]:hidden" />
       </div>}
       <div className="min-w-0">
-        <span className="font-semibold group-hover:underline">{title}</span>
+        <span className="font-semibold group-hover:text-accent-hover">{title}</span>
         <p className="text-sm text-text-muted">{subtitle}</p>
       </div>
     </Link>
@@ -279,7 +287,7 @@ function Stats() {
     <section>
       <h3 className="mb-2 text-xl font-bold">{t.status}</h3>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 min-[900px]:grid-cols-6">
-        {data.statuses.map(({ status, n }) => <Link key={status} className="library-tile hover:underline"
+        {data.statuses.map(({ status, n }) => <Link key={status} className="library-tile viewer-card"
           to={'?status=' + status}><strong>{n}</strong><span><StatusLabel status={status} /></span></Link>)}
       </div>
     </section>
@@ -311,7 +319,7 @@ function Stats() {
     <section className="library-tile">
       <h3>{t.score}</h3>
       <div className="flex flex-wrap gap-8">
-        <Link className="hover:underline" to="?tab=ratings"><strong>{data.ratedTitleCount}</strong>{t.rated}</Link>
+        <Link className="viewer-card" to="?tab=ratings"><strong>{data.ratedTitleCount}</strong>{t.rated}</Link>
         <p><strong>{data.meanRating === null ? t.unrated : t.format(data.meanRating)}</strong>{t.mean}</p>
       </div>
       <p>{t.distribution}</p>

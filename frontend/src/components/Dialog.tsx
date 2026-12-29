@@ -1,8 +1,10 @@
 import type { PropsWithChildren, RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { useModalFocus } from './useModalFocus';
 
 interface DialogProps extends PropsWithChildren {
   wide?: boolean;
+  portal?: boolean;
   labelledBy: string;
   describedBy: string;
   dialogRef: RefObject<HTMLDivElement>;
@@ -19,12 +21,13 @@ export function Dialog({
   onEscape,
   returnFocus,
   wide,
+  portal,
   children
 }: DialogProps) {
   useModalFocus({ dialogRef, initialFocusRef, onEscape, returnFocus });
-  return (
+  const content = (
     <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-bg/80 p-4"
+      className="fixed inset-0 z-50 grid place-items-center overflow-y-auto overscroll-contain bg-bg/80 p-4"
       onMouseDown={event => {
         if (event.target === event.currentTarget) event.preventDefault();
       }}
@@ -42,4 +45,5 @@ export function Dialog({
       </div>
     </div>
   );
+  return portal ? createPortal(content, document.body) : content;
 }

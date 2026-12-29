@@ -69,7 +69,7 @@ npm run test:e2e -- e2e/editorial.spec.ts e2e/adminEditorial.spec.ts
   a published empty series shell. Test independent retries, keyboard focus through an empty
   or successful response, directory and member paging, chip links, Back, image withdrawal and
   denied playback. Confirm that the selected availability tab remains usable with a slow Hero.
-- Check a fresh four-second turn, at most one extra second for pending art, immediate manual
+- Check a fresh 2.5-second turn, at most one extra second for pending art, immediate manual
   navigation, hover, focus, explicit play, hidden documents and live reduced-motion changes.
   Reordering or withdrawing a manually selected slide must clear its old live announcement.
   Keep the user's pause across failed and empty responses until explicit Play. Measure the

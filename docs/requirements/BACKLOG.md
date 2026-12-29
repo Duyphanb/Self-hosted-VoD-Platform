@@ -1824,7 +1824,7 @@ continues to use the separate S4 gate (Issue 8.12).
 Admin-managed hero entries at the top of Home, in the admin's order, with a safe fallback when no entry is eligible and no motion under `prefers-reduced-motion`. The hero shares the editorial administration of Issue 8.15.
 
 **Acceptance Criteria:**
-- Follow ADR-021 D4. Hidden or unplayable entries never show. Test the Browse fallback, pause, four-second rotation, system reduced motion and caller-specific targets.
+- Follow ADR-021 D4. Hidden or unplayable entries never show. Test the Browse fallback, pause, 2.5-second rotation, system reduced motion and caller-specific targets.
 - Admin-only writes; keyboard rows and axe
 
 **Dependencies:** ADR-021 merged, Issue 8.11

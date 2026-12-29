@@ -452,7 +452,7 @@ test('Chrome publishes a series and checks the immediate successor before starti
     await page.getByRole('link', { name: strings.series.episodes, exact: true }).press('Enter');
     await expect(page.locator('#danh-sach-tap')).toBeFocused();
     report({ seriesStep: 'episode anchor' });
-    await page.getByText('Tóm tắt · Tập 1', { exact: true }).press('Enter');
+    await page.locator('#danh-sach-tap li').first().scrollIntoViewIfNeeded();
     await expect(page.getByText('Một chuyến đi xuyên Việt.')).toBeVisible();
     await expect(page.locator('a[href="/watch/' + third + '"]')).toHaveCount(0);
     await page.getByRole('button', { name: strings.library.watched, exact: true }).first().press('Enter');

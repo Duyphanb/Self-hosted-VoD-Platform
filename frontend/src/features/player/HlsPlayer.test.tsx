@@ -147,6 +147,20 @@ describe('HlsPlayer', () => {
       expect(location()).toBe('/watch/' + successor.episodeId);
     });
 
+    it('keeps a cancelled end manual and applies preference changes to future ends', async () => {
+      const { video } = await run();
+      await end(video);
+      fireEvent.click(button(c.cancel));
+      expect(screen.getByText(c.cancelled)).toBeVisible();
+      const toggle = button(controlsMode === 'custom' ? c.future : c.autoNext);
+      fireEvent.click(toggle);
+      expect(screen.getByText(c.disabled)).toBeVisible();
+      fireEvent.click(toggle);
+      await elapse(3100);
+      expect(location()).toBe('/');
+      expect(screen.queryByText(c.cancel)).toBeNull();
+    });
+
     it('starts countdown and persists the toggle per viewer', async () => {
       const { video } = await run();
       await end(video);
@@ -510,6 +524,20 @@ describe('HlsPlayer', () => {
       fireEvent.click(screen.getByRole('button', { name: /Tập tiếp theo/ }));
       await waitFor(() => expect(active).toEqual([1, 1]));
       expect(FakeHls.latest().media).toBe(video);
+    });
+
+    it('refreshes the Library count, Detail and Home after a sub-second playback save', async () => {
+      const { video, queryClient } = await renderPlayer({ start: false });
+      const keys = [['library', 'library', '/me/library'], movieKeys.detail(MOVIE_ID),
+        [...progressKeys.continueWatching(), true]];
+      for (const key of keys) queryClient.setQueryData(key, []);
+      fireEvent.pause(video);
+      expect(progressSaves()).toEqual([]);
+      startPlaying(video, 0.7);
+      fireEvent.pause(video);
+      await settle();
+      expect(progressSaves()).toEqual([save(0)]);
+      for (const key of keys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
     });
 
     it('invalidates the open title episode list after saving', async () => {

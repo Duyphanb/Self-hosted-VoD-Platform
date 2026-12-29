@@ -26,7 +26,7 @@ export function MovieCard({ movie, listTile }: { movie: MovieSummary; listTile?:
   const genres = movie.genres.slice(0, MAX_CARD_GENRES);
   const to = { pathname: movieDetailPath(movie.id), search };
   if (listTile) return (
-    <Link className="grid grid-cols-1 gap-2 hover:underline" to={to}>
+    <Link className="viewer-card grid grid-cols-1 gap-2" to={to}>
       <PosterArt movie={movie} showTitle={false} className="rounded-lg border border-line" />
       <strong className="line-clamp-2 leading-5">{movie.title}</strong>
       <span className="line-clamp-2 text-sm text-text-muted">

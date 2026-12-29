@@ -8,6 +8,8 @@ import { isCanonicalUuid } from '../../lib/uuid';
 import { NotFoundPage } from '../../pages/NotFoundPage';
 import { editorial as copy } from '../../strings/editorial';
 import { MovieCard } from '../movies/components/MovieCard';
+import type { MovieDetail } from '../movies/moviesApi';
+import { ProtectedImage } from '../movies/components/ProtectedImage';
 import { PosterArt } from '../movies/components/PosterArt';
 import { decodeChips, decodeDetail, decodeDirectory, useEditorial } from './editorial';
 
@@ -113,20 +115,33 @@ function Detail({ id }: { id: string }) {
   </div>;
 }
 
-export function CollectionChips({ titleId }: { titleId: string }) {
+export function CollectionChips({ movie }: { movie: MovieDetail }) {
+  const { id: titleId, backdropImage, posterImage } = movie;
   const { page, go, region } = usePage('collectionsPage');
   const query = useEditorial(`/titles/${titleId}/collections`, decodeChips, page);
   const { data, error } = query;
   if ((!error && data?.totalElements === 0 && !page) || (error instanceof ApiRequestError && error.status === 404)) {
     return null;
   }
-  return <div role="region" aria-label={copy.collections} className={panel} ref={region} tabIndex={-1}>
-    <h2 className="text-xl font-semibold">{copy.collections}</h2>
+  return <div role="region" aria-label={copy.belongsTo} className={panel} ref={region} tabIndex={-1}>
+    <h2 className="text-xl font-semibold">{copy.belongsTo}</h2>
     {!data || error ? <Pending query={query} /> : <Results data={data} go={go}>
-      <ul className="flex flex-wrap gap-2">
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {data.items.map(chip => <li key={chip.id}>
-          <Link className="inline-block rounded-control bg-surface px-3 py-2 text-accent hover:underline"
-            to={`/collections/${chip.id}`}>{chip.name}</Link>
+          <Link className="viewer-card flex h-full items-center gap-3 border border-line bg-surface p-2
+            hover:border-accent" to={`/collections/${chip.id}`}>
+            <span aria-hidden="true" className="relative grid aspect-video w-24 shrink-0 place-items-center
+              overflow-hidden rounded-control bg-gradient-to-br from-rose-800 to-violet-950">
+              <svg viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.5" className="size-7">
+                <rect x="3" y="9" width="18" height="12" rx="2" />
+                <path d="M5 6h14M8 3h8" />
+              </svg>
+              {backdropImage ? <ProtectedImage art={backdropImage} fallback={posterImage} />
+                : posterImage && <ProtectedImage art={posterImage} />}
+            </span>
+            <span className="min-w-0 grow font-semibold">{chip.name}</span>
+            <span className="mr-1 text-accent" aria-hidden="true">→</span>
+          </Link>
         </li>)}
       </ul>
     </Results>}

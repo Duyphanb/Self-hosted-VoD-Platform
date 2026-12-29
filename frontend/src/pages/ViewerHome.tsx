@@ -93,7 +93,10 @@ function Pins({ query }: { query: UseQueryResult<ReturnType<typeof decodePins>> 
 function Watching({ query }: { query: ReturnType<typeof useContinueWatching> }) {
   return <Rail query={query} loading={strings.progress.loading} failed={strings.viewer.cwFailed}>
     {data => <TitleRail label={strings.viewer.watching} action={
-      <Link className="text-accent" to="/library?tab=resume">{strings.viewer.allTitles}</Link>
+      <div className="flex flex-wrap gap-x-4 gap-y-2">
+        <Link className="text-accent hover:underline" to="/library?status=WATCHING">{strings.viewer.trackedWatching}</Link>
+        <Link className="text-accent hover:underline" to="/library?tab=resume">{strings.viewer.allTitles}</Link>
+      </div>
     }>
       {data.map(item => <li className="relative grid min-w-0 content-start snap-start gap-2" key={item.movie.id}>
         <ContinueWatchingCard item={item} />
