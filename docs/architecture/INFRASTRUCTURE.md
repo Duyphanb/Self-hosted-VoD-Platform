@@ -85,19 +85,23 @@ Required named volumes:
 - `rabbitmq_data`
 - `minio_data`
 - `worker_temp` (Issue 5.8)
-- `media_sandbox` (opt-in, [ADR-016 D8](adr/ADR-016.md#d8-the-media-sandbox-interface)): the exchange volume shared
-  by the worker and the sandbox, holding only per-job directories; a tmpfs of fixed size, so sandbox writes never reach
-  the disk
 
 Redis is absent from both Compose stacks (#234). Playback progress is committed directly to PostgreSQL, and search uses PostgreSQL only. See [ADR-011 D9](adr/ADR-011.md#playback-progress-d9-d14) for the conditions for reintroducing a cache and the [upgrade note](../deployment/README.md#redis-removal-upgrade-234) for legacy volumes.
 
 In the base stack, `worker_temp` is the worker's only configured writable volume under its read-only root (Issue 5.8). Compose mounts this named, disk-backed volume (never tmpfs) on `/tmp`, so it holds `WORKER_TEMP_DIR` (`/tmp/vod-worker`, owned by the worker's uid 10001) and the JVM's `java.io.tmpdir` (`/tmp`, where embedded Tomcat keeps its base directory). A new volume copies the image's `/tmp` on first use. Keeping `WORKER_TEMP_DIR` below `/tmp` is an operator requirement. Most other paths are on the read-only root, where the worker refuses to start, but Docker keeps its implicit writable `/dev/shm` tmpfs even with `read_only: true`, and the worker does not reject a path there; that path would put job files in memory instead of on disk. `worker-stack-smoke.py` asserts the deployed value is below `/tmp`. The volume shares the Docker data root's filesystem, so the disk ledger and D27 watchdog measure the real free space, and the reserve also protects the co-located PostgreSQL and Silo data. The volume needs no backup: it holds only owned `job-*` working copies, which the startup sweep removes, plus JVM scratch files. Backend `TEMP_UPLOAD_DIR` is separate and stays in the backend container layer.
 
-All of these share one capacity domain, the Docker data root. Under [ADR-016](adr/ADR-016.md) D1-D7 (#190), the
+The four required volumes and the backend upload spool share one capacity domain, the Docker data root. Under [ADR-016](adr/ADR-016.md) D1-D7 (#190), the
 backend and the worker reserve disk in a PostgreSQL ledger before they write (upload spool and raw PUT, worker download,
 encode and HLS upload), against the live free space minus `DISK_HEADROOM_MB` and the growth other
 holders still owe; the D27 watchdog stays as the last line of defence. #137 checks that the Docker root and these
 volumes are one device.
+
+### Optional sandbox exchange
+
+The sandbox overlay adds `media_sandbox`, a fixed-size tmpfs shared by the worker and the sandbox.
+This memory-backed volume is outside the disk ledger. The two services exchange one job at a time
+using files named `{jobId}.{name}` directly in the volume root. See
+[ADR-016 D8](adr/ADR-016.md#d8-the-media-sandbox-interface).
 
 ## MinIO Buckets
 

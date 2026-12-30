@@ -1,16 +1,32 @@
 # Self-hosted Video-on-Demand Platform
 
-This repository contains the foundation for a self-hosted Video-on-Demand platform built as a modular monolith plus a dedicated video-processing worker.
+Yuumé is a self-hosted video-on-demand platform. A modular monolith handles the catalogue, accounts and playback.
+A dedicated worker encodes video into HLS. Viewers stream through Nginx and the authenticated HLS proxy.
 
-Current status: Phase 3 implementation. Sprint 1 (foundation) and Sprint 2 (authentication: registration, login, refresh-token rotation, logout, role-based access and profile endpoints, with the frontend auth pages) are delivered; see the [Sprint 2 closeout evidence](docs/testing/SPRINT-2-CLOSEOUT.md) and the `v0.1.0` and `v0.2.0` releases. Sprint 3 (movie catalog: admin movie, genre and people management, user-facing list and detail pages) is delivered; see the [Sprint 3 closeout evidence](docs/testing/SPRINT-3-CLOSEOUT.md). #14 is merged; [ADR-010](docs/architecture/adr/ADR-010.md) records the owner-approved Sprint 4 upload/asset/handoff/cleanup design and [ADR index](docs/architecture/README.md#adr-index) maps the decisions. Sprint 4 (upload: admin upload endpoint and UI, raw storage in Silo, a QUEUED encoding job with RabbitMQ handoff, and the guarded Nginx edge) is delivered; see the [Sprint 4 closeout evidence](docs/testing/SPRINT-4-CLOSEOUT.md). Sprint 5 (worker: RabbitMQ consumer, FFprobe and FFmpeg single-quality HLS encoding into the private `vod-hls` bucket, READY/FAILED status, startup recovery and a hardened non-root container) is delivered; see the [Sprint 5 closeout evidence](docs/testing/SPRINT-5-CLOSEOUT.md). Sprint 6 (streaming: playback info, the authenticated backend HLS proxy, the hls.js player and watch page, progress saved directly to PostgreSQL with resume, Continue Watching, and browser sessions with an HttpOnly refresh cookie and bounded server-side revocation) is delivered; see the [Sprint 6 closeout evidence](docs/testing/SPRINT-6-CLOSEOUT.md). A real Chrome smoke verifies upload -> transcode -> HLS playback across an access-token expiry on the Compose stack. The A1/VPS measurements (production encode deadlines, upload path and playback capacity) are tracked in #124, #180 and #233.
+## Sprint 8 · Library, Player Core and Viewer UI
 
-Sprint 7 (content model and search) is delivered; see the [Sprint 7 closeout evidence](docs/testing/SPRINT-7-CLOSEOUT.md). It covers:
-- titles and episodes with optional franchises and series administration ([ADR-013](docs/architecture/adr/ADR-013.md) S1-S3);
-- search on titles with aliases, a typo fallback, title suggestions and the search page ([ADR-015](docs/architecture/adr/ADR-015.md) SR-1 to SR-3);
-- [the 500-title seed and timings](docs/testing/SPRINT-7-SEED-TIMINGS.md) (SR-4);
-- UI overhaul phase 1 and the frontend development proxy.
+[Release v0.8.0](https://github.com/Duyphanb/Self-hosted-VoD-Platform/releases/tag/v0.8.0) adds series navigation,
+personal libraries, ratings, custom lists, recommendations and Vietnamese subtitles. Admins can review subtitles
+and preview the current READY asset for each episode. Asset activation and expanded Preview remain planned under #371.
 
-The first request after a backend start can exceed the 1-second list and search target (#321). Sprint 8 (library, player core and viewer UI) is in progress. [Viewer series pages](docs/testing/SERIES.md) require a coordinated S4 release with V19. [Auto Next](docs/testing/SERIES.md#auto-next-828) runs with custom controls. Native remains the default and waits for Settings (#131) before enabling the countdown. Asset activation (S5) remains planned.
+[Auto Next](docs/testing/SERIES.md#auto-next-828) offers a cancellable three-second countdown for eligible episodes
+in both player builds. Native controls remain the default. Turn off Auto Next in [Settings](docs/testing/SERIES.md#settings-840).
+
+The [Sprint 8 closeout](docs/testing/SPRINT-8-CLOSEOUT.md#definition-of-done) records 22 passes in scope, one exception
+for the timing of layout approvals and four [manual checks](docs/testing/SPRINT-8-CLOSEOUT.md#manual-acceptance-and-approval-history)
+deferred until after Sprint 9. The exception applies only to Sprint 8.
+
+### Earlier releases
+
+| Sprint | Delivered |
+| --- | --- |
+| 1 · Foundation | Repository and service foundations (`v0.1.0`). |
+| [2 · Authentication](docs/testing/SPRINT-2-CLOSEOUT.md) | Registration, login, refresh-token rotation, logout, role-based access, profile endpoints and authentication pages. |
+| [3 · Movie catalogue](docs/testing/SPRINT-3-CLOSEOUT.md) | Admin management of movies, genres and people, plus viewer list and detail pages. |
+| [4 · Upload](docs/testing/SPRINT-4-CLOSEOUT.md) | Admin upload, private raw storage, RabbitMQ handoff and the Nginx edge. See [ADR-010](docs/architecture/adr/ADR-010.md) and the [ADR index](docs/architecture/README.md#adr-index). |
+| [5 · Worker](docs/testing/SPRINT-5-CLOSEOUT.md) | FFprobe and FFmpeg, single-quality HLS in the private `vod-hls` bucket, READY and FAILED states, startup recovery and a non-root worker. |
+| [6 · Streaming](docs/testing/SPRINT-6-CLOSEOUT.md) | Authenticated HLS, hls.js playback, PostgreSQL progress, resume, Continue Watching and browser sessions with an HttpOnly refresh cookie and bounded server-side revocation. |
+| [7 · Content model and search](docs/testing/SPRINT-7-CLOSEOUT.md) | [Titles, franchises and episodes](docs/architecture/adr/ADR-013.md), [search, suggestions and aliases](docs/architecture/adr/ADR-015.md), the [500-title fixture](docs/testing/SPRINT-7-SEED-TIMINGS.md), the first UI overhaul and the frontend development proxy. |
 
 ## Stack
 
@@ -42,7 +58,7 @@ See `AGENTS.md` for repository rules and `docs/INDEX.md` for the source-of-truth
 
 Run all commands from the repository root.
 
-Object storage uses digest-pinned PGSTY Silo for both server and initialization, with its admin console disabled. See the [ADR-004 addendum](docs/architecture/adr/ADR-004.md#runtime-addendum) and [backup/restore runbook](docs/deployment/README.md#object-storage-backup-and-restore). The full stack can pull storage on a clean machine; this does not implement the media pipeline.
+Object storage uses digest-pinned PGSTY Silo for both server and initialization, with its admin console disabled. See the [ADR-004 addendum](docs/architecture/adr/ADR-004.md#runtime-addendum) and [backup/restore runbook](docs/deployment/README.md#object-storage-backup-and-restore). For end-to-end playback verification, see [Current Scope](#current-scope).
 
 ### 1. Create the local environment file
 
@@ -66,19 +82,45 @@ Do not commit `.env`. Rerunning `minio-init` overwrites and re-enables the confi
 
 ### 2. Build and start
 
+Choose one configuration. Use the same Compose files for startup, status, LAN changes, logs and shutdown.
+
+**Base stack.** From the repository root, run
+
 ```bash
 docker compose --env-file .env -f deploy/docker-compose.yml up --build -d
 ```
 
-The first start builds the backend, worker, and frontend images; applies the Flyway migration; creates the three private Silo buckets; and starts the long-lived services.
+**With poster and backdrop uploads.** The base stack alone returns HTTP 503 for new artwork uploads.
+Review the [artwork runbook](docs/deployment/README.md#admin-poster-and-backdrop-operations-303-pr3) first.
+Keep `WORKER_IMAGE_LANE_ENABLED=false`. On a fresh local stack, build the worker image before starting
+the sandbox that uses it.
+
+```bash
+docker compose --env-file .env -f deploy/docker-compose.yml build worker
+docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.sandbox.yml up --build -d
+```
+
+For an existing sandbox installation, follow the runbook before replacing the worker or supervisor.
+For **every subsequent Compose command** on this stack, include
+`-f deploy/docker-compose.sandbox.yml` immediately after `-f deploy/docker-compose.yml`.
+
+On first start, Compose builds the application images, applies the Flyway migrations, creates the three private Silo buckets and starts the long-lived services.
 
 ### 3. Check service status
+
+For the base stack, run
 
 ```bash
 docker compose --env-file .env -f deploy/docker-compose.yml ps -a
 ```
 
-Expected result for the full stack:
+For the artwork stack, include both files to see the additional `media-sandbox` service.
+
+```bash
+docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.sandbox.yml ps -a
+```
+
+Both configurations should report the following states.
 
 - `postgres`, `rabbitmq`, `minio`, `backend`, `worker`, `frontend`, and `nginx` are running and healthy.
 - `postgres-init`, `flyway` and `minio-init` have exited successfully with status code 0.
@@ -190,10 +232,18 @@ The edge stays on loopback by default because the local `JWT_SECRET` in `.env.ex
 
 1. In `.env`, replace `JWT_SECRET` with a random value of at least 32 bytes that is not the placeholder, for example the output of `openssl rand -base64 48` (available in Git Bash and WSL). Also replace the other placeholders listed in [step 1](#1-create-the-local-environment-file).
 2. In `.env`, publish the edge on the network: `NGINX_HTTP_PORT=80` listens on every interface, and `NGINX_HTTP_PORT=192.168.1.20:80` (your machine's LAN address) listens on that address only. If you choose a host port other than 80, include it in the browser URL as in [step 4](#4-verify-the-public-routes).
-3. Recreate the affected containers. Tokens signed with the previous secret stop working, so sign in again.
+3. Recreate the affected containers with the same configuration you started. Tokens signed with the previous secret stop working. Sign in again only from an allowed loopback or HTTPS origin.
+
+   For the base stack, run
 
    ```bash
    docker compose --env-file .env -f deploy/docker-compose.yml up -d
+   ```
+
+   For the artwork stack, use both files to keep the sandbox enabled.
+
+   ```bash
+   docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.sandbox.yml up -d
    ```
 
 4. Open `http://<your-LAN-address>/` from the other device. The host firewall may need to allow inbound connections on that port.
@@ -201,6 +251,23 @@ The edge stays on loopback by default because the local `JWT_SECRET` in `.env.ex
 Set `NGINX_HTTP_PORT` back to `127.0.0.1:80` when the demo ends. Production sets `NGINX_HTTP_PORT=80` explicitly; see [Edge Port Binding](docs/deployment/README.md#edge-port-binding).
 
 ## Logs and Shutdown
+
+### With the artwork sandbox
+
+Include both files so the logs cover the sandbox and shutdown removes its container.
+Append a service name to `logs -f` to follow only that service. Stop following logs with Ctrl+C.
+
+```bash
+docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.sandbox.yml logs -f
+```
+
+To stop the stack while retaining named-volume data, run
+
+```bash
+docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.sandbox.yml down
+```
+
+### Base stack only
 
 Follow all logs:
 
@@ -231,5 +298,11 @@ The last command is destructive and cannot recover data from the deleted Docker 
 ## Current Scope
 
 The complete upload -> RabbitMQ -> transcode -> HLS playback flow is implemented. The required CI stack smoke encodes an upload to READY HLS and fetches it through Nginx, and the required `chrome-playback` check (on pull requests and pushes to `main`, also manually dispatchable; see [docs/testing/README.md](docs/testing/README.md)) plays it in Google Chrome. A healthy stack alone does not prove that flow; those smokes do.
+
+The [1.5-second p95 target](docs/requirements/NFR.md#mvp-performance-targets) applies only to the first catalogue
+list or search request through Nginx after aggregate health reports `UP`. The test uses 500 titles, the backend
+limits from `deploy/docker-compose.prod.yml`, warm PostgreSQL and OS caches, and at least 30 restarts per endpoint.
+See the [cold-start measurements](docs/testing/CATALOG-COLD-START.md) for #321. Target-host checks for encoding,
+uploads and mixed playback load remain with #124, #180 and #233.
 
 The production Compose overlay is a baseline for the later VPS deployment phase. Object-storage backup/restore and digest rollback are documented; HTTPS provisioning and public deployment remain deferred to Phase 5.
