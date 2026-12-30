@@ -1,0 +1,117 @@
+/* Keep the Viewer palette local to Home, including the space reserved during session restoration. */
+[data-home] {
+  --bg: 16 16 23;
+  --surface: 26 25 34;
+  --raised: 40 36 50;
+  --text: 248 245 249;
+  --text-muted: 188 181 198;
+  --accent: 255 130 181;
+  --accent-hover: 255 165 201;
+  --on-accent: 48 18 34;
+  --shell-gutter: clamp(14px, 4vw, 48px);
+}
+
+[data-home] > header {
+  position: relative;
+  background: #111119;
+  border-color: #ffffff12;
+}
+
+[data-home] > header > div {
+  gap: 6px clamp(8px, 1.5vw, 24px);
+  padding-block: 10px;
+}
+
+.home-brand {
+  font: bold 1.875rem/1 Georgia, serif;
+  letter-spacing: -0.05em;
+}
+
+.home-brand span,
+[data-home] .yuume-nav-link:is(:hover, [aria-current]) {
+  color: rgb(var(--accent));
+}
+
+[data-home] nav .yuume-nav-link {
+  font-weight: 600;
+  min-height: 44px;
+}
+
+[data-home] :is([role=search], .search-space) {
+  flex: 1 1 0;
+  max-width: 20rem;
+  height: 44px;
+  gap: 0;
+}
+
+[data-home] [role=search] input {
+  padding-right: 44px;
+  text-overflow: ellipsis;
+  border-radius: 2rem;
+}
+
+[data-home] [role=search] button {
+  margin-left: -44px;
+  padding: 0;
+  width: 44px;
+  border: 0;
+  background: transparent;
+  border-radius: 50%;
+}
+
+[data-home] [role=search] button span {
+  @apply sr-only;
+}
+
+[data-home] [role=search] button svg {
+  display: block;
+}
+
+[data-home] > header [aria-haspopup=menu] {
+  height: 44px;
+  width: 44px;
+  padding: 0;
+  border-radius: 50%;
+  border: 4px solid #111119;
+  color: #482337;
+  font-size: 1rem;
+  background: #fbb3d2;
+  font-weight: 750;
+}
+
+[data-home] > header [aria-haspopup=menu] > span {
+  text-align: center;
+}
+
+[data-home] [role=menu] {
+  max-width: calc(100vw - 2 * var(--shell-gutter));
+  overflow-wrap: anywhere;
+}
+
+[data-home] main {
+  min-height: 100svh;
+}
+
+[data-home] footer .home-brand {
+  font-size: 1.5rem;
+}
+
+@media (min-width: 1024px) and (min-height: 600px) {
+  [data-home] > header { position: sticky; }
+}
+
+@media (max-width: 56rem) {
+  [data-home] > header > div { padding-block: 6px 2px; }
+  [data-home] > header nav {
+    order: 1;
+    width: 100%;
+    justify-content: space-between;
+  }
+  [data-home] :is([role=search], .search-space) { max-width: none; }
+  [data-home] .home-brand { font-size: clamp(24px, 6vw, 28px); }
+  [data-home] nav .yuume-nav-link { padding-inline: 3px; }
+  [data-home] [role=search] :is(ul, p:not(.sr-only)) {
+    left: calc(-1 * min(25vw, 6rem));
+    right: -44px;
+  }
+}

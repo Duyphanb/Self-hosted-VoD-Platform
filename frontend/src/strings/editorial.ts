@@ -1,4 +1,5 @@
 export const editorial = {
+  discover: 'Khám phá',
   collections: 'Bộ sưu tập',
   belongsTo: 'Thuộc bộ sưu tập',
   admin: 'Bộ sưu tập và trang chủ',

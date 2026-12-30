@@ -2,7 +2,8 @@ import { useCallback, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../features/auth/AuthContext';
 import { FormExitGuardContext, type FormExitGuard } from './FormExitGuardContext';
-import { AdminShell, GuestShell, ShellHeader, ViewerShell } from './Shells';
+import { AdminShell, GuestShell, HomeFooter, ShellHeader, ViewerShell } from './Shells';
+import './homeShell.css';
 import { useRoutePresentation } from './RoutePresentation';
 
 export function AppLayout() {
@@ -36,6 +37,7 @@ export function AppLayout() {
   };
 
   const { pathname } = useLocation();
+  const home = /^\/home\/?$/i.test(pathname) && (isAuthenticated || isInitializing);
   const main = useRef<HTMLElement>(null);
   useRoutePresentation(main);
   // Guest and viewer pages are told apart by the route, not the session: a session that changes under an open page
@@ -45,8 +47,9 @@ export function AppLayout() {
 
   return (
     <FormExitGuardContext.Provider value={registerFormExitGuard}>
-      <div className="min-h-screen bg-bg text-text">
+      <div className="min-h-screen bg-bg text-text" data-home={home || undefined}>
         <ShellHeader
+          home={home}
           authenticated={isAuthenticated}
           initializing={isInitializing}
           isAdmin={isAdmin}
@@ -55,6 +58,7 @@ export function AppLayout() {
           signOut={() => void signOut()}
         />
         <Shell mainRef={main}><Outlet /></Shell>
+        {home && isAuthenticated && <HomeFooter />}
       </div>
     </FormExitGuardContext.Provider>
   );

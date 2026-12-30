@@ -4,12 +4,13 @@ import { NavLink } from 'react-router-dom';
 import { useAuth } from '../features/auth/AuthContext';
 
 interface AccountMenuProps {
+  avatar?: boolean;
   isAdmin: boolean;
   pending: boolean;
   signOut: () => void;
 }
 
-export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
+export function AccountMenu({ avatar, isAdmin, pending, signOut }: AccountMenuProps) {
   const { user } = useAuth();
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -92,7 +93,8 @@ export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
         type="button"
       >
         <span className="block max-w-[min(60vw,15rem)] whitespace-normal text-left [overflow-wrap:anywhere]">
-          {pending ? strings.auth.signingOut : user?.displayName ?? strings.layout.accountMenu}
+          {avatar ? pending ? '…' : Array.from(user?.displayName.trim() ?? '')[0] ?? '●'
+            : pending ? strings.auth.signingOut : user?.displayName ?? strings.layout.accountMenu}
         </span>
       </button>
       {open && !pending && (

@@ -92,6 +92,11 @@ describe('AppRoutes guard wiring', () => {
     renderRoutes('/');
 
     expect(await screen.findByRole('heading', { level: 1, name: strings.layout.home })).toBeInTheDocument();
+    const nav = within(screen.getByRole('navigation', { name: strings.layout.mainNav }));
+    expect(nav.getByRole('link', { name: 'Khám phá' })).toHaveAttribute('href', '/titles');
+    expect(nav.getByRole('link', { name: strings.library.nav })).toHaveAttribute('href', '/library');
+    const footer = within(screen.getByRole('contentinfo'));
+    expect(footer.getByRole('link', { name: strings.viewer.anime })).toHaveAttribute('href', '/titles?anime=1');
     expect(screen.queryByRole('heading', { name: strings.layout.homeTitle }))
       .not.toBeInTheDocument();
   });
@@ -103,6 +108,7 @@ describe('AppRoutes guard wiring', () => {
       .toBeInTheDocument();
     const main = screen.getByRole('main');
     expect(main).toHaveTextContent(strings.layout.homeDescription);
+    expect(screen.queryByRole('contentinfo')).toBeNull();
     expect(main).not.toHaveTextContent(/later sprint/i);
     expect(within(main).getByRole('link', { name: strings.auth.signIn })).toHaveAttribute('href', '/login');
     expect(within(main).getByRole('link', { name: strings.auth.register })).toHaveAttribute('href', '/register');
