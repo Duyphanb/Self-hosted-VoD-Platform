@@ -52,14 +52,14 @@ Moved into scope (owner, 2026-11-25/26):
 > **[ADR-019](../architecture/adr/ADR-019.md) amendment.** Replace remembered subtitle preferences and styling with always-on vi or approved HARD. Include batch matching, authorized waveform preview and undo in Sprint 8. Require reviewed markers and chapter controls after activation in Sprint 9. No automatic skipping or synchronization dependency.
 
 - **subtitles:** admin-prepared SRT and WebVTT sidecars or licensed verified Vietnamese hardsub. Worker candidates wait for 9.11. Styled ASS and PGS rendering require separate adoption after #248.
-- **custom player controls:** an own control bar with shortcut help, menus, captions and hotkeys always active only while the player has focus ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md)), with a temporary switch back to native controls until the keyboard checks pass; Media Session later, in Sprint 10 (ADR-018, frozen in #313; implementation planned in #249)
+- **custom player controls:** an own control bar with shortcut help, menus, captions and hotkeys always active only while the player has focus ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md)), with a temporary switch back to native controls until the keyboard checks pass; Media Session later, in Sprint 10 (ADR-018, frozen in #313; controls shipped in #353 for #249, native remains the default)
 - **timed markers:** intro, ending and chapter markers confirmed by the admin, shown as skip buttons and chapters
 - **"Tập tiếp theo" (next episode):** an explicit button that starts the next episode once; never on reload or a shared link
 
 Moved into scope (owner, 2026-12-07/08, #299):
 
-- **Auto Next (automatic playback of the next episode):** on by default, with a remembered setting to turn it off; only after the episode really ends (not at the 90 % completion mark), after a 3-second countdown the viewer can cancel (owner, 2026-12-09, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)); access and the asset checked again before the switch; never on reload, back or forward, a deep link or Retry; never past a hidden or unready episode, never to another title or franchise part; a manual play button when the browser blocks autoplay; "Bạn vẫn đang xem chứ?" after three consecutive automatic advances without interaction (ADR-018, frozen in #313 and amended in #328, which amends ADR-011 D8 and ADR-013 D4; implementation planned in BACKLOG Issue 8.28)
-- **playback speed and picture-in-picture,** moved from Sprint 10 to Sprint 8, and **theater mode**; player preferences remembered on the device for each viewer (ADR-018, frozen in #313; implementation planned in BACKLOG Issue 8.29)
+- **Auto Next (automatic playback of the next episode):** on by default, with a remembered setting to turn it off; only after the episode really ends (not at the 90 % completion mark), after a 3-second countdown the viewer can cancel (owner, 2026-12-09, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)); access and the asset checked again before the switch; never on reload, back or forward, a deep link or Retry; never past a hidden or unready episode, never to another title or franchise part; a manual play button when the browser blocks autoplay; "Bạn vẫn đang xem chứ?" after three consecutive automatic advances without interaction (ADR-018, frozen in #313 and amended in #328, which amends ADR-011 D8 and ADR-013 D4; Issue 8.28 shipped in #366 with native countdown in #367)
+- **playback speed and picture-in-picture,** moved from Sprint 10 to Sprint 8, and **theater mode**; player preferences remembered on the device for each viewer (ADR-018, frozen in #313; Issue 8.29 shipped in #353, captioned PiP in #385 with updates in #387, [manual D4 checks](../testing/SPRINT-8-CLOSEOUT.md#vietsub-and-preview) remain open)
 - **subtitle readability:** one responsive overlay under ADR-019 D4. No settings, automatic translation, OCR or extraction in 8.9.
 
 Allowed focus:
@@ -134,7 +134,7 @@ Out of scope:
 - social features, including friends
 - public profiles
 - notification channels outside the website: Web Push, Discord and Telegram (removed by the owner on 2026-12-09, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)); email about new episodes is later work that needs its own design (address verification, opt-in and unsubscribe)
-- **Follow and in-app notifications** are deferred until after the MVP ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md), reversing Q1 of 2026-12-12, [Issue 8.35](BACKLOG.md#issue-835-follow-and-in-app-notifications)). Home still needs the first-playable event for [Issue 8.26](BACKLOG.md#issue-826-new-titles-and-new-episodes-tabs) (#305).
+- **Follow and in-app notifications** are deferred until after the MVP ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md), reversing Q1 of 2026-12-12, [Issue 8.35](BACKLOG.md#issue-835-follow-and-in-app-notifications)). Home uses the first-playable event delivered in #360 and #370 for [Issue 8.26](BACKLOG.md#issue-826-new-titles-and-new-episodes-tabs) (#305).
 - public reviews and a social feed (removed by the owner on 2026-12-09); a personal rating is not a review
 - a community score: an average or count of this site's ratings across viewers anywhere, admin included, and any ranking computed from them, such as a Top Rated row (owner, 2026-12-09 and 2026-12-12)
 - measuring real viewing time, which needs recorded viewing sessions and a retention policy (owner, 2026-12-09: later); the basic statistics do not need it
@@ -150,7 +150,7 @@ Out of scope:
 Moved into scope (owner, 2026-11-24 to 2026-11-26):
 
 - **series, seasons, OVAs and films** with episodes and an optional franchise ([ADR-013](../architecture/adr/ADR-013.md), #244)
-- **rule-based recommendations without scores:** "Tương tự" (similar titles) on the title page, the next part of a franchise, and one Home row "Vì bạn đã xem X"; with no eligible seed there is no personal row and Home shows "Mới thêm" beside any other eligible row; reasons are shown as text (ADR-015, RC-1 backend delivered in #359, title-page shelf pending S4 and UX-3, RC-2 API implemented, personal Home UI planned)
+- **rule-based recommendations without scores:** "Tương tự" (similar titles) on the title page, the next part of a franchise, and one Home row "Vì bạn đã xem X"; with no eligible seed there is no personal row and Home shows "Mới thêm" beside any other eligible row; reasons are shown as text (ADR-015, RC-1 backend delivered in #359, RC-2 API delivered in #368, title-page shelf and personal Home row delivered in #369)
 - **collections:** editorial and smart collections built from the owner's own data, a Collections page and up to three pinned Home rows, one by default (ADR-021; the default comes from the owner's forwarded review of 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327))
 - **studio and creator pages (conditional):** once enough titles carry that data
 - **personal named lists:** conditional until the owner asked for them; superseded 2026-12-09 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)): they moved into scope as personal custom lists, below
@@ -160,13 +160,13 @@ Moved into scope (owner, 2026-12-07/08, #299):
 
 - **one library ("Thư viện của tôi"):** the watchlist, history, ratings, Continue Watching and per-title tracking statuses on one set of data, with the watchlist as one view of the statuses; hiding a title from Continue Watching, deleting history, marking an episode watched and restarting a title, each distinct (hiding ≠ deleting history ≠ resetting progress); "Dự định xem" becomes "Đang xem" automatically on the first play, and "Hoàn thành" is never set automatically (ADR-022, frozen in #311; #130; BACKLOG Issues 8.21-8.24)
 - **a "Đánh giá cao" (Top Rated) row** from this site's own ratings: superseded 2026-12-12 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)). The rating is a personal score, from 1.0 to 10.0 in steps of 0.1 since 2026-12-14, with no community score (2026-12-09), and Top Rated moved to the Metadata and Upload milestone, ranked by one verified external score (Metadata And Providers, above; BACKLOG Issues 8.25 and MU.10)
-- **a "Mới cập nhật tập" row** of series with a newly playable episode: superseded 2026-12-09 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)): "Mới thêm" and "Mới cập nhật tập" are one Home section with two tabs, keyed on the moment an episode first becomes truly playable (owner, 2026-12-12; ADR-015 amendment, planned; BACKLOG Issue 8.26)
+- **a "Mới cập nhật tập" row** of series with a newly playable episode: superseded 2026-12-09 ([#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)): "Mới thêm" and "Mới cập nhật tập" are one Home section with two tabs, keyed on the moment an episode first becomes truly playable (owner, 2026-12-12; ADR-015, Issue 8.26 delivered in #360 and #370, S5 activation pending in #371)
 - **a Home hero** of admin-managed entries in the admin's order (ADR-021; BACKLOG Issue 8.27)
 
 Moved into scope (owner, 2026-12-09 and 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327)):
 
-- **personal custom lists ("Danh sách riêng"):** private, one title in several lists, never shared; at most 50 lists per viewer and 1,000 titles per list (the owner's forwarded review of 2026-12-12) (ADR-022 amendment, planned; BACKLOG Issue 8.34)
-- **basic personal statistics** from the library and history, without measuring real viewing time (ADR-022 amendment, planned; BACKLOG Issue 8.36)
+- **personal custom lists ("Danh sách riêng"):** private, one title in several lists, never shared; at most 50 lists per viewer and 1,000 titles per list (the owner's forwarded review of 2026-12-12) (ADR-022, Issue 8.34 delivered in #342 and #354)
+- **basic personal statistics** from the library and history, without measuring real viewing time (ADR-022, Issue 8.36 delivered in #340 and #352)
 
 Allowed focus:
 

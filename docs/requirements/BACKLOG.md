@@ -1692,7 +1692,7 @@ Images served by an authenticated GET to a Blob URL with `no-store`, following t
 
 ### Issue 8.20: Worker Frames and the Post-Encode Stage
 
-[#374](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/374) delivers HLS integrity checks, the optional post-encode frame stage and attempt-scoped WebP publication with READY. [Worker verification](../testing/IMAGES.md#post-encode-integrity-and-variants-820-and-832) records the restore rehearsal and remaining gates. Production backup qualification and blinded D4 evidence remain pending.
+[#374](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/374) delivers HLS integrity checks, the optional post-encode frame stage and attempt-scoped WebP publication with READY. [Worker verification](../testing/IMAGES.md#post-encode-integrity-and-variants-820-and-832) records the restore rehearsal and remaining gates. The [blinded D4 decision](../testing/SPRINT-8-CLOSEOUT.md#protected-images) retains T1. Production backup qualification remains open.
 
 **Description:**  
 A post-encode stage with its own timeout, inside the encode's disk reservation, whose own failures never fail READY and are logged with a reason (a damaged HLS segment fails the attempt through the integrity decode of every segment that precedes the stage, ADR-016 D10); WebP frames under the attempt prefix; frames used only on 16:9 surfaces; seek thumbnails reuse the stage later.
@@ -1835,7 +1835,7 @@ Admin-managed hero entries at the top of Home, in the admin's order, with a safe
 
 **GitHub:** [#304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304) (owner decisions 2026-12-07 and 2026-12-08, #299; moved into scope from `OUT_OF_SCOPE.md`; countdown changed on 2026-12-09 and 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327))
 
-[#366](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/366) delivers cancellable Auto Next. [#367](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/367) enables the native countdown with player Settings. [Auto Next verification](../testing/SERIES.md#auto-next-828) records the tested paths. #304 acceptance remains open.
+[#366](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/366) delivers cancellable Auto Next. [#367](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/367) enables the native countdown with player Settings. [Auto Next verification](../testing/SERIES.md#auto-next-828) records the tested paths. See the [#304 evidence](../testing/SPRINT-8-CLOSEOUT.md#milestone-audit).
 
 **Changed (owner, 2026-12-09 and 2026-12-12):** the countdown lasts 3 seconds instead of 10 (2026-12-09); it holds while keyboard focus is inside the end card, and Escape in the player cancels it (2026-12-12). ADR-018 D3 and D10 record this in their amendment of #327; there is no choice of durations, which nobody asked for.
 
@@ -2054,35 +2054,37 @@ The account page becomes "Cài đặt": the profile (the display-name edit of #1
 
 ### Sprint 8 Definition of Done
 
+[Sprint 8 acceptance and deferred checks](../testing/SPRINT-8-CLOSEOUT.md#definition-of-done) on `e9f90063` after [#389](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/389). On 2026-12-30 the owner accepted Sprint 8 with the manual parts of rows 12, 14, 20 and 26 deferred until after Sprint 9. The four unchecked rows below retain their original criteria. See the [manual follow-up](../testing/SPRINT-8-CLOSEOUT.md#manual-acceptance-and-approval-history).
+
 > **[ADR-019](../architecture/adr/ADR-019.md) acceptance criteria.** Replace menu and style checks with the 8.9–8.10 evidence above, including keyboard, zoom and native fallback. Require publication gate and Preview isolation tests.
 
-- [ ] User can add and remove movies from watchlist
-- [ ] User can view their watchlist with pagination (server or client side, as #130 decides)
-- [ ] Watch history records when user starts watching
-- [ ] User can view their watch history ordered by recent
-- [ ] User can rate titles with a personal score from 1.0 to 10.0 in steps of 0.1 (owner decisions 2026-12-09 and 2026-12-14, #327)
-- [ ] User can update their own rating
-- [ ] No average or count of this site's ratings across viewers is shown anywhere; a viewer's own statistics show only their own rating figures (Issue 8.36, confirmed by the owner on 2026-12-14)
-- [ ] Frontend watchlist, history, rating UIs work with loading/error/empty states
-- [ ] All library APIs enforce user ownership
-- [ ] Unit and integration tests cover library features
-- [ ] Postman collection includes watchlist, history, rating endpoints
+- [x] User can add and remove movies from watchlist
+- [x] User can view their watchlist with pagination (server or client side, as #130 decides)
+- [x] Watch history records when user starts watching
+- [x] User can view their watch history ordered by recent
+- [x] User can rate titles with a personal score from 1.0 to 10.0 in steps of 0.1 (owner decisions 2026-12-09 and 2026-12-14, #327)
+- [x] User can update their own rating
+- [x] No average or count of this site's ratings across viewers is shown anywhere; a viewer's own statistics show only their own rating figures (Issue 8.36, confirmed by the owner on 2026-12-14)
+- [x] Frontend watchlist, history, rating UIs work with loading/error/empty states
+- [x] All library APIs enforce user ownership
+- [x] Unit and integration tests cover library features
+- [x] Postman collection includes watchlist, history, rating endpoints
 - [ ] Manual test: add to watchlist, watch, rate, verify in UI
-- [ ] Library features work at the title level (watchlist, rating) and episode level (history), per ADR-013
+- [x] Library features work at the title level (watchlist, rating) and episode level (history), per ADR-013
 - [ ] Own control bar with its keyboard rows passed; always-on Vietnamese dialogue and applicable signs in Chrome and Firefox
-- [ ] Viewer pages, franchise and episode pages, "Tương tự", the personal Home row and editorial collections on real data
-- [ ] Disk admission (#190) and the media sandbox in place before their consumers; stream selection with DTS/TrueHD; protected images and worker frames
-- [ ] Library tracking statuses with the watchlist as one view, hide from Continue Watching, history deletion, mark as watched and restart, rating deletion, and the unified library page (#301)
-- [ ] Profile edit UI (#131), tracked separately
-- [ ] Auto Next on by default with its 3-second countdown, its rules and the "Bạn vẫn đang xem chứ?" prompt, checked in Chrome and Firefox
+- [x] Viewer pages, franchise and episode pages, "Tương tự", the personal Home row and editorial collections on real data
+- [x] Disk admission (#190) and the media sandbox in place before their consumers; stream selection with DTS/TrueHD; protected images and worker frames
+- [x] Library tracking statuses with the watchlist as one view, hide from Continue Watching, history deletion, mark as watched and restart, rating deletion, and the unified library page (#301)
+- [x] Profile edit UI (#131), tracked separately
+- [x] Auto Next on by default with its 3-second countdown, its rules and the "Bạn vẫn đang xem chứ?" prompt, checked in Chrome and Firefox
 - [ ] Speed, picture-in-picture and theater mode on the control bar, responsive Vietsub readability
-- [ ] The Home hero, the pinned collections (one by default) and the "Mới thêm" and "Mới cập nhật tập" tabs on real data, hidden when not eligible
-- [ ] Personal custom lists, basic statistics and the Settings page (Issues 8.34, 8.36 and 8.40)
-- [ ] Advanced Browse filters, bulk episode creation, and franchise viewing order, release order and part roles (Issues 8.37-8.39)
-- [ ] The owner approved the mockups of each screen before its code
-- [ ] Image variants within their budgets and the admin poster and backdrop upload through the media sandbox
+- [x] The Home hero, the pinned collections (one by default) and the "Mới thêm" and "Mới cập nhật tập" tabs on real data, hidden when not eligible
+- [x] Personal custom lists, basic statistics and the Settings page (Issues 8.34, 8.36 and 8.40)
+- [x] Advanced Browse filters, bulk episode creation, and franchise viewing order, release order and part roles (Issues 8.37-8.39)
+- [x] **Owner exception for Sprint 8 only, 2026-12-29.** The owner accepted the [missing pre-code mockup records](../testing/SPRINT-8-CLOSEOUT.md#manual-acceptance-and-approval-history) after implementation. Prior approval is unverified for the listed screens. Sprint 9 still requires approval before code.
+- [x] Image variants within their budgets and the admin poster and backdrop upload through the media sandbox
 - [ ] Performance and quality evidence of Issue 8.33 recorded in the closeout (#307)
-- [ ] ADR-016 (Sprint 8 part), ADR-018 with its #327 and #341 amendments, ADR-019, ADR-020, ADR-021, ADR-022 with its amendment, the ADR-015 amendment and the ADR-013 amendment of Issues 8.11-8.12 and 8.37-8.39 merged
+- [x] ADR-016 (Sprint 8 part), ADR-018 with its #327 and #341 amendments, ADR-019, ADR-020, ADR-021, ADR-022 with its amendment, the ADR-015 amendment and the ADR-013 amendment of Issues 8.11-8.12 and 8.37-8.39 merged
 
 Under #379 the planned ADR-017 is withdrawn. Keep the [ADR-016](../architecture/adr/ADR-016.md) ledger and its reserved UPLOAD_SESSION kind unchanged and unused for one-shot uploads. Historical scheduling notes predate this decision.
 
