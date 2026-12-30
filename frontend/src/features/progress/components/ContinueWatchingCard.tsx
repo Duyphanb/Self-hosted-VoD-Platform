@@ -28,7 +28,8 @@ export function ContinueWatchingCard({ item, home }: { item: ContinueWatchingIte
       ? strings.progress.nextEpisode + ' ' + episode.displayLabel
       : movie.contentType !== 'MOVIE' ? strings.library.episode(episode.displayLabel) : null;
     return <Link className="home-resume grid min-w-0 rounded-lg hover:text-accent" to={`/watch/${episode.id}`}>
-      <div className="relative aspect-video overflow-hidden rounded-lg">
+      <div className="resume-background relative aspect-video overflow-hidden rounded-lg">
+        {/* ADR-020 D2/D3: this row projects a title poster, without a frame or backdrop. */}
         <PosterArt movie={movie} showTitle={false} className="resume-art" />
         <span className="resume-play" aria-hidden="true">▶</span>
         {resume?.timeLeft && <span className="resume-left">{resume.timeLeft}</span>}

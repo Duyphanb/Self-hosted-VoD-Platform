@@ -30,10 +30,28 @@
 }
 
 .viewer-home .title-rail > div button[aria-controls]:hover { color: rgb(var(--accent)); }
+.resume-background {
+  --resume-glow: #ac4565a6;
+  --resume-base: #553054, #211e32;
+  background:
+    repeating-radial-gradient(circle, transparent 0 6%, #ffdbeb0a 6.3% 6.6%, transparent 6.9% 8%),
+    radial-gradient(ellipse at 38% 110%, var(--resume-glow), transparent 70%),
+    linear-gradient(135deg, var(--resume-base) 85%);
+}
+
+.viewer-home li:nth-child(even) .resume-background {
+  --resume-glow: #595599b3;
+  --resume-base: #4d416a, #181e32;
+}
+
 .home-resume .resume-art {
   position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
+  inset: 0 auto 0 50%;
+  transform: translateX(-50%);
+  box-shadow: 0 0 40px #0a061780;
+  height: 100%;
+  width: auto;
+  padding: 0;
 }
 
 .home-resume .resume-art > span { display: none; }

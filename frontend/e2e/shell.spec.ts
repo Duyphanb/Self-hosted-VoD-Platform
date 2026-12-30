@@ -2745,6 +2745,13 @@ test('P11 Home retry keeps the image box stable with a delayed private WebP', as
   console.log('P11 home before/after WebP', before, after);
   expect(after - before).toBe(0);
   expect(await image.locator('..').boundingBox()).toEqual(box);
+  const tile = await resume.locator('.resume-background').boundingBox();
+  if (!tile || !box) throw new Error('Missing resume tile or poster');
+  expect(tile.width / tile.height).toBeCloseTo(16 / 9, 2);
+  expect(box.width / box.height).toBeCloseTo(2 / 3, 2);
+  expect(box.height).toBeLessThanOrEqual(tile.height);
+  expect(box.y).toBe(tile.y);
+  expect(box.x + box.width / 2).toBeCloseTo(tile.x + tile.width / 2, 1);
   await page.route('**/api/v1/auth/logout', route => route.fulfill({ status: 204 }));
   await page.getByRole('button', { name: strings.layout.accountMenu }).click();
   await page.getByRole('menuitem', { name: strings.auth.signOut }).click();
