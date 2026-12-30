@@ -85,9 +85,9 @@ Required named volumes:
 - `rabbitmq_data`
 - `minio_data`
 - `worker_temp` (Issue 5.8)
-- `media_sandbox` (opt-in, [ADR-016 D8](adr/ADR-016.md#d8-the-media-sandbox-interface)): the exchange volume shared
-  by the worker and the sandbox, holding only per-job directories; a tmpfs of fixed size, so sandbox writes never reach
-  the disk
+- `media_sandbox` (opt-in) is a fixed-size tmpfs shared by the worker and sandbox. They exchange one job
+  at a time using files named `{jobId}.{name}` directly in the volume root. See
+  [ADR-016 D8](adr/ADR-016.md#d8-the-media-sandbox-interface).
 
 Redis is absent from both Compose stacks (#234). Playback progress is committed directly to PostgreSQL, and search uses PostgreSQL only. See [ADR-011 D9](adr/ADR-011.md#playback-progress-d9-d14) for the conditions for reintroducing a cache and the [upgrade note](../deployment/README.md#redis-removal-upgrade-234) for legacy volumes.
 
