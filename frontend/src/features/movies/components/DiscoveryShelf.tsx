@@ -5,7 +5,7 @@ import { ErrorState, LoadingState } from '../../../components/StateViews';
 import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
 import { vietnameseStrings } from '../../../strings/vi';
 import { useApiClient, useAuth } from '../../auth/AuthContext';
-import { decodeShelf, type Shelf } from '../discovery';
+import { decodeShelf, visibleShelf, type Shelf } from '../discovery';
 import { HomeCard } from './HomeCard';
 import { HomeVisibility } from '../homeVisibility';
 import { PosterArt } from './PosterArt';
@@ -28,13 +28,13 @@ function Row({ titleId, defer, onReady }: ShelfProps) {
   const { withdrawn } = useContext(HomeVisibility);
   const region = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<State>(null);
+  const [result, setResult] = useState<State>(null);
 
   useEffect(() => {
     function display(data: Shelf) {
       const row = region.current;
       if (!data.cards.length && row && document.activeElement === row) row.closest('main')?.focus();
-      setState({ data });
+      setResult({ data });
     }
     const controller = new AbortController();
     const { signal } = controller;
@@ -51,22 +51,24 @@ function Row({ titleId, defer, onReady }: ShelfProps) {
         if (error instanceof AuthenticationSupersededError
           || (titleId && error instanceof ApiRequestError && error.status === 404)) {
           display({ cards: [] });
-        } else setState({ error });
+        } else setResult({ error });
       });
     return () => controller.abort();
   }, [attempt, client, titleId, withdrawn]);
 
   useEffect(() => {
-    if (state) onReady?.(true);
-  }, [state, onReady]);
+    if (result) onReady?.(true);
+  }, [result, onReady]);
 
   function retry() {
     region.current?.focus({ preventScroll: true });
-    setState(null);
+    setResult(null);
     setAttempt(value => value + 1);
   }
 
   if (defer) return null;
+  // Withdraw denied titles immediately while keeping other links and focus during the refresh.
+  const state = result && 'data' in result ? { data: visibleShelf(result.data, withdrawn) } : result;
   if (state && 'data' in state && !state.data.cards.length) return null;
   return <div ref={region} tabIndex={-1} className="min-w-0 [overflow-wrap:anywhere]">
     {!state ? <LoadingState label={titleId ? copy.loadingSimilar : copy.loadingPersonal}>

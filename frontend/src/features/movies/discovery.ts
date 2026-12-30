@@ -2,7 +2,7 @@ import { decodeHomeSummary } from './homeMetadata';
 import { isCanonicalUuid } from '../../lib/uuid';
 import { decodeMovieSummary, type MovieSummary } from './moviesApi';
 
-type Seed = { displayTitle: string; reason: 'RATED' | 'WATCHED' };
+type Seed = { titleId: string; displayTitle: string; reason: 'RATED' | 'WATCHED' };
 type Card = { movie: MovieSummary; next: boolean; genres: string[]; people: string[] };
 export type Shelf = { seed?: Seed; cards: Card[] };
 
@@ -31,15 +31,23 @@ export function decodeShelf(value: unknown, personal: boolean, withdrawn?: Reado
   if (!record(value) || !Array.isArray(value.items) || value.items.length > (personal ? 12 : 20)) {
     throw new Error('Invalid discovery response');
   }
-  const cards = value.items.map(item => decodeCard(item, personal))
-    .filter(card => !personal || !withdrawn?.has(card.movie.id));
+  const cards = value.items.map(item => decodeCard(item, personal));
   if (!personal || !cards.length) return { cards };
   const seed = value.seed;
-  if (seed === null || (cards.length < 3 && !cards.some(card => card.next))) return { cards: [] };
+  if (seed === null) return { cards: [] };
   if (!record(seed) || !isCanonicalUuid(seed.titleId) || typeof seed.displayTitle !== 'string'
     || (seed.reason !== 'RATED' && seed.reason !== 'WATCHED')) {
     throw new Error('Invalid recommendation seed');
   }
+  return visibleShelf({ cards, seed: {
+    titleId: seed.titleId, displayTitle: seed.displayTitle, reason: seed.reason
+  } }, withdrawn);
+}
+
+export function visibleShelf(shelf: Shelf, withdrawn?: ReadonlySet<string>): Shelf {
+  const { seed } = shelf;
+  if (!seed) return shelf;
   if (withdrawn?.has(seed.titleId)) return { cards: [] };
-  return { cards, seed: { displayTitle: seed.displayTitle, reason: seed.reason } };
+  const cards = withdrawn?.size ? shelf.cards.filter(card => !withdrawn.has(card.movie.id)) : shelf.cards;
+  return cards.length >= 3 || cards.some(card => card.next) ? { cards, seed } : { cards: [] };
 }

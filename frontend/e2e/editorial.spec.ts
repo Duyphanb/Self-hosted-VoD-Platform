@@ -432,6 +432,17 @@ for (const status of [403, 404]) {
 
 test('Home keeps a failed hide retryable and removes a denied title even after menu dismissal', async ({ page }) => {
   const reads = await fixtures(page);
+  const refresh = gate();
+  let recommendations = 0;
+  await page.route('**/me/recommendations', async route => {
+    if (++recommendations > 1) await refresh.wait;
+    await route.fulfill({ json: {
+      seed: { titleId: id(8), displayTitle: 'Phim 8', reason: 'WATCHED' },
+      items: titles.slice(recommendations > 1 ? 10 : 9).map(title => ({
+        title, kind: 'SIMILAR', reasons: { genres: ['A'], people: [] }
+      }))
+    } });
+  });
   const progress = { episodeId: id(100), currentSeconds: 2, durationSeconds: 30, finished: false };
   const episode = { id: id(100), titleId: id(0), ordinal: 1, displayLabel: '1', name: null,
     videoStatus: 'READY', progress };
@@ -455,17 +466,29 @@ test('Home keeps a failed hide retryable and removes a denied title even after m
   await hide.press('Enter');
   await expect(row.getByRole('alert')).toHaveText(strings.library.writeFailed);
   await expect(page.locator('a[href="/watch/' + id(100) + '"]')).toHaveCount(2);
+  const personal = page.getByRole('region', { name: /Vì bạn đã xem Phim 8/ });
+  const last = personal.getByRole('link', { name: 'Phim 20', exact: true });
   try {
     await hide.press('Enter');
     await expect.poll(() => calls).toBe(2);
     await page.keyboard.press('Escape');
     await expect(hide).toHaveCount(0);
+    await personal.getByRole('link').first().press('End');
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport();
+    response.open();
+    await expect.poll(() => recommendations).toBe(2);
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport();
   } finally {
     response.open();
+    refresh.open();
   }
   await expect(page.getByRole('alert')).toHaveText(copy.unavailable);
   await expect.poll(() => reads.filter(path => path === '/home/collections').length).toBe(2);
   await expect(row).toHaveCount(0);
+  await expect(personal.getByRole('listitem')).toHaveCount(11);
+  await expect(last).toBeFocused();
   await expect(page.locator('a[href="/watch/' + id(100) + '"],a[href="/titles/' + id(0) + '"]')).toHaveCount(0);
   expect(calls).toBe(2);
 });

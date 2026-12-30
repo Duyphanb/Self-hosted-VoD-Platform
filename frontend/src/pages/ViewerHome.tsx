@@ -34,8 +34,7 @@ function HomeVisit() {
   }, []);
   useEffect(() => {
     if (!withdrawn.size) return;
-    // Re-evaluate eligibility. Only the mounted availability tab is active. Personal data stays
-    // outside the cache and its row remounts below. Late reads cannot restore the denied title.
+    // Only the mounted availability tab is active. The personal row refreshes outside the cache.
     void cache.invalidateQueries({
       type: 'active',
       predicate: ({ queryKey: [key] }) => key === 'editorial' || key === 'home-availability' || key === 'progress'
@@ -71,7 +70,7 @@ function Home() {
     <PosterLoading defer={!hero.isFetched}>
       <Watching query={watching} />
       {showPins && <Pins query={pins} />}
-      <DiscoveryShelf key={withdrawn.size} defer={!showPersonal} onReady={setPersonalReady} />
+      <DiscoveryShelf defer={!showPersonal} onReady={setPersonalReady} />
       <div hidden={!showAvailability} className="min-w-0">
         <HomeAvailability onReady={setAvailabilityReady} />
       </div>
