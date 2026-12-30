@@ -430,6 +430,46 @@ for (const status of [403, 404]) {
   });
 }
 
+test('Home keeps a failed hide retryable and removes a denied title even after menu dismissal', async ({ page }) => {
+  const reads = await fixtures(page);
+  const progress = { episodeId: id(100), currentSeconds: 2, durationSeconds: 30, finished: false };
+  const episode = { id: id(100), titleId: id(0), ordinal: 1, displayLabel: '1', name: null,
+    videoStatus: 'READY', progress };
+  await page.route('**/api/v1/me/continue-watching', route => route.fulfill({ json: [
+    { title: titles[0], episode, progress, kind: 'RESUME' }
+  ] }));
+  const response = gate();
+  let calls = 0;
+  await page.route('**/me/continue-watching/' + id(0) + '/hidden', async route => {
+    expect(route.request().method()).toBe('PUT');
+    if (!calls++) return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
+    await response.wait;
+    await route.fulfill({ status: 404, json: {
+      timestamp: '2026-12-30T00:00:00Z', status: 404, code: 'TITLE_NOT_FOUND', message: 'Not found'
+    } });
+  });
+  await page.goto('/home');
+  const row = page.getByRole('region', { name: strings.viewer.watching, exact: true });
+  await row.getByRole('button', { name: strings.library.more + ' · Phim 0' }).press('Enter');
+  const hide = row.getByRole('button', { name: strings.library.hide });
+  await hide.press('Enter');
+  await expect(row.getByRole('alert')).toHaveText(strings.library.writeFailed);
+  await expect(page.locator('a[href="/watch/' + id(100) + '"]')).toHaveCount(2);
+  try {
+    await hide.press('Enter');
+    await expect.poll(() => calls).toBe(2);
+    await page.keyboard.press('Escape');
+    await expect(hide).toHaveCount(0);
+  } finally {
+    response.open();
+  }
+  await expect(page.getByRole('alert')).toHaveText(copy.unavailable);
+  await expect.poll(() => reads.filter(path => path === '/home/collections').length).toBe(2);
+  await expect(row).toHaveCount(0);
+  await expect(page.locator('a[href="/watch/' + id(100) + '"],a[href="/titles/' + id(0) + '"]')).toHaveCount(0);
+  expect(calls).toBe(2);
+});
+
 test('Home supports deliberate hover, disabling hover and explicit touch without autoplay', async ({ browser }) => {
   const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 },
     extraHTTPHeaders: { 'X-Fixture-App': '1' } });

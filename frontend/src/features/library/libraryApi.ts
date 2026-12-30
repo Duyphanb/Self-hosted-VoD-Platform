@@ -61,7 +61,7 @@ export async function changeLibrary(api: ApiClient, cache: QueryClient, change: 
   assertOwner();
 }
 
-export function useChange() {
+export function useChange(onError?: (error: unknown) => void) {
   const api = useApiClient();
   const cache = useQueryClient();
   const identity = api.getAuthenticationSnapshot();
@@ -70,7 +70,8 @@ export function useChange() {
     mutationFn: (change: Change) => changeLibrary(api, cache, change, identity),
     retry: false,
     onMutate: () => announce?.(''),
-    onSuccess: (_, change) => announce?.(change.feedback ?? strings.library.saved)
+    onSuccess: (_, change) => announce?.(change.feedback ?? strings.library.saved),
+    onError
   });
 }
 

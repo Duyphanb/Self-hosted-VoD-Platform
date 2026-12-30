@@ -2,14 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useContext, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { HomeHover } from '../../../components/HomeHover';
-import { ApiRequestError } from '../../../lib/api/client';
 import { editorial as copy } from '../../../strings/editorial';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { useApiClient, useAuth } from '../../auth/AuthContext';
 import { changeLibrary } from '../../library/libraryApi';
 import { useMenuPosition } from '../../library/useMenuPosition';
 import { homeMetadata, homeTitle } from '../homeMetadata';
-import { HomeVisibility } from '../homeVisibility';
+import { HomeVisibility, titleAccessDenied } from '../homeVisibility';
 import { getMovie, movieKeys, type MovieSummary } from '../moviesApi';
 import { MovieCard } from './MovieCard';
 import { ProtectedImage } from './ProtectedImage';
@@ -99,10 +98,6 @@ export function HomeCard({ movie, reason, children }: Props) {
   </li>;
 }
 
-function denied(error: unknown) {
-  return error instanceof ApiRequestError && (error.status === 403 || error.status === 404);
-}
-
 // Only an open quick view reads one title. A summary cannot prove the caller's library status.
 function Preview({ movie, id, panel, restoreFocus }: {
   movie: MovieSummary; id: string; panel: React.RefObject<HTMLDivElement>; restoreFocus: () => void
@@ -122,7 +117,7 @@ function Preview({ movie, id, panel, restoreFocus }: {
     retry: false,
     onError: error => {
       // A write can finish after its preview was closed.
-      if (denied(error)) withdraw(movie.id);
+      if (titleAccessDenied(error)) withdraw(movie.id);
     },
     mutationFn: async (expected: null | 'PLANNING') => {
       // Recheck immediately before changing anything. A different tracking status belongs to the viewer.
@@ -138,7 +133,8 @@ function Preview({ movie, id, panel, restoreFocus }: {
       return true;
     }
   });
-  const withdrawn = denied(detail.error) || denied(change.error) || (detail.data && detail.data.status !== 'PUBLISHED');
+  const withdrawn = titleAccessDenied(detail.error) || titleAccessDenied(change.error)
+    || (detail.data && detail.data.status !== 'PUBLISHED');
   useLayoutEffect(() => {
     if (!withdrawn) return;
     const card = panel.current?.closest('li');

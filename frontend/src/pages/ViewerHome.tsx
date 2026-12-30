@@ -6,7 +6,7 @@ import { Hero } from '../features/editorial/Hero';
 import { decodeHero, decodePins, useEditorial } from '../features/editorial/editorial';
 import { PosterLoading } from '../features/movies/components/PosterArt';
 import { HomeCard } from '../features/movies/components/HomeCard';
-import { HomeVisibility } from '../features/movies/homeVisibility';
+import { HomeVisibility, titleAccessDenied } from '../features/movies/homeVisibility';
 import { editorial } from '../strings/editorial';
 import { TitleRail } from '../components/TitleRail';
 import { HomeAvailability } from '../features/movies/components/HomeAvailability';
@@ -123,7 +123,7 @@ function Pins({ query }: { query: UseQueryResult<ReturnType<typeof decodePins>> 
 }
 
 function Watching({ query }: { query: ReturnType<typeof useContinueWatching> }) {
-  const { withdrawn } = useContext(HomeVisibility);
+  const { withdrawn, withdraw } = useContext(HomeVisibility);
   const data = query.data?.filter(item => !withdrawn.has(item.movie.id));
   return <Rail query={query} data={data} loading={strings.progress.loading} failed={strings.viewer.cwFailed}>
     {items => <TitleRail label={strings.viewer.watching} action={
@@ -136,7 +136,9 @@ function Watching({ query }: { query: ReturnType<typeof useContinueWatching> }) 
         <ContinueWatchingCard item={item} home />
         <More card="movie" label={item.movie.title}>
           <Link to={`/titles/${item.movie.id}`}>{strings.viewer.detail}</Link>
-          <Action label={strings.library.hide} change={{ feedback: strings.library.hidden,
+          <Action label={strings.library.hide} onError={error => {
+            if (titleAccessDenied(error)) withdraw(item.movie.id);
+          }} change={{ feedback: strings.library.hidden,
             path: `/me/continue-watching/${item.movie.id}/hidden`, method: 'PUT' }} />
         </More>
       </li>)}

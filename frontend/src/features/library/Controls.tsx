@@ -224,10 +224,12 @@ export function Tracking({ id, status, pagePath }: {
   </div>;
 }
 
-export function Action({ change, label, description, destructive, compact }: {
-  change: Change; label: string; description?: string; destructive?: boolean; compact?: boolean
+export function Action({ change, label, description, destructive, compact, onError }: {
+  change: Change; label: string; description?: string; destructive?: boolean; compact?: boolean;
+  onError?: (error: unknown) => void;
 }) {
-  const action = useChange();
+  // A menu can close before the server answers. Keep error handling on the mutation itself.
+  const action = useChange(onError);
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const { trigger, remember, returnFocus } = useDialogReturn();
