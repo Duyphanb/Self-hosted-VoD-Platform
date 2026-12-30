@@ -2435,7 +2435,7 @@ test('Discovery handles a single next part, long explanations and a long series'
   const row = page.getByRole('region', { name: t.RATED(name) });
   const next = row.getByRole('link', { name: name + ' Phần 3' });
   await expect(next).toHaveAttribute('href', '/titles/' + parts[2].id);
-  await expect(next).toHaveAccessibleDescription(t.next);
+  await expect(next).toHaveAccessibleDescription(`2025 · ${episodes.length} tập ${t.next}`);
   await expect(row.getByRole('button', { name: t.left(t.RATED(name)) })).toHaveCount(0);
   await expect(row.getByRole('button', { name: t.right(t.RATED(name)) })).toHaveCount(0);
   await expect(row.getByRole('button', { name: editorial.preview + ' · ' + name + ' Phần 3' })).toBeVisible();
@@ -2485,6 +2485,8 @@ test('Home availability keeps both tabs accessible and links to the selected epi
   await expect(selected).toBeFocused();
   const panel = page.getByRole('tabpanel');
   await expect(panel.getByText('Tập 6.5')).toHaveAttribute('href', '/watch/' + episodeId);
+  await expect(panel.getByRole('link', { name: title.title, exact: true }))
+    .toHaveAccessibleDescription('2025 · 6 tập');
   expect(calls).toEqual(['added', 'episodes']);
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 820 });

@@ -159,7 +159,7 @@ function Preview({ movie, id, panel, restoreFocus }: {
     && title.episode?.videoStatus === 'READY' ? title.episode.id : null;
   return <>
     {canSave && <button type="button" className="home-icon preview-save" aria-label={action + ' · ' + homeTitle(movie)}
-      aria-disabled={busy} aria-pressed={status !== null} onClick={save}>{status === null ? '+' : '✓'}</button>}
+      aria-disabled={busy} data-saved={status === 'PLANNING'} onClick={save}>{status === null ? '+' : '✓'}</button>}
     <div ref={panel} id={id} role="group" aria-label={copy.preview} className="home-preview">
       {withdrawn ? <p role="alert" className="p-3">{copy.unavailable}</p> : <>
         <div className="preview-cover">

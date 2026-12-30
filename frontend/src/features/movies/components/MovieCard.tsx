@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { withList } from '../../library/listApi';
 import { Link, matchPath, useLocation } from 'react-router-dom';
 import { vietnameseStrings as strings } from '../../../strings/vi';
@@ -20,6 +21,7 @@ export function MovieCard({ movie, listTile, home, reason }: {
   movie: MovieSummary; listTile?: boolean; home?: boolean; reason?: string
 }) {
   const location = useLocation();
+  const metadataId = useId();
   const isSearch = /^\/search\/?$/i.test(location.pathname);
   const params = new URLSearchParams(isSearch ? location.hash.slice(1) : location.search);
   // ADR-013 D15 uses one Browse badge. ADR-015 D1 distinguishes processing from unavailable.
@@ -29,14 +31,15 @@ export function MovieCard({ movie, listTile, home, reason }: {
   const genres = movie.genres.slice(0, MAX_CARD_GENRES);
   const to = { pathname: movieDetailPath(movie.id), search };
   if (home) return <Link className="home-poster grid grid-cols-1 gap-1 rounded-lg hover:text-accent"
-    aria-describedby={reason} aria-label={homeTitle(movie)} to={movieDetailPath(movie.id)}>
+    aria-describedby={reason ? metadataId + ' ' + reason : metadataId}
+    aria-label={homeTitle(movie)} to={movieDetailPath(movie.id)}>
     <div className="relative">
       <PosterArt movie={movie} showTitle={false} className="rounded-lg" />
       {movie.partLabel && movie.partLabel !== movie.title &&
         <span className="part-label" title={movie.partLabel}>{movie.partLabel}</span>}
     </div>
     <strong className="mt-1 truncate" title={movie.title}>{movie.title}</strong>
-    <span className="text-sm text-text-muted">{homeMetadata(movie, false)}</span>
+    <span id={metadataId} className="text-sm text-text-muted">{homeMetadata(movie, false)}</span>
   </Link>;
   if (listTile) return (
     <Link className="viewer-card grid grid-cols-1 gap-2" to={to}>

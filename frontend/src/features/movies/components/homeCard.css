@@ -19,8 +19,8 @@
 .home-card .home-icon { position: absolute; right: 4px; }
 .home-card .preview-trigger { top: 34px; }
 .home-card .preview-save { top: 4px; }
-.preview-save[aria-pressed=true] { color: rgb(var(--on-accent)); }
-.preview-save[aria-pressed=true]::before { background: rgb(var(--accent)); }
+.preview-save[data-saved=true] { color: rgb(var(--on-accent)); }
+.preview-save[data-saved=true]::before { background: rgb(var(--accent)); }
 
 @media (any-pointer: coarse) {
   .home-card .home-icon { right: 0; }

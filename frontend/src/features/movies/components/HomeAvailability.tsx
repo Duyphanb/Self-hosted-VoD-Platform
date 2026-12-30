@@ -10,6 +10,7 @@ import { decodeAvailability, type AvailabilityTab } from '../homeAvailability';
 import { editorial } from '../../../strings/editorial';
 import { homeMetadata, homeTitle } from '../homeMetadata';
 import { HomeVisibility } from '../homeVisibility';
+import type { MovieSummary } from '../moviesApi';
 import './updates.css';
 import { PosterArt } from './PosterArt';
 
@@ -129,6 +130,22 @@ function Panel({ tab, session, id, host, onReady }: PanelProps) {
   </div>;
 }
 
+function UpdateTitle({ movie }: { movie: MovieSummary }) {
+  const metadataId = useId();
+  const details = homeMetadata(movie, false);
+  const part = movie.partLabel !== movie.title && movie.partLabel;
+  return <Link to={`/titles/${movie.id}`} aria-label={homeTitle(movie)}
+    aria-describedby={details ? metadataId : undefined}>
+    <PosterArt movie={movie} showTitle={false} className="update-art" />
+    <span className="min-w-0">
+      <strong className="line-clamp-2 text-sm" title={movie.title}>{movie.title}</strong>
+      <span className="line-clamp-2 text-sm text-text-muted">
+        {part}{part && details && ' · '}<span id={metadataId}>{details}</span>
+      </span>
+    </span>
+  </Link>;
+}
+
 function Cards({ data, label, host }: {
   data: ReturnType<typeof decodeAvailability>;
   label: string;
@@ -141,13 +158,7 @@ function Cards({ data, label, host }: {
   return <div data-expanded={expanded && more} id={listId}>
     <TitleRail label={label} controlsHost={host}>
       {data.map(({ movie, episodes, remaining }) => <li key={movie.id} className="min-w-0 snap-start">
-        <Link to={`/titles/${movie.id}`} aria-label={homeTitle(movie)}>
-          <PosterArt movie={movie} showTitle={false} className="update-art" />
-          <span className="min-w-0">
-            <strong className="line-clamp-2 text-sm" title={movie.title}>{movie.title}</strong>
-            <span className="line-clamp-2 text-sm text-text-muted">{homeMetadata(movie)}</span>
-          </span>
-        </Link>
+        <UpdateTitle movie={movie} />
         {!!episodes.length && <div className="flex flex-wrap">
           {episodes.map(({ episodeId, displayLabel }) => <Link key={episodeId} className={chip}
             to={`/watch/${episodeId}`} aria-label={copy.watch(movie.title, displayLabel)}>

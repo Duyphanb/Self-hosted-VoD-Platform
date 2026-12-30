@@ -369,6 +369,7 @@ test('Home quick view reads one chosen title and rechecks tracking before either
   const trigger = card.getByRole('button', { name: copy.preview + ' · Phim 0' });
   await expect(trigger).toBeVisible();
   expect(library.reads()).toBe(0);
+  await expect(card.getByRole('link')).toHaveAccessibleDescription('2025');
   await expect(card.getByRole('button')).toHaveCount(1);
   await trigger.press('Enter');
   const preview = card.getByRole('group', { name: copy.preview });
@@ -380,6 +381,10 @@ test('Home quick view reads one chosen title and rechecks tracking before either
   const remove = preview.getByRole('button', { name: copy.remove });
   await save.press('Space');
   await expect(remove).toBeEnabled();
+  const saved = card.getByRole('button', { name: copy.remove + ' · Phim 0' });
+  await expect(saved).not.toHaveAttribute('aria-pressed');
+  await expect(saved).toHaveAttribute('data-saved', 'true');
+  await expect(saved).toHaveText('✓');
   expect(writes).toEqual(['PUT']);
   await remove.press('Enter');
   await expect(save).toBeEnabled();
