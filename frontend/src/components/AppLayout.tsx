@@ -3,12 +3,14 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../features/auth/AuthContext';
 import { FormExitGuardContext, type FormExitGuard } from './FormExitGuardContext';
 import { AdminShell, GuestShell, HomeFooter, ShellHeader, ViewerShell } from './Shells';
+import { HomeHover } from './HomeHover';
 import './homeShell.css';
 import { useRoutePresentation } from './RoutePresentation';
 
 export function AppLayout() {
   const { isAuthenticated, isInitializing, logout, user } = useAuth();
   const isAdmin = user?.roles.includes('ROLE_ADMIN') ?? false;
+  const [hover, setHover] = useState(true);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const logoutInFlight = useRef(false);
   const formExitGuard = useRef<FormExitGuard | null>(null);
@@ -47,19 +49,21 @@ export function AppLayout() {
 
   return (
     <FormExitGuardContext.Provider value={registerFormExitGuard}>
-      <div className="min-h-screen bg-bg text-text" data-home={home || undefined}>
-        <ShellHeader
-          home={home}
-          authenticated={isAuthenticated}
-          initializing={isInitializing}
-          isAdmin={isAdmin}
-          pending={isLoggingOut}
-          searchEnabled={Shell === ViewerShell}
-          signOut={() => void signOut()}
-        />
-        <Shell mainRef={main}><Outlet /></Shell>
-        {home && isAuthenticated && <HomeFooter />}
-      </div>
+      <HomeHover.Provider value={{ enabled: hover, toggle: () => setHover(value => !value) }}>
+        <div className="min-h-screen bg-bg text-text" data-home={home || undefined}>
+          <ShellHeader
+            home={home}
+            authenticated={isAuthenticated}
+            initializing={isInitializing}
+            isAdmin={isAdmin}
+            pending={isLoggingOut}
+            searchEnabled={Shell === ViewerShell}
+            signOut={() => void signOut()}
+          />
+          <Shell mainRef={main}><Outlet /></Shell>
+          {home && isAuthenticated && <HomeFooter />}
+        </div>
+      </HomeHover.Provider>
     </FormExitGuardContext.Provider>
   );
 }

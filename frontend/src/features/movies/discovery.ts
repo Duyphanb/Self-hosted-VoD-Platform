@@ -1,3 +1,4 @@
+import { decodeHomeSummary } from './homeMetadata';
 import { isCanonicalUuid } from '../../lib/uuid';
 import { decodeMovieSummary, type MovieSummary } from './moviesApi';
 
@@ -15,7 +16,7 @@ function names(value: unknown): value is string[] {
 
 function decodeCard(item: unknown, personal: boolean): Card {
   if (!record(item) || !record(item.reasons)) throw new Error('Invalid discovery item');
-  const movie = decodeMovieSummary(item.title);
+  const movie = personal ? decodeHomeSummary(item.title) : decodeMovieSummary(item.title);
   const { genres, people } = item.reasons;
   const next = personal && item.kind === 'NEXT_PART';
   if (!movie || movie.status !== 'PUBLISHED' || movie.videoStatus !== 'READY'

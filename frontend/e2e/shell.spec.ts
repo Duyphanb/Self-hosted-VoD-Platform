@@ -2436,7 +2436,9 @@ test('Discovery handles a single next part, long explanations and a long series'
   const next = row.getByRole('link', { name: name + ' Phần 3' });
   await expect(next).toHaveAttribute('href', '/titles/' + parts[2].id);
   await expect(next).toHaveAccessibleDescription(t.next);
-  await expect(row.getByRole('button')).toHaveCount(0);
+  await expect(row.getByRole('button', { name: t.left(t.RATED(name)) })).toHaveCount(0);
+  await expect(row.getByRole('button', { name: t.right(t.RATED(name)) })).toHaveCount(0);
+  await expect(row.getByRole('button', { name: editorial.preview + ' · ' + name + ' Phần 3' })).toBeVisible();
   await expect(row.getByText(t.next)).toBeVisible();
   await page.screenshot({ path: info.outputPath('next-only.png'), fullPage: true });
   await page.goto('/titles/' + titleId);
@@ -2518,10 +2520,12 @@ test('Home tab selection survives blur, forced colors and 200% text with respons
       await expect(selected).toHaveText(tab.label);
       await expect(selected).toHaveAttribute('tabindex', '0');
       await expect(page.getByRole('tab', { selected: false })).toHaveAttribute('tabindex', '-1');
+      await page.setViewportSize({ width: 1440, height: 840 });
       await expect(panel.getByRole('listitem')).toHaveCount(8);
       await panel.focus();
-      await expect(selected).toHaveCSS('background-color', 'rgb(58, 20, 40)');
-      await expect(indicator).toHaveCSS('border-top-color', 'rgb(236, 72, 153)');
+      await expect(selected).toHaveCSS('background-color', 'rgb(255, 130, 181)');
+      await expect(selected).toHaveCSS('color', 'rgb(48, 18, 34)');
+      await expect(indicator).toHaveCSS('border-top-color', 'rgb(255, 130, 181)');
       const right = page.getByRole('button', { name: strings.discovery.right(tab.label) });
       for (const width of [1440, 390, 320]) {
         await page.setViewportSize({ width, height: 840 });
@@ -2551,6 +2555,14 @@ test('Home tab selection survives blur, forced colors and 200% text with respons
         }
         await page.emulateMedia({ forcedColors: 'none' });
       }
+      const items = panel.getByRole('listitem');
+      await expect(items).toHaveCount(6);
+      const expand = panel.getByRole('button', { name: 'Xem tất cả (8)' });
+      await expand.press('Enter');
+      await expect(items).toHaveCount(8);
+      await expect(items.last().getByRole('link').first()).toHaveText(/Phim 7/);
+      await panel.getByRole('button', { name: 'Thu gọn' }).press('Space');
+      await expect(items).toHaveCount(6);
       await selected.press('ArrowRight');
       await expect(selected).toBeFocused();
     }

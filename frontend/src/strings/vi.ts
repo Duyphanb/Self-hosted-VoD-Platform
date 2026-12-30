@@ -736,7 +736,7 @@ export const vietnameseStrings = {
     noVideo: 'Chưa có video'
   },
   homeAvailability: {
-    heading: 'Mới trên Yuumé',
+    heading: 'Mới cập nhật',
     explore: 'Khám phá tất cả phim',
     tabs: 'Nội dung mới',
     added: {

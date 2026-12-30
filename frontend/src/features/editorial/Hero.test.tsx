@@ -47,6 +47,8 @@ it('wraps every 2.5 seconds, exposes only the current targets and announces only
   const { unmount } = mount();
   const live = document.querySelector('[aria-live=polite]');
   for (let index = 0; index < slides.length; index++) {
+    expect(document.querySelectorAll('.hero-indicators > span')).toHaveLength(5);
+    expect(document.querySelector('[data-active=true] .hero-timer')).toHaveStyle({ animationDuration: '2500ms' });
     advance(2499);
     expect(heading()).toBe(slides[index].title);
     expect(screen.getAllByRole('link').map(link => link.getAttribute('href')))
@@ -71,6 +73,7 @@ it('restarts a full interval after hover and visibility, while focus and manual 
   const target = button(copy.next);
   advance(1900);
   fireEvent.mouseEnter(target);
+  expect(document.querySelector('.hero-timer')).toBeNull();
   advance(6000);
   fireEvent.mouseLeave(target);
   advance(2300);
@@ -100,6 +103,7 @@ it('restarts a full interval after hover and visibility, while focus and manual 
 
 it('starts with no timer in reduce mode, responds instantly to manual steps and never auto-resumes a step', () => {
   const { motion } = mount(true);
+  expect(document.querySelector('.hero-timer')).toBeNull();
   advance(8200);
   expect(heading()).toBe('Phim 0');
   motion(false);

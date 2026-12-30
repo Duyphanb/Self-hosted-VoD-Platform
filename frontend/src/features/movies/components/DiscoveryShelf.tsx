@@ -6,6 +6,7 @@ import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api
 import { vietnameseStrings } from '../../../strings/vi';
 import { useApiClient, useAuth } from '../../auth/AuthContext';
 import { decodeShelf, type Shelf } from '../discovery';
+import { HomeCard } from './HomeCard';
 import { PosterArt } from './PosterArt';
 
 const copy = vietnameseStrings.discovery;
@@ -81,23 +82,28 @@ function Row({ titleId, defer, onReady }: ShelfProps) {
 function Cards({ shelf: { cards, seed } }: { shelf: Shelf }) {
   const label = seed ? copy[seed.reason](seed.displayTitle) : copy.similar;
   return <TitleRail label={label}>
-    {cards.map(({ movie, next, genres, people }) => <li key={movie.id} className="min-w-0 snap-start">
-      <Link to={`/titles/${movie.id}`} aria-describedby={`discovery-reason-${movie.id}`}
-        className="grid grid-cols-1 gap-3 rounded-lg font-semibold
-        hover:text-accent focus-visible:ring-2 focus-visible:ring-accent">
-        <PosterArt movie={movie} className="rounded-lg" />
-        <span>
-          {movie.title}
-          {movie.partLabel && movie.partLabel !== movie.title && (
-            <span className="block text-sm font-normal text-text-muted">{movie.partLabel}</span>
-          )}
-        </span>
-      </Link>
-      <p id={`discovery-reason-${movie.id}`} className="mt-1 text-sm leading-5 text-text-muted">
+    {cards.map(({ movie, next, genres, people }) => {
+      const id = `discovery-reason-${movie.id}`;
+      const reason = <p id={id} className="mt-1 text-sm leading-5 text-text-muted">
         {next ? <span className="mt-1 inline-block rounded-control bg-accent px-2 py-1 text-xs font-bold text-on-accent">
           {copy.next}
         </span> : copy.overlap(genres, people)}
-      </p>
-    </li>)}
+      </p>;
+      if (seed) return <HomeCard key={movie.id} movie={movie} reason={id}>{reason}</HomeCard>;
+      return <li key={movie.id} className="min-w-0 snap-start">
+        <Link to={`/titles/${movie.id}`} aria-describedby={id}
+          className="grid grid-cols-1 gap-3 rounded-lg font-semibold
+          hover:text-accent focus-visible:ring-2 focus-visible:ring-accent">
+          <PosterArt movie={movie} className="rounded-lg" />
+          <span>
+            {movie.title}
+            {movie.partLabel && movie.partLabel !== movie.title && (
+              <span className="block text-sm font-normal text-text-muted">{movie.partLabel}</span>
+            )}
+          </span>
+        </Link>
+        {reason}
+      </li>;
+    })}
   </TitleRail>;
 }

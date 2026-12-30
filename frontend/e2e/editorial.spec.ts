@@ -331,3 +331,109 @@ for (const pins of [false, true]) {
       expect(reads).toBe(2);
     });
 }
+
+async function withLibrary(page: Page) {
+  const writes: string[] = [];
+  let status: string | null = null;
+  let details = 0;
+  await page.route('**/api/v1/titles/' + id(0), route => {
+    details++;
+    return route.fulfill({ json: {
+      ...titles[0], completedPlayableEpisodeCount: 0, expectedEpisodeCount: null,
+      maturityRating: null, people: [], userRating: null, libraryStatus: status,
+      episode: { id: id(100), titleId: id(0), ordinal: 1, displayLabel: '1',
+        name: null, videoStatus: 'READY', progress: null }
+    } });
+  });
+  await page.route('**/api/v1/me/library/' + id(0), route => {
+    const request = route.request();
+    writes.push(request.method());
+    if (request.method() === 'PUT') expect(request.postDataJSON()).toEqual({ status: 'PLANNING' });
+    status = request.method() === 'PUT' ? 'PLANNING' : null;
+    return route.fulfill({ status: 204 });
+  });
+  function startWatching() {
+    status = 'WATCHING';
+  }
+  return { writes, reads: () => details, startWatching };
+}
+
+test('Home quick view reads one chosen title and rechecks tracking before either save or removal', async ({ page }) => {
+  const reads = await fixtures(page);
+  const library = await withLibrary(page);
+  const { writes } = library;
+  await page.goto('/home');
+  const card = page.getByRole('region', { name: 'Bộ 0' }).getByRole('listitem').first();
+  const trigger = card.getByRole('button', { name: copy.preview + ' · Phim 0' });
+  await expect(trigger).toBeVisible();
+  expect(library.reads()).toBe(0);
+  await expect(card.getByRole('button')).toHaveCount(1);
+  await trigger.press('Enter');
+  const preview = card.getByRole('group', { name: copy.preview });
+  await expect(preview.getByRole('link', { name: copy.WATCH })).toHaveAttribute('href', '/watch/' + id(100));
+  expect(library.reads()).toBe(1);
+  expect(reads.some(path => path.startsWith('/titles/') || path.includes('/playback'))).toBe(false);
+  await expect(page.locator('video')).toHaveCount(0);
+  const save = preview.getByRole('button', { name: copy.save });
+  const remove = preview.getByRole('button', { name: copy.remove });
+  await save.press('Space');
+  await expect(remove).toBeEnabled();
+  expect(writes).toEqual(['PUT']);
+  await remove.press('Enter');
+  await expect(save).toBeEnabled();
+  expect(writes).toEqual(['PUT', 'DELETE']);
+  library.startWatching();
+  await save.press('Enter');
+  await expect(preview.getByText(copy.changed)).toBeVisible();
+  await expect(preview.getByText(strings.library.statuses.WATCHING)).toBeVisible();
+  await expect(card.getByRole('button')).toHaveCount(1);
+  expect(writes).toEqual(['PUT', 'DELETE']);
+  await trigger.press('Escape');
+  await expect(preview).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await page.route('**/api/v1/titles/' + id(0), route => route.fulfill({ status: 404, json: {
+    timestamp: '2026-12-30T00:00:00Z', status: 404, code: 'TITLE_NOT_FOUND', message: 'Not found'
+  } }));
+  await trigger.press('Enter');
+  await expect(preview.getByRole('alert')).toHaveText(copy.unavailable);
+  await expect(preview.getByRole('link')).toHaveCount(0);
+  await expect(card.getByRole('button')).toHaveCount(1);
+});
+
+test('Home supports deliberate hover, disabling hover and explicit touch without autoplay', async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 },
+    extraHTTPHeaders: { 'X-Fixture-App': '1' } });
+  try {
+    const page = await context.newPage();
+    await fixtures(page);
+    const library = await withLibrary(page);
+    await page.goto('/home');
+    const card = page.locator('.home-card').first();
+    const trigger = card.getByRole('button', { name: /Xem nhanh/ });
+    await card.getByRole('link').hover();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await page.mouse.move(1, 1);
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await page.getByRole('button', { name: new RegExp(strings.layout.accountMenu) }).tap();
+    const preference = page.getByRole('menuitemcheckbox', { name: copy.hover });
+    await preference.tap();
+    await expect(preference).not.toBeChecked();
+    await preference.press('Escape');
+    await card.getByRole('link').hover();
+    await page.waitForTimeout(800);
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await trigger.tap();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(card.getByRole('group')).toBeInViewport();
+    await card.getByRole('button', { name: copy.save + ' · Phim 0' }).tap();
+    await expect(card.getByRole('button', { name: copy.remove + ' · Phim 0' })).toBeEnabled();
+    expect(library.writes).toEqual(['PUT']);
+    await expect(page).toHaveURL(/\/home$/);
+    await expect(page.locator('video')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  } finally {
+    await context.close();
+  }
+});

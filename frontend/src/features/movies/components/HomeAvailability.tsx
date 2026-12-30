@@ -7,6 +7,9 @@ import { AuthenticationSupersededError } from '../../../lib/api/client';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { useApiClient, useAuth } from '../../auth/AuthContext';
 import { decodeAvailability, type AvailabilityTab } from '../homeAvailability';
+import { editorial } from '../../../strings/editorial';
+import { homeMetadata, homeTitle } from '../homeMetadata';
+import './updates.css';
 import { PosterArt } from './PosterArt';
 
 const tabs = ['added', 'episodes'] as const;
@@ -38,7 +41,7 @@ function Tabs({ session, onReady }: { session: string } & AvailabilityProps) {
     controls.current?.querySelectorAll('button')[tabs.indexOf(next)].focus();
   }
 
-  return <section aria-labelledby={id} className="grid min-w-0 grid-cols-1 gap-3 [overflow-wrap:anywhere]">
+  return <section aria-labelledby={id} className="home-updates grid min-w-0 grid-cols-1 gap-3 [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 id={id} className="text-2xl font-semibold">{copy.heading}</h2>
       <Link className="text-accent hover:underline" to="/titles">{copy.explore} →</Link>
@@ -128,24 +131,33 @@ function Cards({ data, label, host }: {
   label: string;
   host: HTMLElement | null;
 }) {
-  const chip = 'max-w-full rounded-control bg-surface px-2 py-2 text-sm font-semibold text-accent hover:underline';
-  return <TitleRail label={label} controlsHost={host}>
-    {data.map(({ movie, episodes, remaining }) => <li key={movie.id} className="min-w-0 snap-start">
-      <Link to={`/titles/${movie.id}`} className="grid grid-cols-1 gap-3 rounded-lg font-semibold hover:text-accent">
-        <PosterArt movie={movie} className="rounded-lg" />
-        <span>{movie.title}
-          {movie.partLabel && movie.partLabel !== movie.title
-            && <span className="block text-sm font-normal text-text-muted">{movie.partLabel}</span>}
-        </span>
-      </Link>
-      {!!episodes.length && <div className="mt-2 flex flex-wrap gap-1">
-        {episodes.map(({ episodeId, displayLabel }) => <Link key={episodeId} className={chip}
-          to={`/watch/${episodeId}`} aria-label={copy.watch(movie.title, displayLabel)}>
-          {strings.library.episode(displayLabel)}
-        </Link>)}
-        {remaining > 0 && <Link className={chip} to={`/titles/${movie.id}#danh-sach-tap`}
-          aria-label={copy.list(movie.title, remaining)}>{copy.more(remaining)}</Link>}
-      </div>}
-    </li>)}
-  </TitleRail>;
+  const [expanded, expand] = useState(false);
+  const chip = 'max-w-full rounded-control px-2 py-2 text-sm font-semibold text-accent hover:underline';
+  const listId = useId();
+  const more = data.length > 6;
+  return <div data-expanded={expanded && more} id={listId}>
+    <TitleRail label={label} controlsHost={host}>
+      {data.map(({ movie, episodes, remaining }) => <li key={movie.id} className="min-w-0 snap-start">
+        <Link to={`/titles/${movie.id}`} aria-label={homeTitle(movie)}>
+          <PosterArt movie={movie} showTitle={false} className="update-art" />
+          <span className="min-w-0">
+            <strong className="line-clamp-2 text-sm" title={movie.title}>{movie.title}</strong>
+            <span className="line-clamp-2 text-sm text-text-muted">{homeMetadata(movie)}</span>
+          </span>
+        </Link>
+        {!!episodes.length && <div className="flex flex-wrap">
+          {episodes.map(({ episodeId, displayLabel }) => <Link key={episodeId} className={chip}
+            to={`/watch/${episodeId}`} aria-label={copy.watch(movie.title, displayLabel)}>
+            {strings.library.episode(displayLabel)}
+          </Link>)}
+          {remaining > 0 && <Link className={chip} to={`/titles/${movie.id}#danh-sach-tap`}
+            aria-label={copy.list(movie.title, remaining)}>{copy.more(remaining)}</Link>}
+        </div>}
+      </li>)}
+    </TitleRail>
+    {more && <button type="button" className="mx-auto block min-h-11 px-3 text-sm font-semibold text-accent"
+      aria-controls={listId} aria-expanded={expanded} onClick={() => expand(value => !value)}>
+      {expanded ? editorial.collapse : editorial.allUpdates(data.length)}
+    </button>}
+  </div>;
 }

@@ -1,0 +1,73 @@
+.home-updates [role=tablist] {
+  background: #1e1c27;
+  padding: 4px;
+  border-radius: 8px;
+}
+
+.home-updates [aria-selected=true] {
+  background: rgb(var(--accent));
+  color: rgb(var(--on-accent));
+}
+
+.home-updates .title-rail > ul {
+  --cards: 1;
+  gap: 8px 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.home-updates .title-rail li {
+  display: grid;
+  align-content: center;
+  grid-template-columns: minmax(0, 1fr);
+  background: rgb(var(--surface));
+  border-radius: 8px;
+}
+
+.home-updates .title-rail li:hover { background: rgb(var(--raised)); }
+
+.home-updates li > a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: inherit;
+}
+
+.home-updates .update-art {
+  width: 42px;
+  flex: none;
+  padding: 0;
+  border-radius: 5px;
+}
+
+.home-updates .update-art > span { display: none; }
+.home-updates li > div { padding: 0 8px 4px; }
+.home-updates li > div a { min-height: 44px; }
+
+/* Two pages at most (default read size 12). Keep DOM and focus order row-major. */
+@media (min-width: 321px) {
+  .home-updates [data-expanded=false] .title-rail > ul {
+    --cards: 1;
+    grid-template-columns: none;
+    grid-template-rows: repeat(6, auto);
+    grid-auto-flow: column;
+  }
+}
+
+@media (max-width: 320px) {
+  .home-updates [data-expanded=false] li:nth-child(n+7) { display: none; }
+}
+
+@container (min-width: 40rem) {
+  .home-updates [data-expanded=false] .title-rail > ul {
+    --cards: 2;
+    grid-template-rows: repeat(3, auto);
+  }
+  .home-updates [data-expanded=false] li:nth-child(-n+6):nth-child(odd) { grid-column: 1; }
+  .home-updates [data-expanded=false] li:nth-child(-n+6):nth-child(even) { grid-column: 2; }
+  .home-updates [data-expanded=false] li:nth-child(n+7):nth-child(odd) { grid-column: 3; }
+  .home-updates [data-expanded=false] li:nth-child(n+7):nth-child(even) { grid-column: 4; }
+  .home-updates [data-expanded=true] .title-rail > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.home-updates [data-expanded=true] .title-rail > ul { grid-auto-flow: row; }

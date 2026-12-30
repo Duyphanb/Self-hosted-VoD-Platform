@@ -2,6 +2,7 @@ import { withList } from '../../library/listApi';
 import { Link, matchPath, useLocation } from 'react-router-dom';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import type { MovieSummary } from '../moviesApi';
+import { homeMetadata, homeTitle } from '../homeMetadata';
 import { PosterArt } from './PosterArt';
 
 const MAX_CARD_GENRES = 2;
@@ -15,7 +16,9 @@ export const movieCardClass = 'flex h-full flex-col overflow-hidden rounded-lg b
  * One link to the movie's detail page holding the poster, title, release year (left out when null)
  * and up to two genres, all as plain text with nothing interactive inside.
  */
-export function MovieCard({ movie, listTile }: { movie: MovieSummary; listTile?: boolean }) {
+export function MovieCard({ movie, listTile, home, reason }: {
+  movie: MovieSummary; listTile?: boolean; home?: boolean; reason?: string
+}) {
   const location = useLocation();
   const isSearch = /^\/search\/?$/i.test(location.pathname);
   const params = new URLSearchParams(isSearch ? location.hash.slice(1) : location.search);
@@ -25,6 +28,16 @@ export function MovieCard({ movie, listTile }: { movie: MovieSummary; listTile?:
   const search = withList(new URLSearchParams(), params.get('list')).toString();
   const genres = movie.genres.slice(0, MAX_CARD_GENRES);
   const to = { pathname: movieDetailPath(movie.id), search };
+  if (home) return <Link className="home-poster grid grid-cols-1 gap-1 rounded-lg hover:text-accent"
+    aria-describedby={reason} aria-label={homeTitle(movie)} to={movieDetailPath(movie.id)}>
+    <div className="relative">
+      <PosterArt movie={movie} showTitle={false} className="rounded-lg" />
+      {movie.partLabel && movie.partLabel !== movie.title &&
+        <span className="part-label" title={movie.partLabel}>{movie.partLabel}</span>}
+    </div>
+    <strong className="mt-1 truncate" title={movie.title}>{movie.title}</strong>
+    <span className="text-sm text-text-muted">{homeMetadata(movie, false)}</span>
+  </Link>;
   if (listTile) return (
     <Link className="viewer-card grid grid-cols-1 gap-2" to={to}>
       <PosterArt movie={movie} showTitle={false} className="rounded-lg border border-line" />

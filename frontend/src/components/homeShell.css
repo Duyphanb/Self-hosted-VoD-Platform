@@ -40,7 +40,7 @@
 [data-home] :is([role=search], .search-space) {
   flex: 1 1 0;
   max-width: 20rem;
-  height: 44px;
+  height: max(44px, 2.625rem);
   gap: 0;
 }
 
@@ -68,8 +68,8 @@
 }
 
 [data-home] > header [aria-haspopup=menu] {
-  height: 44px;
-  width: 44px;
+  height: max(44px, 2.25rem);
+  width: max(44px, 2.25rem);
   padding: 0;
   border-radius: 50%;
   border: 4px solid #111119;
@@ -107,7 +107,7 @@
     width: 100%;
     justify-content: space-between;
   }
-  [data-home] :is([role=search], .search-space) { max-width: none; }
+  [data-home] :is([role=search], .search-space) { max-width: none; min-width: 8rem; }
   [data-home] .home-brand { font-size: clamp(24px, 6vw, 28px); }
   [data-home] nav .yuume-nav-link { padding-inline: 3px; }
   [data-home] [role=search] :is(ul, p:not(.sr-only)) {
