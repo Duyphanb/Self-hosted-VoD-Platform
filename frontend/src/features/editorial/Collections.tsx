@@ -123,6 +123,10 @@ export function CollectionChips({ movie }: { movie: MovieDetail }) {
   if ((!error && data?.totalElements === 0 && !page) || (error instanceof ApiRequestError && error.status === 404)) {
     return null;
   }
+  // Optional membership often resolves to nothing. Keep its pending line compact above the similar titles.
+  if (!data && !error) return <div role="region" aria-label={copy.belongsTo} ref={region} tabIndex={-1}>
+    <p role="status" className="text-sm text-text-muted">{copy.loading}</p>
+  </div>;
   return <div role="region" aria-label={copy.belongsTo} className={panel} ref={region} tabIndex={-1}>
     <h2 className="text-xl font-semibold">{copy.belongsTo}</h2>
     {!data || error ? <Pending query={query} /> : <Results data={data} go={go}>

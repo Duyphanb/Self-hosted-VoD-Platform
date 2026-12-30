@@ -1641,6 +1641,228 @@ test('P22 end card holds, cancels once and respects the device preference', asyn
   await expect(page).toHaveURL(new RegExp('/watch/' + items[1].id + '$'), { timeout: 8000 });
 });
 
+test('M6 keeps poster cards inside the viewport with 200% text', async ({ page }) => {
+  await fixtures(page);
+  const parts = [titleId, episodeId].map((id, index) => ({
+    ...title, id, genres: ['Phiêu lưu'], franchiseRole: 'MAIN',
+    franchise: { id: franchiseId, name: franchise.name, order: index + 1 }
+  }));
+  await page.route('**/api/v1/franchises/**', route => route.fulfill({ json: {
+    franchise: { ...franchise, status: 'PUBLISHED' }, items: parts, page: { ...onePage, totalElements: parts.length }
+  } }));
+  await page.goto('/franchises/' + franchiseId);
+  const cards = page.locator('main li a');
+  await expect(cards).toHaveCount(2);
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    const poster = cards.last().locator('div[aria-hidden]').first();
+    expect(await poster.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(width);
+  }
+  await cards.first().focus();
+  await page.keyboard.press('Tab');
+  await expect(cards.last()).toBeFocused();
+});
+
+test('M7 reserves the header, media and episode panel through separate loading phases', async ({ page }) => {
+  await seriesFixture(page);
+  let restore!: () => void;
+  let play!: () => void;
+  let list!: () => void;
+  const auth = new Promise<void>(resolve => {
+    restore = resolve;
+  });
+  const playback = new Promise<void>(resolve => {
+    play = resolve;
+  });
+  const episodes = new Promise<void>(resolve => {
+    list = resolve;
+  });
+  await page.route('**/api/v1/auth/refresh', async route => {
+    await auth;
+    await route.fallback();
+  });
+  await page.route('**/api/v1/episodes/*/playback', async route => {
+    await playback;
+    await route.fallback();
+  });
+  await page.route('**/api/v1/titles/*/episodes?*', async route => {
+    await episodes;
+    await route.fallback();
+  });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto('/watch/' + episodeId);
+  const main = page.locator('main');
+  await expect(main.getByRole('status')).toContainText(strings.auth.checking);
+  const top = await main.evaluate(node => node.getBoundingClientRect().top);
+  restore();
+  const frame = main.locator('.vod-frame');
+  await expect(frame.getByRole('status')).toContainText(strings.catalog.loadingTitle);
+  expect(await main.evaluate(node => node.getBoundingClientRect().top)).toBe(top);
+  const stage = await frame.locator('.vod-placeholder').boundingBox();
+  play();
+  const video = frame.locator('video');
+  await expect(video).toBeVisible();
+  expect(await video.boundingBox()).toEqual(stage);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const info = main.locator('.vod-watch-info');
+  await expect(main.getByText(strings.series.loadingEpisodes)).toBeVisible();
+  const pending = await info.boundingBox();
+  expect(pending!.y).toBeGreaterThanOrEqual(await frame.evaluate(node => node.getBoundingClientRect().bottom));
+  list();
+  await expect(main.locator('.vod-episodes ol')).toBeVisible();
+  expect(await info.boundingBox()).toEqual(pending);
+});
+
+test('M7 keeps the status, first cue and controls separate while loading at 200% text', async ({ page }) => {
+  await seriesFixture(page);
+  const body = 'WEBVTT\n\n00:00:00.000 --> 00:00:10.000\nHẹn gặp ở bến cảng.\nĐường về còn xa lắm!\n\n';
+  const path = '/video-assets/' + episodeId + '/subtitles/1/' + titleId;
+  const track = { id: titleId, language: 'vi', label: 'Tiếng Việt', default: true, forced: false,
+    byteLength: Buffer.byteLength(body), path };
+  let start!: () => void;
+  const pending = new Promise<void>(resolve => {
+    start = resolve;
+  });
+  await page.route('**/api/v1/episodes/*/playback', async route => {
+    await pending;
+    await route.fulfill({ json: {
+      episodeId, titleId, videoAssetId: episodeId, hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
+      progressGeneration: 0, nextEpisodeUnavailable: true, nextEpisode: null,
+      vietsubMode: 'SIDECAR', vietsubRevision: '1', subtitles: [track]
+    } });
+  });
+  await page.route('**/api/v1' + path, route => route.fulfill({ contentType: 'text/vtt', body }));
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.goto('/watch/' + episodeId);
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  const frame = page.locator('.vod-frame');
+  const bar = frame.locator('.vod-bar');
+  const loading = frame.locator('.vod-placeholder p');
+  await expect(loading).toBeVisible();
+  if (process.env.VITE_PLAYER_CONTROLS === 'custom') {
+    for (const width of [320, 700]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await loading.evaluate(node => node.getBoundingClientRect().bottom))
+        .toBeLessThanOrEqual((await bar.boundingBox())!.y);
+    }
+    await page.setViewportSize({ width: 320, height: 700 });
+    await frame.getByRole('button', { name: controls.full, exact: true }).click();
+    const exit = frame.getByRole('button', { name: controls.exitFull });
+    await expect(exit).toBeInViewport({ ratio: 1 });
+    await expect(bar).toBeInViewport({ ratio: 0.99 });
+    await expect(loading).toBeInViewport({ ratio: 1 });
+    start();
+    await expect(frame.locator('.vod-next')).toBeVisible();
+    await expect(frame.locator('.vod-subtitles')).toBeVisible();
+    await expect(frame.locator('.vod-loading')).toBeVisible();
+    await expect.poll(() => frame.evaluate(root => {
+      const rect = (selector: string) => root.querySelector(selector)!.getBoundingClientRect();
+      const loading = rect('.vod-loading');
+      return rect('.vod-next').bottom <= loading.top && loading.bottom <= rect('.vod-subtitles').top;
+    })).toBe(true);
+    await frame.locator('.vod-subtitles').scrollIntoViewIfNeeded();
+    await expect(frame.locator('.vod-subtitles')).toBeInViewport({ ratio: 0.99 });
+    await expect(exit).toBeInViewport({ ratio: 1 });
+    expect(await frame.evaluate(root => root.scrollTop)).toBe(0);
+    await exit.click();
+    await expect.poll(() => page.evaluate(() => !document.fullscreenElement)).toBe(true);
+    await page.setViewportSize({ width: 320, height: 420 });
+    expect(await bar.locator('.vod-auto').evaluate(button => button.scrollHeight <= button.clientHeight)).toBe(true);
+    await page.setViewportSize({ width: 700, height: 900 });
+  } else {
+    await expect(bar).toHaveCount(0);
+    start();
+  }
+  await expect(frame.locator('.vod-subtitles')).toBeVisible();
+  await expect(frame.locator('.vod-loading')).toBeVisible();
+  await expect.poll(() => frame.evaluate(root => {
+    const rect = (selector: string) => root.querySelector(selector)!.getBoundingClientRect();
+    const text = rect('.vod-subtitles');
+    const controlsTop = root.querySelector('.vod-bar')?.getBoundingClientRect().top;
+    return rect('.vod-loading').bottom <= text.top
+      && (controlsTop === undefined || Math.round(text.bottom) <= Math.round(controlsTop));
+  })).toBe(true);
+});
+
+test('M4 loading stays within 320px at 200% text', async ({ page }) => {
+  await fixtures(page);
+  await page.route('**/api/v1/titles/' + titleId, () => { /* Pending until page close. */ });
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.goto('/titles/' + titleId);
+  await expect(page.getByText(strings.catalog.loadingTitle)).toBeAttached();
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('M4 at 200% text keeps the next control in place on a failed list check', async ({ page }) => {
+  await fixtures(page);
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/me/lists?*', async route => {
+    await wait;
+    await route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } });
+  });
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.goto('/titles/' + titleId);
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  const picker = page.getByRole('button', { name: new RegExp(strings.lists.pick) });
+  await expect(picker).toHaveText(strings.lists.checking);
+  const more = page.getByRole('button', { name: strings.library.more + ' · ' + title.title });
+  const before = await more.boundingBox();
+  release();
+  await expect(picker).toHaveText(strings.lists.unverified);
+  expect(await more.boundingBox()).toEqual(before);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('M4 keeps adjacent actions still when list membership arrives and empty collections collapse',
+  async ({ page }) => {
+    await fixtures(page);
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await page.route('**/api/v1/me/lists?*', async route => {
+      await wait;
+      await route.fulfill({ json: [{ id: franchiseId, name: 'Cuối tuần', itemCount: 1, containsTitle: true }] });
+    });
+    await page.route('**/api/v1/titles/*/collections?*', async route => {
+      await wait;
+      await route.fallback();
+    });
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await page.goto('/titles/' + titleId);
+    const picker = page.getByRole('button', { name: new RegExp(strings.lists.pick) });
+    await expect(picker).toHaveText(strings.lists.checking);
+    const more = page.getByRole('button', { name: strings.library.more + ' · ' + title.title });
+    const before = await more.boundingBox();
+    const labelStart = () => picker.evaluate(button => {
+      const label = document.createTreeWalker(button, NodeFilter.SHOW_TEXT).nextNode()!;
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      return range.getBoundingClientRect().left;
+    });
+    const start = await labelStart();
+    const chips = page.getByRole('region', { name: editorial.belongsTo });
+    await expect(chips).toBeVisible();
+    expect((await chips.boundingBox())!.height).toBeLessThan(48);
+    await more.focus();
+    release();
+    await expect(picker).toHaveText(strings.lists.saved(1));
+    expect(await labelStart()).toBe(start);
+    await expect(chips).toHaveCount(0);
+    expect(await more.boundingBox()).toEqual(before);
+    await expect(more).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
+  });
+
 test('M7 panel fits the player with long lists and stacks on narrow screens or in theater', async ({ page }) => {
   const items = await seriesFixture(page);
   await page.setViewportSize({ width: 1280, height: 1000 });

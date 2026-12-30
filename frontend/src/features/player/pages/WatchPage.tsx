@@ -139,11 +139,7 @@ export function WatchPage() {
       />
     );
   } else if (state.kind === 'loading') {
-    content = (
-      <>
-        <h1 className="text-3xl font-semibold text-white">{strings.layout.watch}</h1>
-      </>
-    );
+    content = null;
   } else if (state.kind === 'error') {
     content = (
       <>
@@ -171,7 +167,7 @@ export function WatchPage() {
     content = (
       <>
         <PlayerLoadBoundary>
-          <Suspense fallback={<p>{strings.player.loadingPlayer}</p>}>
+          <Suspense fallback={<p className="vod-placeholder">{strings.player.loadingPlayer}</p>}>
             <HlsPlayer
               key={episodeId}
               nextSlot={nextSlot}

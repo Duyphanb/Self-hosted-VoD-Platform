@@ -52,7 +52,7 @@ export function FranchiseParts({ id, current }: { id: string; current?: string }
       : current ? <PartStrip items={parts.data.items} current={current} />
       : <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
         {parts.data.items.map(item => <li key={item.id} className="min-w-0">
-          <Link className="group grid gap-1 rounded-lg" to={`/titles/${item.id}`}>
+          <Link className="group grid grid-cols-1 gap-1 rounded-lg" to={`/titles/${item.id}`}>
             <div className="relative">
               <PosterArt movie={item} className="rounded-lg" />
               <span className="absolute left-1 top-1 rounded bg-black/90 px-2 py-1 text-xs text-white">

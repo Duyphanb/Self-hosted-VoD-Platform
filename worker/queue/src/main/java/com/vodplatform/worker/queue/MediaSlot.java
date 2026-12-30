@@ -1,6 +1,7 @@
 package com.vodplatform.worker.queue;
 
 import java.io.IOException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.stereotype.Component;
 
@@ -30,6 +31,17 @@ final class MediaSlot {
             work.run();
         } finally {
             turn.unlock();
+        }
+    }
+
+    // A poll is not a claim. Queuing it behind an encode would put it ahead of the next
+    // RabbitMQ delivery (prefetch 1). The timed form respects encodes already waiting on the fair lock.
+    void tryArtwork(SandboxWork<Void> work) throws IOException, InterruptedException {
+        if (!images.tryLock(0, TimeUnit.NANOSECONDS)) return;
+        try {
+            work.run();
+        } finally {
+            images.unlock();
         }
     }
 
