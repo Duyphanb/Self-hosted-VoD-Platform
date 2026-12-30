@@ -470,6 +470,33 @@ test('Home keeps a failed hide retryable and removes a denied title even after m
   expect(calls).toBe(2);
 });
 
+test.describe('Home touch targets', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 844 } });
+
+  test('Home keeps long part badges clear of Save at 320px', async ({ page }) => {
+    await fixtures(page);
+    const season = { ...titles[0], contentType: 'TV_SEASON', partLabel: 'Phần cuối cùng của mùa thứ hai' };
+    await page.route('**/home/collections', route => route.fulfill({ json: [
+      { ...collections[0], visibleCount: 4, items: [season, ...titles.slice(1, 4)] }
+    ] }));
+    await page.route('**/api/v1/titles/' + season.id, route => route.fulfill({ json: {
+      ...season, completedPlayableEpisodeCount: 0, expectedEpisodeCount: null,
+      maturityRating: null, people: [], userRating: null, libraryStatus: null
+    } }));
+    await page.goto('/home');
+    const card = page.locator('.home-card').first();
+    await card.locator('.preview-trigger').tap();
+    const save = card.locator('.preview-save');
+    await expect(save).toBeEnabled();
+    await expect(save).toHaveCSS('width', '44px');
+    await expect(save).toHaveCSS('height', '44px');
+    const badge = card.locator('.part-label');
+    await expect(badge).toHaveText(season.partLabel);
+    const right = await badge.evaluate(element => element.getBoundingClientRect().right);
+    expect(right).toBeLessThanOrEqual(await save.evaluate(element => element.getBoundingClientRect().left));
+  });
+});
+
 test('Home supports deliberate hover, disabling hover and explicit touch without autoplay', async ({ browser }) => {
   const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 },
     extraHTTPHeaders: { 'X-Fixture-App': '1' } });

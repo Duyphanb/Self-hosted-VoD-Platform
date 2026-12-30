@@ -23,6 +23,7 @@
 .preview-save[data-saved=true]::before { background: rgb(var(--accent)); }
 
 @media (any-pointer: coarse) {
+  .home-card .part-label { max-width: calc(100% - 52px); }
   .home-card .home-icon { right: 0; }
   .home-card .preview-trigger { top: 44px; }
   .home-card .preview-save { top: 0; }
