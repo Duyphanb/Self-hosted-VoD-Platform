@@ -15,8 +15,33 @@
   justify-self: center;
 }
 .vod-frame video { width: 100%; aspect-ratio: 16 / 9; max-height: var(--video-limit); object-fit: contain; border-radius: inherit; }
+.vod-content { display: contents; }
+.vod-placeholder {
+  display: grid;
+  place-content: center;
+  text-align: center;
+  overflow-wrap: anywhere;
+  /* Match the 16:9 video, but allow a wrapped heading and status to take more room. */
+  min-height: min(56.25cqw, var(--video-limit));
+}
 .vod-frame:fullscreen { width: 100%; height: 100%; border-radius: 0; overflow: auto; }
 .vod-frame:fullscreen video { height: 100%; max-height: none; }
+/* Tall labels and first cues scroll together, leaving the fullscreen exit in view. */
+.vod-frame:fullscreen:has(.vod-placeholder, .vod-loading),
+.vod-frame:fullscreen .vod-content:has(.vod-placeholder, .vod-loading) {
+  display: flex;
+  flex-direction: column;
+}
+.vod-frame:fullscreen .vod-content:has(.vod-placeholder, .vod-loading) {
+  position: relative;
+  flex: 1 1 0;
+  overflow: auto;
+}
+.vod-frame:fullscreen .vod-placeholder { flex: 1 0 auto; min-height: 0; }
+.vod-frame:fullscreen:has(.vod-placeholder, .vod-loading) .vod-bar {
+  position: relative;
+  flex-shrink: 0;
+}
 .vod-bar {
   display: flex;
   align-items: center;
@@ -123,7 +148,9 @@
   overflow: auto;
 }
 @container (min-width: 600px) {
-  .vod-media .vod-bar {
+  /* Leave room below the heading for the overlaid controls, including wrapped rows. */
+  .vod-placeholder { align-content: start; padding-top: min(5cqw, 1rem); }
+  .vod-media .vod-bar, .vod-frame:has(.vod-placeholder) .vod-bar {
     position: absolute;
     width: 100%;
     bottom: 0;
@@ -145,9 +172,13 @@
 
 .vod-loading {
   position: absolute;
-  top: 40%;
+  top: 0;
+  width: max-content;
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
   left: 50%;
-  transform: translate(-50%, -50%);
+  transform: translateX(-50%);
   pointer-events: none;
   background: #17171f;
   padding: .5rem 1rem;
@@ -156,7 +187,7 @@
 
 .vod-panel button + button { margin-top: .25rem; }
 .vod-frame.vod-notice { background: #17171f; }
-.vod-notice > [role=alert], .vod-notice > section {
+.vod-notice .vod-content > [role=alert], .vod-notice .vod-content > section {
   padding: clamp(1rem, 4cqw, 3rem);
   border-radius: 1rem 1rem 0 0;
   background: #17171f;
@@ -171,7 +202,9 @@
 }
 @media (max-height: 500px) {
   .vod-bar { gap: 2px; padding-bottom: .25rem; }
-  .vod-bar button, .vod-bar input { min-height: 32px; height: 32px; }
+  .vod-bar input { min-height: 32px; height: 32px; }
+  /* The Auto Next label can wrap at large text sizes. */
+  .vod-frame .vod-bar button { min-height: 32px; padding-block: 0; }
   .vod-seek { padding-block: 14px; }
 }
 
@@ -259,3 +292,25 @@
 }
 .vod-watch-info .vod-next { padding: 0; background: transparent; }
 .vod-frame:fullscreen .vod-next { inset: 1rem 1rem auto auto; max-height: 45%; }
+/* In fullscreen the next action also lives inside the frame. Stack the startup UI
+   above the controls while the first cue and the loading message are both visible. */
+.vod-frame:fullscreen:has(.vod-loading) video { position: absolute; inset: 0; }
+.vod-frame:fullscreen:has(.vod-loading) .vod-next {
+  position: relative;
+  inset: auto;
+  align-self: flex-end;
+  max-height: none;
+  flex-shrink: 0;
+}
+.vod-frame:fullscreen .vod-loading {
+  position: relative;
+  left: auto;
+  transform: none;
+  align-self: center;
+  margin-bottom: auto;
+}
+.vod-frame:fullscreen:has(.vod-loading) .vod-subtitles {
+  position: static;
+  order: 1;
+  padding-inline: 4%;
+}

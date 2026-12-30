@@ -52,7 +52,7 @@ export function SeriesAction({ movie, controls }: {
   const label = target ? t.next + ' · ' + strings.library.episode(target.displayLabel)
     : action && (action.progress?.finished ? t.replay : resumePosition(action) ? t.resume : t.watch)
       + ' ' + action.displayLabel;
-  return <div className="grid gap-2">
+  return <div className="grid grid-cols-1 gap-2">
     <p>{t.counts(movie.episodeCount ?? 0, playable, movie.expectedEpisodeCount)}</p>
     {playable > 0 && <>
       <span>{t.progress(done, playable)}</span>
@@ -78,9 +78,14 @@ export function EpisodeList({ titleId, current, duration, backdrop }: {
   titleId: string; current?: string; duration?: number | null;
 }) {
   const query = useEpisodes(titleId);
-  if (query.isError) return <ErrorState title={t.failedEpisodes} error={query.error}
-    onRetry={() => void query.refetch()} />;
-  if (!query.data) return <LoadingState label={t.loadingEpisodes} />;
+  if (query.isError || !query.data) {
+    // In the player the panel owns the second column even while the list is pending or unavailable.
+    return <div className={current ? 'vod-episodes min-w-0' : undefined}>
+      {query.isError
+        ? <ErrorState title={t.failedEpisodes} error={query.error} onRetry={() => void query.refetch()} />
+        : <LoadingState label={t.loadingEpisodes} />}
+    </div>;
+  }
   const items = query.data;
   const previous = items[items.findIndex(item => item.id === current) - 1];
   return <section aria-label={t.episodes} className="vod-episodes grid min-w-0 grid-cols-1 content-start gap-4">

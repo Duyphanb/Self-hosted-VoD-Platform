@@ -38,9 +38,9 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sea
   }, []);
 
   const link = 'yuume-nav-link inline-flex min-h-9 items-center rounded-control px-2 text-text';
-  // Reserve the signed-in header while a protected editorial route restores its session.
+  // Reserve the signed-in header while a protected viewer route restores its session.
   // No focus targets, account data or network work until authentication succeeds.
-  const reserving = initializing && /^\/(home|collections)(\/|$)/i.test(location.pathname);
+  const reserving = initializing && searchEnabled && !/^\/(admin|forbidden)(\/|$)/i.test(location.pathname);
   const managing = authenticated && isAdmin && /^\/admin(?:\/|$)/i.test(location.pathname);
   const showSearch = !initializing && authenticated && !pending && searchEnabled;
   return (

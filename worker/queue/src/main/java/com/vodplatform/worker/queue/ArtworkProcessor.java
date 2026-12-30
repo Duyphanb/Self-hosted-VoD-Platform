@@ -81,7 +81,8 @@ final class ArtworkProcessor implements AutoCloseable {
             }
             var job = sandbox.available() ? read("next") : null;
             if (job != null && !stopping) {
-                slot.sandbox(() -> {
+                // If busy, leave the job QUEUED without a disk reservation for the next poll.
+                slot.tryArtwork(() -> {
                     process(job);
                     return null;
                 });

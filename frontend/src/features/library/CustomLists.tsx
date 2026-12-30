@@ -57,12 +57,19 @@ function Popup({ label, hint, children, status }: {
   const dialog = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const close = () => setOpen(false);
-  return <div>
+  // Size the grid with the longest label, including its wrapped lines at 200% text.
+  return <div className={label === t.pick ? 'min-w-0 max-w-full' : undefined}>
     <Button aria-haspopup="dialog" variant={label === t.create ? 'primary' : 'secondary'}
       size={label === t.pick ? 'compact' : 'default'}
-      className={label === t.pick ? 'min-h-10' : ''}
+      className={label === t.pick ? 'min-h-10 max-w-full' : ''}
       aria-label={status ? label + ' · ' + status : label} onClick={() => setOpen(true)}>
-      {status ?? (label === t.pick ? <><span aria-hidden="true" className="mr-1">＋</span>{strings.series.lists}</> : label)}
+      {label === t.pick ? <span data-reserve={t.unverified}
+        className="grid min-w-0 grid-cols-1 items-center text-start before:invisible before:col-start-1 before:row-start-1
+          before:content-[attr(data-reserve)]">
+        <span className="col-start-1 row-start-1">
+          {status ?? <><span aria-hidden="true" className="mr-1">＋</span>{strings.series.lists}</>}
+        </span>
+      </span> : label}
     </Button>
     {open && <Dialog portal labelledBy={id} describedBy={id + '-hint'} dialogRef={dialog}
       initialFocusRef={heading} onEscape={close}>
