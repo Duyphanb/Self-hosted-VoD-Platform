@@ -74,6 +74,8 @@ test('P26 Home, real keyboard order, motion and three pinned rails', async ({ pa
   await page.goto('/home');
   const hero = page.getByRole('region', { name: copy.hero });
   const next = hero.getByRole('button', { name: copy.next });
+  await expect(hero.locator('.hero-status > span')).toHaveText('1 / 5');
+  await expect(hero.locator('.hero-status > span')).toHaveCSS('clip-path', 'none');
   const previous = hero.getByRole('button', { name: copy.previous });
   await expect(previous).toBeVisible();
   await page.locator('main h1').focus();
