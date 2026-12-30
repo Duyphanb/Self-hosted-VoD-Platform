@@ -2,8 +2,10 @@ package com.vodplatform.worker.queue;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -35,6 +37,54 @@ class ArtworkSlotTests {
             assertThat(completed.await(5, SECONDS)).isTrue();
             assertThat(maximum.get()).isOne();
         }
+    }
+
+    @Test
+    void busyArtworkPollDefersBeforeClaimAndCanDispatchAfterTheBacklog() throws Exception {
+        var slot = new MediaSlot();
+        var claims = new AtomicInteger();
+        var dispatches = new AtomicInteger();
+        MediaSlot.SandboxWork<Void> artwork = () -> {
+            claims.incrementAndGet();
+            slot.sandbox(dispatches::incrementAndGet);
+            return null;
+        };
+        try (var poller = Executors.newSingleThreadExecutor()) {
+            for (int i = 0; i < 12; i++) {
+                slot.encode(() -> {
+                    // The poll must finish while this encode still holds the turn.
+                    var poll = poller.submit(() -> {
+                        slot.tryArtwork(artwork);
+                        return null;
+                    });
+                    assertThatCode(() -> poll.get(2, SECONDS)).doesNotThrowAnyException();
+                });
+            }
+            assertThat(claims.get()).isZero();
+            slot.tryArtwork(artwork);
+            assertThat(claims.get()).isOne();
+            assertThat(dispatches.get()).isOne();
+        }
+    }
+
+    @Test
+    void failedArtworkReleasesTheSharedTurn() throws Exception {
+        var slot = new MediaSlot();
+        var completed = new AtomicInteger();
+        try (var poller = Executors.newSingleThreadExecutor()) {
+            var failed = poller.submit(() -> {
+                slot.tryArtwork(() -> {
+                    throw new IOException("Storage unavailable");
+                });
+                return null;
+            });
+            assertThatThrownBy(() -> failed.get(2, SECONDS)).hasCauseInstanceOf(IOException.class);
+            slot.tryArtwork(() -> {
+                completed.incrementAndGet();
+                return null;
+            });
+        }
+        assertThat(completed.get()).isOne();
     }
 
     @Test
