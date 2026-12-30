@@ -1692,7 +1692,7 @@ Images served by an authenticated GET to a Blob URL with `no-store`, following t
 
 ### Issue 8.20: Worker Frames and the Post-Encode Stage
 
-[#374](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/374) delivers HLS integrity checks, the optional post-encode frame stage and attempt-scoped WebP publication with READY. [Worker verification](../testing/IMAGES.md#post-encode-integrity-and-variants-820-and-832) records the restore rehearsal and remaining gates. Production backup qualification and blinded D4 evidence remain pending.
+[#374](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/374) delivers HLS integrity checks, the optional post-encode frame stage and attempt-scoped WebP publication with READY. [Worker verification](../testing/IMAGES.md#post-encode-integrity-and-variants-820-and-832) records the restore rehearsal and remaining gates. The [blinded D4 decision](../testing/SPRINT-8-CLOSEOUT.md#protected-images) retains T1. Production backup qualification remains open.
 
 **Description:**  
 A post-encode stage with its own timeout, inside the encode's disk reservation, whose own failures never fail READY and are logged with a reason (a damaged HLS segment fails the attempt through the integrity decode of every segment that precedes the stage, ADR-016 D10); WebP frames under the attempt prefix; frames used only on 16:9 surfaces; seek thumbnails reuse the stage later.
@@ -2054,7 +2054,7 @@ The account page becomes "Cài đặt": the profile (the display-name edit of #1
 
 ### Sprint 8 Definition of Done
 
-[Candidate evidence and open checks](../testing/SPRINT-8-CLOSEOUT.md#definition-of-done) on `d1cf4078`. Release acceptance remains open.
+[Candidate evidence and open checks](../testing/SPRINT-8-CLOSEOUT.md#definition-of-done) on `e9f90063` after [#389](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/389). Release acceptance remains open.
 
 > **[ADR-019](../architecture/adr/ADR-019.md) acceptance criteria.** Replace menu and style checks with the 8.9–8.10 evidence above, including keyboard, zoom and native fallback. Require publication gate and Preview isolation tests.
 
@@ -2082,7 +2082,7 @@ The account page becomes "Cài đặt": the profile (the display-name edit of #1
 - [x] Personal custom lists, basic statistics and the Settings page (Issues 8.34, 8.36 and 8.40)
 - [x] Advanced Browse filters, bulk episode creation, and franchise viewing order, release order and part roles (Issues 8.37-8.39)
 - [x] **Owner exception for Sprint 8 only, 2026-12-29.** The owner accepted the [missing pre-code mockup records](../testing/SPRINT-8-CLOSEOUT.md#manual-acceptance-and-approval-history) after implementation. Prior approval is unverified for the listed screens. Sprint 9 still requires approval before code.
-- [ ] Image variants within their budgets and the admin poster and backdrop upload through the media sandbox
+- [x] Image variants within their budgets and the admin poster and backdrop upload through the media sandbox
 - [ ] Performance and quality evidence of Issue 8.33 recorded in the closeout (#307)
 - [x] ADR-016 (Sprint 8 part), ADR-018 with its #327 and #341 amendments, ADR-019, ADR-020, ADR-021, ADR-022 with its amendment, the ADR-015 amendment and the ADR-013 amendment of Issues 8.11-8.12 and 8.37-8.39 merged
 

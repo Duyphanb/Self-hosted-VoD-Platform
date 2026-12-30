@@ -1,21 +1,20 @@
 # Sprint 8 acceptance record
 
-**Release blocked on 2026-12-29.** The [main candidate](https://github.com/Duyphanb/Self-hosted-VoD-Platform/commit/d1cf4078bf84fa99087669a660da44d7aec446aa)
-is `d1cf4078` after [#387](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/387).
-Its tree `bbd8c196` matches the reviewed head `5fd58bd`. [Milestone 7](https://github.com/Duyphanb/Self-hosted-VoD-Platform/milestone/7)
-has 19 closed issues and four open. [#307](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/307)
-depends on #247, #303 and #304. **Of 27 DoD rows, 21 passed in scope, one has an
-accepted exception and five remain open.** The owner accepted a Sprint 8 exception for row 24
-after implementation on 2026-12-29. Rows 12, 14 and 20 await human checks, 25 lacks
-image qualification and 26 includes outstanding manual checks. The [layout measurements](#layout-and-image-budgets)
-also expose instability outside Home and horizontal overflow at large text sizes.
+**Release blocked on 2026-12-30.** The [tested main](https://github.com/Duyphanb/Self-hosted-VoD-Platform/commit/e9f900634bf6e214895110b9f0d2b49555edcb34)
+is `e9f90063` after [#389](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/389).
+[Milestone 7](https://github.com/Duyphanb/Self-hosted-VoD-Platform/milestone/7) has 19 closed issues and four open.
+[#307](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/307) depends on #247, #303 and #304.
+**Of 27 DoD rows, 22 passed in scope, one has an accepted exception and four remain open.**
+Rows 12, 14 and 20 need human checks. Row 26 includes manual keyboard checks.
+Row 25 covers [variant budgets and sandbox upload](#variant-and-upload-evidence). The separate image lane stays OFF. The owner accepted row 24 after implementation on 2026-12-29
+for Sprint 8 only. Automated evidence does not sign off those manual rows.
 
-The [main CI](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52519051452),
-[Chrome smoke](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52519051425),
-[arm64 worker](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52519051485),
-[dependency security](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52519051328)
-and [push workflow](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52519050018)
-succeeded. Before tagging, verify the actual release SHA, rerun the Chrome smoke and any affected
+[Main CI](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52682024607),
+[Chrome playback](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52682024484),
+[arm64 worker](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52682024489),
+[dependency security](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52682024494)
+and the [push workflow](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52682024396)
+succeeded. Before tagging, verify the actual release SHA, rerun the Chrome smoke and affected
 checks, and recheck the open issues and milestone. No release tag or deployment was made.
 
 ## How to read the evidence
@@ -26,7 +25,7 @@ and struck-through scope. A parent row stays open if any required part lacks evi
 [Definition of Done](../requirements/BACKLOG.md#sprint-8-definition-of-done), [8.33](../requirements/BACKLOG.md#issue-833-performance-and-quality-evidence)
 and the GitHub checklists in order. Each evidence key below supplies the SHA, fixture, method and limits
 for the rows using it. **B, F, W and R use `d1cf4078`. C, L, P, Q and T retain the [#386 baseline](https://github.com/Duyphanb/Self-hosted-VoD-Platform/commit/ab00290860694be1cd651e62824ab10dc19a0d8f)
-(`ab00290`) for comparison.** R supersedes earlier results where the behavior changed. H has the
+(`ab00290`) for comparison.** S supersedes R on the paths changed by #389. R supersedes the older baseline on #387 paths. H has the
 dates or SHAs of the cited evidence.
 
 | Key | Run and how to repeat | Result and boundary |
@@ -39,10 +38,236 @@ dates or SHAs of the cited evidence.
 | P | Direct [player and accessibility checks](#player-and-accessibility) on the enriched catalogue. | Chrome and Firefox on the same Windows host. Automated keyboard actions and local display checks have limited scope. |
 | Q | Direct [catalogue measurements](#catalogue-measurements) using the [#129 fixture](../../deploy/catalog_fixture.py). | One local development stack. One viewer per sample series and separate Admin sessions. See also the sandbox supplement. |
 | T | Direct [approved lab runs](#approved-lab-runs) with the Q catalogue. | Single desktop sample per route and three bounded read stages. |
-| H | Historical evidence in the linked test notes, issue comments and merge records. Run `git show -s --format=%B <sha>` for the cited change and `git diff <sha> d1cf4078 -- <affected paths>` to check applicability. | Use those records for their original fixtures and settings. H alone cannot prove a new environment or resolve a later failure. |
+| H | Historical evidence in the linked test notes, issue comments and merge records. Run `git show -s --format=%B <sha>` for the cited change and `git diff <sha> e9f90063 -- <affected paths>` to check applicability. | Use those records for their original fixtures and settings. H alone cannot prove a new environment or resolve a later failure. |
 | R | [Rechecks after #387](#rechecks-after-387) with the same repository drivers and isolated fixtures, plus the [main Chrome job](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52519051425/job/162483533772). | Read the specific sample sizes below. Synthetic browser routes, real storage and manual observations are separate. |
+| S | [Rechecks after #389](#rechecks-after-389) on `e9f90063`, the corresponding merged tree and retained samples identified below. | Current CI, paired UI and worker measurements, and a separate local UI rebuild. |
+
+## Rechecks after #389
+
+[Compare the two main revisions](https://github.com/Duyphanb/Self-hosted-VoD-Platform/compare/d1cf4078...e9f90063).
+The squash has the reviewed [`a6db2a97`](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/389#issuecomment-8210179885)
+tree `6ff1b3db9ff913840d6edbac389dc1ae62d93fe5`. All 14 changed file hashes matched.
+SHA-256 of `git diff --binary --full-index d1cf4078 e9f90063 -- .` is
+`61b3be180a1ad97b7a16e42eb793acb2b5caa9524fe5ac31929b371691f286d8`.
+The 583 retained evidence entries include seven R inputs. The UI fixes reserve space for
+the header, title actions and Player, wrap M6 at large text sizes and keep fullscreen exit
+reachable. The worker changes how new artwork jobs acquire the shared slot.
+There was no change to backend reads, schema, catalogue seed, Nginx, the k6 workload or
+workflows. Retain the [R SQL and latency measurements](#candidate-read-measurements) and
+[k6 run](#candidate-lab-tools) under their original SHA. No new throughput claim follows from them.
+
+[Frontend](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52682024607/job/163038148484)
+passed 1,547 tests in 78 files and 194 browser tests. [Worker](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52682024607/job/163038148618)
+passed all four ArtworkSlotTests. Seven opt-in orchestration cases remained skipped in that phase.
+[Backend](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52682024607/job/163038148271)
+reported 838 common tests with eight skips. All 14 ImageServing and 23 CatalogAdministration
+cases ran and passed. [Flyway](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52682024607/job/163038148689)
+also passed.
+
+### Chrome on the updated main
+
+[Chrome job 163038147568](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52682024484/job/163038147568)
+ran [the playback driver](../../deploy/tests/chrome-playback-smoke.py) with native controls on
+Linux, Chrome 159.0.8154.112. The five uploads reached READY after 15.36, 3.36, 3.33, 3.32 and 3.33 s. Authenticated
+Nginx playback from private storage recovered segment 14 after a 401, refresh 200 and retry 200.
+The progress request also recovered. Audio decoded and frames advanced from 4 to 2,189 across
+91.092 seconds of media in 91.168 seconds, including the recovered 84–90 second interval.
+There was no media error. A backward seek passed, with 63 seconds saved and resumed. Series
+ordering, a single automatic start in fullscreen, paused deep link and Retry passed.
+Cleanup found no remaining test resources. The custom full-stack run in R remains historical.
+
+### Viewer states and image budgets
+
+The [merged UI and tests](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/389/files) were measured
+with synthetic API data, local media and custom controls on Windows, Chrome 159.0.8154.113
+and Firefox 159.0. The 540 before/after pairs use the [R fixture and route definitions](#layout-and-image-budgets).
+Match by browser, mode, screen, width and DPR. The after data combine 348 observations
+for unaffected screens, 144 after the title alignment fix and 48 after the final M7 fix.
+Use the maximum session window of shifts without recent input (gaps below 1 s, span below
+5 s) for Chrome. Firefox supplied geometry alone. The observation window extends 280 ms
+after releasing images, 510 ms in slow mode.
+
+| Chrome mode | Samples | Above 0.1 before → after | Peak before → after |
+|---|---:|---:|---:|
+| Full, 11 routes × 7 widths × 2 DPRs | 154 | 49 → 0 | 0.427031 → 0.050991 |
+| API delay | 33 | 12 → 0 | 0.297303 → 0.022511 |
+| Text 200% | 33 | 19 → 0 | 0.429675 → 0.053398 |
+| Images 404 | 33 | 19 → 0 | 0.427031 → 0.020852 |
+| Home collections 503 | 6 | 0 → 0 | 0 → 0 |
+| CSS zoom 2 | 11 | 1 → 0 | 0.227728 → 0.009750 |
+
+M7 peaked at 0.035658 in full mode. M6 overflow at 320 px and double text fell from
+30/26 px to zero on Chrome/Firefox. Six slow Chrome observations with shifts after image
+release fell to zero. Timing alone did not identify images as the cause. No sampled boxes
+moved across release on either engine. Eight of 84 short Chrome fullscreen observations
+needed scrolling inside the waiting area, with the exit button still reachable. See
+[the regression cases](../../frontend/e2e/shell.spec.ts). These desktop checks do not
+measure OS zoom, assistive technology or field percentiles.
+
+For the state checks, gate ordinary data calls after fixture authentication, then return
+empty data or HTTP 422. Empty means no eligible Home items, absent optional title content,
+no published parts, empty lists or a 409 unavailable video as appropriate. Each browser and
+DPR 1/2 used 320, 390, 768, 1024, 1280, 1440 and 1920 CSS px at height 900, plus 320 and
+390 at double root font size. The 11 routes gave 396 pending, 396 empty or unavailable
+and 396 error observations. Every pending state exposed a status and every error an alert.
+No document overflow was observed. Resizing a page for each state does not measure navigation CLS.
+
+The independent supplement rebuilt the same source with Node 22.22.2 and
+`VITE_PLAYER_CONTROLS=custom` and used the existing Playwright dependency. This is a separate
+build from the paired captures. Test `/search#q=phim&page=1` and `/library?tab=` with
+`history`, `ratings`, `lists` and `stats`. Use an empty page, list or zero statistics as
+appropriate. Across 540 additional observations, all 180 pending states exposed a status,
+180 empty states showed the expected Vietnamese message, and 180 errors offered retry.
+None overflowed. A first partial probe was discarded because navigation to the same fragment
+did not reissue the request. The completed run started each case from a blank document.
+For a second check on the rebuilt UI, read the complete empty-state text on all 11 original
+routes at 1280/1440/1920, both engines and DPRs. All 132 observations matched, including
+unavailable video on M7 and absent episode or part data on M4-B, M5 and M6. These checks
+supplement the approved layouts in [batches A and B](../design/mockups/phase-2/APPROVALS.md).
+They do not create a new approval for a later revision.
+
+For [D2](../architecture/adr/ADR-020.md#d2-variants-and-surfaces), charge the fixture's full
+variant length even on repeats, cancellations, failures and fallback. This bounds the cost
+of unique transfers in each observed first-view phase from above. Of 540 after samples,
+498 fetched images. The other 42 incurred zero observed fetch cost. Both the client and
+server ledgers peaked at 28,200 bytes, below even M7's 320 KiB limit, and every sample
+fit its own limit. Counts differed in 40 samples. Client peak was four pending to headers
+or abort, and the server saw up to eight outstanding including cancelled requests.
+The full Chrome server count rose from 793 to 814. No reduction in requests is claimed.
+Repeat the full matrix on Search with a 24-hit page, using the same poster fixtures.
+All 28 navigations had 24 result links, at most 28,200 observed image body bytes within
+960 KiB and no observed geometry change across image release. Chrome's peak CLS was
+0.037906, with zero after release. The Firefox check is geometric.
+
+The paired matrix used reduced motion. With motion enabled, check M1 and M2 on both
+browsers at 390/DPR 1 and 1440/DPR 2. The current hero started first in all eight runs.
+Current content used at most 21,666 of 1,048,576 bytes. Each run fetched exactly one next
+backdrop, at most 7,566 of 460,800 additional bytes. No HLS prefetch was observed on Home.
+The small fixtures do not saturate the queue, test every scroll position or qualify Silo capacity.
+
+### Serialized video and artwork
+
+[Worker change](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/389/files) and
+[slot regression tests](../../worker/queue/src/test/java/com/vodplatform/worker/queue/ArtworkSlotTests.java)
+show that a new artwork poll encountering a busy fair lock leaves work queued before reservation
+or claim. Recovery remains separate. Both versions kept the image lane OFF, concurrency and
+RabbitMQ prefetch at one, T1 and one network-isolated sandbox. The lab used x86-64 Docker
+Desktop 29.9.2, one CPU and 1 GiB for the worker, half a CPU and 512 MiB for the sandbox,
+FFmpeg 7.1.6 with one thread, and one background viewer through Nginx.
+
+Repeat two video-only controls C1/C2 followed by A1/B1 and B2/A2. Each wave uploads three
+72 s 640×360 H.264/AAC clips (testsrc2, 24 fps, 440 Hz). B adds three 640×960 PNGs after
+video submission while encoding runs. Calculate active time from start to finish, wait
+from queue to start and gaps from each finish to the next start using database timestamps.
+Use the median and nearest-rank p95 over six videos per arm. For each metric the repeat
+margin is the absolute C1/C2 difference plus 0.001 in its unit.
+
+| After #389 | A video only | B with posters | B minus A | Repeat margin |
+|---|---:|---:|---:|---:|
+| Active p50, s | 38.308 | 37.582 | −0.726 | 3.350 |
+| Active p95, s | 41.194 | 38.010 | −3.184 | 4.182 |
+| Wait p50, s | 39.114 | 36.679 | −2.435 | 3.247 |
+| Wait p95, s | 79.165 | 73.829 | −5.336 | 6.715 |
+
+| Wave | Active p50 s | Sum of gaps s | First queued to last READY s | Videos/h |
+|---|---:|---:|---:|---:|
+| C1 | 46.800 | 0.282 | 138.575 | 77.94 |
+| C2 | 43.451 | 0.371 | 129.176 | 83.61 |
+| A1 | 38.226 | 0.329 | 115.076 | 93.85 |
+| B1 | 37.535 | 0.288 | 112.805 | 95.74 |
+| B2 | 37.630 | 0.320 | 113.354 | 95.28 |
+| A2 | 39.040 | 0.283 | 118.663 | 91.01 |
+
+The active p50/p95 and throughput in both pairs were within repeat variation.
+To check the active comparisons, the three times per wave in submission order were
+C1 48.183/46.800/43.212, C2 44.001/43.451/41.227, A1 38.390/38.226/38.041,
+B1 37.535/37.269/37.632, B2 37.274/37.630/38.010 and A2 41.194/39.040/38.047 s.
+Use unrounded times for margins. The throughput margin was 5.671 videos/h. One pair's median wait
+fell by 3.883 s, outside its 3.247 s margin in the faster direction. The two mixed waves
+had four poster publications between videos before the fix and zero after. Their median
+sum of gaps fell from 6.157 to 0.304 s. Background speed varied. The controls define local
+repeatability, with no confidence interval or general capacity estimate.
+
+A separate single burst per revision used twelve 24 s 320×180 videos and twelve posters.
+Intervening publications fell from seven to zero and total gaps from 16.030 to 1.640 s.
+The last poster arrived **44.199 s after the last video**, up from 17.638 s. Continuous
+video arrivals may starve artwork. Across both revisions 60/60 measured videos reached
+READY on attempt one and 36/36 posters succeeded. An interrupted baseline wave had one
+FAILED job outside the sample. The whole wave was repeated. Decoding covered 14 full
+HLS videos and the first segment of 24 others. Admission 503s were retried. Uploads were
+sequential, so this does not resolve concurrent ingress contention.
+
+[ADR-020 D6](../architecture/adr/ADR-020.md#measurement-gates) separates this local result
+from [#232 instrumentation](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/232)
+and [#233 A1 qualification](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/233).
+The 5% bound compares ON with OFF. No ON trial was run. Keep OFF pending the target layout,
+long encodes, sustained bursts at cap, 1/2/5/10 viewers, recovery and resource checks.
+The short R runs below used a paused worker and cannot be pooled with these results.
+
+### Player and desktop lab after #389
+
+The custom build used local synthetic responses and real HLS segments on loopback.
+At 1280×800 open the first episode by keyboard from its title, start with K, sample
+after 5.5 s on the first mount and 1.6 s thereafter, pause and go back in the same
+document. Count waiting after playback starts outside pause and seek, sample
+`getVideoPlaybackQuality()`, and collect Chrome heap after forced GC.
+
+| Browser | Mounts | Median Enter → loadeddata ms | Median K → playing ms | Waiting events | Dropped / frames | Segment / VTT successes |
+|---|---:|---:|---:|---:|---:|---:|
+| Chrome | 10 | 261.85 | 6.25 | 0 | 4 / 515 | 50 / 20 |
+| Firefox | 2 | 2,134.5 | 13.5 | 0 | 16 / 209 | 10 / 4 |
+
+Firefox dropped 15 of those frames on the first mount. There were no observed media
+errors. Chrome heap before entry and after 1/5/10 unmounts was 4.13/6.92/8.35/9.18 MiB.
+One document and zero videos remained each time. Heap growth warrants a longer run.
+Other local build and service startup activity overlapped this measurement window.
+The evidence does not isolate the cause of dropped frames or allow a direct comparison with R. The [CI playback](#chrome-on-the-updated-main) verifies the real path.
+
+Repeat [approved Lighthouse desktop](#lighthouse-desktop) 13.9.1 in a fresh Chrome profile
+on the loopback build with a simulated signed-in session. Check exact URLs, HTTP 200 on
+Hero or Library data, headings and one Hero link or 20 unique title links after navigation.
+The first Home probe lacked a confirmed Hero link and was discarded. A complete rerun
+waited for route content before validation. At 1350×940, DPR 1, simulated desktop throttling,
+both routes scored 100 for performance, accessibility and best practices. Home/Library FCP
+was 291/209 ms, LCP 397/342 ms, Speed Index 373/260 ms, TBT 0/0 ms and CLS 0/0.000315.
+Diagnostics still flag source maps, back-forward cache and network dependencies. These
+single fixture samples are separate from the authenticated full-stack runs in T and R.
+
+### Variant and upload evidence
+
+Check the [D2 caps](../architecture/adr/ADR-020.md#d2-variants-and-surfaces) against the
+retained [#374 trials](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/303#issuecomment-7901425650)
+and a separate synthetic testsrc2 stress set. Each set used 30 posters, 20 backdrops and
+30 frames. Check RIFF/WEBP VP8 headers and encoded dimensions for all 1,120 files per set.
+Select the first fit at quality 85/80/75/70 for each permitted width and source. All
+280 selections per set fit. The two Morevna episodes yielded 280 at Q85. The synthetic
+distribution was 215/26/25/14. No size was omitted in these samples.
+
+| Kind | Widths in px | D2 ceilings in KiB | Peak selected bytes, Morevna | Peak selected bytes, synthetic |
+|---|---|---|---|---|
+| Poster | 192 / 384 / 576 | 36 / 80 / 144 | 15,820 / 37,042 / 61,568 | 9,686 / 55,030 / 136,264 |
+| Backdrop | 320 / 640 / 960 / 1440 / 1920 | 40 / 100 / 180 / 300 / 450 | 12,494 / 32,328 / 54,196 / 89,024 / 122,378 | 7,976 / 28,014 / 88,192 / 297,770 / 457,558 |
+| Frame | 320 / 640 / 960 | 40 / 100 / 180 | 11,836 / 29,426 / 47,580 | 9,714 / 58,072 / 172,918 |
+
+The SHA-256 of each list of LF-terminated `<digest>  <filename>` rows sorted by filename
+is `ad8d6f1397b92929de6c51e6f17cac4b3c9f055136d5efd9050c9f0ea656fc5c` for Morevna and
+`6d2adcf94875ed8e2117d95bda201b842bdb1b736fe5745a5056185b3aca9a69` for testsrc2.
+[Storage constraints](../../backend/common/src/main/resources/db/migration/V20__protected_images.sql)
+and [delivery caps](../../backend/common/src/main/java/com/vodplatform/common/web/ImageController.java)
+remain unchanged. Main ran 13 MediaSandbox, four SandboxExchange and 12 WorkerFramePublication
+tests without skips. The [sandbox supplement](#sandbox-supplement), #375 and #386 cover
+private upload and poster/backdrop processing. The paired job runs above exercise queue
+admission after #389. The uploaded and generated samples are separate from the browser fixtures.
+
+Row 25 tests variant budgets and the upload path. The [backlog](../requirements/BACKLOG.md)
+assigns the A1 switch decision to pre-production. Earlier reports held this row for target
+qualification. This assessment keeps that requirement on the switch, with no change to
+[8.31](../requirements/BACKLOG.md#issue-831-admin-image-upload), D6 or the OFF setting.
+The tests do not certify representative visual quality, all recovery modes or live capacity.
 
 ## Rechecks after #387
+
+**Historical R measurements on `d1cf4078`.** Use [S](#rechecks-after-389) for the current layout, worker scheduling and playback results.
 
 [R scope](https://github.com/Duyphanb/Self-hosted-VoD-Platform/compare/ab00290...d1cf4078)
 covers the storage connection pool, viewer and Admin art, episode synopsis, navigation, Library,
@@ -221,11 +446,9 @@ median difference.
 A separate H comparison on the same pre-merge image patch with a 12 + 12 backlog with 12 s clips gave active median/p95
 5.0897/8.2193 s without image traffic and 4.2531/4.8116 s with it. Short runs, repeated media,
 startup order and host load limit both comparisons. Preloading does not measure continuous
-ingress contention. There is no published equivalence margin for this host.
+ingress contention. These R runs did not define a repeat margin. S reports a separate paired protocol.
 [ADR-020](../architecture/adr/ADR-020.md) requires OFF within measurement error of encode-only.
-The 5% criterion compares ON with OFF. No ON trial was run. Keep OFF pending representative
-long media, 12–24 episode starvation tests, bursts at cap, #232 instrumentation and #233 A1
-resource, viewer and recovery checks.
+The 5% criterion compares ON with OFF. No ON trial was run. S repeats the 12-job burst and records its limitations. Keep OFF pending target qualification.
 
 ### Candidate player measurements
 
@@ -325,24 +548,24 @@ experiment nor measure a browser paint.
 | 05 Decimal personal score | PASS | B, F, L P05. Range 1.0–10.0, step 0.1. Accept 8.70 as 8.7, reject 8.55. P saved 8,7 through the UI. |
 | 06 Update own score | PASS | B ProgressApi and W P04. Repeat PUT changes the caller's single rating. Delete is covered separately. |
 | 07 Keep rating statistics private | PASS | B, F and H `36499a7`. No cross-viewer average or count in title responses. Caller-only statistics include empty buckets and hidden-title filtering. |
-| 08 Loading, empty and error states | PASS | F [LibraryPage](../../frontend/src/features/library/LibraryPage.test.tsx), L P05. Retry, empty results, invalid input and focus recovery on controlled responses. See the separate [Library recheck](#library-labels). |
+| 08 Loading, empty and error states | PASS | S [viewer states](#viewer-states-and-image-budgets), F [LibraryPage](../../frontend/src/features/library/LibraryPage.test.tsx), L P05. Retry, empty results, invalid input and focus recovery on controlled responses. See the separate [Library recheck](#library-labels). |
 | 09 Library ownership | PASS | B two-user tests, including history, statistics, list contents and membership. H [#331](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/331#issuecomment-7769928526) observed 404 on all five cross-owner list operations. |
 | 10 Library unit and integration coverage | PASS | B 66 + 10 + 14, F and L. Includes visibility before paging, stale progress writes and concurrent limits. |
 | 11 Postman coverage | PASS | W streaming collection. 14 P03 and 4 P04 requests include tracking, history and rating. |
 | 12 Manual add → watch → rate → verify | BLOCKED | P and R reproduced the whole sequence with browser automation in both engines. A human pass of this exact sequence is still unrecorded. |
 | 13 Title and episode scope | PASS | B, C and P. Tracking and score stay on the title. Progress and history identify individual episodes. |
-| 14 Custom controls, keyboard and always-on Vietnamese text | BLOCKED | C, P, [#249 manual rows](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249#issuecomment-7765749972) and [#247](#vietsub-and-preview). Dialogue and signs have automated coverage. Target captions and D4 remain open. |
+| 14 Custom controls, keyboard and always-on Vietnamese text | BLOCKED | C, P, [#249 manual rows](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249#issuecomment-7765749972) and [#247](#vietsub-and-preview). S retested fullscreen layouts. Dialogue and signs have automated coverage. Target captions and D4 remain open. |
 | 15 Viewer, franchise, episodes, similar, personal and editorial data | PASS | R and C real series and two orders, Q similar and collections, H `b4baa36` real Spring/PostgreSQL shelves and `ab00290` Hero and collection through Nginx. The Q personal row is empty. |
 | 16 Admission, sandbox, streams and private frames | PASS | W, R, C, Q. H `479e4d6`, `677845e`, `2e9d1c8` preceded consumers. [Stream tests](STREAM-SELECTION.md) at `c3053ae` cover six-channel DTS/TrueHD to stereo AAC. Local opt-in sandbox verified separately. A1 and image qualification remain open. |
 | 17 Unified library actions | PASS | B, F, L, W. Status views, hide and watch again, history deletion, watched/unwatched, restart, rating removal, account switch and stale-save isolation. |
 | 18 Profile edit | PASS | L M11 and F. H `00a4853` covers two-account stack checks, rename errors and reset boundaries in [Settings](SERIES.md#settings-840). |
 | 19 Auto Next | PASS | R, C, P and [series tests](SERIES.md#auto-next-828). Three measured switches per browser then the question. Native fullscreen and one-shot starts checked separately. |
-| 20 Speed, PiP, theater and readable Vietsub | BLOCKED | H `faa8a47`, P and #247. Earlier control behavior passed in its recorded scope. Caption contrast and native fallback on target hardware still need manual evidence. |
+| 20 Speed, PiP, theater and readable Vietsub | BLOCKED | H `faa8a47`, P and #247. S covers small fullscreen viewports. Earlier control behavior passed in its recorded scope. Caption contrast and native fallback on target hardware still need manual evidence. |
 | 21 Hero, pinned rows and both availability tabs | PASS | B, F, R, L, Q and [editorial checks](#editorial-and-home). First publish pins one. Both tabs populated via actual publication and READY events. Ineligible cases covered in B and L. |
 | 22 Custom lists, statistics and Settings | PASS | B, F, L P-CL2 and M11, Q. H `3177a32` and `36499a7` cover the larger lists and completed-title fixtures. |
 | 23 Browse, bulk episodes and franchise order | PASS | B, L M13/P20b/S4, C and [Browse](BROWSE.md). H `1ad7d4f` and `60feae4` cover atomic 200-row drafts, duplicate rejection, part roles and unknown year handling. |
 | 24 Prior approval for every screen | EXCEPTION | Owner accepted the gaps after implementation on 2026-12-29 for Sprint 8 only. [Batch A and B](../design/mockups/phase-2/APPROVALS.md) record 7 + 7 screens and F01/F02. [Refinements](../design/OWNER-UI-REFINEMENT-2026-12-17.md) include later implementation acceptance. See the [approval timeline](#manual-acceptance-and-approval-history) for the gaps. |
-| 25 Variants within budgets and sandbox uploads | BLOCKED | B, L, Q and [#303](#protected-images). Local samples fit. R checks fixture budgets and sandbox uploads. H includes the owner’s blinded decision and an isolated cold restore. Representative OFF throughput and remaining D6 checks are open. |
+| 25 Variants within budgets and sandbox uploads | PASS | S [variant and upload evidence](#variant-and-upload-evidence), [#303](#protected-images) and Q. Both sets fit the byte and pixel caps. Poster and backdrop processing used the sandbox. Separate lane remains OFF pending A1. |
 | 26 Performance and quality | BLOCKED | [8.33](#performance-and-closeout). Read timings and player samples are available. The label regression was retested. Manual keyboard and caption rows remain open. |
 | 27 Merged architecture | PASS | H ADR-016 `b1b9bf9`/`b6baf9f`, ADR-018 `a8bbf59`/`96fddef`/`5ab07c8`, ADR-019/021 `73c0791`, ADR-020 `50e00e4`, ADR-022 `4333c98`/`de41fea`/`5f5c089`/`3af7270`, ADR-015 `a3d52e7`, ADR-013 `2d9169a`/`60b8fe0`. See also `d1cf4078` for the ADR-013 episode summary change. ADR-017 withdrawn under #379. |
 
@@ -351,17 +574,17 @@ experiment nor measure a browser paint.
 | Checklist | Status | Evidence and outstanding condition |
 |---|---|---|
 | 8.33.1, #307.3 SQL, p95 and cold/warm | PASS | Q and R. Read operations under 8.33, including the [sandbox supplement](#sandbox-supplement). R samples the affected reads and cold starts again. No write latency or production extrapolation. |
-| 8.33.2, #307.4 Player measurements | PASS | P and R. Startup, waiting, frame counters, repeated unmounts and retained heap. Short samples give no long-session guarantee. |
-| 8.33.3 Browsers, axe and manual keyboard | BLOCKED | F, L, P, T and R. The [Library recheck](#library-labels) clears the original rule. #249 predates caption and control changes. Manual keyboard and D4 evidence are incomplete. The screen reader pass is optional under [NFR-017](../requirements/NFR.md). |
-| 8.33.4, #307.5 Lighthouse desktop and k6 | PASS | T and R, after dependency clearance. Authenticated routes and bounded read load in separate runs. JaCoCo remains report-only. |
-| #307.1 Each DoD row on final main | PASS | All 27 mapped on the verified main SHA, including five open rows and one accepted exception. Repeat affected rows if main moves before release. |
-| #307.2 Chrome end to end | PASS | R on this main SHA. Revalidate if main moves. |
+| 8.33.2, #307.4 Player measurements | PASS | P, R and [S](#player-and-desktop-lab-after-389). Startup, waiting, frame counters, repeated unmounts and retained heap. Short samples give no long-session guarantee. |
+| 8.33.3 Browsers, axe and manual keyboard | BLOCKED | F, L, P, T, R and S. The [Library recheck](#library-labels) clears the original rule. #249 predates caption and control changes. Manual keyboard and D4 evidence are incomplete. The screen reader pass is optional under [NFR-017](../requirements/NFR.md). |
+| 8.33.4, #307.5 Lighthouse desktop and k6 | PASS | T and R after dependency clearance, plus the separate S desktop fixture. Authenticated routes and bounded read load in separate runs. JaCoCo remains report-only. |
+| #307.1 Each DoD row on final main | PASS | All 27 mapped on the verified main SHA, including four open rows and one accepted exception. Repeat affected rows if main moves before release. |
+| #307.2 Chrome end to end | PASS | [S on this main SHA](#chrome-on-the-updated-main). Revalidate if main moves. |
 | #307.6 All issues closed with evidence | BLOCKED | Three prerequisite issues still open. See the [milestone audit](#milestone-audit). |
 | #307.7 Tag v0.8.0 | BLOCKED | No matching release tag at inspection. Wait for acceptance and the release SHA checks. |
 
 ## Chrome playback
 
-**Historical runs on `ab00290`.** The [main recheck](#rechecks-after-387) uses the same driver.
+**Historical runs on `ab00290`.** The [R recheck](#rechecks-after-387) and [S main run](#chrome-on-the-updated-main) use the same driver.
 
 Use [the isolated driver](../../deploy/tests/chrome-playback-smoke.py) from repository root with Chrome
 installed and the locked frontend test dependencies present. It builds from the checkout, binds Nginx to
@@ -709,6 +932,8 @@ remain open. S5 (#371) and markers (#377 and #378) remain separate. For Library,
 #334 and #340 for #300, #352 for #301, and #342 and #354 for #331. The #367 native countdown,
 #370 availability tabs and #374 post-encode frame delivery were already recorded.
 The four open issues are mapped below and in [#307](#performance-and-closeout).
+The local acceptance evidence now covers all listed #303 and #304 rows. Their GitHub
+checklists and closure are separate actions. #247.4 still needs human evidence.
 Interpret their older wording through the frozen ADRs. The row numbers below follow the original
 checklists in order, with ranges sharing one verdict.
 
@@ -729,7 +954,7 @@ distinguishes sandbox evidence from deployment readiness.
 | 4 READY and black openings | PASS | W [post-encode checks](IMAGES.md#post-encode-integrity-and-variants-820-and-832), H `c825ab7`. Optional frame failure preserves READY. Corrupt HLS fails integrity. The blinded D4 decision below retains T1. |
 | 5 Cost and frame restore | PASS | H local scope. Two 617.52/628.04 s Morevna sources, 208 segments, six matching WebPs. 5,251.06 s per media hour including 374.12 s integrity and 14.91 s frames, excluding queue and storage. Cold restore of 281 objects and 182 history rows in 11.638 s. Production backup and full queue recovery unverified. |
 | 6 Upload rejections and DRAFT | PASS | B, L and H `246b5f9`. Invalid type, truncation, animation, dimensions and 8,454,144-byte envelope plus one tested. Private Admin preview only. H #386 real sandbox poster and backdrop. Q sandbox processed two synthetic posters and rejected a different admin’s job lookup. |
-| 7 Unchanged speed with separate lane off | BLOCKED | [Backlog measurements](#encoding-with-the-image-lane-off) show queue delays and active time. The short trials do not establish parity within measured uncertainty. Keep the separate lane off. |
+| 7 Unchanged speed with separate lane off | PASS | [Paired OFF workload](#serialized-video-and-artwork). Active p50/p95 and throughput stayed within the predeclared local repeat margins in both pairs. The 12-job burst exposed longer artwork waits. No ON or target-capacity claim. |
 
 H selected 280 variants at Q85 in 1,120 trials across 30 adapted posters, 20 backdrops and 30 frames
 from two sources. Four amd64 color comparisons differed by at most 2/255. The owner scored nine blind comparisons with four T1 wins, two T2 wins, one tie and two
@@ -746,10 +971,10 @@ C and P. See [series verification](SERIES.md) and [ADR-018 D10](../architecture/
 
 | AC | Status | Evidence and limit |
 |---|---|---|
-| 1 Layout approval and every state | BLOCKED | Batch A/B and L cover loading, empty, failures, keyboard and reflow samples. Row 24 resolves the prior approval gap for Sprint 8. Complete loading, empty and error coverage across required screens and widths is still unverified. |
+| 1 Layout approval and every state | PASS | [Approved A/B layouts](../design/mockups/phase-2/APPROVALS.md) for the original brief. [S](#viewer-states-and-image-budgets) covers loading, empty or unavailable, and error states across all three required desktop widths. Row 24 records the timing exception for later revisions separately. |
 | 2 Type and expected count | PASS | H `2d9169a`, `60b8fe0`, `60feae4`. [ADR-013](../architecture/adr/ADR-013.md), API, V19 and B. Planned count creates zero episodes. |
 | 3 Real data and row isolation | PASS | Q, L delayed and failed rows, retry, empty and focus transfer. B and [Browse](BROWSE.md) exercise server filtering, ordering and paging. |
-| 4 Shift and first viewport budgets | BLOCKED | [R](#layout-and-image-budgets) passes the observed byte budgets and the Home threshold. The broader stability check is inconclusive. M7 has large pre-image shifts, and six delayed samples need attribution. No field or full D6 conclusion. |
+| 4 Shift and first viewport budgets | PASS | [S](#viewer-states-and-image-budgets). No full Chrome case exceeded 0.1, no sampled geometry changed across image delivery, and both first view and next slide fit their separate budgets. Firefox geometry only. No field percentile claim. |
 | 5 Immediate successor | PASS | B, C, F. Two playable episodes and a blocked third. A changed or unready immediate successor cannot be bypassed. |
 | 6 Publish and navigate a series | PASS | R and C real Admin publication, franchise orders, episode grid, playback and a blocked reorder on both builds. |
 | 7 Default on and remembered opt-out | PASS | L P22, M11 cross-tab disable and F preference tests. Browser storage failure is scoped to the tab. |
@@ -775,7 +1000,7 @@ at `24e1d5c` contain the API and playback deliveries.
 | 1 ADR and contracts | PASS | H `73c0791` (#380) records approval and the affected frozen contracts. |
 | 2 Admin, validation and rights | PASS | B, F and H P17 edge. Admin check before parse, SRT/VTT parsing, size and UTF-8 negatives, unchanged rejected data, scoped review and invalidation. The frozen grammar permits safe i/b/u. Blanket markup rejection in the older issue is superseded. |
 | 3 Visibility and isolation | PASS | B, C, H and P. DRAFT/archived, signed-out, stale attempt/revision and hidden content tested. Current READY only. Preview has separate authorization and no viewer history. Future S5 activation is excluded. |
-| 4 Caption sync and manual rows | BLOCKED | P and R sampled dialogue on actual episode changes and H boundary, pause, reload, speed, resume, forced signs, HARD, PiP and keyboard cases. Complete the target checks below. |
+| 4 Caption sync and manual rows | BLOCKED | S retested the fullscreen waiting layout and exit. P and R sampled dialogue on actual episode changes and H boundary, pause, reload, speed, resume, forced signs, HARD, PiP and keyboard cases. Complete the target checks below. |
 | 5 Authenticated HLS | PASS | B 15 HLS and 21 playback tests, C recovery through decoded media, F/L retry, revision and session budgets. |
 
 H P17 ran the opt-in liveEdge check separately. P18 used Windows Chrome 159.0.8154.113 and Firefox
@@ -796,7 +1021,7 @@ viewer effect. Keep it as an accepted residual issue. A separate change could ca
 
 [#306](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/306) covers 8.15 and 8.27.
 Use [ADR-021](../architecture/adr/ADR-021.md) and the [editorial reproduction steps](EDITORIAL.md).
-B, F and R check the merged candidate. [Closeout](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/306#issuecomment-8185468809) recorded #306 as closed. H #386 uses the earlier 0/4/500-title
+B, F and R check #387. S rechecks Home after #389. [Closeout](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/306#issuecomment-8185468809) recorded #306 as closed. H #386 uses the earlier 0/4/500-title
 PostgreSQL fixture, the UI matrix and a sandbox stack with four synthetic approved movies.
 
 | AC | Status | Evidence and limit |
@@ -874,9 +1099,9 @@ See `protect.log`. These denials are distinct from the availability failures.
 
 ### Three priorities
 
-1. **Layout stability and reflow.** Trace the shell and player before image arrival at 390 px,
-   then M6 at 320 px with large text. Include delayed Library controls and both engines.
-   Reserve only measured space and retest keyboard order and the D2 budgets after any fix.
+1. **Playback and layout.** Keep the M6 and M7 regression checks. Investigate the dropped
+   frames and retained heap with longer, matched sessions and controlled host load. Include
+   the short fullscreen layouts and real caption timing in both engines.
 2. **Desktop acceptance.** Record one complete watchlist journey and the remaining D4 matrix
    on identified devices. Check speech targeting and focus after the Library changes. Keep
    approval gaps separate from new test results. The small Admin filter-reset observation
