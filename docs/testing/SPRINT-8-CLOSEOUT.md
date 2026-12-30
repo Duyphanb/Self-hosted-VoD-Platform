@@ -1,11 +1,14 @@
 # Sprint 8 acceptance record
 
-**Release blocked on 2026-12-30.** The [tested main](https://github.com/Duyphanb/Self-hosted-VoD-Platform/commit/e9f900634bf6e214895110b9f0d2b49555edcb34)
+**Sprint 8 scope accepted by the owner on 2026-12-30.** The [tested main](https://github.com/Duyphanb/Self-hosted-VoD-Platform/commit/e9f900634bf6e214895110b9f0d2b49555edcb34)
 is `e9f90063` after [#389](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/389).
-[Milestone 7](https://github.com/Duyphanb/Self-hosted-VoD-Platform/milestone/7) has 19 closed issues and four open.
-[#307](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/307) depends on #247, #303 and #304.
-**Of 27 DoD rows, 22 passed in scope, one has an accepted exception and four remain open.**
-Rows 12, 14 and 20 need human checks. Row 26 includes manual keyboard checks.
+[Milestone 7](https://github.com/Duyphanb/Self-hosted-VoD-Platform/milestone/7) had 19 closed issues and four open at the pre-merge audit.
+[#307](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/307) tracks final issue closure, the release commit checks and the tag.
+**Of 27 DoD rows, 22 passed in scope, one has an accepted exception and four have deferred manual checks.**
+The owner moved the [manual portions of rows 12, 14, 20 and 26](#manual-acceptance-and-approval-history)
+to **after Sprint 9**, including #247 criterion 4 and the manual part of 8.33.3.
+This decision is limited to Sprint 8 closeout. It grants no accessibility or deployment waiver.
+Native controls remain the default. Retain the build switch and the ADR-018 and ADR-019 D4 gates.
 Row 25 covers [variant budgets and sandbox upload](#variant-and-upload-evidence). The separate image lane stays OFF. The owner accepted row 24 after implementation on 2026-12-29
 for Sprint 8 only. Automated evidence does not sign off those manual rows.
 
@@ -15,13 +18,13 @@ for Sprint 8 only. Automated evidence does not sign off those manual rows.
 [dependency security](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52682024494)
 and the [push workflow](https://github.com/Duyphanb/Self-hosted-VoD-Platform/actions/runs/52682024396)
 succeeded. Before tagging, verify the actual release SHA, rerun the Chrome smoke and affected
-checks, and recheck the open issues and milestone. No release tag or deployment was made.
+checks, and recheck the open issues and milestone. This record precedes tagging. Deployment is out of scope.
 
 ## How to read the evidence
 
 PASS means the stated check was observed in the named scope. FAIL means a requirement was contradicted.
-EXCEPTION records an explicit, scoped owner decision. BLOCKED means a required observation or action is missing. DEFERRED covers explicit deferrals
-and struck-through scope. A parent row stays open if any required part lacks evidence. Row numbers follow the
+EXCEPTION records an explicit, scoped owner decision. PRE-MERGE identifies a snapshot before the release steps. DEFERRED covers explicit deferrals
+and struck-through scope. A row with a deferred manual part is DEFERRED even when its automated checks passed. Row numbers follow the
 [Definition of Done](../requirements/BACKLOG.md#sprint-8-definition-of-done), [8.33](../requirements/BACKLOG.md#issue-833-performance-and-quality-evidence)
 and the GitHub checklists in order. Each evidence key below supplies the SHA, fixture, method and limits
 for the rows using it. **B, F, W and R use `d1cf4078`. C, L, P, Q and T retain the [#386 baseline](https://github.com/Duyphanb/Self-hosted-VoD-Platform/commit/ab00290860694be1cd651e62824ab10dc19a0d8f)
@@ -366,6 +369,27 @@ cover the pause policy. Auto Next retains its separate 3 s countdown.
 
 ### Manual acceptance and approval history
 
+**Follow-up after Sprint 9.** Record the device, browser, build and observed results against
+[#307](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/307) and the caption matrix in
+[#247](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/247). Perform the full Library
+journey in one session. Check both player builds with a keyboard, including real Windows input
+and UniKey in text fields. Inspect the OS caption surfaces, hardsubs and PiP behavior described
+below. Reuse the keyboard and caption evidence for row 26. Escalate unreadable samples or
+unsupported required paths to the owner under ADR-019 D4.
+
+**Additional automation on `e9f90063`, 2026-12-30.** On Windows, run headless Chrome
+159.0.8154.113 and Playwright Firefox 159 with native and custom builds. For each combination
+add a title to the watchlist, play over 11 s, rate it and reload Library and History. All four
+showed the watching state, saved score and expected episode. The fixture retained writes in
+memory. It cannot establish database persistence.
+
+The same matrix passed 84 player checks covering playback, controls, cue changes, focus,
+PiP and fallback scenarios. With white, black and paused video backgrounds, compare
+glyph cores with outline pixels within 1–3 px using paired masks and a 210/255 intensity
+difference threshold. The minimum sampled ratio across 120,271 pairs was 9.68:1 for
+app-rendered text. Resizing a child viewport and simulating unavailable APIs test the
+app response only. Track state cannot establish native caption visibility or legibility.
+
 The four rounds of owner feedback before the #387 squash include real navigation, score and
 status placement, custom list persistence after reload, PiP trouble, resume and finale behavior,
 then Library and Admin changes. They do not record the full watchlist → play → rate → verify flow.
@@ -552,21 +576,21 @@ experiment nor measure a browser paint.
 | 09 Library ownership | PASS | B two-user tests, including history, statistics, list contents and membership. H [#331](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/331#issuecomment-7769928526) observed 404 on all five cross-owner list operations. |
 | 10 Library unit and integration coverage | PASS | B 66 + 10 + 14, F and L. Includes visibility before paging, stale progress writes and concurrent limits. |
 | 11 Postman coverage | PASS | W streaming collection. 14 P03 and 4 P04 requests include tracking, history and rating. |
-| 12 Manual add → watch → rate → verify | BLOCKED | P and R reproduced the whole sequence with browser automation in both engines. A human pass of this exact sequence is still unrecorded. |
+| 12 Manual add → watch → rate → verify | DEFERRED | P and R reproduced the whole sequence with browser automation in both engines. A human pass of this exact sequence is still unrecorded. |
 | 13 Title and episode scope | PASS | B, C and P. Tracking and score stay on the title. Progress and history identify individual episodes. |
-| 14 Custom controls, keyboard and always-on Vietnamese text | BLOCKED | C, P, [#249 manual rows](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249#issuecomment-7765749972) and [#247](#vietsub-and-preview). S retested fullscreen layouts. Dialogue and signs have automated coverage. Target captions and D4 remain open. |
+| 14 Custom controls, keyboard and always-on Vietnamese text | DEFERRED | C, P, [#249 manual rows](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/249#issuecomment-7765749972) and [#247](#vietsub-and-preview). S retested fullscreen layouts. Dialogue and signs have automated coverage. Target captions and D4 are due after Sprint 9. |
 | 15 Viewer, franchise, episodes, similar, personal and editorial data | PASS | R and C real series and two orders, Q similar and collections, H `b4baa36` real Spring/PostgreSQL shelves and `ab00290` Hero and collection through Nginx. The Q personal row is empty. |
 | 16 Admission, sandbox, streams and private frames | PASS | W, R, C, Q. H `479e4d6`, `677845e`, `2e9d1c8` preceded consumers. [Stream tests](STREAM-SELECTION.md) at `c3053ae` cover six-channel DTS/TrueHD to stereo AAC. Local opt-in sandbox verified separately. A1 and image qualification remain open. |
 | 17 Unified library actions | PASS | B, F, L, W. Status views, hide and watch again, history deletion, watched/unwatched, restart, rating removal, account switch and stale-save isolation. |
 | 18 Profile edit | PASS | L M11 and F. H `00a4853` covers two-account stack checks, rename errors and reset boundaries in [Settings](SERIES.md#settings-840). |
 | 19 Auto Next | PASS | R, C, P and [series tests](SERIES.md#auto-next-828). Three measured switches per browser then the question. Native fullscreen and one-shot starts checked separately. |
-| 20 Speed, PiP, theater and readable Vietsub | BLOCKED | H `faa8a47`, P and #247. S covers small fullscreen viewports. Earlier control behavior passed in its recorded scope. Caption contrast and native fallback on target hardware still need manual evidence. |
+| 20 Speed, PiP, theater and readable Vietsub | DEFERRED | H `faa8a47`, P and #247. S covers small fullscreen viewports. Earlier control behavior passed in its recorded scope. Caption contrast and native fallback on target hardware still need manual evidence. |
 | 21 Hero, pinned rows and both availability tabs | PASS | B, F, R, L, Q and [editorial checks](#editorial-and-home). First publish pins one. Both tabs populated via actual publication and READY events. Ineligible cases covered in B and L. |
 | 22 Custom lists, statistics and Settings | PASS | B, F, L P-CL2 and M11, Q. H `3177a32` and `36499a7` cover the larger lists and completed-title fixtures. |
 | 23 Browse, bulk episodes and franchise order | PASS | B, L M13/P20b/S4, C and [Browse](BROWSE.md). H `1ad7d4f` and `60feae4` cover atomic 200-row drafts, duplicate rejection, part roles and unknown year handling. |
 | 24 Prior approval for every screen | EXCEPTION | Owner accepted the gaps after implementation on 2026-12-29 for Sprint 8 only. [Batch A and B](../design/mockups/phase-2/APPROVALS.md) record 7 + 7 screens and F01/F02. [Refinements](../design/OWNER-UI-REFINEMENT-2026-12-17.md) include later implementation acceptance. See the [approval timeline](#manual-acceptance-and-approval-history) for the gaps. |
 | 25 Variants within budgets and sandbox uploads | PASS | S [variant and upload evidence](#variant-and-upload-evidence), [#303](#protected-images) and Q. Both sets fit the byte and pixel caps. Poster and backdrop processing used the sandbox. Separate lane remains OFF pending A1. |
-| 26 Performance and quality | BLOCKED | [8.33](#performance-and-closeout). Read timings and player samples are available. The label regression was retested. Manual keyboard and caption rows remain open. |
+| 26 Performance and quality | DEFERRED | [8.33](#performance-and-closeout). Read timings and player samples are available. The label regression was retested. Manual keyboard and caption checks are due after Sprint 9. |
 | 27 Merged architecture | PASS | H ADR-016 `b1b9bf9`/`b6baf9f`, ADR-018 `a8bbf59`/`96fddef`/`5ab07c8`, ADR-019/021 `73c0791`, ADR-020 `50e00e4`, ADR-022 `4333c98`/`de41fea`/`5f5c089`/`3af7270`, ADR-015 `a3d52e7`, ADR-013 `2d9169a`/`60b8fe0`. See also `d1cf4078` for the ADR-013 episode summary change. ADR-017 withdrawn under #379. |
 
 ## Performance and closeout
@@ -575,12 +599,12 @@ experiment nor measure a browser paint.
 |---|---|---|
 | 8.33.1, #307.3 SQL, p95 and cold/warm | PASS | Q and R. Read operations under 8.33, including the [sandbox supplement](#sandbox-supplement). R samples the affected reads and cold starts again. No write latency or production extrapolation. |
 | 8.33.2, #307.4 Player measurements | PASS | P, R and [S](#player-and-desktop-lab-after-389). Startup, waiting, frame counters, repeated unmounts and retained heap. Short samples give no long-session guarantee. |
-| 8.33.3 Browsers, axe and manual keyboard | BLOCKED | F, L, P, T, R and S. The [Library recheck](#library-labels) clears the original rule. #249 predates caption and control changes. Manual keyboard and D4 evidence are incomplete. The screen reader pass is optional under [NFR-017](../requirements/NFR.md). |
+| 8.33.3 Browsers, axe and manual keyboard | DEFERRED | F, L, P, T, R and S. The [Library recheck](#library-labels) clears the original rule. #249 predates caption and control changes. Manual keyboard and D4 evidence are incomplete. The screen reader pass is optional under [NFR-017](../requirements/NFR.md). |
 | 8.33.4, #307.5 Lighthouse desktop and k6 | PASS | T and R after dependency clearance, plus the separate S desktop fixture. Authenticated routes and bounded read load in separate runs. JaCoCo remains report-only. |
-| #307.1 Each DoD row on final main | PASS | All 27 mapped on the verified main SHA, including four open rows and one accepted exception. Repeat affected rows if main moves before release. |
+| #307.1 Each DoD row on final main | PASS | All 27 mapped on the verified main SHA, including four manual deferrals and one accepted exception. Repeat affected rows if main moves before release. |
 | #307.2 Chrome end to end | PASS | [S on this main SHA](#chrome-on-the-updated-main). Revalidate if main moves. |
-| #307.6 All issues closed with evidence | BLOCKED | Three prerequisite issues still open. See the [milestone audit](#milestone-audit). |
-| #307.7 Tag v0.8.0 | BLOCKED | No matching release tag at inspection. Wait for acceptance and the release SHA checks. |
+| #307.6 All issues closed with evidence | PRE-MERGE | Verify #247, #303 and #304 closure in #307. See the [milestone audit](#milestone-audit). |
+| #307.7 Tag v0.8.0 | PRE-MERGE | Record the tag in #307 only after validating the final main commit and Chrome run. |
 
 ## Chrome playback
 
@@ -925,13 +949,13 @@ merged PRs record retrospective reconciliation. They do not establish what was c
 at merge time or when a screen was approved.
 
 The [documentation index](../INDEX.md) and [ADR register](../architecture/README.md)
-now distinguish the Sprint 8 deliveries from open acceptance and future work. Current-only
+now distinguish the Sprint 8 deliveries from deferred checks and future work. Current-only
 Preview and sidecars shipped in #384 and #385, including ADR-018 D7 support in #385.
 P26 shipped in #386. #387 updated PiP, review and the 2.5 s Hero. The [D4 checks](#vietsub-and-preview)
-remain open. S5 (#371) and markers (#377 and #378) remain separate. For Library, compare
+are due after Sprint 9. S5 (#371) and markers (#377 and #378) remain separate. For Library, compare
 #334 and #340 for #300, #352 for #301, and #342 and #354 for #331. The #367 native countdown,
 #370 availability tabs and #374 post-encode frame delivery were already recorded.
-The four open issues are mapped below and in [#307](#performance-and-closeout).
+The four issues open at inspection are mapped below and in [#307](#performance-and-closeout).
 The local acceptance evidence now covers all listed #303 and #304 rows. Their GitHub
 checklists and closure are separate actions. #247.4 still needs human evidence.
 Interpret their older wording through the frozen ADRs. The row numbers below follow the original
@@ -1000,7 +1024,7 @@ at `24e1d5c` contain the API and playback deliveries.
 | 1 ADR and contracts | PASS | H `73c0791` (#380) records approval and the affected frozen contracts. |
 | 2 Admin, validation and rights | PASS | B, F and H P17 edge. Admin check before parse, SRT/VTT parsing, size and UTF-8 negatives, unchanged rejected data, scoped review and invalidation. The frozen grammar permits safe i/b/u. Blanket markup rejection in the older issue is superseded. |
 | 3 Visibility and isolation | PASS | B, C, H and P. DRAFT/archived, signed-out, stale attempt/revision and hidden content tested. Current READY only. Preview has separate authorization and no viewer history. Future S5 activation is excluded. |
-| 4 Caption sync and manual rows | BLOCKED | S retested the fullscreen waiting layout and exit. P and R sampled dialogue on actual episode changes and H boundary, pause, reload, speed, resume, forced signs, HARD, PiP and keyboard cases. Complete the target checks below. |
+| 4 Caption sync and manual rows | DEFERRED | S retested the fullscreen waiting layout and exit. P and R sampled dialogue on actual episode changes and H boundary, pause, reload, speed, resume, forced signs, HARD, PiP and keyboard cases. Complete the target checks below after Sprint 9. |
 | 5 Authenticated HLS | PASS | B 15 HLS and 21 playback tests, C recovery through decoded media, F/L retry, revision and session budgets. |
 
 H P17 ran the opt-in liveEdge check separately. P18 used Windows Chrome 159.0.8154.113 and Firefox
@@ -1102,7 +1126,7 @@ See `protect.log`. These denials are distinct from the availability failures.
 1. **Playback and layout.** Keep the M6 and M7 regression checks. Investigate the dropped
    frames and retained heap with longer, matched sessions and controlled host load. Include
    the short fullscreen layouts and real caption timing in both engines.
-2. **Desktop acceptance.** Record one complete watchlist journey and the remaining D4 matrix
+2. **Desktop acceptance after Sprint 9.** Record one complete watchlist journey and the remaining D4 matrix
    on identified devices. Check speech targeting and focus after the Library changes. Keep
    approval gaps separate from new test results. The small Admin filter-reset observation
    can be tracked separately from release blockers.

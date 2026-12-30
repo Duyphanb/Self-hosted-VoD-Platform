@@ -1835,7 +1835,7 @@ Admin-managed hero entries at the top of Home, in the admin's order, with a safe
 
 **GitHub:** [#304](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/304) (owner decisions 2026-12-07 and 2026-12-08, #299; moved into scope from `OUT_OF_SCOPE.md`; countdown changed on 2026-12-09 and 2026-12-12, [#327](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/327))
 
-[#366](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/366) delivers cancellable Auto Next. [#367](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/367) enables the native countdown with player Settings. [Auto Next verification](../testing/SERIES.md#auto-next-828) records the tested paths. #304 acceptance remains open.
+[#366](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/366) delivers cancellable Auto Next. [#367](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/367) enables the native countdown with player Settings. [Auto Next verification](../testing/SERIES.md#auto-next-828) records the tested paths. See the [#304 evidence](../testing/SPRINT-8-CLOSEOUT.md#milestone-audit).
 
 **Changed (owner, 2026-12-09 and 2026-12-12):** the countdown lasts 3 seconds instead of 10 (2026-12-09); it holds while keyboard focus is inside the end card, and Escape in the player cancels it (2026-12-12). ADR-018 D3 and D10 record this in their amendment of #327; there is no choice of durations, which nobody asked for.
 
@@ -2054,7 +2054,7 @@ The account page becomes "Cài đặt": the profile (the display-name edit of #1
 
 ### Sprint 8 Definition of Done
 
-[Candidate evidence and open checks](../testing/SPRINT-8-CLOSEOUT.md#definition-of-done) on `e9f90063` after [#389](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/389). Release acceptance remains open.
+[Sprint 8 acceptance and deferred checks](../testing/SPRINT-8-CLOSEOUT.md#definition-of-done) on `e9f90063` after [#389](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/389). On 2026-12-30 the owner accepted Sprint 8 with the manual parts of rows 12, 14, 20 and 26 deferred until after Sprint 9. The four unchecked rows below retain their original criteria. See the [manual follow-up](../testing/SPRINT-8-CLOSEOUT.md#manual-acceptance-and-approval-history).
 
 > **[ADR-019](../architecture/adr/ADR-019.md) acceptance criteria.** Replace menu and style checks with the 8.9–8.10 evidence above, including keyboard, zoom and native fallback. Require publication gate and Preview isolation tests.
 
