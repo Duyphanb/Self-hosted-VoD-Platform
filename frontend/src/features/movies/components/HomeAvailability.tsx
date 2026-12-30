@@ -154,8 +154,13 @@ function Cards({ data, label, host }: {
   const [expanded, expand] = useState(false);
   const chip = 'max-w-full rounded-control px-2 py-2 text-sm font-semibold text-accent hover:underline';
   const listId = useId();
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // The disclosure follows the list. Resume keyboard navigation at the first new title.
+    if (expanded) list.current?.querySelector<HTMLAnchorElement>('li:nth-child(7) > a')?.focus();
+  }, [expanded]);
   const more = data.length > 6;
-  return <div data-expanded={expanded && more} id={listId}>
+  return <div ref={list} data-expanded={expanded && more} id={listId}>
     <TitleRail label={label} controlsHost={host}>
       {data.map(({ movie, episodes, remaining }) => <li key={movie.id} className="min-w-0 snap-start">
         <UpdateTitle movie={movie} />

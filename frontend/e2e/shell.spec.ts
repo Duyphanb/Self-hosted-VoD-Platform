@@ -2562,9 +2562,20 @@ test('Home tab selection survives blur, forced colors and 200% text with respons
       const expand = panel.getByRole('button', { name: 'Xem tất cả (8)' });
       await expand.press('Enter');
       await expect(items).toHaveCount(8);
+      await expect(items.nth(6).getByRole('link').first()).toBeFocused();
+      await page.keyboard.press('Tab');
+      if (tab === copy.episodes) {
+        await expect(items.nth(6).getByRole('link').last()).toBeFocused();
+        await page.keyboard.press('Tab');
+      }
+      await expect(items.last().getByRole('link').first()).toBeFocused();
       await expect(items.last().getByRole('link').first()).toHaveText(/Phim 7/);
-      await panel.getByRole('button', { name: 'Thu gọn' }).press('Space');
+      if (tab === copy.episodes) await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await expect(panel.getByRole('button', { name: 'Thu gọn' })).toBeFocused();
+      await page.keyboard.press('Space');
       await expect(items).toHaveCount(6);
+      await expect(expand).toBeFocused();
       await selected.press('ArrowRight');
       await expect(selected).toBeFocused();
     }
