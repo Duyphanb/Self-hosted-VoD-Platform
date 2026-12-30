@@ -9,6 +9,7 @@ import { useApiClient, useAuth } from '../../auth/AuthContext';
 import { changeLibrary } from '../../library/libraryApi';
 import { useMenuPosition } from '../../library/useMenuPosition';
 import { homeMetadata, homeTitle } from '../homeMetadata';
+import { HomeVisibility } from '../homeVisibility';
 import { getMovie, movieKeys, type MovieSummary } from '../moviesApi';
 import { MovieCard } from './MovieCard';
 import { ProtectedImage } from './ProtectedImage';
@@ -101,6 +102,7 @@ function Preview({ movie, id, panel, restoreFocus }: {
   useLayoutEffect(restoreFocus);
   const apiClient = useApiClient();
   const cache = useQueryClient();
+  const { withdraw } = useContext(HomeVisibility);
   const { user, generation } = useAuth();
   const identity = apiClient.getAuthenticationSnapshot();
   const detail = useQuery({
@@ -110,6 +112,10 @@ function Preview({ movie, id, panel, restoreFocus }: {
   });
   const change = useMutation({
     retry: false,
+    onError: error => {
+      // A write can finish after its preview was closed.
+      if (denied(error)) withdraw(movie.id);
+    },
     mutationFn: async (expected: null | 'PLANNING') => {
       // Recheck immediately before changing anything. A different tracking status belongs to the viewer.
       const fresh = await getMovie(apiClient, movie.id, AbortSignal.timeout(8000), identity ?? undefined);
@@ -125,6 +131,14 @@ function Preview({ movie, id, panel, restoreFocus }: {
     }
   });
   const withdrawn = denied(detail.error) || denied(change.error) || (detail.data && detail.data.status !== 'PUBLISHED');
+  useLayoutEffect(() => {
+    if (!withdrawn) return;
+    const card = panel.current?.closest('li');
+    if (card?.contains(document.activeElement)) {
+      card.closest<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true });
+    }
+    withdraw(movie.id);
+  }, [movie.id, panel, withdraw, withdrawn]);
   const title = detail.isError || withdrawn ? undefined : detail.data;
   const status = title?.libraryStatus;
   const canSave = status === null || status === 'PLANNING';

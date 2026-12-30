@@ -55,6 +55,14 @@ it('suppresses missing seeds and short rows and rejects unavailable or malformed
   expect(() => decodeShelf({ items: [{ ...card(1), reasons: {} }] }, false)).toThrow();
 });
 
+it('drops a withdrawn seed and reapplies the shelf threshold after a member loses visibility', () => {
+  const items = [card(1), card(2), card(3)];
+  expect(decodeShelf({ seed, items }, true, new Set([id(0)]))).toEqual({ cards: [] });
+  expect(decodeShelf({ seed, items }, true, new Set([id(2)]))).toEqual({ cards: [] });
+  const remaining = decodeShelf({ seed, items: [card(4, true), ...items] }, true, new Set([id(1), id(2)]));
+  expect(remaining.cards.map(item => item.movie.id)).toEqual([id(4), id(3)]);
+});
+
 it('retries only recommendations and preserves the server order, reasons and keyboard targets', async () => {
   const recommend = vi.fn().mockRejectedValueOnce(new TypeError())
     .mockResolvedValueOnce(jsonResponse({ seed, items: [card(3), card(1), card(2)] }));

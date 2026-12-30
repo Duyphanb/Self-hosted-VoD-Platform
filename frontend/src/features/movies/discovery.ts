@@ -27,11 +27,12 @@ function decodeCard(item: unknown, personal: boolean): Card {
   return { movie, next, genres, people };
 }
 
-export function decodeShelf(value: unknown, personal: boolean): Shelf {
+export function decodeShelf(value: unknown, personal: boolean, withdrawn?: ReadonlySet<string>): Shelf {
   if (!record(value) || !Array.isArray(value.items) || value.items.length > (personal ? 12 : 20)) {
     throw new Error('Invalid discovery response');
   }
-  const cards = value.items.map(item => decodeCard(item, personal));
+  const cards = value.items.map(item => decodeCard(item, personal))
+    .filter(card => !personal || !withdrawn?.has(card.movie.id));
   if (!personal || !cards.length) return { cards };
   const seed = value.seed;
   if (seed === null || (cards.length < 3 && !cards.some(card => card.next))) return { cards: [] };
@@ -39,5 +40,6 @@ export function decodeShelf(value: unknown, personal: boolean): Shelf {
     || (seed.reason !== 'RATED' && seed.reason !== 'WATCHED')) {
     throw new Error('Invalid recommendation seed');
   }
+  if (withdrawn?.has(seed.titleId)) return { cards: [] };
   return { cards, seed: { displayTitle: seed.displayTitle, reason: seed.reason } };
 }

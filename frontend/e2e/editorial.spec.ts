@@ -393,14 +393,37 @@ test('Home quick view reads one chosen title and rechecks tracking before either
   await trigger.press('Escape');
   await expect(preview).toHaveCount(0);
   await expect(trigger).toBeFocused();
-  await page.route('**/api/v1/titles/' + id(0), route => route.fulfill({ status: 404, json: {
-    timestamp: '2026-12-30T00:00:00Z', status: 404, code: 'TITLE_NOT_FOUND', message: 'Not found'
-  } }));
-  await trigger.press('Enter');
-  await expect(preview.getByRole('alert')).toHaveText(copy.unavailable);
-  await expect(preview.getByRole('link')).toHaveCount(0);
-  await expect(card.getByRole('button')).toHaveCount(1);
 });
+
+for (const status of [403, 404]) {
+  test('Home removes denied titles across stale rows and retains the selected tab on ' + status, async ({ page }) => {
+    const reads = await fixtures(page);
+    await page.route('**/api/v1/titles/' + id(0), route => route.fulfill({ status, json: {
+      timestamp: '2026-12-30T00:00:00Z', status, code: 'TITLE_NOT_FOUND', message: 'Not found'
+    } }));
+    await page.route('**/me/recommendations', route => route.fulfill({ json: {
+      seed: { titleId: id(12), displayTitle: 'Personal seed', reason: 'WATCHED' },
+      items: titles.slice(0, 3).map(title => ({ title, kind: 'SIMILAR', reasons: { genres: ['A'], people: [] } }))
+    } }));
+    await page.goto('/home');
+    const links = page.locator('a[href="/titles/' + id(0) + '"]');
+    await expect(links).toHaveCount(5);
+    await page.getByRole('tab').last().click();
+    const trigger = page.getByRole('region', { name: 'Bộ 0' }).getByRole('button', {
+      name: copy.preview + ' · Phim 0', exact: true
+    });
+    await trigger.press('Enter');
+    await expect(page.getByRole('alert')).toHaveText(copy.unavailable);
+    await expect(page.locator('main [tabindex="-1"]:focus')).toContainText('Bộ 0');
+    await expect.poll(() => reads.filter(path => path === '/home/collections').length).toBe(2);
+    await expect(links).toHaveCount(0);
+    await expect(page.getByText(/Personal seed/)).toHaveCount(0);
+    await expect(page.locator('.home-preview')).toHaveCount(0);
+    await expect(page.locator('a[href="/watch/' + id(100) + '"]')).toHaveCount(0);
+    await expect(page.getByRole('tab').last()).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('region', { name: 'Bộ 0' }).getByRole('listitem')).toHaveCount(11);
+  });
+}
 
 test('Home supports deliberate hover, disabling hover and explicit touch without autoplay', async ({ browser }) => {
   const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 },

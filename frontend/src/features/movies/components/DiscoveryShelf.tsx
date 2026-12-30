@@ -1,5 +1,5 @@
 import { TitleRail } from '../../../components/TitleRail';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ErrorState, LoadingState } from '../../../components/StateViews';
 import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
@@ -7,6 +7,7 @@ import { vietnameseStrings } from '../../../strings/vi';
 import { useApiClient, useAuth } from '../../auth/AuthContext';
 import { decodeShelf, type Shelf } from '../discovery';
 import { HomeCard } from './HomeCard';
+import { HomeVisibility } from '../homeVisibility';
 import { PosterArt } from './PosterArt';
 
 const copy = vietnameseStrings.discovery;
@@ -24,6 +25,7 @@ type State = { data: Shelf } | { error: unknown } | null;
 // ADR-015 D13: keep results only in this mounted row, outside the query cache.
 function Row({ titleId, defer, onReady }: ShelfProps) {
   const client = useApiClient();
+  const { withdrawn } = useContext(HomeVisibility);
   const region = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<State>(null);
@@ -42,7 +44,7 @@ function Row({ titleId, defer, onReady }: ShelfProps) {
       signal: titleId ? signal : AbortSignal.any([signal, AbortSignal.timeout(8000)])
     })
       .then(value => {
-        if (!signal.aborted) display(decodeShelf(value, !titleId));
+        if (!signal.aborted) display(decodeShelf(value, !titleId, withdrawn));
       })
       .catch((error: unknown) => {
         if (signal.aborted) return;
@@ -52,7 +54,7 @@ function Row({ titleId, defer, onReady }: ShelfProps) {
         } else setState({ error });
       });
     return () => controller.abort();
-  }, [attempt, client, titleId]);
+  }, [attempt, client, titleId, withdrawn]);
 
   useEffect(() => {
     if (state) onReady?.(true);

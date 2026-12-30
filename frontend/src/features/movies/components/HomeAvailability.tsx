@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { EmptyState, ErrorState, LoadingState } from '../../../components/StateViews';
 import { TitleRail } from '../../../components/TitleRail';
@@ -9,6 +9,7 @@ import { useApiClient, useAuth } from '../../auth/AuthContext';
 import { decodeAvailability, type AvailabilityTab } from '../homeAvailability';
 import { editorial } from '../../../strings/editorial';
 import { homeMetadata, homeTitle } from '../homeMetadata';
+import { HomeVisibility } from '../homeVisibility';
 import './updates.css';
 import { PosterArt } from './PosterArt';
 
@@ -77,7 +78,8 @@ function Panel({ tab, session, id, host, onReady }: PanelProps) {
   const client = useApiClient();
   const panel = useRef<HTMLDivElement>(null);
   const lastFocused = useRef<HTMLElement | null>(null);
-  const { data, error, refetch, isFetching } = useQuery({
+  const { withdrawn } = useContext(HomeVisibility);
+  const { data: result, error, refetch, isFetching } = useQuery({
     queryKey: ['home-availability', session, tab],
     queryFn: async ({ signal }) => decodeAvailability(await client.request(`/home/availability?tab=${tab}`,
       { authenticated: true, cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) }), tab),
@@ -86,9 +88,10 @@ function Panel({ tab, session, id, host, onReady }: PanelProps) {
     retry: false,
     refetchOnMount: 'always'
   });
+  const data = result?.filter(item => !withdrawn.has(item.movie.id));
   useEffect(() => {
-    onReady?.(!!data || !!error);
-  }, [onReady, data, error]);
+    onReady?.(!!result || !!error);
+  }, [onReady, result, error]);
   // Keep focused cards mounted during a background refresh. If a link or retry button vanishes,
   // restore focus locally before the shell falls back to the page heading.
   useLayoutEffect(() => {
