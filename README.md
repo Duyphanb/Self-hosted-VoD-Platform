@@ -82,25 +82,45 @@ Do not commit `.env`. Rerunning `minio-init` overwrites and re-enables the confi
 
 ### 2. Build and start
 
-**For new poster or backdrop uploads**, follow [Admin poster and backdrop operations](docs/deployment/README.md#admin-poster-and-backdrop-operations-303-pr3)
-before starting the stack. Build the worker first and include `deploy/docker-compose.sandbox.yml` alongside the
-base file. Keep `WORKER_IMAGE_LANE_ENABLED=false`. The base stack alone returns HTTP 503 for these image uploads.
+Choose one configuration. Use the same Compose files for startup, status, LAN changes, logs and shutdown.
 
-For the base stack, run the following command from the repository root.
+**Base stack.** From the repository root, run
 
 ```bash
 docker compose --env-file .env -f deploy/docker-compose.yml up --build -d
 ```
 
-The first start builds the backend, worker, and frontend images; applies the Flyway migration; creates the three private Silo buckets; and starts the long-lived services.
+**With poster and backdrop uploads.** The base stack alone returns HTTP 503 for new artwork uploads.
+Review the [artwork runbook](docs/deployment/README.md#admin-poster-and-backdrop-operations-303-pr3) first.
+Keep `WORKER_IMAGE_LANE_ENABLED=false`. On a fresh local stack, build the worker image before starting
+the sandbox that uses it.
+
+```bash
+docker compose --env-file .env -f deploy/docker-compose.yml build worker
+docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.sandbox.yml up --build -d
+```
+
+For an existing sandbox installation, follow the runbook before replacing the worker or supervisor.
+For **every subsequent Compose command** on this stack, include
+`-f deploy/docker-compose.sandbox.yml` immediately after `-f deploy/docker-compose.yml`.
+
+On first start, Compose builds the application images, applies the Flyway migrations, creates the three private Silo buckets and starts the long-lived services.
 
 ### 3. Check service status
+
+For the base stack, run
 
 ```bash
 docker compose --env-file .env -f deploy/docker-compose.yml ps -a
 ```
 
-Expected result for the base stack:
+For the artwork stack, include both files to see the additional `media-sandbox` service.
+
+```bash
+docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.sandbox.yml ps -a
+```
+
+Both configurations should report the following states.
 
 - `postgres`, `rabbitmq`, `minio`, `backend`, `worker`, `frontend`, and `nginx` are running and healthy.
 - `postgres-init`, `flyway` and `minio-init` have exited successfully with status code 0.
@@ -212,10 +232,18 @@ The edge stays on loopback by default because the local `JWT_SECRET` in `.env.ex
 
 1. In `.env`, replace `JWT_SECRET` with a random value of at least 32 bytes that is not the placeholder, for example the output of `openssl rand -base64 48` (available in Git Bash and WSL). Also replace the other placeholders listed in [step 1](#1-create-the-local-environment-file).
 2. In `.env`, publish the edge on the network: `NGINX_HTTP_PORT=80` listens on every interface, and `NGINX_HTTP_PORT=192.168.1.20:80` (your machine's LAN address) listens on that address only. If you choose a host port other than 80, include it in the browser URL as in [step 4](#4-verify-the-public-routes).
-3. Recreate the affected containers. Tokens signed with the previous secret stop working, so sign in again.
+3. Recreate the affected containers with the same configuration you started. Tokens signed with the previous secret stop working. Sign in again only from an allowed loopback or HTTPS origin.
+
+   For the base stack, run
 
    ```bash
    docker compose --env-file .env -f deploy/docker-compose.yml up -d
+   ```
+
+   For the artwork stack, use both files to keep the sandbox enabled.
+
+   ```bash
+   docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.sandbox.yml up -d
    ```
 
 4. Open `http://<your-LAN-address>/` from the other device. The host firewall may need to allow inbound connections on that port.
@@ -223,6 +251,23 @@ The edge stays on loopback by default because the local `JWT_SECRET` in `.env.ex
 Set `NGINX_HTTP_PORT` back to `127.0.0.1:80` when the demo ends. Production sets `NGINX_HTTP_PORT=80` explicitly; see [Edge Port Binding](docs/deployment/README.md#edge-port-binding).
 
 ## Logs and Shutdown
+
+### With the artwork sandbox
+
+Include both files so the logs cover the sandbox and shutdown removes its container.
+Append a service name to `logs -f` to follow only that service. Stop following logs with Ctrl+C.
+
+```bash
+docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.sandbox.yml logs -f
+```
+
+To stop the stack while retaining named-volume data, run
+
+```bash
+docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.sandbox.yml down
+```
+
+### Base stack only
 
 Follow all logs:
 
@@ -254,9 +299,10 @@ The last command is destructive and cannot recover data from the deleted Docker 
 
 The complete upload -> RabbitMQ -> transcode -> HLS playback flow is implemented. The required CI stack smoke encodes an upload to READY HLS and fetches it through Nginx, and the required `chrome-playback` check (on pull requests and pushes to `main`, also manually dispatchable; see [docs/testing/README.md](docs/testing/README.md)) plays it in Google Chrome. A healthy stack alone does not prove that flow; those smokes do.
 
-The first catalogue list or search request through Nginx after a backend start has a separate
-[1.5-second p95 target](docs/requirements/NFR.md#mvp-performance-targets) on the 500-title fixture.
-See the [cold-start measurements](docs/testing/CATALOG-COLD-START.md) for #321. Target-host checks for
-encoding, uploads and mixed playback load remain with #124, #180 and #233.
+The [1.5-second p95 target](docs/requirements/NFR.md#mvp-performance-targets) applies only to the first catalogue
+list or search request through Nginx after aggregate health reports `UP`. The test uses 500 titles, the backend
+limits from `deploy/docker-compose.prod.yml`, warm PostgreSQL and OS caches, and at least 30 restarts per endpoint.
+See the [cold-start measurements](docs/testing/CATALOG-COLD-START.md) for #321. Target-host checks for encoding,
+uploads and mixed playback load remain with #124, #180 and #233.
 
 The production Compose overlay is a baseline for the later VPS deployment phase. Object-storage backup/restore and digest rollback are documented; HTTPS provisioning and public deployment remain deferred to Phase 5.
