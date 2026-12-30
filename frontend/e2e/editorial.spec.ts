@@ -451,7 +451,15 @@ test('Home supports deliberate hover, disabling hover and explicit touch without
     await trigger.tap();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await expect(card.getByRole('group')).toBeInViewport();
-    await card.getByRole('button', { name: copy.save + ' · Phim 0' }).tap();
+    const save = card.getByRole('button', { name: copy.save + ' · Phim 0' });
+    await expect(save).toBeEnabled();
+    // When the preview flips above the trigger it must clear the save button as well.
+    await card.evaluate(element => element.scrollIntoView({ block: 'end' }));
+    await expect.poll(() => save.evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === button;
+    })).toBe(true);
+    await save.tap();
     await expect(card.getByRole('button', { name: copy.remove + ' · Phim 0' })).toBeEnabled();
     expect(library.writes).toEqual(['PUT']);
     await expect(page).toHaveURL(/\/home$/);

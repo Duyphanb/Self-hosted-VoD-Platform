@@ -19,8 +19,9 @@ type Props = { movie: MovieSummary; reason?: string; children?: ReactNode };
 
 export function HomeCard({ movie, reason, children }: Props) {
   const { enabled } = useContext(HomeHover);
-  const { trigger, menu, open, setOpen } = useMenuPosition();
   const card = useRef<HTMLLIElement>(null);
+  const { trigger, menu, open, setOpen } = useMenuPosition(card);
+  const mousePreview = useRef(false);
   const focused = useRef<HTMLElement | null>(null);
   // A fresh read may remove a focused action. Recover locally before the route focus observer runs.
   function restoreFocus() {
@@ -73,6 +74,7 @@ export function HomeCard({ movie, reason, children }: Props) {
     onPointerEnter={event => {
       if (!enabled || open || event.pointerType !== 'mouse') return;
       timer.current = setTimeout(() => {
+        mousePreview.current = true;
         if (!document.hidden) setOpen(true);
       }, 650);
     }}
@@ -80,12 +82,18 @@ export function HomeCard({ movie, reason, children }: Props) {
       // Touch ends the pointer before click. Unmounting here would tap through to the poster.
       if (event.pointerType !== 'mouse') return;
       clearTimeout(timer.current);
-      if (!menu.current?.contains(document.activeElement)) setOpen(false);
+      if (mousePreview.current && !menu.current?.contains(document.activeElement)) setOpen(false);
     }}>
     <MovieCard movie={movie} home reason={reason} />
     <button type="button" className="home-icon preview-trigger" ref={trigger}
       aria-label={copy.preview + ' · ' + homeTitle(movie)} aria-expanded={open} aria-controls={open ? id : undefined}
-      onClick={() => setOpen(!open)}>•••</button>
+      onPointerDown={event => {
+        mousePreview.current = event.pointerType === 'mouse';
+      }}
+      onClick={event => {
+        if (!event.detail) mousePreview.current = false;
+        setOpen(!open);
+      }}>•••</button>
     {open && <Preview movie={movie} id={id} panel={menu} restoreFocus={restoreFocus} />}
     {children}
   </li>;
