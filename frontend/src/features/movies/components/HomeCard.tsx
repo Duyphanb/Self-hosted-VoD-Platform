@@ -73,15 +73,19 @@ export function HomeCard({ movie, reason, children }: Props) {
     onPointerEnter={event => {
       if (!enabled || open || event.pointerType !== 'mouse') return;
       timer.current = setTimeout(() => {
+        // A deliberate selection or keyboard focus can keep another panel open across pointer moves.
+        const home = card.current?.closest('.viewer-home');
+        if (document.hidden || home?.querySelector('.home-preview, .library-actions')) return;
         mousePreview.current = true;
-        if (!document.hidden) setOpen(true);
+        setOpen(true);
       }, 650);
     }}
     onPointerLeave={event => {
       // Touch ends the pointer before click. Unmounting here would tap through to the poster.
       if (event.pointerType !== 'mouse') return;
       clearTimeout(timer.current);
-      if (mousePreview.current && !menu.current?.contains(document.activeElement)) setOpen(false);
+      if (mousePreview.current && !menu.current?.contains(document.activeElement)
+        && !card.current?.querySelector('.preview-save:focus')) setOpen(false);
     }}>
     <MovieCard movie={movie} home reason={reason} />
     <button type="button" className="home-icon preview-trigger" ref={trigger}

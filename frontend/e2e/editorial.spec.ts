@@ -334,20 +334,20 @@ for (const pins of [false, true]) {
     });
 }
 
-async function withLibrary(page: Page) {
+async function withLibrary(page: Page, index = 0) {
   const writes: string[] = [];
   let status: string | null = null;
   let details = 0;
-  await page.route('**/api/v1/titles/' + id(0), route => {
+  await page.route('**/api/v1/titles/' + id(index), route => {
     details++;
     return route.fulfill({ json: {
-      ...titles[0], completedPlayableEpisodeCount: 0, expectedEpisodeCount: null,
+      ...titles[index], completedPlayableEpisodeCount: 0, expectedEpisodeCount: null,
       maturityRating: null, people: [], userRating: null, libraryStatus: status,
-      episode: { id: id(100), titleId: id(0), ordinal: 1, displayLabel: '1',
+      episode: { id: id(100 + index), titleId: id(index), ordinal: 1, displayLabel: '1',
         name: null, videoStatus: 'READY', progress: null }
     } });
   });
-  await page.route('**/api/v1/me/library/' + id(0), route => {
+  await page.route('**/api/v1/me/library/' + id(index), route => {
     const request = route.request();
     writes.push(request.method());
     if (request.method() === 'PUT') expect(request.postDataJSON()).toEqual({ status: 'PLANNING' });
@@ -473,6 +473,36 @@ test('Home keeps a failed hide retryable and removes a denied title even after m
 test.describe('Home touch targets', () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 844 } });
 
+  test('Home hover on another poster respects keyboard focus until explicit selection', async ({ page }) => {
+    await fixtures(page);
+    await withLibrary(page);
+    const next = await withLibrary(page, 1);
+    await page.goto('/home');
+    const cards = page.locator('.home-card');
+    const first = cards.first();
+    const second = cards.nth(1);
+    await first.evaluate(card => card.scrollIntoView({ block: 'center' }));
+    await first.locator('.preview-trigger').focus();
+    await first.hover({ position: { x: 10, y: 12 } });
+    const save = first.locator('.preview-save');
+    await expect(save).toBeEnabled();
+    const watch = first.getByRole('link', { name: copy.WATCH, exact: true });
+    for (const control of [save, watch]) {
+      await first.hover({ position: { x: 10, y: 12 } });
+      await page.keyboard.press('Tab');
+      await expect(control).toBeFocused();
+      await second.hover({ position: { x: 10, y: 12 } });
+      await page.waitForTimeout(800);
+      expect(next.reads()).toBe(0);
+      await expect(control).toBeFocused();
+      await expect(page.locator('.home-preview')).toHaveCount(1);
+    }
+    await second.locator('.preview-trigger').tap();
+    await expect(first.getByRole('group')).toHaveCount(0);
+    await expect(second.locator('.preview-save')).toBeEnabled();
+    expect(next.reads()).toBe(1);
+  });
+
   test('Home keeps long part badges clear of Save at 320px', async ({ page }) => {
     await fixtures(page);
     const season = { ...titles[0], contentType: 'TV_SEASON', partLabel: 'Phần cuối cùng của mùa thứ hai' };
@@ -509,6 +539,10 @@ test('Home supports deliberate hover, disabling hover and explicit touch without
     const trigger = card.getByRole('button', { name: /Xem nhanh/ });
     await card.getByRole('link').hover();
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await page.mouse.move(1, 1);
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await trigger.click();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await page.mouse.move(1, 1);
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
