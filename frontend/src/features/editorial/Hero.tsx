@@ -124,7 +124,7 @@ function Carousel({ slides, settled, paused, pause }: {
       </button>)}
       <div className="hero-indicators" aria-hidden="true">
         {slides.map((item, i) => <span key={item.titleId} data-active={i === index}>
-          {i === index && <span className={rotation ? 'hero-timer' : ''}
+          {i === index && <span key={next.titleId} className={rotation ? 'hero-timer' : ''}
             style={{ animationDuration: interval + 'ms' }} />}
         </span>)}
       </div>
