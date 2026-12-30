@@ -74,6 +74,7 @@ export function SubtitleDisplay({ media, cues }: Props) {
     const root = video?.parentElement;
     if (!video || !overlay || !root) return;
     const bar = root.querySelector<HTMLElement>('.vod-bar');
+    const status = root.querySelector<HTMLElement>('[data-player-status]');
     const measure = () => {
       const panel = bar?.querySelector<HTMLElement>('.vod-panel');
       const picture = video.getBoundingClientRect();
@@ -84,7 +85,10 @@ export function SubtitleDisplay({ media, cues }: Props) {
         ? Math.max(0, (picture.height - picture.width * video.videoHeight / video.videoWidth) / 2) : 0;
       const inset = Math.max(inPip ? gap : occupied, video.controls ? 72 : 0) + 12;
       const top = inPip && panel ? 12 : picture.height - inset - overlay.offsetHeight;
-      const below = top < 12 || (inPip && panel && top + overlay.offsetHeight + panel.offsetHeight > picture.height);
+      // A cue can begin at zero before the manifest arrives. Keep it clear of the loading status.
+      const reserved = status?.classList.contains('vod-loading') ? status.offsetHeight : 0;
+      const below = top < reserved + 12
+        || (inPip && panel && top + overlay.offsetHeight + panel.offsetHeight > picture.height);
       overlay.classList.toggle('vod-below', !!below);
       overlay.style.top = below ? '' : `${top}px`;
     };
@@ -93,6 +97,7 @@ export function SubtitleDisplay({ media, cues }: Props) {
     observer.observe(video);
     observer.observe(overlay);
     if (bar) observer.observe(bar);
+    if (status) observer.observe(status);
     const changes = new MutationObserver(measure);
     if (bar) changes.observe(bar, { childList: true, subtree: true });
     video.addEventListener('resize', measure);

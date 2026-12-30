@@ -164,12 +164,17 @@ export function PlayerFrame(props: FrameProps) {
           <video ref={videoRef} tabIndex={custom ? -1 : 0} controls={!custom && !lost} playsInline
             disablePictureInPicture={disableStandard} preload="auto"
             aria-label={custom ? undefined : title} hidden={!ready && phase !== 'loading'} />
-          {children}
-          <p role="status" className={loadingLabel ? 'flex min-h-48 items-center justify-center'
-            : phase === 'loading' ? 'vod-loading' : 'sr-only'}>
-            {loadingLabel || announcement || (phase === 'loading' ? strings.player.loadingVideo : '')}
-            <span className="sr-only">{message}</span>
-          </p>
+          <div className="vod-content">
+            {children}
+            <div className={loadingLabel ? 'vod-placeholder' : 'contents'}>
+              {loadingLabel && <h1 className="text-3xl font-semibold text-white">{strings.layout.watch}</h1>}
+              <p role="status" data-player-status
+                className={loadingLabel ? undefined : phase === 'loading' ? 'vod-loading' : 'sr-only'}>
+                {loadingLabel || announcement || (phase === 'loading' ? strings.player.loadingVideo : '')}
+                <span className="sr-only">{message}</span>
+              </p>
+            </div>
+          </div>
           {!custom && picture}
           {notice && <p className="vod-pip-notice" role="status">{notice}</p>}
           {custom && !lost && (
