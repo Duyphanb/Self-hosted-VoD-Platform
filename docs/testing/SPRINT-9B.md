@@ -17,7 +17,7 @@ Use disposable projects and synthetic data. The pull request records the tested 
 | A23–26 | Cancel, lose a heartbeat or commit reply, restart, deliver late | `worker-orchestration-smoke.py` runs real RabbitMQ, PostgreSQL, Silo and FFmpeg. Inspect acknowledgement, paired terminal status, private output and reservation cleanup. |
 | A27 | Drain an old delivery and interrupt a migration | Use the isolated rehearsal below. |
 | A28–33 | Inspect queue context and server rank, act across tabs, retry a subset, lose a response | See `shell.spec.ts`, `batchUpload.test.ts` and the administrator API integration suite. |
-| A34–38 | Confirm a numbering basis, isolate ambiguous pairs and detect changed targets | Check the pairing and coordinator tests, including separate parts of 13, 10 and 12 episodes. |
+| A34–38 | Confirm a numbering basis, isolate ambiguous pairs and detect changed targets | Check the pairing and coordinator tests, including separate parts of 13, 10 and 12 episodes. VideoUploadApiIntegrationTests changes a reviewed target before admission and during storage, checking the 409 and RAW compensation. |
 | A39 | Exercise the multipart boundary | Verify actual request length, HTTP status, stored object size and job count. |
 | A40–44 | Send 35 files sequentially, stop, navigate, reload and handle server or network failures | Shell fixtures check the browser and the coordinator tests check classified errors and unsent files. |
 | A45, A48 | Recover from a storage failure through manual retry, review and publish | `chrome-playback-smoke.py` checks two attempts on one asset and real authenticated HLS playback. |

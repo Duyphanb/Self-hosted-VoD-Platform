@@ -81,7 +81,8 @@ class EncodingJobServiceTest {
         when(assets.save(any())).thenAnswer(call -> call.getArgument(0));
         when(jobs.nominate(10000L, 1800))
                 .thenReturn(Optional.of(new EncodingJobRepository.Dispatch(job, asset, 1, 4L)));
-        return new EncodingJobService(assets, jobs, locks, publisher, clock, manager,
+        return new EncodingJobService(assets, jobs, locks,
+                mock(com.vodplatform.catalog.service.EpisodeAdminService.class), publisher, clock, manager,
                 new EncodingQueueProperties("video-encoding-queue", 5000), 1800);
     }
 

@@ -136,7 +136,12 @@ public class VideoUploadService {
                 jobId,
                 safeRequestId.orElse(null));
         try {
-            jobs.commitNewUpload(episodeId, assetId, jobId, properties.rawBucket(), key);
+            String revision = reservation.targetRevision();
+            if (revision == null) {
+                jobs.commitNewUpload(episodeId, assetId, jobId, properties.rawBucket(), key);
+            } else {
+                jobs.commitNewUpload(episodeId, assetId, jobId, properties.rawBucket(), key, revision);
+            }
         } catch (UploadCommitUnknownException unknown) {
             throw unknown;
         } catch (RuntimeException failure) {

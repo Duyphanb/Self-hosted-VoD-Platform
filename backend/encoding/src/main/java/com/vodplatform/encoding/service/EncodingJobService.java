@@ -2,6 +2,7 @@ package com.vodplatform.encoding.service;
 
 import static com.vodplatform.catalog.persistence.ConstraintViolations.isViolationOf;
 
+import com.vodplatform.catalog.service.EpisodeAdminService;
 import com.vodplatform.catalog.service.EpisodeRowLocks;
 import com.vodplatform.encoding.config.EncodingQueueProperties;
 import org.springframework.beans.factory.annotation.Value;
@@ -43,6 +44,7 @@ public class EncodingJobService {
     private final EncodingJobRepository jobs;
 
     private final EpisodeRowLocks locks;
+    private final EpisodeAdminService episodes;
 
     private final EncodingJobPublisher publisher;
 
@@ -56,6 +58,7 @@ public class EncodingJobService {
             VideoAssetRepository assets,
             EncodingJobRepository jobs,
             EpisodeRowLocks locks,
+            EpisodeAdminService episodes,
             EncodingJobPublisher publisher,
             Clock clock,
             PlatformTransactionManager manager,
@@ -67,6 +70,7 @@ public class EncodingJobService {
         this.assets = assets;
         this.jobs = jobs;
         this.locks = locks;
+        this.episodes = episodes;
         this.publisher = publisher;
         this.clock = clock;
         transaction = new TransactionTemplate(manager);
@@ -101,6 +105,11 @@ public class EncodingJobService {
     }
 
     public void commitNewUpload(UUID episodeId, UUID assetId, UUID jobId, String bucket, String key) {
+        commitNewUpload(episodeId, assetId, jobId, bucket, key, null);
+    }
+
+    public void commitNewUpload(UUID episodeId, UUID assetId, UUID jobId, String bucket, String key,
+            String targetRevision) {
         requireNoTransaction();
         boolean[] bodyCompleted = {false};
         try {
@@ -110,6 +119,7 @@ public class EncodingJobService {
                         if (assets.existsInFlightByEpisodeId(episodeId)) {
                             throw new VideoUploadInProgressException();
                         }
+                        if (targetRevision != null) episodes.requireUploadTarget(episodeId, targetRevision);
                         var asset =
                                 assets.save(VideoAsset.queued(lock, assetId, bucket, key, clock));
                         jobs.saveAndFlush(EncodingJob.firstAttempt(asset, jobId));

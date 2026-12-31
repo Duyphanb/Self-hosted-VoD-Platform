@@ -1,5 +1,6 @@
 package com.vodplatform.common.web;
 
+import com.vodplatform.catalog.service.EpisodeAdminService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -13,10 +14,12 @@ import java.util.function.Supplier;
 class UploadLedger {
 
     private final JdbcTemplate jdbc;
+    private final EpisodeAdminService episodes;
     private final TransactionTemplate transaction;
     private final UUID incarnation = UUID.randomUUID();
 
-    UploadLedger(JdbcTemplate jdbc, PlatformTransactionManager manager) {
+    UploadLedger(JdbcTemplate jdbc, PlatformTransactionManager manager, EpisodeAdminService episodes) {
+        this.episodes = episodes;
         this.jdbc = jdbc;
         transaction = new TransactionTemplate(manager);
         transaction.setTimeout(5);
@@ -47,7 +50,7 @@ class UploadLedger {
                 String.class, incarnation, id, bytes, free.get()));
     }
 
-    void admit(UUID reservation, UUID episode) {
+    void admit(UUID reservation, UUID episode, String targetRevision) {
         transaction.executeWithoutResult(tx -> {
             jdbc.queryForList("select id from titles where id=(select title_id from episodes where id=?) for share",
                     episode);
@@ -62,6 +65,7 @@ class UploadLedger {
                 throw new com.vodplatform.shared.error.ApiException(org.springframework.http.HttpStatus.CONFLICT,
                         "VIDEO_DRAFT_REQUIRED", "Withdraw before changing video");
             }
+            if (targetRevision != null) episodes.requireUploadTarget(episode, targetRevision);
         });
     }
 

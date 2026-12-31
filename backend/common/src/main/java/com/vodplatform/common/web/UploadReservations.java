@@ -102,8 +102,16 @@ public final class UploadReservations {
         private Long lastCall;
         private long storedBytes;
 
-        void admit(UUID episode) {
-            ledger.admit(id, episode);
+        private String targetRevision;
+
+        @Override
+        public String targetRevision() {
+            return targetRevision;
+        }
+
+        void admit(UUID episode, String revision) {
+            ledger.admit(id, episode, revision);
+            targetRevision = revision;
             admitted = true;
         }
 

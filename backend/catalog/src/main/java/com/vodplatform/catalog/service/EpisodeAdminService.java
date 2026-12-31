@@ -15,9 +15,13 @@ import com.vodplatform.catalog.text.TextNormalizer;
 import com.vodplatform.shared.error.ApiException;
 import com.vodplatform.shared.error.ApiFieldError;
 import jakarta.persistence.EntityManager;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Sort;
@@ -50,7 +54,8 @@ public class EpisodeAdminService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public EpisodePage list(UUID titleId, int page, int size) {
-        if (!titles.existsById(titleId)) {
+        // Load the parent once for every revision on this page, in place of a separate existence check.
+        if (titles.findById(titleId).isEmpty()) {
             throw new MovieNotFoundException();
         }
         var selected = episodes.findByTitleIdOrderByOrdinal(titleId,
@@ -60,9 +65,17 @@ public class EpisodeAdminService {
                 .getContent(), PageMeta.of(selected));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public EpisodeData get(UUID episodeId) {
         return withVideo(episodes.findById(episodeId).orElseThrow(EpisodeNotFoundException::new));
+    }
+
+    /** The caller holds the parent and episode locks until admission or enqueue commits. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void requireUploadTarget(UUID episodeId, String expected) {
+        if (!get(episodeId).uploadTargetRevision().equals(expected)) {
+            throw new ApiException(HttpStatus.CONFLICT, "VIDEO_TARGET_CHANGED", "Review the video target again.");
+        }
     }
 
     public EpisodeData create(UUID titleId, Upsert request) {
@@ -209,13 +222,39 @@ public class EpisodeAdminService {
 
     public record EpisodeData(UUID id, UUID titleId, int ordinal, String displayLabel, String name, String synopsis,
                               String videoStatus, MovieStatus status,
-                              List<VideoStatusLookup.SourceStream> sourceStreams, UUID currentReadyAssetId) {
+                              List<VideoStatusLookup.SourceStream> sourceStreams, UUID currentReadyAssetId,
+                              String uploadTargetRevision) {
         static EpisodeData of(Episode episode, VideoStatusLookup.AdminVideo video) {
             return new EpisodeData(episode.getId(), episode.getTitle().getId(), episode.getOrdinal(),
                     episode.getStoredDisplayLabel(), episode.getName(), episode.getSynopsis(),
                     video == null ? null : video.status(), episode.getStatus(),
                     video == null ? null : video.sourceStreams(),
-                    video == null ? null : video.currentReadyAssetId());
+                    video == null ? null : video.currentReadyAssetId(), revision(episode, video));
+        }
+
+        private static String revision(Episode episode, VideoStatusLookup.AdminVideo video) {
+            var title = episode.getTitle();
+            try {
+                var digest = MessageDigest.getInstance("SHA-256");
+                // Length prefixes distinguish null, empty and arbitrary Unicode labels without normalization.
+                for (Object field : new Object[] {
+                        title.getId(), title.getTitle(), title.getSlug(), title.getPartLabel(),
+                        title.getContentType(), episode.getId(), episode.getOrdinal(), episode.getStoredDisplayLabel(),
+                        episode.getName(), episode.getStatus(), video == null ? null : video.status(),
+                        video == null ? null : video.currentReadyAssetId() }) {
+                    if (field == null) {
+                        digest.update((byte) 0);
+                    } else {
+                        digest.update((byte) 1);
+                        byte[] bytes = field.toString().getBytes(StandardCharsets.UTF_8);
+                        digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.length).array());
+                        digest.update(bytes);
+                    }
+                }
+                return HexFormat.of().formatHex(digest.digest());
+            } catch (NoSuchAlgorithmException unavailable) {
+                throw new IllegalStateException(unavailable);
+            }
         }
     }
 

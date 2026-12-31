@@ -2144,6 +2144,16 @@ paths:
     post:
       tags: [Upload, Admin]
       summary: Upload raw video for a movie
+      parameters:
+        - in: header
+          name: X-Video-Target-Revision
+          required: false
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+          description: >
+            Studio sends the reviewed AdminEpisode.uploadTargetRevision on every batch file.
+            Single-file uploads may omit it. Reject malformed or repeated conditions with 400 VALIDATION_ERROR.
+            Under title and episode locks check it before multipart parsing and again at enqueue.
+            A changed target returns 409 VIDEO_TARGET_CHANGED without accepting a new asset.
       description: >
         From P17 until S5, check the ADR-019 D1 movie or episode DRAFT gate before replacement admission and at job creation. Reject a missing withdrawal with 409 VIDEO_DRAFT_REQUIRED.
         Requires ROLE_ADMIN. Long-running multipart request, streamed through Nginx
@@ -2208,7 +2218,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: VIDEO_UPLOAD_IN_PROGRESS - the episode already has an in-flight video asset. From P17 before S5, VIDEO_DRAFT_REQUIRED if the replacement target is not in DRAFT.
+          description: VIDEO_UPLOAD_IN_PROGRESS - the episode already has an in-flight video asset. VIDEO_TARGET_CHANGED - review the changed batch target again. From P17 before S5, VIDEO_DRAFT_REQUIRED if the replacement target is not in DRAFT.
           content:
             application/json:
               schema:
@@ -4447,8 +4457,12 @@ components:
         status: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED] }
     AdminEpisode:
       type: object
-      required: [id, titleId, ordinal, displayLabel, name, synopsis, videoStatus, status, currentReadyAssetId]
+      required: [id, titleId, ordinal, displayLabel, name, synopsis, videoStatus, status, currentReadyAssetId, uploadTargetRevision]
       properties:
+        uploadTargetRevision:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Opaque condition for the reviewed upload destination. See ADR-010 D29.
         currentReadyAssetId:
           type: string
           format: uuid
