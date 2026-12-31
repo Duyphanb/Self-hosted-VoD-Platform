@@ -139,7 +139,17 @@ describe('ContinueWatchingPage through AppRoutes', () => {
       fireEvent.click(await screen.findByRole('link', { name: strings.library.tabs.resume }));
 
       expect(await screen.findByRole('heading', { level: 1, name: strings.library.title })).toBeInTheDocument();
-      expect(await screen.findAllByRole('button', { name: strings.library.hide })).toHaveLength(2);
+      const cards = await screen.findAllByRole('article', {}, LOAD_TIMEOUT);
+      expect(cards).toHaveLength(2);
+      for (const card of cards) {
+        const actions = within(card).getByRole('button', { name: new RegExp(strings.library.more) });
+        expect(within(card).queryByRole('button', { name: strings.library.hide })).not.toBeInTheDocument();
+        fireEvent.click(actions);
+        const hide = within(card).getByRole('button', { name: strings.library.hide });
+        expect(hide).toBeVisible();
+        fireEvent.keyDown(hide, { key: 'Escape' });
+        expect(actions).toHaveFocus();
+      }
     });
   });
 
