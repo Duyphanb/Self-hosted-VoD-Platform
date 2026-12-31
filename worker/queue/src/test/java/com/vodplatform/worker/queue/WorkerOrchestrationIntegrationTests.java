@@ -517,7 +517,25 @@ class WorkerOrchestrationIntegrationTests {
             blocker.rollback();
 
             // Longer than both the storage tail and a ledger reconciliation period.
-            Thread.sleep(21_000);
+            Thread.sleep(8_000);
+            try (var db = database.getConnection()) {
+                update(db, """
+                        UPDATE encoding_jobs SET heartbeat_at=clock_timestamp()-interval '46 seconds'
+                        WHERE id=? AND status='PROCESSING'
+                        """, stuck.job());
+            }
+            // Wait past another pulse. Operator recovery must not keep reporting a healthy writer.
+            Thread.sleep(13_000);
+            try (var db = database.getConnection(); var check = db.prepareStatement("""
+                    SELECT heartbeat_at < clock_timestamp()-interval '45 seconds'
+                    FROM encoding_jobs WHERE id=? AND status='PROCESSING'
+                    """)) {
+                check.setObject(1, stuck.job());
+                try (var row = check.executeQuery()) {
+                    assertThat(row.next()).isTrue();
+                    assertThat(row.getBoolean(1)).isTrue();
+                }
+            }
             assertThat(faults.readyCalls()).isEqualTo(4);
             assertThat(state(stuck).processing()).isTrue();
             assertThat(launchTime(stuck)).isNull();

@@ -544,6 +544,48 @@ class WorkerPipelineProcessorTests {
     }
 
     @Test
+    void stopDuringRawDownloadClosesTheWriterBeforeCancellation() throws Exception {
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        var signalled = new CountDownLatch(1);
+        when(status.claim(attempt)).thenReturn(new Claim(ClaimOutcome.ACQUIRED, raw));
+        when(storage.rawSize(raw.objectKey())).thenReturn(3L);
+        when(status.heartbeat(attempt)).thenReturn(WorkerJobStatus.Pulse.STOPPING);
+        doAnswer(call -> {
+            signalled.countDown();
+            return null;
+        }).when(upload).cancelActiveUpload();
+        when(storage.downloadRaw(eq(raw.objectKey()), any())).thenAnswer(call -> {
+            OutputStream output = call.getArgument(1);
+            output.write(1);
+            assertThat(signalled.await(5, TimeUnit.SECONDS)).isTrue();
+            try {
+                output.write(new byte[2]);
+                throw new AssertionError("The second chunk was written after STOPPING");
+            } finally {
+                try (var jobs = Files.list(workspace.root())) {
+                    assertThat(jobs.findFirst().orElseThrow().resolve("source")).hasSize(1);
+                }
+            }
+        });
+        when(status.cancelStopped(attempt)).thenAnswer(call -> {
+            assertWorkspaceEmpty(workspace);
+            return true;
+        });
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
+            var frames = new FramePublication(status, upload, disk, "vod-thumbnails", 20);
+            new WorkerPipelineProcessor(status, workspace, disk, storage, probe, transcode, upload, cleanup,
+                    raw.bucket(), admission, () -> { throw new AssertionError(); }, slot, frames, 1).process(message);
+        }
+        var order = inOrder(reservation, status);
+        order.verify(reservation).beforeWorkspaceRemoval();
+        order.verify(reservation).awaitStorageTail();
+        order.verify(status).cancelStopped(attempt);
+        order.verify(reservation).release();
+        verify(status, times(0)).finish(any(), any());
+        verifyNoInteractions(probe, transcode);
+    }
+
+    @Test
     void stopAtPutBoundaryWaitsForStorageBeforeCancellingAndNeverFinishesFailed() throws Exception {
         downloadsThreeRawBytes();
         when(probe.probe(any(), eq("mp4"), any(), eq(selection))).thenReturn(metadata);

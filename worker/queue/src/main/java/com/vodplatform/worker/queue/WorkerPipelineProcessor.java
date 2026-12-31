@@ -191,6 +191,8 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
         }
     }
 
+    private static final class RecoveryRequired extends RuntimeException {}
+
     private void complete(Attempt attempt, RawObject raw, long bytes, Reservation reservation) {
         var pending = frames.new Pending(attempt);
         Completion completion;
@@ -201,6 +203,10 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
                     java.util.concurrent.TimeUnit.SECONDS);
             completion = processMedia(attempt, raw, bytes, reservation, pending);
             finished = finishOrCancel(attempt, completion, reservation);
+        } catch (RecoveryRequired exhausted) {
+            // Close the heartbeat first. The stale claim stays fenced and visible for operator reconciliation.
+            var hold = new DatabaseBackoff("operator recovery", attempt);
+            while (true) hold.pause();
         }
         pending.afterFinish(reservation);
         if (stopRequested && finished.outcome() == FinishOutcome.LOST) {
@@ -290,8 +296,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
                                 + "Holding delivery, HLS and reservation for fenced operator recovery.",
                                 attempt.jobId(), attempt.number());
                         // Do not return to the listener, requeue, release the ledger or run media again.
-                        var hold = new DatabaseBackoff("operator recovery", attempt);
-                        while (true) hold.pause();
+                        throw new RecoveryRequired();
                     }
                     continue;
                 }
@@ -426,6 +431,9 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             log.error("Encoding writer for {} did not stop. Retaining its claim for recovery.", attempt.jobId());
             haltWorker.run();
             throw fatal;
+        } catch (StopRequested stopped) {
+            // Only finishOrCancel may reconcile a stopped writer. Never persist a failure for this signal.
+            return new Failed(INTERNAL_ERROR, report);
         } catch (WorkerFailureException failure) {
             requireRunning();
             log.warn("Encoding job {} for video asset {} attempt {} failed as {}", attempt.jobId(),
@@ -590,7 +598,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
         }
     }
 
-    private static final class BoundedDownload extends FilterOutputStream {
+    private final class BoundedDownload extends FilterOutputStream {
         private long remaining;
         private final WorkerDiskBudget.Watch watch;
 
@@ -615,6 +623,8 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
         }
 
         private void requireCapacity(int length) throws IOException {
+            requireRunning();
+            if (cancelled()) throw new StopRequested();
             watch.check();
             if (length > remaining) throw new IOException("Raw object exceeded its verified length");
         }
