@@ -1183,7 +1183,9 @@ CREATE TABLE public.encoding_jobs (
 );
 
 CREATE VIEW public.encoding_waiting AS
- WITH wait AS (
+ WITH tick AS MATERIALIZED (
+         SELECT clock_timestamp() AS at_time
+        ), wait AS (
          SELECT j.id,
             j.video_asset_id,
             j.attempt,
@@ -1194,11 +1196,12 @@ CREATE VIEW public.encoding_waiting AS
             (j.eligible_ms +
                 CASE
                     WHEN j.held THEN (0)::bigint
-                    ELSE GREATEST((0)::bigint, (public.encoding_elapsed(c.*, statement_timestamp()) - j.eligible_since))
+                    ELSE GREATEST((0)::bigint, (public.encoding_elapsed(c.*, tick.at_time) - j.eligible_since))
                 END) AS waited
-           FROM ((public.encoding_jobs j
+           FROM (((public.encoding_jobs j
              JOIN public.video_assets a ON ((j.video_asset_id = a.id)))
              CROSS JOIN public.encoding_queue_control c)
+             CROSS JOIN tick)
           WHERE (((j.status)::text = 'QUEUED'::text) AND ((a.status)::text = 'QUEUED'::text) AND (NOT (EXISTS ( SELECT
                    FROM public.encoding_jobs n
                   WHERE ((n.video_asset_id = j.video_asset_id) AND (n.attempt > j.attempt))))))

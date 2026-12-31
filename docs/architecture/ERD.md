@@ -336,7 +336,8 @@ V31 adds exactly one control row keyed by `singleton=true`. The three independen
 `disk_paused` (mirrors the media domain) and `backup_blocked`. Gate transitions update `revision`, `open_ms`
 and `changed_at`. The selector stores `aging_seconds`, `dispatch_job_id` (nullable FK, ON DELETE SET NULL),
 `dispatch_generation` and `dispatch_at`. The view ranks the eligible pairs globally by effective tier, job time
-and UUID. A held job has no rank. A scheduled relay reconsiders nominations even after a broker confirm.
+and UUID. V33 samples one clock value per ranking after dispatch or claim obtains its locks. A held job has
+no rank. A scheduled relay reconsiders nominations even after a broker confirm.
 
 Issue 4.3 implements the [V5 specification](adr/ADR-010.md#v5-migration-specification-d11-d16-d17-d24): nullable `published_at` and the one-in-flight asset index only. Existing QUEUED rows remain NULL for relay. Detect duplicate in-flight movies and stop for explicit repair; do not silently change data. At V5 the schema has 32 named `ux`/`ix` indexes, with 15 tables, 53 constraints, 17 FKs and 9 CHECKs unchanged. CI now compares the whole migrated schema with the committed snapshot (#118) instead of these counts. No migration is added by this docs change.
 

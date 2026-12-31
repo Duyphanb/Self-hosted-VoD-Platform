@@ -304,14 +304,7 @@ class VideoAssetAdminIntegrationTests implements PostgresTestDatabase {
                 // Reproduce the stale tab's first lock, then let the retry run up to the same gate.
                 jdbc.queryForList("SELECT singleton FROM encoding_queue_control WHERE singleton FOR UPDATE");
                 var request = pool.submit(() -> retry(OLDER).andReturn().getResponse().getStatus());
-                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-                while (!Boolean.TRUE.equals(jdbc.queryForObject("""
-                        SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted
-                                      AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))
-                        """, Boolean.class))) {
-                    assertThat(System.nanoTime()).isLessThan(deadline);
-                    jdbc.execute("SELECT pg_sleep(0.02)");
-                }
+                awaitBlockedQuery();
                 // The old asset-first order would fail NOWAIT and deadlock a real CANCEL.
                 assertThat(jdbc.queryForObject("SELECT status FROM video_assets WHERE id=? FOR UPDATE NOWAIT",
                         String.class, OLDER)).isEqualTo("FAILED");
@@ -451,6 +444,48 @@ class VideoAssetAdminIntegrationTests implements PostgresTestDatabase {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].rank").value(21))
                 .andExpect(jsonPath("$.items[14].rank").value(35))
                 .andExpect(jsonPath("$.page.totalPages").value(2));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rankUsesOneClockReadingAfterWaitingForTheGate(boolean claim) throws Exception {
+        UUID low = waiting(episode, OLDER);
+        UUID high = waiting(second, NEWER);
+        jdbc.update("UPDATE encoding_jobs SET queued_at=timestamp '2025-12-30',base_priority=0 WHERE id=?", low);
+        jdbc.update("UPDATE encoding_jobs SET base_priority=2 WHERE id=?", high);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var result = new TransactionTemplate(manager).execute(tx -> {
+                jdbc.update("UPDATE encoding_queue_control SET dispatch_job_id=?,dispatch_at=clock_timestamp()",
+                        high);
+                var request = pool.submit(() -> claim
+                        ? jdbc.queryForObject("SELECT encoding_acquire(?,?,1,NULL,NULL,true)",
+                                String.class, high, NEWER)
+                        : jdbc.queryForObject("SELECT job_id::text FROM encoding_dispatch(1000,1800)", String.class));
+                awaitBlockedQuery();
+                // Cross the promotion boundary after the caller started and before it can read the locked gate.
+                jdbc.update("""
+                        UPDATE encoding_jobs SET eligible_since=encoding_elapsed(c,clock_timestamp()),
+                            eligible_ms=3599999
+                        FROM encoding_queue_control c WHERE id=?
+                        """, low);
+                jdbc.execute("SELECT pg_sleep(0.02)");
+                return request;
+            });
+            assertThat(result.get(10, TimeUnit.SECONDS)).isEqualTo(claim ? "STALE" : low.toString());
+        } finally {
+            jdbc.update("UPDATE encoding_queue_control SET dispatch_job_id=NULL,dispatch_at=NULL");
+        }
+    }
+
+    private void awaitBlockedQuery() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted
+                              AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))
+                """, Boolean.class))) {
+            assertThat(System.nanoTime()).isLessThan(deadline);
+            jdbc.execute("SELECT pg_sleep(0.02)");
+        }
     }
 
     @Test
