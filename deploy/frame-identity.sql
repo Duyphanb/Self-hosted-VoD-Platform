@@ -45,7 +45,7 @@ RETURNS SETOF uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalo
 BEGIN
     RETURN QUERY SELECT v.version
         FROM public.image_version_history v JOIN public.encoding_jobs j ON j.id = v.job_id
-        WHERE j.video_asset_id = $1 AND j.id = $2 AND j.attempt = $3 AND j.status = 'FAILED'
+        WHERE j.video_asset_id = $1 AND j.id = $2 AND j.attempt = $3 AND j.status IN ('FAILED', 'CANCELLED')
           AND NOT v.published AND NOT EXISTS (
               SELECT FROM public.asset_frame_sets f WHERE f.version = v.version);
 END $$;

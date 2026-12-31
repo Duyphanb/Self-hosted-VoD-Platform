@@ -31,7 +31,8 @@ class NewmanUploadFixturesTest(unittest.TestCase):
         self.assertTrue(sql.startswith("BEGIN;") and sql.rstrip().endswith("COMMIT;"))
         self.assertEqual(sql.count("INSERT INTO titles"), 2)
         self.assertIn(f"'{in_flight_movie}', 'vod-raw'", sql)
-        self.assertIn("'QUEUED', 1, now(), now()", sql)
+        self.assertIn("attempt, queued_at, held)", sql)
+        self.assertIn("'QUEUED', 1, now(), true)", sql)
         self.assertNotIn(f"'{upload_movie}', 'vod-raw'", sql)
 
 

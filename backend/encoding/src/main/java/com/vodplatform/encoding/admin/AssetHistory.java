@@ -43,13 +43,7 @@ public class AssetHistory {
         this.jdbc = jdbc;
     }
 
-    public record Result(List<VideoAssetAdmin> items, PageMeta page) {}
-
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public Result list(AssetFilters filters) {
-        var parameters = new MapSqlParameterSource()
-                .addValue("size", filters.size())
-                .addValue("offset", filters.page() * filters.size());
+    static String conditions(AssetFilters filters, MapSqlParameterSource parameters) {
         String where = "WHERE true";
         if (filters.titleId() != null) {
             where += " AND e.title_id = :title";
@@ -63,6 +57,17 @@ public class AssetHistory {
             where += " AND a.status = :status";
             parameters.addValue("status", filters.status().name());
         }
+        return where;
+    }
+
+    public record Result(List<VideoAssetAdmin> items, PageMeta page) {}
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Result list(AssetFilters filters) {
+        var parameters = new MapSqlParameterSource()
+                .addValue("size", filters.size())
+                .addValue("offset", filters.page() * filters.size());
+        String where = conditions(filters, parameters);
         long total = jdbc.queryForObject("SELECT count(*) " + SCOPE + where, parameters, Long.class);
         var items = jdbc.query(ROWS.formatted(where), parameters, (row, index) -> VideoAssetAdmin.read(row));
         int pages = Math.toIntExact(Math.ceilDiv(total, filters.size()));

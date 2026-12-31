@@ -9,7 +9,7 @@ Writes the runtime-generated upload files into --fixtures-dir (never committed):
 Seeds two DRAFT titles and their episodes in the disposable Compose project's postgres container:
 - an empty episode for the accepted upload;
 - an episode that already has an in-flight QUEUED asset/job pair, so the upload gets 409. Its job is
-  marked published, so the relay never sends it, and no broker message exists for a worker.
+  held at insertion so the selector never nominates it and the worker cannot race the 409 assertion.
 
 Prints the two episode ids as KEY=VALUE lines for the caller. Only a disposable Compose project on a
 loopback address is accepted; nothing secret is printed.
@@ -52,8 +52,8 @@ def seed_sql(upload_episode: uuid.UUID, in_flight_episode: uuid.UUID) -> str:
         f"VALUES ('{asset}', '{in_flight_episode}', 'vod-raw', '{title}/{asset}.mp4', 'QUEUED', now(), now());"
     )
     rows.append(
-        "INSERT INTO encoding_jobs (id, video_asset_id, status, attempt, queued_at, published_at) "
-        f"VALUES ('{job}', '{asset}', 'QUEUED', 1, now(), now());"
+        "INSERT INTO encoding_jobs (id, video_asset_id, status, attempt, queued_at, held) "
+        f"VALUES ('{job}', '{asset}', 'QUEUED', 1, now(), true);"
     )
     return "BEGIN;\n" + "\n".join(rows) + "\nCOMMIT;\n"
 

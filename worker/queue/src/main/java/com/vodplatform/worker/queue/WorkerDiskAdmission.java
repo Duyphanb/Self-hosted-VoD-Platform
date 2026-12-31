@@ -44,9 +44,13 @@ final class WorkerDiskAdmission implements AutoCloseable {
         return ledger.incarnation();
     }
 
-    void register() {
+    void awaitPredecessorTail() {
         long remaining;
         while ((remaining = TAIL - (clock.getAsLong() - started)) > 0) sleep(remaining);
+    }
+
+    void register() {
+        awaitPredecessorTail();
         try {
             ledger.register();
         } catch (SQLException ignored) {
@@ -104,6 +108,12 @@ final class WorkerDiskAdmission implements AutoCloseable {
             this.requireRunning = requireRunning;
         }
 
+        private Runnable onWait = () -> {};
+
+        void onWait(Runnable callback) {
+            onWait = callback;
+        }
+
         boolean admit(long bytes, boolean last) {
             long remaining = waitBudget;
             long elapsed = 0;
@@ -124,10 +134,15 @@ final class WorkerDiskAdmission implements AutoCloseable {
                 long interval = paused ? SECONDS.toNanos(30) : Math.min(remaining, SECONDS.toNanos(30));
                 while (clock.getAsLong() - start < interval) {
                     requireRunning.run();
+                    onWait.run();
                     sleep(Math.min(SECONDS.toNanos(1), interval - (clock.getAsLong() - start)));
                 }
                 elapsed = paused ? 0 : clock.getAsLong() - start;
             }
+        }
+
+        void awaitStorageTail() {
+            while (wrote && clock.getAsLong() - stopped < TAIL) sleep(SECONDS.toNanos(1));
         }
 
         // D2: during a split the raw file is the only closed, verified input. FFmpeg can seek

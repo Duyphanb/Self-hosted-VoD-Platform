@@ -107,11 +107,11 @@ class EncodingSchemaMappingTest {
     }
 
     @Test
-    void separateEnumsMatchV1AndInFlightIncludesTheReservedState() {
+    void separateEnumsMatchV31AndInFlightIncludesTheReservedState() {
         assertThat(Arrays.stream(VideoAssetStatus.values()).map(Enum::name))
-                .containsExactly("UPLOADED", "QUEUED", "PROCESSING", "READY", "FAILED");
+                .containsExactly("UPLOADED", "QUEUED", "PROCESSING", "READY", "FAILED", "CANCELLED");
         assertThat(Arrays.stream(EncodingJobStatus.values()).map(Enum::name))
-                .containsExactly("QUEUED", "PROCESSING", "READY", "FAILED");
+                .containsExactly("QUEUED", "PROCESSING", "READY", "FAILED", "CANCELLED");
         assertThat(VideoAssetStatus.IN_FLIGHT)
                 .containsExactlyInAnyOrder(VideoAssetStatus.UPLOADED, VideoAssetStatus.QUEUED,
                         VideoAssetStatus.PROCESSING);

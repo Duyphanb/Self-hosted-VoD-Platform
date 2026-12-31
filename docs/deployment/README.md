@@ -893,13 +893,52 @@ For **disposable local 3.13 data**, the approved default is a fresh 4.4 node. Re
 
 For **future 4.4 patch and series upgrades**, verify official support, digests, SBOM/provenance and feature flags, back up the volume with the old broker stopped, then start the supported target image on the same `hostname: rabbitmq`; wait for `rabbitmqctl await_startup`, enable stable feature flags and check queue counts, message persistence, health and the broker/Erlang versions before restoring the relay and worker. Roll back only by restoring the previous volume backup together with its previous image digest: RabbitMQ does not support in-place downgrades, and 4.4 `.sqs` store data is not compatible with 4.3 or earlier. Follow the [broker image update procedure](../architecture/INFRASTRUCTURE.md#broker-runtime-image).
 
+## Encoding queue cutover (V31, ADR-010 D29–D36)
+
+Allow a maintenance window. Use the same database and storage recovery point. Identify and authorize the
+environment and operators before changes. Test these steps in an isolated project first.
+
+1. Block new upload, retry, catalog publication, QA, sandbox and storage writers at ingress. Leave the old
+   relay and one worker online until admissions, QUEUED, PROCESSING, unpublished jobs and unconfirmed
+   deliveries settle. Inspect the source queue, ready and unacknowledged counts, dead letters and returns.
+   Resolve discrepancies by job, asset and attempt. Never purge or bulk-reset a queue.
+2. Stop both old binaries after drain. Verify processes and descendants exited and check outstanding
+   multipart operations, reservation owners and ledger holds. Allow at least the 15-second Silo tail after
+   the last possible write. Stop if any side effect is uncertain. Queue pause only suppresses claims.
+   It is independent of disk mode. The future backup gate is closed only by its own operator procedure.
+3. Back up the quiescent database and private storage. Restore separately. Compare table counts and
+   sorted row digests including job and attempt history, approval and frame revisions. Compare object
+   manifests with bucket, object, size and checksum for RAW, HLS and frames. Protect the manifests.
+4. Migrate as the schema owner. V31 refuses outstanding media admissions, upload or encoding reservations
+   and queued or processing pairs. This guard cannot see RabbitMQ or Silo. Verify successful Flyway
+   history, schema snapshot, service grants and a single control row. Start the matching backend and
+   worker together. Never mix eager and selected publishers. Before reopening, check health, queue,
+   history, private playback and all gate states.
+5. For an interrupted migration keep ingress closed. Check Flyway history and manifests before resuming.
+   Before any new writes, rollback may restore the verified old snapshot, matching private storage and
+   both old binaries after confirming an empty broker. After new writes, close ingress, reconcile and
+   drain again. Resolve holds explicitly, preserve new attempts and take another verified backup.
+   A CANCELLED row or an unrepresentable ownership or gate state blocks downgrade. Keep dispatch closed
+   on compatible binaries and fix forward. Never overwrite post-cutover writes with the old snapshot.
+
+Default aging is one tier per 1,800 eligible seconds (`ENCODING_AGING_SECONDS`). The worker sends a
+heartbeat every 10 seconds (`ENCODING_HEARTBEAT_SECONDS`). After 45 seconds (`ENCODING_STALE_SECONDS`)
+the admin view requests reconciliation. No elapsed time transfers ownership. Studio pause admits uploads
+and retries. Only an unclaimed job can be held, reprioritized or cancelled immediately.
+
 ## Encoding Recovery
 
-This is the approved procedure for the future Sprint 4/5 pipeline ([ADR-010](../architecture/adr/ADR-010.md)), not evidence that it exists at `24873be`. Exercise it against disposable local fixtures in Issues 4.5/5.7 before operational use. Commands below are operator procedures; this documentation task does not execute them. Confirm the project/environment/volume identities and obtain explicit authorization before mutating shared or production state. Preserve DB/storage backups for data-repair operations.
+Follow [ADR-010](../architecture/adr/ADR-010.md). Verify the environment, obtain authorization and preserve
+database and storage recovery points before mutating shared resources.
 
 1. Inspect safe job IDs/status/queued/started/finished/publication timestamps, worker logs and queue counts. A long QUEUED wait is valid with concurrency 1; do not fail it by age. QUEUED with `published_at NULL` belongs to the backend relay. Check confirms/returns, broker route and relay health first.
-2. A wedged worker needs a controlled restart: with the verified environment/project and Compose base (plus prod overlay only for production), run `docker compose ... restart worker`. Do not scale up or overlap a replacement worker. The 30s grace stops the old container; on restart, listener remains stopped until owned `job-*` temp sweep, conditional PROCESSING -> FAILED `WORKER_INTERRUPTED`, and attempt-prefix cleanup finish. If DB recovery fails, the listener must stay stopped. Confirm cleanup bytes/outcomes and final paired state.
-3. Before Sprint 9, re-upload after FAILED. With Sprint 9, retry only the movie's newest FAILED asset; double retry produces one accepted attempt and one 409. A malformed/unsupported-version/ID-mismatch message, or an unexpected pre-claim exception, may dead-letter into `<RABBITMQ_ENCODING_QUEUE>.dlq` while its committed job/asset pair remains QUEUED with `published_at` set. Inspect counts with `rabbitmqctl list_queues name messages_ready messages_unacknowledged consumers`. No public management UI or automatic DLQ replay. Fix and verify the producer/schema/consumer cause, then identify an existing QUEUED job/asset pair from trusted DB records, not from unvalidated DLQ IDs. Recover that exact job using step 4's guarded `published_at` reset with the same quiesce and approval; the relay rebuilds the canonical message from DB. Do not blindly replay the bad DLQ payload or reset terminal/missing/mismatched DB rows; never bulk dump sensitive payloads.
+2. For a wedged or unresponsive worker, keep dispatch paused and inspect the exact attempt, reservation and
+   storage effects. Stop the old worker and prove its process tree and all writes have ceased before
+   starting a replacement. Wait out the storage tail. If proof is missing, keep the slot blocked.
+   On a verified non-overlapping restart, the listener waits for workspace sweep, token-checked resolution
+   to CANCELLED for a requested stop or FAILED with WORKER_INTERRUPTED otherwise, and orphan cleanup.
+   Verify the paired result and retained RAW before resuming dispatch.
+3. Retry only the episode's newest FAILED asset under the DRAFT rule; double retry produces one accepted attempt and one 409. A malformed/unsupported-version/ID-mismatch message, or an unexpected pre-claim exception, may dead-letter into `<RABBITMQ_ENCODING_QUEUE>.dlq` while its committed job/asset pair remains QUEUED with `published_at` set. Inspect counts with `rabbitmqctl list_queues name messages_ready messages_unacknowledged consumers`. No public management UI or automatic DLQ replay. Fix and verify the producer/schema/consumer cause, then identify an existing QUEUED job/asset pair from trusted DB records, not from unvalidated DLQ IDs. Recover that exact job using step 4's guarded `published_at` reset with the same quiesce and approval; the relay rebuilds the canonical message from DB. Do not blindly replay the bad DLQ payload or reset terminal/missing/mismatched DB rows; never bulk dump sensitive payloads.
 4. An exceptional confirmed-delivery repair covers either broker data loss or a corrected DLQ cause for an existing QUEUED job/asset pair from step 3. Stop new uploads/retries and the relay (quiesce edge/backend), stop worker, ensure no other publisher/consumer, inspect an empty source queue with zero unacknowledged deliveries, and verify no PROCESSING jobs/assets. Snapshot the exact QUEUED job IDs selected for repair. This is not the normal unpublished-job case. In one approved transaction, lock the selected rows and reset only their `published_at`; do not rewrite lifecycle status or attempts. An example for **one reviewed job ID**, using a psql variable `job_id`, is:
 
 ```sql

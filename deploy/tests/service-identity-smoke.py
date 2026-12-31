@@ -221,7 +221,7 @@ class Smoke:
         image_tables = {"title_image_sets", "title_image_variants", "asset_frame_sets", "asset_frame_variants",
                         "image_version_history", "image_promotions", "title_image_sources"}
         required = {"flyway_schema_history", "encoding_jobs", "viewer_image_variants",
-                    "admin_image_variants", "image_jobs"} | image_tables
+                    "admin_image_variants", "image_jobs", "encoding_queue_control", "encoding_waiting"} | image_tables
         if not required.issubset(rows):
             raise SmokeError("Check failed: migrated-schema-present")
         dml = backend + "=DELETE+INSERT+SELECT+UPDATE"
@@ -231,7 +231,8 @@ class Smoke:
                 raise SmokeError("Check failed: owner-owns-every-public-relation")
             if relation == "flyway_schema_history" or relation in image_tables:
                 expected = ""
-            elif relation in ("viewer_image_variants", "admin_image_variants", "image_jobs"):
+            elif relation in ("viewer_image_variants", "admin_image_variants", "image_jobs",
+                              "encoding_queue_control", "encoding_waiting"):
                 expected = backend + "=SELECT"
             elif relation == "roles_id_seq":
                 expected = backend + "=SELECT+USAGE"
@@ -279,9 +280,38 @@ class Smoke:
             SELECT gen_random_uuid(),id,'vod-raw','test','QUEUED',now(),now() FROM episodes;
             INSERT INTO encoding_jobs (id,video_asset_id,status,attempt,queued_at)
             SELECT gen_random_uuid(),id,'QUEUED',1,now() FROM video_assets;
+            SET LOCAL ROLE "{self.env['POSTGRES_BACKEND_USER']}";
+            DO $$ BEGIN
+                PERFORM * FROM encoding_dispatch(10000,1800);
+                BEGIN
+                    UPDATE encoding_queue_control SET backup_blocked=true;
+                    RAISE EXCEPTION 'backend can open backup gate';
+                EXCEPTION WHEN insufficient_privilege THEN NULL;
+                END;
+            END $$;
             SET LOCAL ROLE "{worker}";
-            UPDATE video_assets SET status='PROCESSING';
-            UPDATE encoding_jobs SET status='PROCESSING';
+            DO $$
+            DECLARE holder uuid := gen_random_uuid(); token uuid := gen_random_uuid(); j encoding_jobs;
+            BEGIN
+                BEGIN
+                    UPDATE encoding_jobs SET status='PROCESSING';
+                    RAISE EXCEPTION 'worker can bypass dispatch';
+                EXCEPTION WHEN insufficient_privilege THEN NULL;
+                END;
+                BEGIN
+                    UPDATE encoding_queue_control SET paused=false;
+                    RAISE EXCEPTION 'worker can bypass pause';
+                EXCEPTION WHEN insufficient_privilege THEN NULL;
+                END;
+                SELECT * INTO STRICT j FROM encoding_jobs;
+                PERFORM disk_register('WORKER',holder,100000000000,100000);
+                PERFORM disk_reserve('WORKER',holder,gen_random_uuid(),j.id,100,100000000000,false);
+                IF encoding_acquire(j.id,j.video_asset_id,1,holder,token,false) <> 'ACQUIRED' THEN
+                    RAISE EXCEPTION 'worker could not claim';
+                END IF;
+                PERFORM set_config('vod.encoding_worker',holder::text,true);
+                PERFORM set_config('vod.encoding_claim',token::text,true);
+            END $$;
             DO $$ BEGIN
                 BEGIN
                     UPDATE video_assets SET status='READY';

@@ -114,7 +114,8 @@ public class WorkerPipelineConfiguration {
         return new WorkerPipelineProcessor(status, workspace, disk, storage, probe, transcode, upload, cleanup,
                 required(environment, "MINIO_BUCKET_RAW"), admission, () -> Runtime.getRuntime().halt(1), slot,
                 new FramePublication(status, upload, disk, thumbnails,
-                        positive(environment, "WORKER_POST_ENCODE_TIMEOUT_SECONDS")));
+                        positive(environment, "WORKER_POST_ENCODE_TIMEOUT_SECONDS")),
+                environment.getProperty("ENCODING_HEARTBEAT_SECONDS", Integer.class, 10));
     }
 
     private static int positive(Environment environment, String name) {

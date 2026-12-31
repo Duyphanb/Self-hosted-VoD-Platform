@@ -399,6 +399,230 @@ BEGIN
 END
 $$;
 
+CREATE FUNCTION public.encoding_acquire(jid uuid, aid uuid, n integer, owner_id uuid, token uuid, refused boolean) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+    gate public.encoding_queue_control;
+    current_job public.encoding_jobs;
+    asset_status text;
+BEGIN
+    PERFORM FROM public.disk_domains WHERE name='media' FOR UPDATE;
+    SELECT * INTO STRICT gate FROM public.encoding_queue_control WHERE singleton FOR UPDATE;
+    SELECT status INTO asset_status FROM public.video_assets WHERE id=aid FOR UPDATE;
+    SELECT * INTO current_job FROM public.encoding_jobs WHERE id=jid AND video_asset_id=aid AND attempt=n FOR UPDATE;
+    IF NOT FOUND THEN RETURN 'INVALID'; END IF;
+    IF current_job.status='PROCESSING' AND asset_status='PROCESSING' THEN
+        IF current_job.claim_id=token AND current_job.worker_incarnation=owner_id THEN
+            IF EXISTS (SELECT FROM public.disk_ledger_holders
+                       WHERE role='WORKER' AND incarnation=owner_id AND domain='media')
+               AND EXISTS (SELECT FROM public.disk_reservations WHERE holder_incarnation=owner_id
+                           AND subject_id=jid AND kind='ENCODE_JOB' AND holder_role='WORKER')
+            THEN RETURN 'ACQUIRED'; END IF;
+            RETURN 'UNRESOLVED';
+        END IF;
+        RETURN 'STALE';
+    END IF;
+    IF current_job.status IN ('FAILED','READY','CANCELLED') THEN RETURN 'STALE'; END IF;
+    IF current_job.status<>'QUEUED' OR asset_status<>'QUEUED' THEN RETURN 'UNRESOLVED'; END IF;
+    IF gate.dispatch_job_id IS DISTINCT FROM jid THEN
+        -- A displaced ticket must still be eligible for the relay, even after a late old confirmation.
+        UPDATE public.encoding_jobs SET published_at=NULL WHERE id=jid AND published_at IS NOT NULL;
+        RETURN 'STALE';
+    END IF;
+    IF gate.paused OR gate.disk_paused OR gate.backup_blocked
+       OR EXISTS (SELECT FROM public.encoding_jobs WHERE status='PROCESSING')
+       OR NOT EXISTS (SELECT FROM public.encoding_waiting WHERE id=jid AND rank=1) THEN
+        UPDATE public.encoding_jobs SET published_at=NULL WHERE id=jid;
+        UPDATE public.encoding_queue_control SET dispatch_job_id=NULL,dispatch_at=NULL WHERE singleton;
+        RETURN 'STALE';
+    END IF;
+    IF token IS NULL OR NOT EXISTS (SELECT FROM public.disk_ledger_holders
+            WHERE role='WORKER' AND incarnation=owner_id AND domain='media')
+       OR (NOT refused AND NOT EXISTS (SELECT FROM public.disk_reservations
+            WHERE subject_id=jid AND holder_incarnation=owner_id AND kind='ENCODE_JOB' AND holder_role='WORKER'))
+    THEN RETURN 'UNRESOLVED'; END IF;
+    UPDATE public.encoding_queue_control SET dispatch_job_id=NULL,dispatch_at=NULL WHERE singleton;
+    UPDATE public.video_assets SET status=CASE WHEN refused THEN 'FAILED' ELSE 'PROCESSING' END,
+        failure_reason=CASE WHEN refused THEN 'INSUFFICIENT_DISK' END,source_streams=NULL,
+        updated_at=clock_timestamp() WHERE id=aid AND status='QUEUED';
+    UPDATE public.encoding_jobs SET status=CASE WHEN refused THEN 'FAILED' ELSE 'PROCESSING' END,
+        error_message=CASE WHEN refused THEN 'INSUFFICIENT_DISK' END,
+        started_at=CASE WHEN NOT refused THEN clock_timestamp() END,
+        finished_at=CASE WHEN refused THEN clock_timestamp() END,
+        eligible_ms=eligible_ms+greatest(0,public.encoding_elapsed(gate,clock_timestamp())-eligible_since),
+        eligible_since=NULL,claim_id=token,worker_incarnation=owner_id,heartbeat_at=clock_timestamp()
+        WHERE id=jid AND status='QUEUED';
+    RETURN CASE WHEN refused THEN 'STALE' ELSE 'ACQUIRED' END;
+END $$;
+
+CREATE FUNCTION public.encoding_age() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    tick bigint;
+BEGIN
+    IF TG_OP='UPDATE' AND NEW.status<>OLD.status THEN
+        NEW.revision := OLD.revision+1;
+    END IF;
+    IF NEW.status='QUEUED' AND (TG_OP='INSERT' OR OLD.held<>NEW.held) THEN
+        SELECT public.encoding_elapsed(c,clock_timestamp()) INTO STRICT tick
+            FROM public.encoding_queue_control c WHERE singleton FOR SHARE;
+        IF NEW.held THEN
+            NEW.eligible_ms := NEW.eligible_ms+greatest(0,tick-NEW.eligible_since);
+            NEW.eligible_since := NULL;
+        ELSE
+            NEW.eligible_since := tick;
+        END IF;
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE FUNCTION public.encoding_cancel_stopped(jid uuid, aid uuid, n integer, owner_id uuid, token uuid) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+    PERFORM FROM public.video_assets WHERE id=aid AND status='PROCESSING' FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN EXISTS (SELECT FROM public.encoding_jobs WHERE id=jid AND video_asset_id=aid
+            AND attempt=n AND claim_id=token AND worker_incarnation=owner_id AND status='CANCELLED');
+    END IF;
+    -- The writer has stopped. Neither an HLS reference nor a published frame may be orphaned.
+    IF EXISTS (SELECT FROM public.video_assets WHERE id=aid AND hls_master_object_key IS NOT NULL)
+       OR EXISTS (SELECT FROM public.image_version_history WHERE job_id=jid AND published)
+       OR EXISTS (SELECT FROM public.encoding_jobs WHERE video_asset_id=aid AND attempt>n)
+    THEN RETURN false; END IF;
+    PERFORM set_config('vod.encoding_claim',token::text,true);
+    PERFORM set_config('vod.encoding_worker',owner_id::text,true);
+    UPDATE public.encoding_jobs SET status='CANCELLED',finished_at=clock_timestamp(),reconciled_at=clock_timestamp()
+        WHERE id=jid AND video_asset_id=aid AND attempt=n AND status='PROCESSING' AND claim_id=token
+        AND worker_incarnation=owner_id AND stop_requested_at IS NOT NULL;
+    IF NOT FOUND THEN RETURN false; END IF;
+    UPDATE public.video_assets SET status='CANCELLED',failure_reason=NULL,updated_at=clock_timestamp()
+        WHERE id=aid AND status='PROCESSING';
+    RETURN true;
+END $$;
+
+CREATE FUNCTION public.encoding_disk_gate() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+    UPDATE public.encoding_queue_control SET disk_paused=(NEW.mode='PAUSED') WHERE singleton;
+    RETURN NULL;
+END $$;
+
+CREATE FUNCTION public.encoding_dispatch(grace_ms bigint, aging integer) RETURNS TABLE(job_id uuid, asset_id uuid, attempt_no integer, generation bigint)
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+    gate public.encoding_queue_control;
+    winner public.encoding_waiting;
+BEGIN
+    SELECT * INTO STRICT gate FROM public.encoding_queue_control WHERE singleton FOR UPDATE;
+    IF gate.aging_seconds<>aging THEN
+        UPDATE public.encoding_queue_control SET aging_seconds=aging WHERE singleton;
+    END IF;
+    IF NOT (gate.paused OR gate.disk_paused OR gate.backup_blocked)
+       AND NOT EXISTS (SELECT FROM public.encoding_jobs WHERE status='PROCESSING') THEN
+        SELECT * INTO winner FROM public.encoding_waiting WHERE rank=1;
+    END IF;
+    IF gate.dispatch_job_id IS DISTINCT FROM winner.id THEN
+        UPDATE public.encoding_jobs SET published_at=NULL WHERE id=gate.dispatch_job_id AND status='QUEUED';
+    ELSIF winner.id IS NULL OR EXISTS (
+        SELECT FROM public.encoding_jobs WHERE id=winner.id AND published_at IS NOT NULL
+    ) OR gate.dispatch_at > clock_timestamp() - grace_ms * interval '1 millisecond' THEN
+        RETURN;
+    END IF;
+    UPDATE public.encoding_queue_control
+        SET dispatch_generation=dispatch_generation+1,dispatch_job_id=winner.id,
+            dispatch_at=CASE WHEN winner.id IS NOT NULL THEN clock_timestamp() END
+        WHERE singleton RETURNING dispatch_generation INTO generation;
+    IF winner.id IS NOT NULL THEN
+        job_id := winner.id;
+        asset_id := winner.video_asset_id;
+        attempt_no := winner.attempt;
+        RETURN NEXT;
+    END IF;
+END $$;
+
+CREATE TABLE public.encoding_queue_control (
+    singleton boolean NOT NULL,
+    paused boolean DEFAULT false NOT NULL,
+    disk_paused boolean NOT NULL,
+    backup_blocked boolean DEFAULT false NOT NULL,
+    revision bigint DEFAULT 0 NOT NULL,
+    open_ms bigint DEFAULT 0 NOT NULL,
+    changed_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    aging_seconds integer DEFAULT 1800 NOT NULL,
+    dispatch_job_id uuid,
+    dispatch_generation bigint DEFAULT 0 NOT NULL,
+    dispatch_at timestamp with time zone,
+    CONSTRAINT encoding_queue_control_aging_seconds_check CHECK ((aging_seconds > 0)),
+    CONSTRAINT encoding_queue_control_singleton_check CHECK (singleton)
+);
+
+CREATE FUNCTION public.encoding_elapsed(q public.encoding_queue_control, at_time timestamp with time zone) RETURNS bigint
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    AS $$
+    SELECT q.open_ms + CASE WHEN q.paused OR q.disk_paused OR q.backup_blocked THEN 0
+        ELSE greatest(0, floor(extract(epoch FROM (at_time - q.changed_at)) * 1000)::bigint) END
+$$;
+
+CREATE FUNCTION public.encoding_finish_guard() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+    IF OLD.status='PROCESSING' AND OLD.claim_id IS NOT NULL AND NEW.status IN ('READY','FAILED','CANCELLED') THEN
+        IF OLD.claim_id::text IS DISTINCT FROM current_setting('vod.encoding_claim',true)
+           OR OLD.worker_incarnation::text IS DISTINCT FROM current_setting('vod.encoding_worker',true)
+           OR NOT EXISTS (SELECT FROM public.disk_ledger_holders WHERE role='WORKER'
+                           AND incarnation=OLD.worker_incarnation)
+        THEN RAISE EXCEPTION 'Stale encoding claim' USING ERRCODE='P0394'; END IF;
+        IF (OLD.stop_requested_at IS NOT NULL) <> (NEW.status='CANCELLED') THEN
+            RAISE EXCEPTION 'Reconcile stop request' USING ERRCODE='P0395';
+        END IF;
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE FUNCTION public.encoding_gate_changed() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    NEW.changed_at := greatest(OLD.changed_at,clock_timestamp());
+    NEW.open_ms := public.encoding_elapsed(OLD,NEW.changed_at);
+    NEW.revision := OLD.revision + 1;
+    IF NEW.paused OR NEW.disk_paused OR NEW.backup_blocked THEN
+        UPDATE public.encoding_jobs SET published_at=NULL WHERE id=OLD.dispatch_job_id AND status='QUEUED';
+        NEW.dispatch_job_id := NULL;
+        NEW.dispatch_at := NULL;
+        NEW.dispatch_generation := OLD.dispatch_generation+1;
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE FUNCTION public.encoding_heartbeat(jid uuid, aid uuid, n integer, owner_id uuid, token uuid) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+    stopping boolean;
+BEGIN
+    UPDATE public.encoding_jobs j SET heartbeat_at=clock_timestamp()
+        WHERE j.id=jid AND j.video_asset_id=aid AND j.attempt=n AND j.status='PROCESSING'
+        AND j.worker_incarnation=owner_id AND j.claim_id=token
+        AND EXISTS (SELECT FROM public.disk_ledger_holders WHERE role='WORKER' AND incarnation=owner_id)
+        AND EXISTS (SELECT FROM public.video_assets WHERE id=aid AND status='PROCESSING')
+        RETURNING stop_requested_at IS NOT NULL INTO stopping;
+    IF NOT FOUND THEN RETURN 'FENCED'; END IF;
+    RETURN CASE WHEN stopping THEN 'STOPPING' ELSE 'RUNNING' END;
+END $$;
+
 CREATE FUNCTION public.finish_ready(p_asset uuid, p_job uuid, p_attempt integer, p_bucket text, p_master text, p_seconds integer, p_width integer, p_height integer, p_codec text, p_bitrate integer, p_streams jsonb) RETURNS TABLE(outcome text, bucket text, master_key text)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -478,7 +702,7 @@ CREATE FUNCTION public.frame_discardable(job uuid, token uuid) RETURNS boolean
     AS $$
     SELECT EXISTS (
         SELECT FROM public.image_version_history v JOIN public.encoding_jobs j ON j.id = v.job_id
-        WHERE v.version = token AND v.job_id = job AND NOT v.published AND j.status IN ('READY', 'FAILED')
+        WHERE v.version = token AND v.job_id = job AND NOT v.published AND j.status IN ('READY', 'FAILED', 'CANCELLED')
     )
 $$;
 
@@ -496,14 +720,11 @@ BEGIN
     IF has_table_privilege(current_user, TG_RELID, 'INSERT') THEN
         RETURN NEW;
     END IF;
-    IF NOT ((OLD.status = 'QUEUED' AND NEW.status IN ('PROCESSING', 'FAILED'))
-            OR (OLD.status = 'PROCESSING' AND NEW.status = 'FAILED')) THEN
+    IF OLD.status <> 'PROCESSING' OR NEW.status <> 'FAILED' THEN
         RAISE EXCEPTION 'Invalid worker transition' USING ERRCODE = '42501';
     END IF;
     IF TG_TABLE_NAME = 'video_assets' THEN
-        -- P09 report data only. No setting confers privileges. Clear the prior attempt on claim/refusal.
-        NEW.source_streams := CASE WHEN OLD.status = 'PROCESSING'
-            THEN nullif(current_setting('vod.failed_source_streams', true), '')::jsonb END;
+        NEW.source_streams := nullif(current_setting('vod.failed_source_streams', true), '')::jsonb;
     END IF;
     RETURN NEW;
 END
@@ -799,7 +1020,7 @@ CASE
     WHEN (jsonb_typeof(source_streams) = 'array'::text) THEN (jsonb_array_length(source_streams) <= 32)
     ELSE false
 END)),
-    CONSTRAINT video_assets_status_check CHECK (((status)::text = ANY ((ARRAY['UPLOADED'::character varying, 'QUEUED'::character varying, 'PROCESSING'::character varying, 'READY'::character varying, 'FAILED'::character varying])::text[])))
+    CONSTRAINT video_assets_status_check CHECK (((status)::text = ANY ((ARRAY['UPLOADED'::character varying, 'QUEUED'::character varying, 'PROCESSING'::character varying, 'READY'::character varying, 'FAILED'::character varying, 'CANCELLED'::character varying])::text[])))
 );
 
 CREATE VIEW public.current_episode_assets AS
@@ -917,9 +1138,65 @@ CREATE TABLE public.encoding_jobs (
     started_at timestamp with time zone,
     finished_at timestamp with time zone,
     published_at timestamp with time zone,
+    base_priority smallint DEFAULT 1 NOT NULL,
+    held boolean DEFAULT false NOT NULL,
+    revision bigint DEFAULT 0 NOT NULL,
+    eligible_ms bigint DEFAULT 0 NOT NULL,
+    eligible_since bigint,
+    claim_id uuid,
+    worker_incarnation uuid,
+    heartbeat_at timestamp with time zone,
+    stop_requested_at timestamp with time zone,
+    reconciled_at timestamp with time zone,
     CONSTRAINT encoding_jobs_attempt_check CHECK ((attempt >= 1)),
-    CONSTRAINT encoding_jobs_status_check CHECK (((status)::text = ANY ((ARRAY['QUEUED'::character varying, 'PROCESSING'::character varying, 'READY'::character varying, 'FAILED'::character varying])::text[])))
+    CONSTRAINT encoding_jobs_base_priority_check CHECK (((base_priority >= 0) AND (base_priority <= 2))),
+    CONSTRAINT encoding_jobs_eligible_ms_check CHECK ((eligible_ms >= 0)),
+    CONSTRAINT encoding_jobs_revision_check CHECK ((revision >= 0)),
+    CONSTRAINT encoding_jobs_status_check CHECK (((status)::text = ANY ((ARRAY['QUEUED'::character varying, 'PROCESSING'::character varying, 'READY'::character varying, 'FAILED'::character varying, 'CANCELLED'::character varying])::text[])))
 );
+
+CREATE VIEW public.encoding_waiting AS
+ WITH wait AS (
+         SELECT j.id,
+            j.video_asset_id,
+            j.attempt,
+            j.queued_at,
+            j.base_priority,
+            j.held,
+            c.aging_seconds,
+            (j.eligible_ms +
+                CASE
+                    WHEN j.held THEN (0)::bigint
+                    ELSE GREATEST((0)::bigint, (public.encoding_elapsed(c.*, statement_timestamp()) - j.eligible_since))
+                END) AS waited
+           FROM ((public.encoding_jobs j
+             JOIN public.video_assets a ON ((j.video_asset_id = a.id)))
+             CROSS JOIN public.encoding_queue_control c)
+          WHERE (((j.status)::text = 'QUEUED'::text) AND ((a.status)::text = 'QUEUED'::text) AND (NOT (EXISTS ( SELECT
+                   FROM public.encoding_jobs n
+                  WHERE ((n.video_asset_id = j.video_asset_id) AND (n.attempt > j.attempt))))))
+        ), scores AS (
+         SELECT wait.id,
+            wait.video_asset_id,
+            wait.attempt,
+            wait.queued_at,
+            wait.held,
+            (wait.waited / 1000) AS eligible_seconds,
+            (LEAST((2)::bigint, (wait.base_priority + ((wait.waited / 1000) / wait.aging_seconds))))::integer AS effective_priority
+           FROM wait
+        )
+ SELECT id,
+    video_asset_id,
+    attempt,
+    queued_at,
+    held,
+    eligible_seconds,
+    effective_priority,
+        CASE
+            WHEN (NOT held) THEN row_number() OVER (ORDER BY held, effective_priority DESC, queued_at, id)
+            ELSE NULL::bigint
+        END AS rank
+   FROM scores;
 
 CREATE TABLE public.episodes (
     id uuid NOT NULL,
@@ -1418,6 +1695,9 @@ ALTER TABLE ONLY public.editorial_pins
 ALTER TABLE ONLY public.encoding_jobs
     ADD CONSTRAINT encoding_jobs_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.encoding_queue_control
+    ADD CONSTRAINT encoding_queue_control_pkey PRIMARY KEY (singleton);
+
 ALTER TABLE ONLY public.episodes
     ADD CONSTRAINT episodes_pkey PRIMARY KEY (id);
 
@@ -1612,6 +1892,8 @@ CREATE INDEX ix_encoding_jobs_status ON public.encoding_jobs USING btree (status
 
 CREATE INDEX ix_encoding_jobs_video_asset_id ON public.encoding_jobs USING btree (video_asset_id);
 
+CREATE INDEX ix_encoding_waiting ON public.encoding_jobs USING btree (queued_at, id) WHERE ((status)::text = 'QUEUED'::text);
+
 CREATE INDEX ix_people_name ON public.people USING btree (name);
 
 CREATE INDEX ix_playback_progress_user_last_played ON public.playback_progress USING btree (user_id, last_played_at DESC, episode_id DESC);
@@ -1662,6 +1944,8 @@ CREATE UNIQUE INDEX subtitle_forced ON public.subtitle_tracks USING btree (asset
 
 CREATE UNIQUE INDEX ux_custom_lists_user_name ON public.custom_lists USING btree (user_id, lower((name)::text));
 
+CREATE UNIQUE INDEX ux_encoding_one_writer ON public.encoding_jobs USING btree ((true)) WHERE ((status)::text = 'PROCESSING'::text);
+
 CREATE UNIQUE INDEX ux_users_email_identity ON public.users USING btree (lower((email)::text));
 
 CREATE UNIQUE INDEX ux_video_assets_episode_in_flight ON public.video_assets USING btree (episode_id) WHERE ((status)::text = ANY ((ARRAY['UPLOADED'::character varying, 'QUEUED'::character varying, 'PROCESSING'::character varying])::text[]));
@@ -1675,6 +1959,14 @@ CREATE TRIGGER asset_transition BEFORE UPDATE ON public.video_assets FOR EACH RO
 CREATE CONSTRAINT TRIGGER check_payload_loss AFTER DELETE ON public.subtitle_payloads DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.reconcile_subtitle_loss();
 
 CREATE CONSTRAINT TRIGGER check_track_loss AFTER DELETE ON public.subtitle_tracks DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.reconcile_subtitle_loss();
+
+CREATE TRIGGER encoding_disk AFTER UPDATE OF mode ON public.disk_domains FOR EACH ROW WHEN ((((new.name)::text = 'media'::text) AND ((new.mode)::text <> (old.mode)::text))) EXECUTE FUNCTION public.encoding_disk_gate();
+
+CREATE TRIGGER encoding_end BEFORE UPDATE OF status ON public.encoding_jobs FOR EACH ROW EXECUTE FUNCTION public.encoding_finish_guard();
+
+CREATE TRIGGER encoding_gate BEFORE UPDATE OF paused, disk_paused, backup_blocked ON public.encoding_queue_control FOR EACH ROW EXECUTE FUNCTION public.encoding_gate_changed();
+
+CREATE TRIGGER encoding_job_age BEFORE INSERT OR UPDATE OF held, status ON public.encoding_jobs FOR EACH ROW EXECUTE FUNCTION public.encoding_age();
 
 CREATE TRIGGER episode_published AFTER UPDATE OF status ON public.episodes FOR EACH ROW WHEN ((((new.status)::text = 'PUBLISHED'::text) AND ((old.status)::text <> (new.status)::text) AND (new.first_playable_at IS NULL))) EXECUTE FUNCTION public.record_first_playable();
 
@@ -1753,6 +2045,9 @@ ALTER TABLE ONLY public.editorial_pins
 
 ALTER TABLE ONLY public.encoding_jobs
     ADD CONSTRAINT encoding_jobs_video_asset_id_fkey FOREIGN KEY (video_asset_id) REFERENCES public.video_assets(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.encoding_queue_control
+    ADD CONSTRAINT encoding_queue_control_dispatch_job_id_fkey FOREIGN KEY (dispatch_job_id) REFERENCES public.encoding_jobs(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY public.episodes
     ADD CONSTRAINT episodes_title_id_fkey FOREIGN KEY (title_id) REFERENCES public.titles(id) ON DELETE RESTRICT;

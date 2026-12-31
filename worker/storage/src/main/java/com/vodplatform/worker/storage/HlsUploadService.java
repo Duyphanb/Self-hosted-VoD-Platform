@@ -87,6 +87,11 @@ public final class HlsUploadService {
         return attemptPrefix(asset, attempt) + "frames/" + Objects.requireNonNull(version) + "/" + id + ".webp";
     }
 
+    /** The media slot scopes this check across HLS, multipart requests and optional frames. */
+    public void authorizeWrites(Runnable authorization) {
+        writes.authorizeWrites(authorization);
+    }
+
     public void cancelActiveUpload() {
         writes.cancelActiveWrites();
     }

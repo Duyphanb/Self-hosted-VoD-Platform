@@ -92,6 +92,8 @@ class WorkerPipelineProcessorTests {
     void admitAttempt() throws Exception {
         when(transcode.frames(any(), any(), any(), any()))
                 .thenReturn(new FrameStage.Result(null, null));
+        when(status.nominated(attempt)).thenReturn(true);
+        when(status.heartbeat(attempt)).thenReturn(WorkerJobStatus.Pulse.RUNNING);
         when(status.inspect(attempt)).thenReturn(new Claim(ClaimOutcome.RETRY, raw));
         when(probe.inventory(any(), any(), any())).thenReturn(selection);
         when(selection.report(anyBoolean())).thenReturn(null);
@@ -541,6 +543,44 @@ class WorkerPipelineProcessorTests {
         }
     }
 
+    @Test
+    void stopAtPutBoundaryWaitsForStorageBeforeCancellingAndNeverFinishesFailed() throws Exception {
+        downloadsThreeRawBytes();
+        when(probe.probe(any(), eq("mp4"), any(), eq(selection))).thenReturn(metadata);
+        when(transcode.transcode(any(), any(), eq("mp4"), eq(metadata), any())).thenReturn(mock(HlsOutput.class));
+        when(status.heartbeat(attempt)).thenReturn(WorkerJobStatus.Pulse.STOPPING);
+        when(status.cancelStopped(attempt)).thenThrow(new SQLException("commit reply lost")).thenReturn(true);
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
+            processor(workspace, disk).process(message);
+        }
+        var order = inOrder(status, reservation, cleanup);
+        order.verify(status).heartbeat(attempt);
+        order.verify(reservation).beforeWorkspaceRemoval();
+        order.verify(reservation).awaitStorageTail();
+        order.verify(status, times(2)).cancelStopped(attempt);
+        order.verify(cleanup).deleteUnreferenced(attempt, null);
+        order.verify(reservation).release();
+        verify(status, times(0)).finish(any(), any());
+        verify(upload, times(0)).upload(any(), eq(1), any(), any(), any(), any());
+    }
+
+    @Test
+    void aStopThatWinsTheFinalJobLockRollsBackFailedAndAcknowledgesOnlyAfterReconciliation() throws Exception {
+        when(status.claim(attempt)).thenReturn(new Claim(ClaimOutcome.ACQUIRED, raw));
+        when(status.finish(eq(attempt), any())).thenThrow(new SQLException("stop won", "P0395"));
+        when(status.cancelStopped(attempt)).thenReturn(true);
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
+            processor(workspace, disk).process(message);
+        }
+        var order = inOrder(status, reservation);
+        order.verify(status).finish(eq(attempt), any(Failed.class));
+        order.verify(reservation).awaitStorageTail();
+        order.verify(status).cancelStopped(attempt);
+        order.verify(reservation).release();
+    }
+
     private void downloadsThreeRawBytes() throws Exception {
         when(status.claim(attempt)).thenReturn(new Claim(ClaimOutcome.ACQUIRED, raw));
         when(storage.rawSize(raw.objectKey())).thenReturn(3L);
@@ -557,7 +597,7 @@ class WorkerPipelineProcessorTests {
     }
 
     @Test
-    void anUnstoppableHlsSinkFailsTheAttemptBeforeHaltingAndKeepsTheWorkspace() throws Exception {
+    void anUnstoppableHlsSinkKeepsTheClaimAndWorkspaceUntilProvenStopped() throws Exception {
         var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
         var failure = new FfmpegHlsService.SinkDidNotStop();
         var failed = new Failed(ENCODE_FAILED);
@@ -579,7 +619,7 @@ class WorkerPipelineProcessorTests {
         try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
             var processor = new WorkerPipelineProcessor(status, workspace, disk, storage, probe, transcode,
                     upload, cleanup, "vod-raw", admission, () -> {
-                        assertThat(persisted).isTrue();
+                        assertThat(persisted).isFalse();
                         halted.set(true);
                     }, slot);
             assertThatThrownBy(() -> processor.process(message)).isSameAs(failure);

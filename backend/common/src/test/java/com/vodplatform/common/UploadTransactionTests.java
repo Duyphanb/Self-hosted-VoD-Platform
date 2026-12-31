@@ -186,6 +186,9 @@ class UploadTransactionTests implements PostgresTestDatabase {
                                     Timestamp.class,
                                     result.videoAssetId()))
                     .isNull();
+            verify(publisher).publish(any(), any());
+            org.mockito.Mockito.clearInvocations(publisher);
+            jdbc.update("UPDATE encoding_queue_control SET dispatch_at=clock_timestamp() - interval '11 seconds'");
         }
         verify(storage, never()).delete(anyString(), anyString());
     }
@@ -225,17 +228,11 @@ class UploadTransactionTests implements PostgresTestDatabase {
         var result = upload.upload(movie("DRAFT"), file(), Optional.empty(), reservation);
         reset(publisher);
         when(publisher.confirmTimeout()).thenReturn(Duration.ofSeconds(5));
-        jdbc.update(
-                "update encoding_jobs set queued_at=? where video_asset_id=?",
-                Timestamp.from(clock.instant().minusSeconds(9)),
-                result.videoAssetId());
+        jdbc.update("UPDATE encoding_queue_control SET dispatch_at=clock_timestamp() - interval '1 second'");
         requireOnlyOwnedPendingJobs();
         relay.relayOnce();
         verify(publisher, never()).publish(any(), any());
-        jdbc.update(
-                "update encoding_jobs set queued_at=? where video_asset_id=?",
-                Timestamp.from(clock.instant().minusSeconds(11)),
-                result.videoAssetId());
+        jdbc.update("UPDATE encoding_queue_control SET dispatch_at=clock_timestamp() - interval '11 seconds'");
         when(publisher.publish(any(), any()))
                 .thenAnswer(
                         call -> {
@@ -267,46 +264,39 @@ class UploadTransactionTests implements PostgresTestDatabase {
     }
 
     @Test
-    void relayBatchIsBoundedOrderedAndStopsAfterFirstFailure() {
-        UUID movie = movie("DRAFT");
-        // Terminal assets allow a backlog fixture without violating the in-flight index.
-        for (int n = 0; n < 55; n++) {
-            UUID asset = UUID.randomUUID(), job = UUID.randomUUID();
-            var at = Timestamp.from(clock.instant().minusSeconds(200 - n));
-            DatabaseFixtures.insertAsset(jdbc, asset, movie, "FAILED", null,
+    void relayNominatesOnlyTheOldestOfFiftyFiveUntilTheWorkerClaimsIt() {
+        List<UUID> pending = new ArrayList<>();
+        for (int index = 0; index < 55; index++) {
+            UUID episode = movie("DRAFT");
+            UUID asset = UUID.randomUUID();
+            UUID job = UUID.randomUUID();
+            var at = Timestamp.from(clock.instant().minusSeconds(200 - index));
+            DatabaseFixtures.insertAsset(jdbc, asset, episode, "QUEUED", null,
                     "vod-raw", asset.toString(), null, null, at, at);
-            jdbc.update(
-                    "insert into encoding_jobs (id,video_asset_id,status,attempt,queued_at) values"
-                            + " (?,?,'QUEUED',1,?)",
-                    job,
-                    asset,
-                    at);
+            jdbc.update("""
+                    INSERT INTO encoding_jobs (id,video_asset_id,status,attempt,queued_at)
+                    VALUES (?,?,'QUEUED',1,?)
+                    """, job, asset, at);
+            pending.add(job);
         }
-        when(publisher.publish(any(), any())).thenReturn(new PublishOutcome.TimedOut());
         requireOnlyOwnedPendingJobs();
+        when(publisher.publish(any(), any())).thenReturn(new PublishOutcome.TimedOut());
         relay.relayOnce();
-        verify(publisher, times(1)).publish(any(), any());
-        reset(publisher);
-        when(publisher.confirmTimeout()).thenReturn(Duration.ofSeconds(5));
-        List<UUID> sent = new ArrayList<>();
-        when(publisher.publish(any(), any()))
-                .thenAnswer(
-                        call -> {
-                            sent.add(((EncodingJobMessage) call.getArgument(0)).encodingJobId());
-                            return new PublishOutcome.Confirmed();
-                        });
+        verify(publisher).publish(argThat(message -> message.encodingJobId().equals(pending.getFirst())), any());
+        jdbc.update("UPDATE encoding_queue_control SET dispatch_at=clock_timestamp() - interval '11 seconds'");
+        when(publisher.publish(any(), any())).thenReturn(new PublishOutcome.Confirmed());
         relay.relayOnce();
-        assertThat(sent).hasSize(50);
-        assertThat(sent)
-                .containsExactlyElementsOf(
-                        jdbc.queryForList(
-                                "select id from encoding_jobs where video_asset_id in (select id"
-                                    + " from video_assets where episode_id=?) order by queued_at,id"
-                                    + " limit 50",
-                                UUID.class,
-                                movie));
         relay.relayOnce();
-        assertThat(sent).hasSize(55);
+        verify(publisher, times(2)).publish(any(), any());
+        assertThat(jdbc.queryForList("""
+                SELECT id FROM encoding_jobs WHERE status='QUEUED' AND published_at IS NOT NULL
+                """, UUID.class)).containsExactly(pending.getFirst());
+        jdbc.update("UPDATE encoding_jobs SET base_priority=2 WHERE id=?", pending.get(7));
+        relay.relayOnce();
+        verify(publisher).publish(argThat(message -> message.encodingJobId().equals(pending.get(7))), any());
+        assertThat(jdbc.queryForList("""
+                SELECT id FROM encoding_jobs WHERE status='QUEUED' AND published_at IS NOT NULL
+                """, UUID.class)).containsExactly(pending.get(7));
     }
 
     @Test
@@ -336,7 +326,7 @@ class UploadTransactionTests implements PostgresTestDatabase {
 
     @Test
     void lateConfirmsPreserveProcessingAndFailedAssetAndJobRows() {
-        for (String state : List.of("PROCESSING", "FAILED")) {
+        for (String state : List.of("FAILED", "PROCESSING")) {
             doAnswer(
                             call -> {
                                 EncodingJobMessage message = call.getArgument(0);

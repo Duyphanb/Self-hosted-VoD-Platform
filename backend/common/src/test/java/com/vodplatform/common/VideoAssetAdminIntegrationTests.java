@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -19,6 +20,7 @@ import com.vodplatform.encoding.admin.EncodingRetry;
 import com.vodplatform.encoding.messaging.EncodingJobMessage;
 import com.vodplatform.encoding.messaging.EncodingJobPublisher;
 import com.vodplatform.encoding.messaging.PublishOutcome;
+import com.vodplatform.encoding.service.EncodingJobService;
 import com.vodplatform.shared.error.ApiException;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -59,6 +61,7 @@ class VideoAssetAdminIntegrationTests implements PostgresTestDatabase {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired EncodingRetry retries;
+    @Autowired EncodingJobService jobs;
     @Autowired PlatformTransactionManager manager;
     @MockitoBean EncodingJobPublisher publisher;
 
@@ -85,6 +88,106 @@ class VideoAssetAdminIntegrationTests implements PostgresTestDatabase {
                 INSERT INTO encoding_jobs(id, video_asset_id, status, attempt, queued_at, published_at, finished_at)
                 VALUES (?, ?, ?, 1, ?, ?, ?)
                 """, UUID.randomUUID(), id, state, AT, AT, AT);
+    }
+
+    private UUID waiting(UUID target, UUID assetId) {
+        asset(assetId, target, "QUEUED");
+        return jdbc.queryForObject("SELECT id FROM encoding_jobs WHERE video_asset_id=?", UUID.class, assetId);
+    }
+
+    private static final String QUEUE = "/api/v1/admin/encoding-queue";
+
+    private ResultActions command(UUID job, String action, int revision) throws Exception {
+        String json = "{\"action\":\"" + action + "\",\"revision\":" + revision + "}";
+        return mvc.perform(put(QUEUE + "/jobs/{job}", job).contentType("application/json").content(json)
+                .header("Authorization", admin));
+    }
+
+    private ResultActions queue(String view) throws Exception {
+        return mvc.perform(get(QUEUE).param("view", view).param("titleId", title.toString())
+                .header("Authorization", admin));
+    }
+
+    @Test
+    void queueRequiresAdminAndRechecksEveryRevisionIncludingHeldCancellation() throws Exception {
+        UUID job = waiting(episode, OLDER);
+        mvc.perform(get(QUEUE)).andExpect(status().isUnauthorized());
+        mvc.perform(put(QUEUE + "/jobs/{job}", job).contentType("application/json")
+                        .content("{\"revision\":0,\"action\":\"CANCEL\"}")
+                        .header("Authorization", "Bearer " + sessions.token("ROLE_USER")))
+                .andExpect(status().isForbidden());
+        queue("NEXT").andExpect(status().isOk()).andExpect(jsonPath("$.items[0].jobId").value(job.toString()))
+                .andExpect(jsonPath("$.items[0].rank").value(1))
+                .andExpect(jsonPath("$.items[0].episodeLabel").value("SP1"))
+                .andExpect(jsonPath("$.counts.QUEUED").value(1));
+        command(job, "HOLD", 0).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(1));
+        command(job, "CANCEL", 0).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ENCODING_QUEUE_CONFLICT"));
+        queue("NEXT").andExpect(status().isOk()).andExpect(jsonPath("$.items[0].held").value(true))
+                .andExpect(jsonPath("$.items[0].rank").doesNotExist());
+        command(job, "CANCEL", 1).andExpect(status().isOk()).andExpect(jsonPath("$.phase").value("CANCELLED"));
+        queue("NEXT").andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(0));
+        queue("HISTORY").andExpect(status().isOk()).andExpect(jsonPath("$.items[0].status").value("CANCELLED"))
+                .andExpect(jsonPath("$.items[0].retryEligible").value(false));
+        retry(OLDER).andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("SELECT raw_object_key FROM video_assets WHERE id=?", String.class, OLDER))
+                .isEqualTo(OLDER.toString());
+    }
+
+    @Test
+    void priorityAndAccruedWaitDetermineRankIndependentlyOfHistory() throws Exception {
+        UUID job = waiting(episode, OLDER);
+        UUID later = waiting(second, NEWER);
+        jdbc.update("UPDATE encoding_jobs SET queued_at=queued_at+interval '1 minute' WHERE id=?", later);
+        mvc.perform(put(QUEUE + "/jobs/{job}", later).header("Authorization", admin).contentType("application/json")
+                        .content("{\"action\":\"PRIORITY\",\"priority\":\"HIGH\",\"revision\":0}"))
+                .andExpect(status().isOk());
+        queue("NEXT").andExpect(status().isOk()).andExpect(jsonPath("$.items[0].jobId").value(later.toString()));
+        jdbc.update("UPDATE encoding_jobs SET base_priority=0,eligible_ms=3600000 WHERE id=?", job);
+        command(job, "HOLD", 0).andExpect(status().isOk());
+        command(job, "RELEASE", 1).andExpect(status().isOk());
+        queue("NEXT").andExpect(status().isOk()).andExpect(jsonPath("$.items[0].jobId").value(job.toString()))
+                .andExpect(jsonPath("$.items[0].priority").value("LOW"))
+                .andExpect(jsonPath("$.items[0].effectivePriority").value("HIGH"));
+        queue("HISTORY").andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(NEWER.toString()));
+        command(UUID.randomUUID(), "HOLD", 0).andExpect(status().isNotFound());
+        queue("bad").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void pauseKeepsDurableIngressAndDoesNotClearDiskPause() throws Exception {
+        long revision = jdbc.queryForObject("SELECT revision FROM encoding_queue_control", Long.class);
+        try {
+            String pause = "{\"paused\":true,\"revision\":" + revision + "}";
+            mvc.perform(put(QUEUE).header("Authorization", admin).contentType("application/json").content(pause))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.phase").value("PAUSED"));
+            mvc.perform(put(QUEUE).header("Authorization", admin).contentType("application/json").content(pause))
+                    .andExpect(status().isConflict());
+            asset(OLDER, episode, "FAILED");
+            retry(OLDER).andExpect(status().isAccepted());
+            verifyNoInteractions(publisher);
+            jdbc.update("UPDATE disk_domains SET mode='PAUSED' WHERE name='media'");
+            jdbc.update("UPDATE encoding_queue_control SET paused=false");
+            queue("NEXT").andExpect(status().isOk()).andExpect(jsonPath("$.diskPaused").value(true))
+                    .andExpect(jsonPath("$.paused").value(false))
+                    .andExpect(jsonPath("$.items[0].reasons[0]").value("DISK_PAUSED"));
+        } finally {
+            jdbc.update("UPDATE disk_domains SET mode='OPEN' WHERE name='media'");
+            jdbc.update("UPDATE encoding_queue_control SET paused=false WHERE paused");
+        }
+    }
+
+    @Test
+    void stoppingAnUnreachableWriterKeepsItsSlotAndExcludesRetry() throws Exception {
+        asset(OLDER, episode, "PROCESSING");
+        UUID job = jdbc.queryForObject("SELECT id FROM encoding_jobs WHERE video_asset_id=?", UUID.class, OLDER);
+        command(job, "CANCEL", 0).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.phase").value("STOPPING"));
+        queue("HISTORY").andExpect(status().isOk()).andExpect(jsonPath("$.writerUnknown").value(true))
+                .andExpect(jsonPath("$.items[0].phase").value("RECONCILING"))
+                .andExpect(jsonPath("$.items[0].status").value("PROCESSING"));
+        command(job, "HOLD", 1).andExpect(status().isConflict());
+        retry(OLDER).andExpect(status().isConflict());
     }
 
     private ResultActions retry(Object id) throws Exception {
@@ -195,6 +298,7 @@ class VideoAssetAdminIntegrationTests implements PostgresTestDatabase {
     void independentEpisodeProceedsWhileUploadCommitOwnsTheFirstEpisode() throws Exception {
         asset(OLDER, episode, "FAILED");
         asset(NEWER, second, "FAILED");
+        when(publisher.publish(any(), any())).thenReturn(new PublishOutcome.Confirmed());
         var held = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         try (var pool = Executors.newFixedThreadPool(2)) {
@@ -220,6 +324,84 @@ class VideoAssetAdminIntegrationTests implements PostgresTestDatabase {
                 release.countDown();
             }
         }
+    }
+
+    @Test
+    void actualUploadAndManualRetryRaceForOneEpisodeWithoutLosingRaw() throws Exception {
+        asset(OLDER, episode, "FAILED");
+        var initial = jdbc.queryForObject("SELECT raw_object_key FROM video_assets WHERE id=?", String.class, OLDER);
+        when(publisher.publish(any(), any())).thenReturn(new PublishOutcome.Confirmed());
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var upload = pool.submit(() -> {
+                start.await();
+                try {
+                    jobs.commitNewUpload(episode, NEWER, UUID.randomUUID(), "vod-raw", "fixtures/" + NEWER);
+                    return 202;
+                } catch (com.vodplatform.encoding.exception.VideoUploadInProgressException expected) {
+                    return 409;
+                }
+            });
+            var retry = pool.submit(() -> {
+                start.await();
+                return retry(OLDER).andReturn().getResponse().getStatus();
+            });
+            start.countDown();
+            assertThat(List.of(upload.get(10, TimeUnit.SECONDS), retry.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(202, 409);
+        }
+        assertThat(jdbc.queryForObject("SELECT raw_object_key FROM video_assets WHERE id=?", String.class, OLDER))
+                .isEqualTo(initial);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM video_assets a JOIN encoding_jobs j ON j.video_asset_id=a.id
+                WHERE a.episode_id=? AND a.status='QUEUED' AND j.status='QUEUED'
+                """, Integer.class, episode)).isOne();
+    }
+
+    @Test
+    void pausedClockDoesNotAdvanceAndHeldTimeDoesNotAccumulateAcrossOverlappingGates() throws Exception {
+        UUID job = waiting(episode, OLDER);
+        try {
+            jdbc.update("UPDATE encoding_jobs SET eligible_ms=1800000,base_priority=0 WHERE id=?", job);
+            command(job, "HOLD", 0).andExpect(status().isOk());
+            long elapsed = seconds(job);
+            jdbc.update("UPDATE encoding_queue_control SET open_ms=open_ms+3600000");
+            jdbc.update("UPDATE encoding_queue_control SET backup_blocked=true,paused=true");
+            jdbc.update("UPDATE encoding_queue_control SET paused=false,changed_at=now()-interval '2 hours'");
+            command(job, "RELEASE", 1).andExpect(status().isOk());
+            jdbc.update("UPDATE encoding_queue_control SET changed_at=now()-interval '2 hours'");
+            assertThat(seconds(job)).isEqualTo(elapsed);
+            queue("NEXT").andExpect(jsonPath("$.backupBlocked").value(true))
+                    .andExpect(jsonPath("$.items[0].effectivePriority").value("NORMAL"));
+            assertThat(jdbc.queryForList("SELECT * FROM encoding_dispatch(10000,1800)")).isEmpty();
+        } finally {
+            jdbc.update("UPDATE encoding_queue_control SET paused=false,backup_blocked=false");
+        }
+    }
+
+    private long seconds(UUID job) {
+        return jdbc.queryForObject("SELECT eligible_seconds FROM encoding_waiting WHERE id=?", Long.class, job);
+    }
+
+    @Test
+    void ranksThirtyFiveAcrossPagesAndAgedLowPrecedesEveryLaterHigh() throws Exception {
+        UUID earliest = waiting(episode, OLDER);
+        jdbc.update("""
+                UPDATE encoding_jobs SET queued_at=timestamp '2025-12-30',eligible_ms=3600000,base_priority=0
+                WHERE id=?
+                """, earliest);
+        for (int n = 3; n <= 36; n++) {
+            UUID next = UUID.randomUUID();
+            EpisodeFixtures.insertEpisode(jdbc, next, title, n, String.valueOf(n), "DRAFT", AT);
+            UUID high = waiting(next, UUID.randomUUID());
+            jdbc.update("UPDATE encoding_jobs SET base_priority=2 WHERE id=?", high);
+        }
+        queue("NEXT").andExpect(jsonPath("$.items[0].jobId").value(earliest.toString()))
+                .andExpect(jsonPath("$.counts.QUEUED").value(35));
+        mvc.perform(get(QUEUE).param("page", "1").param("titleId", title.toString()).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].rank").value(21))
+                .andExpect(jsonPath("$.items[14].rank").value(35))
+                .andExpect(jsonPath("$.page.totalPages").value(2));
     }
 
     @Test

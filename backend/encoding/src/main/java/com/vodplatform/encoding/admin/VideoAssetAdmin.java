@@ -28,7 +28,7 @@ public record VideoAssetAdmin(
                 time(row, "finished_at"), failed && latest, historical, time(row, "created_at"), time(row, "updated_at"));
     }
 
-    private static Instant time(ResultSet row, String column) throws SQLException {
+    static Instant time(ResultSet row, String column) throws SQLException {
         var timestamp = row.getTimestamp(column);
         return timestamp == null ? null : timestamp.toInstant();
     }

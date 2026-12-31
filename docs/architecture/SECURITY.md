@@ -161,6 +161,19 @@ when ADR-014 introduces provenance.
   legacy observation time, event ID, hidden label or hidden episode count. See
   [ADR-015 D20](adr/ADR-015.md#d20-first-availability-and-the-home-availability-read).
 
+### Encoding queue and cancellation (ADR-010 D29–D36)
+
+Require live `ROLE_ADMIN` for asset history, queue reads, manual retry and every control. Scope reads by
+episode and title before pagination. Check the affected DRAFT target again on the server. Return only safe
+failure codes and fixed explanations. Never expose ownership tokens, RAW keys, storage addresses or credentials.
+Use the V18 title-first lock order for READY. The V31 trigger validates ownership inside that transaction.
+
+The backend can read the rank view and control row and update the queue pause and dispatch columns. It
+cannot change the backup or disk flags. The worker may read only the dispatch ID on that row. It calls
+`encoding_acquire`, `encoding_heartbeat` and `encoding_cancel_stopped` with typed arguments. No direct worker
+claim or READY transition is permitted. The owner transfers the exact V31 signatures during identity rotation.
+The privileged functions use static qualified SQL and a fixed search path. Claim IDs fence concurrent work and are not account credentials. Continue to enforce a single non-overlapping worker.
+
 ### First-availability PostgreSQL privileges (ADR-015 R4)
 
 PR #360 delivers the pre-S5 privileges in V18. The worker calls `public.finish_ready` for READY.

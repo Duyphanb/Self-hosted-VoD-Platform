@@ -15,23 +15,25 @@ implementing 9B. Prepare recovery, PR29 and PR30 early, even though their group 
 Rehearse restore and rollback before the first risky
 data change, including any in 9B. Verify backups again after each format change.
 
-PR01 through PR37 are planning IDs. The table retains all 60 work IDs. Combining PR01 and PR02
-in [#393](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/393) and deferring PR13 and
-PR14 gives an estimate of **34 pull requests including #393**, or **33 remaining after it merges**.
-The estimate assumes the other splits stay fixed, including conditional work such as PR28.
-Rights, separate design decisions and deferrals can change the count. There is no PR quota.
+PR01 through PR37 are planning IDs. The table retains all 60 work IDs. PR01 and PR02 merged together in
+[#393](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/393). The Owner combined PR03–06 (B01–B08)
+in one pull request for [#394](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/394), including
+[#168](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/168). The four sections keep their own
+criteria. P1–5 cover create and manage alongside PR06, P6–10 cover pairing and uploads, P11–17 cover Queue
+and manual retry. B09 stays in PR09. The estimate with PR13 and PR14 deferred falls from 34 to **31** including
+#393 and conditional Follow, or 30 after #393 and 29 if Follow stays deferred. These counts are estimates.
 
-**Open decisions.** The Owner has yet to decide when reviews can overlap implementation (PLAN-08),
-where to schedule Appearance implementation (PLAN-09), whether to split PR20 (PLAN-10),
-how to count deferred work at closeout (PLAN-11) and how to stage verification across groups
-(PLAN-12). Existing acceptance criteria and release gates remain in force.
+**PLAN-08B through PLAN-12B.** Review may overlap the preceding implementation with a code and ADR checkpoint.
+Each implementation still needs its own authorization and prerequisites. Review Appearance after 9G–9H,
+preferably before 9K, with completion required before MVP. Split PR20 only if one provider blocks independent
+progress. Preserve deferred work as deferred. Require evidence per pull request, per group and again at 9K.
 
 | Group | Plan ID | Work IDs | Effective order and scope |
 | --- | --- | --- | --- |
 | 9A | PR01 | A01 A04 | Shared shell, Studio and 22 Account in #393. Keep 07 redirecting from `/admin` to 08 at `/admin/titles`. Search only the current page of 20. No dashboard. |
 | 9A | PR02 | A02 A03 | Reuse PR01 for 02 Home, 03 Browse/Search, 04 Detail and 06 Library. Check 05 Player shell consistency, controls, focus and return path. See the [9A decisions](../design/SPRINT-9A.md). |
 | 9B | PR03 | B01 B02 | After 9A, settle job and attempt states, list and retry (#168). See the pre-S5 rules below. |
-| 9B | PR04 | B04 B05 | Approve the ADR-010 coordination design before changing dispatch, pause, cancellation or recovery. |
+| 9B | PR04 | B04 B05 | Apply the approved [ADR-010 D29–D36](../architecture/adr/ADR-010.md#sprint-9b-amendment-for-394-d29d36) to dispatch, pause, cancellation and recovery. |
 | 9B | PR05 | B03 B06 | Queue controls follow PR03 and PR04. Test stale views and conflicts across two tabs. |
 | 9B | PR06 | B07 B08 | Batch pairing after PR05. Review exceptions by ID and send one file at a time. |
 | 9C | PR07 | C01 | S5 migration and Preview after PR03 and a recovery rehearsal. |

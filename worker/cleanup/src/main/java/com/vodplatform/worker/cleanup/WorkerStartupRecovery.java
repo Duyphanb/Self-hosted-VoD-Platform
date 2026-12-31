@@ -45,12 +45,14 @@ public final class WorkerStartupRecovery {
         try {
             var attempts = status.processingAttempts();
             for (Attempt attempt : attempts) {
-                Finish outcome = interrupt(attempt);
+                boolean stopping = status.recoverOwner(attempt);
+                Finish outcome = stopping ? stop(attempt) : interrupt(attempt);
                 if (outcome.outcome() != FinishOutcome.COMPLETED) {
                     throw new IllegalStateException("Worker startup could not resolve an orphaned job");
                 }
                 cleanup.deleteUnreferenced(attempt, outcome.referencedHls());
                 discardAbandonedFrames(attempt);
+                status.endDelivery();
             }
             if (!status.processingAttempts().isEmpty()) {
                 throw new IllegalStateException("Worker startup found unresolved processing jobs");
@@ -82,6 +84,11 @@ public final class WorkerStartupRecovery {
                 }
             }
         }
+    }
+
+    private Finish stop(Attempt attempt) throws SQLException {
+        if (!status.cancelStopped(attempt)) throw new SQLException("Interrupted cancellation needs reconciliation");
+        return new Finish(FinishOutcome.COMPLETED, null);
     }
 
     private Finish interrupt(Attempt attempt) throws SQLException {

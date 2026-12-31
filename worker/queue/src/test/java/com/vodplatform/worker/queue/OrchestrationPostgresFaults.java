@@ -151,7 +151,8 @@ final class OrchestrationPostgresFaults implements AutoCloseable {
                             return;
                         }
                     }
-                    if (sql.contains("UPDATE encoding_jobs") || sql.contains("public.finish_ready(")) {
+                    if (sql.contains("UPDATE encoding_jobs") || sql.contains("public.encoding_acquire(")
+                            || sql.contains("public.finish_ready(")) {
                         statusWrite.set(true);
                     }
                 }

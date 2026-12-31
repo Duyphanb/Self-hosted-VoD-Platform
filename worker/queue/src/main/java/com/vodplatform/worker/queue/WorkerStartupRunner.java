@@ -21,6 +21,7 @@ public final class WorkerStartupRunner implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        admission.awaitPredecessorTail();
         recovery.recover();
         admission.register();
         try {

@@ -37,8 +37,8 @@ Status values must match the domain glossary.
 | `titles` | `status` | `DRAFT`, `PUBLISHED`, `ARCHIVED` |
 | `titles` | `content_type` | `MOVIE`, `TV_SEASON`, `OVA`, `ONA`, `SPECIAL` |
 | `episodes` | `status` | `DRAFT`, `PUBLISHED`, `ARCHIVED` |
-| `video_assets` | `status` | `UPLOADED`, `QUEUED`, `PROCESSING`, `READY`, `FAILED` |
-| `encoding_jobs` | `status` | `QUEUED`, `PROCESSING`, `READY`, `FAILED` |
+| `video_assets` | `status` | `UPLOADED`, `QUEUED`, `PROCESSING`, `READY`, `FAILED`, `CANCELLED` |
+| `encoding_jobs` | `status` | `QUEUED`, `PROCESSING`, `READY`, `FAILED`, `CANCELLED` |
 
 `encoding_jobs.status = READY` means the job completed successfully and the linked video asset has HLS output; it is playable only while it is the episode's current asset ([ADR-010](adr/ADR-010.md)).
 
@@ -51,12 +51,17 @@ stateDiagram-v2
     [*] --> QUEUED: raw stored, asset and job committed
     QUEUED --> PROCESSING: conditional paired claim
     QUEUED --> FAILED: disk reservation refused past the wait bound (ADR-016 D6, planned)
+    QUEUED --> CANCELLED: admin wins before claim
+    PROCESSING --> CANCELLED: stop reconciled by fenced writer
     PROCESSING --> READY: conditional paired finish and HLS keys
     PROCESSING --> FAILED: safe failure or startup WORKER_INTERRUPTED
     FAILED --> QUEUED: newest asset only, new job attempt
 ```
 
-The diagram is the asset lifecycle. Each job has QUEUED -> PROCESSING -> READY/FAILED only (and, once ADR-016 D6 is implemented, QUEUED -> FAILED with `INSUFFICIENT_DISK` when its disk reservation stays refused); retry inserts a new job rather than resetting a terminal job. Claims/finishes update job and asset atomically with expected-state predicates. There is no age-based QUEUED timeout. One non-overlapping worker fails orphaned PROCESSING rows before starting its listener.
+See [ADR-010 D29–D36](adr/ADR-010.md#sprint-9b-amendment-for-394-d29d36). Only a new attempt can
+retry the newest FAILED asset. QUEUED can fail on capacity refusal. A cancellation is terminal and keeps
+RAW. A stop request or stale heartbeat keeps the PROCESSING slot until reconciliation. Startup recovery
+requires a non-overlapping predecessor that has stopped. No QUEUED timeout or timed lease takeover.
 
 Newest means greatest `(created_at, id)` per episode. Current is greatest `(created_at, id)` among the episode's READY assets; no pointer column is added to `episodes`. The view `current_episode_assets` is the one definition of current that every reader uses ([ADR-013 D6](adr/ADR-013.md#d6-media-per-episode-s2)). `videoStatus` is READY if current exists, otherwise newest status, or null without assets. Superseded means READY but not current, or FAILED but not newest. Retry accepts only newest FAILED.
 
@@ -275,7 +280,7 @@ One new row per upload, never an upsert. Raw key: `{titleId}/{videoAssetId}.{ext
 | `raw_object_key` | varchar(512) | not null | Raw video object key |
 | `hls_bucket` | varchar(100) | null | MinIO HLS bucket |
 | `hls_master_object_key` | varchar(512) | null | Master playlist object key |
-| `status` | varchar(20) | not null, check | `UPLOADED`, `QUEUED`, `PROCESSING`, `READY`, `FAILED` |
+| `status` | varchar(20) | not null, check | `UPLOADED`, `QUEUED`, `PROCESSING`, `READY`, `FAILED`, `CANCELLED` |
 | `duration_seconds` | int | null | Source media duration from FFprobe (ADR-010 D26) |
 | `width` | int | null | Source display width from FFprobe (coded size swapped for a 90/270-degree rotation); not the HLS output size |
 | `height` | int | null | Source display height from FFprobe (coded size swapped for a 90/270-degree rotation); not the HLS output size |
@@ -301,19 +306,34 @@ Indexes:
 |---|---|---|---|
 | `id` | uuid | PK | Job ID |
 | `video_asset_id` | uuid | FK -> `video_assets.id` on delete cascade, not null | Target asset |
-| `status` | varchar(20) | not null, check | `QUEUED`, `PROCESSING`, `READY`, `FAILED` |
+| `status` | varchar(20) | not null, check | `QUEUED`, `PROCESSING`, `READY`, `FAILED`, `CANCELLED` |
 | `attempt` | int | not null, check `attempt >= 1` | Starts at 1 per asset; increments on retry |
 | `error_message` | text | null | ADR-010 D28 failure code name only, as `video_assets.failure_reason` |
 | `queued_at` | timestamptz | not null | Queue timestamp |
 | `published_at` | timestamptz | null, no default | V5: confirmed broker publication; NULL means pending for a QUEUED job |
 | `started_at` | timestamptz | null | Worker start timestamp |
 | `finished_at` | timestamptz | null | Completion timestamp |
+| `base_priority` | smallint | 0..2, default 1 | LOW, NORMAL, HIGH |
+| `held` | boolean | default false | Excluded from dispatch |
+| `revision` | bigint | nonnegative, default 0 | Admin compare-and-set |
+| `eligible_ms`, `eligible_since` | bigint | accrued >= 0, nullable start | Accrued and open-clock start in ms |
+| `claim_id`, `worker_incarnation` | uuid | nullable | Worker-only ownership evidence |
+| `heartbeat_at`, `stop_requested_at`, `reconciled_at` | timestamptz | nullable | Liveness, stop intent, cancellation proof |
 
 Indexes:
 
 - `ix_encoding_jobs_video_asset_id` on `video_asset_id`
 - `ix_encoding_jobs_status` on `status`
 - unique `ux_encoding_jobs_asset_attempt` on (`video_asset_id`, `attempt`)
+- V31 unique `ux_encoding_one_writer` on a constant for PROCESSING and `ix_encoding_waiting` on (`queued_at`, `id`) for QUEUED.
+
+### `encoding_queue_control` and `encoding_waiting`
+
+V31 adds exactly one control row keyed by `singleton=true`. The three independent flags are `paused`,
+`disk_paused` (mirrors the media domain) and `backup_blocked`. Gate transitions update `revision`, `open_ms`
+and `changed_at`. The selector stores `aging_seconds`, `dispatch_job_id` (nullable FK, ON DELETE SET NULL),
+`dispatch_generation` and `dispatch_at`. The view ranks the eligible pairs globally by effective tier, job time
+and UUID. A held job has no rank. A scheduled relay reconsiders nominations even after a broker confirm.
 
 Issue 4.3 implements the [V5 specification](adr/ADR-010.md#v5-migration-specification-d11-d16-d17-d24): nullable `published_at` and the one-in-flight asset index only. Existing QUEUED rows remain NULL for relay. Detect duplicate in-flight movies and stop for explicit repair; do not silently change data. At V5 the schema has 32 named `ux`/`ix` indexes, with 15 tables, 53 constraints, 17 FKs and 9 CHECKs unchanged. CI now compares the whole migrated schema with the committed snapshot (#118) instead of these counts. No migration is added by this docs change.
 

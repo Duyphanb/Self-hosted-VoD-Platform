@@ -3,6 +3,8 @@ package com.vodplatform.encoding.service;
 import static com.vodplatform.catalog.persistence.ConstraintViolations.isViolationOf;
 
 import com.vodplatform.catalog.service.EpisodeRowLocks;
+import com.vodplatform.encoding.config.EncodingQueueProperties;
+import org.springframework.beans.factory.annotation.Value;
 import com.vodplatform.encoding.exception.UploadCommitUnknownException;
 import com.vodplatform.encoding.exception.UploadDatabaseException;
 import com.vodplatform.encoding.exception.VideoUploadInProgressException;
@@ -30,7 +32,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Transaction boundary reused by upload and later retry. Never hold a DB transaction during send.
+ * Transaction boundary shared by upload and retry. Never hold a DB transaction during send.
  */
 @Service
 public class EncodingJobService {
@@ -45,6 +47,8 @@ public class EncodingJobService {
     private final EncodingJobPublisher publisher;
 
     private final Clock clock;
+    private final long graceMs;
+    private final int agingSeconds;
 
     private final TransactionTemplate transaction;
 
@@ -54,7 +58,12 @@ public class EncodingJobService {
             EpisodeRowLocks locks,
             EncodingJobPublisher publisher,
             Clock clock,
-            PlatformTransactionManager manager) {
+            PlatformTransactionManager manager,
+            EncodingQueueProperties queue,
+            @Value("${ENCODING_AGING_SECONDS:1800}") int agingSeconds) {
+        if (agingSeconds < 1) throw new IllegalArgumentException("Aging interval must be positive");
+        this.agingSeconds = agingSeconds;
+        graceMs = Math.multiplyExact(queue.publishConfirmTimeoutMs(), 2);
         this.assets = assets;
         this.jobs = jobs;
         this.locks = locks;
@@ -153,52 +162,33 @@ public class EncodingJobService {
         }
     }
 
-    public boolean publish(EncodingJobMessage message, Optional<String> requestId) {
-        return publish(message, requestId, false);
+    public boolean publish(EncodingJobMessage accepted, Optional<String> requestId) {
+        return dispatch(Optional.of(accepted), requestId);
     }
 
-    boolean republish(EncodingJobMessage message) {
-        return publish(message, Optional.empty(), true);
+    boolean relay() {
+        return dispatch(Optional.empty(), Optional.empty());
     }
 
-    private boolean publish(EncodingJobMessage message, Optional<String> requestId, boolean relay) {
+    private boolean dispatch(Optional<EncodingJobMessage> accepted, Optional<String> requestId) {
         requireNoTransaction();
         try {
-            PublishOutcome outcome = publisher.publish(message, requestId);
-            if (relay) {
-                log.info(
-                        "encoding relay republish encodingJobId={} videoAssetId={} attempt={}"
-                                + " outcome={}",
-                        message.encodingJobId(),
-                        message.videoAssetId(),
-                        message.attempt(),
-                        outcome.getClass().getSimpleName());
-            }
-            if (!(outcome instanceof PublishOutcome.Confirmed)) {
-                return false;
-            }
-            transaction.executeWithoutResult(
-                    status -> {
-                        int count =
-                                jobs.markPublished(
-                                        message.encodingJobId(),
-                                        clock.instant().truncatedTo(ChronoUnit.MICROS));
-                        if (count == 0) {
-                            log.debug(
-                                    "publication already recorded encodingJobId={}",
-                                    message.encodingJobId());
-                        }
-                    });
+            var ticket = transaction.execute(status -> jobs.nominate(graceMs, agingSeconds));
+            if (ticket.isEmpty()) return false;
+            var head = ticket.orElseThrow();
+            var message = new EncodingJobMessage(head.jobId(), head.assetId(), head.attempt());
+            var correlation = accepted.filter(message::equals).flatMap(ignored -> requestId);
+            PublishOutcome outcome = publisher.publish(message, correlation);
+            log.info("encoding {} encodingJobId={} videoAssetId={} attempt={} outcome={}",
+                    accepted.isPresent() ? "dispatch" : "relay republish",
+                    head.jobId(), head.assetId(), head.attempt(), outcome.getClass().getSimpleName());
+            if (!(outcome instanceof PublishOutcome.Confirmed)) return false;
+            transaction.executeWithoutResult(status ->
+                    jobs.markPublished(head.jobId(), head.generation(),
+                            clock.instant().truncatedTo(ChronoUnit.MICROS)));
             return true;
         } catch (RuntimeException failure) {
-            log.warn(
-                    "publication pending source={} encodingJobId={} videoAssetId={} attempt={}"
-                            + " exceptionClass={}",
-                    relay ? "relay" : "upload",
-                    message.encodingJobId(),
-                    message.videoAssetId(),
-                    message.attempt(),
-                    failure.getClass().getSimpleName());
+            log.warn("encoding dispatch deferred exceptionClass={}", failure.getClass().getSimpleName());
             return false;
         }
     }

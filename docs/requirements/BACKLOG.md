@@ -2134,13 +2134,13 @@ Implement `GET /api/v1/admin/video-assets`: all video assets with status, metada
 **Level (ADR-013):** retry the newest asset of its episode, serialized on the episode row in the ADR-013 lock order; "movie" below means the episode.
 
 **Description:**  
-Retry only the newest `(created_at,id)` asset of its movie when FAILED. Serialize per movie with the same movie-row lock order as upload commit, conditionally claim FAILED -> QUEUED, clear failure, insert next attempt/published_at NULL and commit before eager publish/relay.
+Retry only the newest `(created_at,id)` asset of its movie when FAILED. Serialize per movie with the same movie-row lock order as upload commit, conditionally claim FAILED -> QUEUED, clear failure, insert next attempt/published_at NULL and commit before the shared ADR-010 D29 dispatcher selects a single eligible job.
 
 **Acceptance Criteria:**
 - Retry service accepts video asset ID
 - Non-newest/non-FAILED/lost concurrent claim returns 409 VIDEO_ASSET_NOT_RETRYABLE; missing asset 404
 - Asset transition and next job insert are atomic; attempt increases per asset, source raw retained, expected-state predicates on every write
-- After commit publish the same version-1 envelope with confirms/returns; publish failure remains accepted QUEUED for relay, never deletes raw
+- For the selected job after commit publish the same version-1 envelope with confirms/returns; publish failure remains accepted QUEUED for relay, never deletes raw
 - PostgreSQL tests: double retry yields one 202/one 409, retry versus new upload preserves one-in-flight, rollback publishes nothing, late worker/status writes cannot regress state
 - At the episode level (ADR-013): a retry on one episode neither blocks nor is blocked by an upload or retry on another episode of the same title
 - Before S5 (9.6), require the movie title or the series episode in DRAFT for replacement or retry. Check at admission and again at job creation, returning 409 VIDEO_DRAFT_REQUIRED if the required withdrawal is missing. Block publication while an upload, retry or job could change the newest READY winner. Recheck the winner and approval once settled ([ADR-019](../architecture/adr/ADR-019.md)). After S5 a successful retry produces a candidate for activation.
@@ -2168,17 +2168,18 @@ Implement `POST /api/v1/admin/video-assets/{videoAssetId}/retry` per API-CONTRAC
 
 ---
 
-### Issue 9.4: Frontend Admin Encoding Dashboard
+### Issue 9.4: Frontend Admin Encoding Queue
 
 **Level (ADR-013):** episode level with title context, as Issue 9.1.
 
 **Description:**  
-Create admin dashboard page showing video assets with status. Display movie title, upload date, status, duration, failure reason. Support filtering by status.
+Create a Studio queue with distinct history and authoritative next-order views. Follow ADR-010 D29–D36
+for gate state, hold, priority, cooperative cancellation, conflict handling and reconciliation.
 
 **Acceptance Criteria:**
-- Dashboard fetches video assets from admin API
+- Queue reads the admin API and preserves title, episode, status and page on refresh
 - Table displays the title and the episode label, status, metadata, the safe failure message, and the queued/started/finished times; a two-episode case confirms the retry action targets the intended asset
-- Filter dropdown for status (All, Uploaded, Queued, Processing, Ready, Failed)
+- Filter dropdown for status (All, Uploaded, Queued, Processing, Ready, Failed, Cancelled)
 - Loading, empty, error states handled
 - Pagination supported
 - Retry button enabled only when `retryEligible` is true (newest FAILED); label rows with `superseded` as history and handle 409 refresh. A historical READY row may have manually purged objects and is not current playback
@@ -2193,7 +2194,7 @@ Create admin dashboard page showing video assets with status. Display movie titl
 **Level (ADR-013):** episode level, as Issue 9.2.
 
 **Description:**  
-Add retry button to encoding dashboard for failed assets. Clicking retry calls retry API and updates dashboard.
+Confirm the selected eligible assets, send one retry at a time and show each outcome independently.
 
 **Acceptance Criteria:**
 - Retry button visible only for failed assets
@@ -2201,7 +2202,7 @@ Add retry button to encoding dashboard for failed assets. Clicking retry calls r
 - Loading state during retry
 - Success message updates asset status to `QUEUED`
 - Explain retry failures. Before S5 distinguish the DRAFT requirement from a stale or ineligible retry. Refresh the row on 409 without automatically retrying
-- Dashboard refreshes after successful retry
+- Queue refreshes after successful retry. Halt on an uncertain response or loss of authorization.
 
 **Dependencies:** Issue 9.3, Issue 9.4
 
