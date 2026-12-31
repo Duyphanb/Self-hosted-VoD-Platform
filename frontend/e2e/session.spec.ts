@@ -70,13 +70,15 @@ test('reload bootstraps exactly once; no tokens enter storage', async ({ page, c
   await signIn(page);
   await noTokens(page);
   await assertCookieAndMemory(context, [page], 'alice');
+  const beforeClick = (await state(request)).counts.refresh ?? 0;
   await page.getByRole('button', { name: 'Refresh session' }).click();
+  // The Web Lock can defer dispatch until after click returns. Idle alone also matches before dispatch.
+  await expect.poll(async () => (await state(request)).counts.refresh).toBe(beforeClick + 1);
   await expect.poll(async () => (await state(request)).active).toBe(0);
   await noTokens(page);
-  const refreshesBeforeReload = (await state(request)).counts.refresh;
   await page.reload();
   await identity(page, 'alice');
-  expect((await state(request)).counts.refresh).toBe(refreshesBeforeReload + 1);
+  expect((await state(request)).counts.refresh).toBe(beforeClick + 2);
   await noTokens(page);
   await assertCookieAndMemory(context, [page], 'alice');
 });
