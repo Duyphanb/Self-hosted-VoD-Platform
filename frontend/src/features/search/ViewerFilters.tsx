@@ -90,7 +90,7 @@ export function ViewerFilters({ params, search, genres, onGenres, apply }: Props
       if (values('genreId').length > 20) return setError(t.maxGenres);
       apply(draft);
     }}>
-      <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="catalog-basic">
         <details><summary>{t.type}</summary>
           {CONTENT_TYPES.map(type => check(search ? 'types' : 'type', type, strings.contentTypes[type]))}
         </details>
@@ -121,7 +121,7 @@ export function ViewerFilters({ params, search, genres, onGenres, apply }: Props
           {Object.entries(choices).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
         </select></label>
       </div>
-      <details><summary>{t.advanced}</summary>
+      <details className="catalog-advanced"><summary>{t.advanced}</summary>
         <div className="grid gap-4 md:grid-cols-3">
           <label>{t.progress}<select
             value={draft.get('progress') ?? ''} onChange={e => change('progress',e.target.value)}>
@@ -140,11 +140,11 @@ export function ViewerFilters({ params, search, genres, onGenres, apply }: Props
         </div>
       </details>
       {error && <p role="alert">{error}</p>}
-      <div className="flex flex-wrap gap-3"><Button type="submit">{t.apply}</Button>
+      <div className="catalog-actions"><Button type="submit">{t.apply}</Button>
         <Button type="button" variant="secondary" onClick={() => apply(reset)}>{t.reset}</Button>
       </div>
     </form>
-    <div className="flex flex-wrap gap-2 text-sm">
+    <div className="flex flex-wrap gap-2 text-sm empty:hidden">
       {params.has('anime') && <strong>{t.requiredAnime}</strong>}
       {params.has('requiredGenreId') && !params.has('anime') &&
         <strong>{genres.find(g => g.id === params.get('requiredGenreId'))?.name ?? t.requiredGenre}</strong>}

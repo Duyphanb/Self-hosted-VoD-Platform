@@ -5,7 +5,7 @@ export function titleAccessDenied(error: unknown) {
   return error instanceof ApiRequestError && (error.status === 403 || error.status === 404);
 }
 
-// A denial for one title covers every projection of it during this authenticated Home visit.
+// A denial covers every card for that title during the current authenticated page visit.
 export const HomeVisibility = createContext<{
   withdrawn: ReadonlySet<string>;
   withdraw: (id: string) => void;

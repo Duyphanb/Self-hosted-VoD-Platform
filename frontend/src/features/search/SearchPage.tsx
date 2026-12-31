@@ -1,7 +1,11 @@
 import { slugify } from '../../lib/slug';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { ResultPosition } from './resultPosition';
+import { CardVisit } from '../movies/components/CardVisit';
+import { HomeVisibility } from '../movies/homeVisibility';
+import './catalog.css';
 import { Pagination } from '../../components/Pagination';
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateViews';
 import { AuthenticationSupersededError } from '../../lib/api/client';
@@ -10,14 +14,24 @@ import { useApiClient, useAuth } from '../auth/AuthContext';
 import { ListReturn } from '../library/CustomLists';
 import { MovieGrid, MovieGridSkeleton } from '../movies/components/MovieGrid';
 import { ViewerFilters } from './ViewerFilters';
-import { applied, genreOptions, loadViewer } from './viewer';
+import { applied, genreOptions, loadViewer, presetTypes } from './viewer';
 
 export function SearchPage() {
   return <Viewer search />;
 }
 
 export function Viewer({ search = false }: { search?: boolean }) {
-  const { user } = useAuth();
+  const { user, generation } = useAuth();
+  const { key } = useLocation();
+  return <CardVisit key={user?.id + ':' + generation + ':' + key}>
+    <Results search={search} />
+  </CardVisit>;
+}
+
+function Results({ search }: { search: boolean }) {
+  const { user, generation } = useAuth();
+  const { position, remember } = useContext(ResultPosition);
+  const { withdrawn } = useContext(HomeVisibility);
   const location = useLocation();
   const navigate = useNavigate();
   const apiClient = useApiClient();
@@ -60,20 +74,55 @@ export function Viewer({ search = false }: { search?: boolean }) {
     void navigate(search ? { hash: '#' + updated } : { search: '?' + updated },
       { replace, state: { viewer: true, corrected: replace } });
   }, [navigate, search]);
+  const restored = useRef(false);
   useEffect(() => {
-    if (past) go(params,last,true);
-    else if (location.state?.viewer) results.current?.focus();
-  }, [location.key, location.state?.viewer, past, last, go, params]);
+    if (past) return go(params, last, true);
+    if (restored.current) return;
+    const target = position;
+    if (target && target.generation === generation &&
+      (target.key === location.key || target.key === location.state?.returnKey)) {
+      if (!data) return;
+      const link = results.current?.parentElement?.querySelector<HTMLElement>(`[data-result="${target.id}"]`);
+      if (link) {
+        link.focus({ preventScroll: true });
+        window.scrollBy(0, link.getBoundingClientRect().top - target.top);
+      } else results.current?.focus();
+    } else if (location.state?.viewer) results.current?.focus();
+    restored.current = true;
+  }, [location.key, location.state, past, last, go, params, generation, data, position]);
   const back = <ListReturn context={params} />;
   if (!ready) return <>{back}<EmptyState title={strings.search.start} /></>;
   const failed = error && !(error instanceof AuthenticationSupersededError);
   const emptyCatalog = !search && !anime && [...params.keys()].every(key =>
     ['list','sort','page','size','section'].includes(key));
   const from = (page - 1) * 24 + 1;
-  return <section className="grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]">
+  const items = data?.items.filter(item => !withdrawn.has(item.id));
+  return <section className="catalog-view grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]"
+    onClickCapture={event => {
+      if (!(event.target instanceof Element) || event.metaKey || event.ctrlKey || event.shiftKey
+        || event.altKey || event.button !== 0) return;
+      const link = event.target.closest('a');
+      const card = link?.closest('li')?.querySelector<HTMLElement>('[data-result]');
+      if (!card?.dataset.result || link?.pathname !== '/titles/' + card.dataset.result) return;
+      remember({ generation, key: location.key, id: card.dataset.result, top: card.getBoundingClientRect().top });
+    }}>
     <h1 className="text-3xl font-semibold" tabIndex={-1}>
       {search ? strings.search.heading : anime ? strings.viewer.anime : strings.catalog.titles}
     </h1>
+    {!search && <div role="group" aria-label={strings.viewer.browse} className="catalog-groups">
+      {(['all', 'movies', 'series', 'anime'] as const).map(group => <button type="button" key={group}
+        aria-pressed={group === (anime ? 'anime' : params.get('section') ?? 'all')}
+        onClick={() => {
+          const next = new URLSearchParams(params);
+          for (const key of ['section', 'anime', 'type', 'types', 'requiredGenreId']) next.delete(key);
+          if (group === 'anime') next.set('anime', '1');
+          if (group === 'movies' || group === 'series') {
+            next.set('section', group);
+            presetTypes(next).forEach(type => next.append('type', type));
+          }
+          go(next);
+        }}>{strings.viewer[group]}</button>)}
+    </div>}
     {back}
     <ViewerFilters key={user?.id + location.key} params={params} search={search}
       genres={options.data ?? []} onGenres={() => setOpened(true)} apply={go} />
@@ -95,9 +144,9 @@ export function Viewer({ search = false }: { search?: boolean }) {
           <MovieGridSkeleton />
         </LoadingState> : <>
           {data.approximate && <p>{strings.search.approximate}</p>}
-          {data.items.length ? <>
-            <MovieGrid movies={data.items} />
-            <Pagination page={page} totalPages={last} onPageChange={value => go(params,value)} />
+          {items?.length ? <>
+            <MovieGrid movies={items} />
+            <Pagination numberedOnMobile page={page} totalPages={last} onPageChange={value => go(params,value)} />
           </> : <EmptyState title={emptyCatalog ? strings.viewer.empty : strings.search.empty} />}
         </>}
   </section>;

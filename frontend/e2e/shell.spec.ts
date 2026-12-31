@@ -486,15 +486,13 @@ test('guest pages supply titles and clean accessibility scans', async ({ page })
 test('keyboard menu and dialogs preserve focus across viewer and admin shells', async ({ page }) => {
   await signIn(page);
   const trigger = page.getByRole('button', { name: strings.layout.accountMenu });
-  await page.getByRole('link', { name: 'Anime', exact: true }).focus();
+  await page.getByRole('link', { name: editorial.discover, exact: true }).focus();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: editorial.collections, exact: true })).toBeFocused();
+  await expect(page.getByRole('link', { name: strings.library.nav, exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('combobox', { name: strings.search.query })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: strings.search.heading, exact: true })).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: strings.library.nav, exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(trigger).toBeFocused();
   await page.keyboard.press('ArrowDown');
@@ -505,6 +503,8 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
   await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitemcheckbox', { name: editorial.hover })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: strings.layout.admin })).toBeFocused();
   await page.keyboard.press('Enter');
@@ -1386,6 +1386,47 @@ test('P20b Home, Anime and M3 retain server order and recover independently', as
   await capture('detail');
 });
 
+test('9A keeps the Search fragment private and returns to the selected result', async ({ page }) => {
+  await fixtures(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const term = 'private-fixture';
+  const items = Array.from({ length: 24 }, (_, i) => ({
+    title: { ...title, id: i === 16 ? titleId : titleId.slice(0, -3) + String(i).padStart(3, '0') },
+    matchedName: null
+  }));
+  let reads = 0;
+  page.on('request', request => {
+    expect(request.url()).not.toContain(term);
+    if (new URL(request.url()).pathname === '/api/v1/titles/' + titleId) reads++;
+  });
+  await page.route('**/api/v1/search?*', route => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toMatchObject({ q: term, sort: 'rating-desc' });
+    return route.fulfill({ json: { query: term, approximate: false, items,
+      page: { page: 1, size: 24, totalElements: 273, totalPages: 12 } } });
+  });
+  const fragment = '#q=' + term + '&sort=rating-desc&page=2';
+  await page.goto('/search' + fragment);
+  const card = page.locator('[data-result="' + titleId + '"]');
+  await expect(page.getByRole('button', { name: strings.common.page(12), exact: true })).toBeVisible();
+  await card.evaluate(element => element.scrollIntoView({ block: 'center' }));
+  const before = (await card.boundingBox())!.y;
+  expect(reads).toBe(0);
+  await card.press('Enter');
+  await expect(page.locator('article h1')).toHaveText(title.title);
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(term);
+  const crumbs = page.getByRole('navigation', { name: strings.series.breadcrumb });
+  await crumbs.getByRole('button', { name: strings.search.heading }).press('Enter');
+  await expect(card).toBeFocused();
+  expect(new URL(page.url()).hash).toBe(fragment);
+  expect(Math.abs((await card.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
+  await page.goForward();
+  await expect(page.locator('article h1')).toHaveText(title.title);
+  await page.goBack();
+  await expect(card).toBeFocused();
+  expect(Math.abs((await card.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
+});
+
 test('S4 loads parts and episodes independently, retries and keeps hidden gaps out of the CTA', async ({ page }) => {
   await signIn(page);
   const t = strings.series;
@@ -2007,8 +2048,13 @@ test('P31 uses the latest zero-second episode, shows saved lists and keeps overl
   await expect(picker).toHaveText(lists.saved(1));
   await expect(page.getByText(strings.series.zeroAnchor('SP1'))).toBeVisible();
   await expect(page.locator('article header a[href^="/watch/"]')).toHaveAttribute('href', '/watch/' + rows[1].id);
+  const summary = page.locator('.vod-episodes summary').first();
+  await expect(page.locator('.vod-episodes details')).toHaveCount(2);
+  await expect(page.getByText(synopsis)).toBeHidden();
+  await summary.press('Enter');
   await expect(page.getByText(synopsis)).toBeVisible();
-  await expect(page.locator('.vod-episodes details')).toHaveCount(0);
+  await summary.press('Space');
+  await expect(page.getByText(synopsis)).toBeHidden();
   await expect(page.locator('.vod-episodes li').nth(1).locator('p')).toHaveCount(0);
   await expect(page.locator('.vod-episodes li').last()).toContainText('Một chuyến đi.');
   expect(reads).toEqual([]);
@@ -2115,6 +2161,14 @@ test('S4 detail uses real counts, private progress and compact controls across w
       const poster = await page.locator('article > div').first().boundingBox();
       expect(poster!.width).toBeGreaterThanOrEqual(240);
       expect(poster!.width).toBeLessThanOrEqual(280);
+    } else {
+      const link = grid.locator('a').first();
+      const thumb = (await link.locator(':scope > span').first().boundingBox())!;
+      const text = (await link.locator('strong').boundingBox())!;
+      expect(thumb.x + thumb.width).toBeLessThanOrEqual(text.x);
+      // Firefox can return a subpixel float just above 120 for a 120 CSS px track.
+      expect(await link.locator(':scope > span').first().evaluate(el => el.clientWidth)).toBeLessThanOrEqual(120);
+      expect(Math.abs(thumb.y - text.y)).toBeLessThanOrEqual(2);
     }
   }
   await scan(page);

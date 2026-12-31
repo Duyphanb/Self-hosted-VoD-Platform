@@ -242,6 +242,38 @@ describe('MovieListPage', () => {
       types:['MOVIE','OVA'],yearTo:2020,sort:'relevance'}));
   });
 
+  it('changes the catalog group without dropping the applied sort, year or list context', async () => {
+    const calls: URLSearchParams[] = [];
+    fetchMock.mockImplementation(async input => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname.endsWith('/genre-options')) {
+        return Response.json([{ id: regularUser.id, name: 'Anime', slug: 'anime' }]);
+      }
+      calls.push(url.searchParams);
+      return moviePage([movieSummary(1)], { totalPages: 3, totalElements: 49 });
+    });
+    renderMovieList(['/titles?list=' + regularUser.id + '&year=2025&sort=rating-desc&page=2']);
+    await screen.findByText('Movie 1');
+    const groups = () => within(screen.getByRole('group', { name: strings.viewer.browse }));
+    for (const label of [strings.viewer.movies, strings.viewer.series, strings.viewer.anime, strings.viewer.all]) {
+      fireEvent.click(groups().getByRole('button', { name: label }));
+      const current = await screen.findByRole('group', { name: strings.viewer.browse });
+      expect(within(current).getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'true');
+      await screen.findByText('Movie 1');
+      expect(screen.getByRole('link', { name: /Movie 1/ })).toHaveAttribute('href',
+        '/titles/' + movieSummary(1).id + '?list=' + regularUser.id);
+    }
+    expect(calls.slice(1).map(p => p.getAll('type'))).toEqual([
+      ['MOVIE'], ['TV_SEASON', 'OVA', 'ONA', 'SPECIAL'], [], []
+    ]);
+    expect(calls[3].get('requiredGenreId')).toBe(regularUser.id);
+    expect(calls[4].has('requiredGenreId')).toBe(false);
+    for (const call of calls.slice(1)) {
+      expect(Object.fromEntries(call)).toMatchObject({ year: '2025', sort: 'rating-desc', size: '24', page: '0' });
+      expect(call.has('list')).toBe(false);
+    }
+  });
+
   it('does not broaden Anime without a matching genre', async () => {
     fetchMock.mockResolvedValue(Response.json([]));
     renderMovieList(['/titles?anime=1']);

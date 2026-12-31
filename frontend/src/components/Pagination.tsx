@@ -5,6 +5,7 @@ interface PaginationProps {
   /** Current 1-based page. */
   page: number;
   totalPages: number;
+  numberedOnMobile?: boolean;
   onPageChange(page: number): void;
 }
 
@@ -17,15 +18,16 @@ const otherPageClass = 'border-slate-700 text-slate-200 hover:border-slate-500 h
 
 /**
  * Previous, numbered pages with ellipses, Next and "Page X of Y"; renders nothing for a single page.
- * Below `sm` the numbered pages are hidden and "Page X of Y" sits between Previous and Next.
+ * The Viewer keeps page numbers on small screens. Other tables retain the compact controls.
  */
-export function Pagination({ page, totalPages, onPageChange }: PaginationProps) {
+export function Pagination({ page, totalPages, onPageChange, numberedOnMobile = false }: PaginationProps) {
   if (totalPages <= 1) {
     return null;
   }
 
   return (
-    <nav aria-label={strings.common.pagination} className="flex flex-wrap items-center justify-center gap-x-2 gap-y-3">
+    <nav aria-label={strings.common.pagination} className={`flex flex-wrap items-center justify-center gap-x-2 gap-y-3
+      ${numberedOnMobile ? 'viewer-pagination' : ''}`}>
       <button
         className={stepButtonClass}
         disabled={page <= 1}
@@ -34,7 +36,8 @@ export function Pagination({ page, totalPages, onPageChange }: PaginationProps) 
       >
         {strings.common.previous}
       </button>
-      <ul className="hidden flex-wrap items-center justify-center gap-2 sm:flex">
+      <ul className={`flex-wrap items-center justify-center gap-2 ${numberedOnMobile
+        ? 'flex max-sm:order-first max-sm:basis-full' : 'hidden sm:flex'}`}>
         {paginationItems(page, totalPages).map((item) => (typeof item === 'number' ? (
           <li key={item}>
             <button

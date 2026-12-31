@@ -25,14 +25,16 @@ function HomeBrand() {
 }
 
 export function HomeFooter() {
+  const { pathname } = useLocation();
   return <footer className="shell-frame flex flex-wrap items-center gap-3 border-t border-line py-5 text-sm">
     <span className="mr-auto"><HomeBrand /></span>
-    <CatalogLinks />
+    {/^\/titles\/?$/i.test(pathname) ? <NavLink className={link} to="/collections">{editorial.collections}</NavLink>
+      : <CatalogLinks />}
   </footer>;
 }
 
-export function ShellHeader({ home, initializing, authenticated, isAdmin, pending, searchEnabled, signOut }: {
-  home: boolean;
+export function ShellHeader({ viewer, initializing, authenticated, isAdmin, pending, searchEnabled, signOut }: {
+  viewer: boolean;
   initializing: boolean;
   authenticated: boolean;
   isAdmin: boolean;
@@ -74,13 +76,13 @@ export function ShellHeader({ home, initializing, authenticated, isAdmin, pendin
           className="inline-flex min-h-9 items-center text-2xl font-extrabold tracking-[-0.03em]"
           to={managing ? '/admin/titles' : authenticated ? '/home' : '/'}
         >
-          {home ? <HomeBrand /> : 'Yuumé'}
+          {viewer ? <HomeBrand /> : 'Yuumé'}
         </Link>
         {managing ? <>
           <span className="border-l border-line pl-4 font-semibold text-pink-300">{strings.layout.admin}</span>
           <Link className={link} to="/home"><span aria-hidden="true" className="mr-2">←</span>{workspace.home}</Link>
         </> : <nav aria-busy={initializing} aria-label={strings.layout.mainNav} className="flex flex-wrap gap-1 text-metadata">
-          {reserving && (home ? [strings.layout.home, editorial.discover, strings.library.nav]
+          {reserving && (viewer ? [strings.layout.home, editorial.discover, strings.library.nav]
             : [strings.layout.home, strings.viewer.movies, strings.viewer.series, strings.viewer.anime,
               editorial.collections]).map(text => (
             <span key={text} aria-hidden="true" className={link + ' invisible'}>{text}</span>
@@ -88,8 +90,9 @@ export function ShellHeader({ home, initializing, authenticated, isAdmin, pendin
           {!initializing && (authenticated ? (
             <>
               <NavLink className={link} to="/home">{strings.layout.home}</NavLink>
-              {home ? <>
-                <Link className={link} to="/titles">{editorial.discover}</Link>
+              {viewer ? <>
+                <Link className={link} aria-current={/^\/(titles|search)(\/|$)/i.test(location.pathname) ? 'page' : undefined}
+                  to="/titles">{editorial.discover}</Link>
                 <NavLink className={link} to="/library">{strings.library.nav}</NavLink>
               </> : <CatalogLinks current={current} />}
               {!searchEnabled && <Link className={link} to="/titles">{strings.layout.browse}</Link>}
@@ -102,13 +105,13 @@ export function ShellHeader({ home, initializing, authenticated, isAdmin, pendin
           ))}
         </nav>}
         {reserving && <div aria-hidden="true" className="search-space ml-auto h-[calc(1.5rem+18px)] basis-full lg:w-80 lg:basis-auto" />}
-        {reserving && !home && <span aria-hidden="true" className={link + ' invisible'}>{strings.library.nav}</span>}
-        {reserving && <span aria-hidden="true" className={home ? 'size-11' : 'h-9 w-24'} />}
+        {reserving && !viewer && <span aria-hidden="true" className={link + ' invisible'}>{strings.library.nav}</span>}
+        {reserving && <span aria-hidden="true" className={viewer ? 'size-11' : 'h-9 w-24'} />}
         {showSearch && <SearchBox />}
-        {!initializing && authenticated && !managing && !home && <NavLink className={link} to="/library">{strings.library.nav}</NavLink>}
+        {!initializing && authenticated && !managing && !viewer && <NavLink className={link} to="/library">{strings.library.nav}</NavLink>}
         {!initializing && (authenticated || pending) && (
           <div className={showSearch ? 'ml-auto text-metadata lg:ml-0' : 'ml-auto text-metadata'}>
-            <AccountMenu avatar={home} isAdmin={isAdmin} pending={pending} signOut={signOut} />
+            <AccountMenu avatar={viewer} isAdmin={isAdmin} pending={pending} signOut={signOut} />
           </div>
         )}
       </div>

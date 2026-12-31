@@ -32,7 +32,7 @@ export function decodeShelf(value: unknown, personal: boolean, withdrawn?: Reado
     throw new Error('Invalid discovery response');
   }
   const cards = value.items.map(item => decodeCard(item, personal));
-  if (!personal || !cards.length) return { cards };
+  if (!personal || !cards.length) return visibleShelf({ cards }, withdrawn);
   const seed = value.seed;
   if (seed === null) return { cards: [] };
   if (!record(seed) || !isCanonicalUuid(seed.titleId) || typeof seed.displayTitle !== 'string'
@@ -46,8 +46,8 @@ export function decodeShelf(value: unknown, personal: boolean, withdrawn?: Reado
 
 export function visibleShelf(shelf: Shelf, withdrawn?: ReadonlySet<string>): Shelf {
   const { seed } = shelf;
-  if (!seed) return shelf;
-  if (withdrawn?.has(seed.titleId)) return { cards: [] };
+  if (seed && withdrawn?.has(seed.titleId)) return { cards: [] };
   const cards = withdrawn?.size ? shelf.cards.filter(card => !withdrawn.has(card.movie.id)) : shelf.cards;
+  if (!seed) return { cards };
   return cards.length >= 3 || cards.some(card => card.next) ? { cards, seed } : { cards: [] };
 }

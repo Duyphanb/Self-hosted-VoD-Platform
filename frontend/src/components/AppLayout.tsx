@@ -4,11 +4,13 @@ import { useAuth } from '../features/auth/AuthContext';
 import { FormExitGuardContext, type FormExitGuard } from './FormExitGuardContext';
 import { AdminShell, GuestShell, HomeFooter, ShellHeader, ViewerShell } from './Shells';
 import { HomeHover } from './HomeHover';
+import { ResultPosition, type Position } from '../features/search/resultPosition';
 import './homeShell.css';
 import { useRoutePresentation } from './RoutePresentation';
 
 export function AppLayout() {
-  const { isAuthenticated, isInitializing, logout, user } = useAuth();
+  const { isAuthenticated, isInitializing, logout, user, generation } = useAuth();
+  const [position, remember] = useState<Position>();
   const isAdmin = user?.roles.includes('ROLE_ADMIN') ?? false;
   const [hover, setHover] = useState(true);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -39,7 +41,9 @@ export function AppLayout() {
   };
 
   const { pathname } = useLocation();
-  const home = /^\/home\/?$/i.test(pathname) && (isAuthenticated || isInitializing);
+  const home = /^\/home\/?$/i.test(pathname);
+  const viewer = /^\/(home|titles|search|collections|franchises|library|continue-watching|account)(\/|$)/i.test(pathname)
+    && (isAuthenticated || isInitializing);
   const main = useRef<HTMLElement>(null);
   useRoutePresentation(main);
   // Guest and viewer pages are told apart by the route, not the session: a session that changes under an open page
@@ -50,9 +54,9 @@ export function AppLayout() {
   return (
     <FormExitGuardContext.Provider value={registerFormExitGuard}>
       <HomeHover.Provider value={{ enabled: hover, toggle: () => setHover(value => !value) }}>
-        <div className="min-h-screen bg-bg text-text" data-home={home || undefined}>
+        <div className="min-h-screen bg-bg text-text" data-viewer={viewer || undefined} data-home={home || undefined}>
           <ShellHeader
-            home={home}
+            viewer={viewer}
             authenticated={isAuthenticated}
             initializing={isInitializing}
             isAdmin={isAdmin}
@@ -60,8 +64,11 @@ export function AppLayout() {
             searchEnabled={Shell === ViewerShell}
             signOut={() => void signOut()}
           />
-          <Shell mainRef={main}><Outlet /></Shell>
-          {home && isAuthenticated && <HomeFooter />}
+          <ResultPosition.Provider value={{ position: position?.generation === generation ? position : undefined,
+            remember }}>
+            <Shell mainRef={main}><Outlet /></Shell>
+          </ResultPosition.Provider>
+          {viewer && isAuthenticated && <HomeFooter />}
         </div>
       </HomeHover.Provider>
     </FormExitGuardContext.Provider>

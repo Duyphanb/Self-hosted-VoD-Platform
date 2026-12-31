@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useContext, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { useTitleDestination } from '../../search/resultPosition';
 import { HomeHover } from '../../../components/HomeHover';
 import { editorial as copy } from '../../../strings/editorial';
 import { vietnameseStrings as strings } from '../../../strings/vi';
@@ -14,9 +15,9 @@ import { MovieCard } from './MovieCard';
 import { ProtectedImage } from './ProtectedImage';
 import './homeCard.css';
 
-type Props = { movie: MovieSummary; reason?: string; children?: ReactNode };
+type Props = { movie: MovieSummary; reason?: string; children?: ReactNode; catalog?: boolean };
 
-export function HomeCard({ movie, reason, children }: Props) {
+export function HomeCard({ movie, reason, children, catalog }: Props) {
   const { enabled } = useContext(HomeHover);
   const card = useRef<HTMLLIElement>(null);
   const { trigger, menu, open, setOpen } = useMenuPosition(card);
@@ -74,7 +75,7 @@ export function HomeCard({ movie, reason, children }: Props) {
       if (!enabled || open || event.pointerType !== 'mouse') return;
       timer.current = setTimeout(() => {
         // A deliberate selection or keyboard focus can keep another panel open across pointer moves.
-        const home = card.current?.closest('.viewer-home');
+        const home = card.current?.closest('main');
         if (document.hidden || home?.querySelector('.home-preview, .library-actions')) return;
         mousePreview.current = true;
         setOpen(true);
@@ -87,7 +88,7 @@ export function HomeCard({ movie, reason, children }: Props) {
       if (mousePreview.current && !menu.current?.contains(document.activeElement)
         && !card.current?.querySelector('.preview-save:focus')) setOpen(false);
     }}>
-    <MovieCard movie={movie} home reason={reason} />
+    <MovieCard movie={movie} home={!catalog} reason={reason} />
     <button type="button" className="home-icon preview-trigger" ref={trigger}
       aria-label={copy.preview + ' · ' + homeTitle(movie)} aria-expanded={open} aria-controls={open ? id : undefined}
       onPointerDown={event => {
@@ -108,6 +109,7 @@ function Preview({ movie, id, panel, restoreFocus }: {
 }) {
   useLayoutEffect(restoreFocus);
   const apiClient = useApiClient();
+  const { to, state } = useTitleDestination(movie.id);
   const cache = useQueryClient();
   const { withdraw } = useContext(HomeVisibility);
   const { user, generation } = useAuth();
@@ -172,7 +174,7 @@ function Preview({ movie, id, panel, restoreFocus }: {
           <p className="line-clamp-3 text-sm text-text-muted">{movie.description}</p>
           <div className="flex flex-wrap gap-2">
             {watch && <Link className="bg-accent text-on-accent" to={`/watch/${watch}`}>{copy.WATCH}</Link>}
-            <Link className="bg-raised" to={`/titles/${movie.id}`}>{strings.viewer.detail}</Link>
+            <Link className="bg-raised" to={to} state={state}>{strings.viewer.detail}</Link>
             {canSave && <button type="button" aria-disabled={busy} className="bg-raised" onClick={save}>
               {action}
             </button>}

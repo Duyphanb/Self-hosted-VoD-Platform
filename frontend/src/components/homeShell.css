@@ -1,5 +1,5 @@
-/* Keep the Viewer palette local to Home, including the space reserved during session restoration. */
-[data-home] {
+/* Keep the palette local to signed-in Viewer pages, including the space reserved during session restoration. */
+[data-viewer] {
   --bg: 16 16 23;
   --surface: 26 25 34;
   --raised: 40 36 50;
@@ -11,13 +11,13 @@
   --shell-gutter: clamp(14px, 4vw, 48px);
 }
 
-[data-home] > header {
+[data-viewer] > header {
   position: relative;
   background: #111119;
   border-color: #ffffff12;
 }
 
-[data-home] > header > div {
+[data-viewer] > header > div {
   gap: 6px clamp(8px, 1.5vw, 24px);
   padding-block: 10px;
 }
@@ -28,29 +28,29 @@
 }
 
 .home-brand span,
-[data-home] .yuume-nav-link:is(:hover, [aria-current]) {
+[data-viewer] .yuume-nav-link:is(:hover, [aria-current]) {
   color: rgb(var(--accent));
 }
 
-[data-home] nav .yuume-nav-link {
+[data-viewer] nav .yuume-nav-link {
   font-weight: 600;
   min-height: 44px;
 }
 
-[data-home] :is([role=search], .search-space) {
+[data-viewer] :is([role=search], .search-space) {
   flex: 1 1 0;
   max-width: 20rem;
   height: max(44px, 2.625rem);
   gap: 0;
 }
 
-[data-home] [role=search] input {
+[data-viewer] [role=search] input {
   padding-right: 44px;
   text-overflow: ellipsis;
   border-radius: 2rem;
 }
 
-[data-home] [role=search] button {
+[data-viewer] [role=search] button {
   margin-left: -44px;
   padding: 0;
   width: 44px;
@@ -59,15 +59,15 @@
   border-radius: 50%;
 }
 
-[data-home] [role=search] button span {
+[data-viewer] [role=search] button span {
   @apply sr-only;
 }
 
-[data-home] [role=search] button svg {
+[data-viewer] [role=search] button svg {
   display: block;
 }
 
-[data-home] > header [aria-haspopup=menu] {
+[data-viewer] > header [aria-haspopup=menu] {
   height: max(44px, 2.25rem);
   width: max(44px, 2.25rem);
   padding: 0;
@@ -79,38 +79,42 @@
   font-weight: 750;
 }
 
-[data-home] > header [aria-haspopup=menu] > span {
+[data-viewer] > header [aria-haspopup=menu] > span {
   text-align: center;
 }
 
-[data-home] [role=menu] {
+[data-viewer] [role=menu] {
   max-width: calc(100vw - 2 * var(--shell-gutter));
   overflow-wrap: anywhere;
 }
 
-[data-home] main {
+[data-viewer] main {
   min-height: 100svh;
 }
 
-[data-home] footer .home-brand {
+[data-viewer]:not([data-home]) main {
+  padding-block: clamp(1rem, 2.4vw, 2.25rem) 3rem;
+}
+
+[data-viewer] footer .home-brand {
   font-size: 1.5rem;
 }
 
 @media (min-width: 1024px) and (min-height: 600px) {
-  [data-home] > header { position: sticky; }
+  [data-viewer] > header { position: sticky; }
 }
 
 @media (max-width: 56rem) {
-  [data-home] > header > div { padding-block: 6px 2px; }
-  [data-home] > header nav {
+  [data-viewer] > header > div { padding-block: 6px 2px; }
+  [data-viewer] > header nav {
     order: 1;
     width: 100%;
     justify-content: space-between;
   }
-  [data-home] :is([role=search], .search-space) { max-width: none; min-width: 8rem; }
-  [data-home] .home-brand { font-size: clamp(24px, 6vw, 28px); }
-  [data-home] nav .yuume-nav-link { padding-inline: 3px; }
-  [data-home] [role=search] :is(ul, p:not(.sr-only)) {
+  [data-viewer] :is([role=search], .search-space) { max-width: none; min-width: 8rem; }
+  [data-viewer] .home-brand { font-size: clamp(24px, 6vw, 28px); }
+  [data-viewer] nav .yuume-nav-link { padding-inline: 3px; }
+  [data-viewer] [role=search] :is(ul, p:not(.sr-only)) {
     left: calc(-1 * min(25vw, 6rem));
     right: -44px;
   }

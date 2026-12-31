@@ -1,6 +1,5 @@
 import { TitleRail } from '../../../components/TitleRail';
 import { useContext, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { ErrorState, LoadingState } from '../../../components/StateViews';
 import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
 import { vietnameseStrings } from '../../../strings/vi';
@@ -8,7 +7,6 @@ import { useApiClient, useAuth } from '../../auth/AuthContext';
 import { decodeShelf, visibleShelf, type Shelf } from '../discovery';
 import { HomeCard } from './HomeCard';
 import { HomeVisibility } from '../homeVisibility';
-import { PosterArt } from './PosterArt';
 
 const copy = vietnameseStrings.discovery;
 
@@ -93,21 +91,7 @@ function Cards({ shelf: { cards, seed } }: { shelf: Shelf }) {
           {copy.next}
         </span> : copy.overlap(genres, people)}
       </p>;
-      if (seed) return <HomeCard key={movie.id} movie={movie} reason={id}>{reason}</HomeCard>;
-      return <li key={movie.id} className="min-w-0 snap-start">
-        <Link to={`/titles/${movie.id}`} aria-describedby={id}
-          className="grid grid-cols-1 gap-3 rounded-lg font-semibold
-          hover:text-accent focus-visible:ring-2 focus-visible:ring-accent">
-          <PosterArt movie={movie} className="rounded-lg" />
-          <span>
-            {movie.title}
-            {movie.partLabel && movie.partLabel !== movie.title && (
-              <span className="block text-sm font-normal text-text-muted">{movie.partLabel}</span>
-            )}
-          </span>
-        </Link>
-        {reason}
-      </li>;
+      return <HomeCard key={movie.id} movie={movie} reason={id}>{reason}</HomeCard>;
     })}
   </TitleRail>;
 }

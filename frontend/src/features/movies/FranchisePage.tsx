@@ -47,7 +47,11 @@ export function FranchiseParts({ id, current }: { id: string; current?: string }
   return <section className="grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]">
     {heading}
     {parts.isError ? <ErrorState title={t.failed} error={parts.error} onRetry={() => void parts.refetch()} />
-      : !parts.data ? <LoadingState label={t.loading} />
+      : !parts.data ? <LoadingState label={t.loading}>
+          {current && <div className="flex h-96 gap-3 overflow-hidden">
+            {[1, 2, 3, 4].map(i => <span key={i} className="h-60 w-40 shrink-0 rounded-lg bg-surface" />)}
+          </div>}
+        </LoadingState>
       : !parts.data.items.length ? <p>{t.empty}</p>
       : current ? <PartStrip items={parts.data.items} current={current} />
       : <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">

@@ -1,5 +1,6 @@
-import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { CardVisit } from '../features/movies/components/CardVisit';
+import { type UseQueryResult } from '@tanstack/react-query';
+import { useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import './viewerHome.css';
 import { useAuth } from '../features/auth/AuthContext';
 import { Hero } from '../features/editorial/Hero';
@@ -22,31 +23,7 @@ import { vietnameseStrings as strings } from '../strings/vi';
 
 export function ViewerHome() {
   const { user, generation } = useAuth();
-  return user ? <HomeVisit key={user.id + ':' + generation} /> : null;
-}
-
-function HomeVisit() {
-  const cache = useQueryClient();
-  const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(() => new Set());
-  const [announced, setAnnounced] = useState(0);
-  const withdraw = useCallback((id: string) => {
-    setWithdrawn(previous => previous.has(id) ? previous : new Set(previous).add(id));
-  }, []);
-  useEffect(() => {
-    if (!withdrawn.size) return;
-    // Only the mounted availability tab is active. The personal row refreshes outside the cache.
-    void cache.invalidateQueries({
-      type: 'active',
-      predicate: ({ queryKey: [key] }) => key === 'editorial' || key === 'home-availability' || key === 'progress'
-    });
-    const timer = setTimeout(() => setAnnounced(withdrawn.size), 5000);
-    return () => clearTimeout(timer);
-  }, [withdrawn, cache]);
-  return <HomeVisibility.Provider value={{ withdrawn, withdraw }}>
-    <Home />
-    {withdrawn.size > announced && <p role="alert" className="pointer-events-none fixed inset-x-4 bottom-4 z-30
-      mx-auto w-fit rounded-control bg-raised p-3 text-sm text-text">{editorial.unavailable}</p>}
-  </HomeVisibility.Provider>;
+  return user ? <CardVisit key={user.id + ':' + generation} home><Home /></CardVisit> : null;
 }
 
 // Fetch in parallel. Only the first unresolved rail owns a skeleton. Later results stay
