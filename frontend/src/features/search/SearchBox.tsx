@@ -6,17 +6,18 @@ import { AuthenticationSupersededError } from '../../lib/api/client';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { useApiClient, useAuth } from '../auth/AuthContext';
 import { findSuggestions } from './searchApi';
-import { searchLocation } from './searchState';
+import { searchLocation, viewerEntryKey } from './searchState';
 import { withList } from '../library/listApi';
 
 const DEBOUNCE_MS = 300;
 type Suggestions = Awaited<ReturnType<typeof findSuggestions>>;
 
 export function SearchBox() {
-  const { user } = useAuth();
-  const { pathname, hash, key } = useLocation();
+  const { user, generation } = useAuth();
+  const location = useLocation();
+  const { pathname, hash } = location;
   const search = pathname.toLowerCase().replace(/\/$/, '') === '/search';
-  return <SearchInput key={`${user?.id}:${key}`} search={search}
+  return <SearchInput key={`${user?.id}:${generation}:${viewerEntryKey(location)}`} search={search}
     initial={search ? new URLSearchParams(hash.slice(1)).get('q') ?? '' : ''} />;
 }
 
@@ -74,7 +75,7 @@ function SearchInput({ search, initial }: { search: boolean; initial: string }) 
     if (!item) return;
     close();
     const params = new URLSearchParams(search ? location.hash.slice(1) : location.search);
-    const list = withList(new URLSearchParams(), params.get('list'));
+    const list = withList(new URLSearchParams(), params, location.pathname === '/library');
     void navigate({ pathname: `/titles/${item.titleId}`, search: list.toString() });
   };
 
@@ -144,7 +145,11 @@ function SearchInput({ search, initial }: { search: boolean; initial: string }) 
         value={draft}
       />
       <Button className="shrink-0 whitespace-nowrap" type="submit" variant="secondary">
-        {strings.search.heading}
+        <span>{strings.search.heading}</span>
+        <svg className="hidden" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"
+          stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round">
+          <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
+        </svg>
       </Button>
       {expanded && (
         <ul

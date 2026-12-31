@@ -141,6 +141,25 @@ describe('MovieListPage', () => {
     expect(currentLocation()).toBe('/elsewhere');
   });
 
+  it('preserves filter input when a delayed response corrects the current page', async () => {
+    const held = holdResponses(query => query.page === '1');
+    serveMovies(query => held.respond(query, moviePage(query.page === '1' ? [] : [movieSummary(1)],
+      { page: Number(query.page), totalPages: 1, totalElements: 1 })));
+    renderMovieList(['/titles?page=2']);
+    await waitFor(() => expect(held.count()).toBe(1));
+    const year = screen.getByLabelText('Năm cụ thể', { selector: 'input' });
+    year.focus();
+    fireEvent.change(year, { target: { value: '2020' } });
+    held.release();
+    await screen.findByText('Movie 1');
+    expect(currentLocation()).toContain('page=1');
+    expect(currentLocation()).not.toContain('2020');
+    expect(year).toHaveFocus();
+    expect(year).toHaveDisplayValue('2020');
+    fireEvent.click(screen.getByText('Áp dụng'));
+    await waitFor(() => expect(lastApiQuery()?.year).toBe('2020'));
+  });
+
   it('retains rejected filters, retries and distinguishes zero results', async () => {
     fetchMock.mockResolvedValueOnce(validationError(['year'])).mockResolvedValueOnce(moviePage([]));
     renderMovieList(['/titles?year=2019']);
@@ -240,6 +259,88 @@ describe('MovieListPage', () => {
     fireEvent.click(screen.getByText('Áp dụng'));
     await waitFor(() => expect(requests[1]).toEqual({q:'private',genreId:[regularUser.id,otherUser.id],
       types:['MOVIE','OVA'],yearTo:2020,sort:'relevance'}));
+  });
+
+  it('keeps the explicit required genre separate from the type group and editable genre filters', async () => {
+    const calls: URLSearchParams[] = [];
+    fetchMock.mockImplementation(async input => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname.endsWith('/genre-options')) {
+        return Response.json([{ id: regularUser.id, name: 'Anime', slug: 'anime' },
+          { id: otherUser.id, name: 'Drama', slug: 'drama' }]);
+      }
+      calls.push(url.searchParams);
+      return moviePage([movieSummary(1)]);
+    });
+    renderMovieList(['/titles?requiredGenreId=' + otherUser.id + '&genreId=' + regularUser.id + '&genreMode=OR']);
+    await screen.findByText('Movie 1');
+    for (const label of [strings.viewer.movies, strings.viewer.series, strings.viewer.all]) {
+      const groups = within(screen.getByRole('group', { name: strings.viewer.browse }));
+      fireEvent.click(groups.getByRole('button', { name: label }));
+      await screen.findByText('Movie 1');
+      expect(Object.fromEntries(calls.at(-1)!)).toMatchObject({
+        requiredGenreId: otherUser.id, genreId: regularUser.id, genreMode: 'OR'
+      });
+    }
+    fireEvent.click(screen.getByText(strings.viewer.reset));
+    await screen.findByText('Movie 1');
+    expect(calls.at(-1)?.get('requiredGenreId')).toBe(otherUser.id);
+    expect(calls.at(-1)?.has('genreId')).toBe(false);
+    const groups = within(screen.getByRole('group', { name: strings.viewer.browse }));
+    fireEvent.click(groups.getByRole('button', { name: strings.viewer.anime }));
+    await screen.findByText('Movie 1');
+    expect(calls.at(-1)?.get('requiredGenreId')).toBe(regularUser.id);
+    expect(calls.at(-1)?.getAll('genreId')).toEqual([otherUser.id]);
+    expect(currentLocation()).toContain('requiredGenreId=' + otherUser.id);
+  });
+
+  it('does not broaden two required topics and an unrelated OR group into a different query', async () => {
+    const query = vi.fn();
+    fetchMock.mockImplementation(async input => {
+      if (String(input).includes('genre-options')) {
+        return Response.json([{ id: regularUser.id, name: 'Anime', slug: 'anime' }]);
+      }
+      query();
+      return moviePage([]);
+    });
+    renderMovieList(['/titles?anime=1&requiredGenreId=' + otherUser.id + '&genreMode=OR&genreId='
+      + movieSummary(1).id + '&genreId=' + movieSummary(2).id]);
+    await screen.findByText(strings.viewer.topicConflict);
+    expect(query).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText(strings.viewer.reset));
+    await waitFor(() => expect(query).toHaveBeenCalledTimes(1));
+  });
+
+  it('changes the catalog group without dropping the applied sort, year or list context', async () => {
+    const calls: URLSearchParams[] = [];
+    fetchMock.mockImplementation(async input => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname.endsWith('/genre-options')) {
+        return Response.json([{ id: regularUser.id, name: 'Anime', slug: 'anime' }]);
+      }
+      calls.push(url.searchParams);
+      return moviePage([movieSummary(1)], { totalPages: 3, totalElements: 49 });
+    });
+    renderMovieList(['/titles?list=' + regularUser.id + '&year=2025&sort=rating-desc&page=2']);
+    await screen.findByText('Movie 1');
+    const groups = () => within(screen.getByRole('group', { name: strings.viewer.browse }));
+    for (const label of [strings.viewer.movies, strings.viewer.series, strings.viewer.anime, strings.viewer.all]) {
+      fireEvent.click(groups().getByRole('button', { name: label }));
+      const current = await screen.findByRole('group', { name: strings.viewer.browse });
+      expect(within(current).getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'true');
+      await screen.findByText('Movie 1');
+      expect(screen.getByRole('link', { name: /Movie 1/ })).toHaveAttribute('href',
+        '/titles/' + movieSummary(1).id + '?list=' + regularUser.id);
+    }
+    expect(calls.slice(1).map(p => p.getAll('type'))).toEqual([
+      ['MOVIE'], ['TV_SEASON', 'OVA', 'ONA', 'SPECIAL'], [], []
+    ]);
+    expect(calls[3].get('requiredGenreId')).toBe(regularUser.id);
+    expect(calls[4].has('requiredGenreId')).toBe(false);
+    for (const call of calls.slice(1)) {
+      expect(Object.fromEntries(call)).toMatchObject({ year: '2025', sort: 'rating-desc', size: '24', page: '0' });
+      expect(call.has('list')).toBe(false);
+    }
   });
 
   it('does not broaden Anime without a matching genre', async () => {

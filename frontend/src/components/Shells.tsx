@@ -3,11 +3,39 @@ import { useEffect, useRef, type PropsWithChildren, type RefObject } from 'react
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { editorial } from '../strings/editorial';
 import { workspace } from '../strings/adminWorkspace';
+import { StudioNavigation } from './StudioNavigation';
 import { AccountMenu } from './AccountMenu';
 import { SearchBox } from '../features/search/SearchBox';
 
+const link = 'yuume-nav-link inline-flex min-h-9 items-center rounded-control px-2 text-text';
 
-export function ShellHeader({ initializing, authenticated, isAdmin, pending, searchEnabled, signOut }: {
+function CatalogLinks({ current }: { current?: string | null }) {
+  return <>
+    <Link className={link} aria-current={current === 'movies' ? 'page' : undefined}
+      to="/titles?section=movies&type=MOVIE">{strings.viewer.movies}</Link>
+    <Link className={link} aria-current={current === 'series' ? 'page' : undefined}
+      to="/titles?section=series&type=TV_SEASON&type=OVA&type=ONA&type=SPECIAL">{strings.viewer.series}</Link>
+    <Link className={link} aria-current={current === 'anime' ? 'page' : undefined}
+      to="/titles?anime=1">{strings.viewer.anime}</Link>
+    <NavLink className={link} to="/collections">{editorial.collections}</NavLink>
+  </>;
+}
+
+function HomeBrand() {
+  return <span className="home-brand">Yuu<span>mé</span></span>;
+}
+
+export function HomeFooter() {
+  const { pathname } = useLocation();
+  return <footer className="shell-frame flex flex-wrap items-center gap-3 border-t border-line py-5 text-sm">
+    <span className="mr-auto"><HomeBrand /></span>
+    {/^\/titles\/?$/i.test(pathname) ? <NavLink className={link} to="/collections">{editorial.collections}</NavLink>
+      : <CatalogLinks />}
+  </footer>;
+}
+
+export function ShellHeader({ viewer, initializing, authenticated, isAdmin, pending, searchEnabled, signOut }: {
+  viewer: boolean;
   initializing: boolean;
   authenticated: boolean;
   isAdmin: boolean;
@@ -37,7 +65,6 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sea
     };
   }, []);
 
-  const link = 'yuume-nav-link inline-flex min-h-9 items-center rounded-control px-2 text-text';
   // Reserve the signed-in header while a protected viewer route restores its session.
   // No focus targets, account data or network work until authentication succeeds.
   const reserving = initializing && searchEnabled && !/^\/(admin|forbidden)(\/|$)/i.test(location.pathname);
@@ -50,26 +77,27 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sea
           className="inline-flex min-h-9 items-center text-2xl font-extrabold tracking-[-0.03em]"
           to={managing ? '/admin/titles' : authenticated ? '/home' : '/'}
         >
-          Yuumé
+          {viewer || managing ? <HomeBrand /> : 'Yuumé'}
+          {managing && <span className="studio-name">{workspace.studio}</span>}
         </Link>
-        {managing ? <>
-          <span className="border-l border-line pl-4 font-semibold text-pink-300">{strings.layout.admin}</span>
-          <Link className={link} to="/home"><span aria-hidden="true" className="mr-2">←</span>{workspace.home}</Link>
-        </> : <nav aria-busy={initializing} aria-label={strings.layout.mainNav} className="flex flex-wrap gap-1 text-metadata">
-          {reserving && [strings.layout.home, strings.viewer.movies, strings.viewer.series, strings.viewer.anime,
-            editorial.collections].map(text => (
+        {managing ? (
+          <Link className="studio-back" to="/home">
+            <span aria-hidden="true">←</span> {workspace.home}
+          </Link>
+        ) : <nav aria-busy={initializing} aria-label={strings.layout.mainNav} className="flex flex-wrap gap-1 text-metadata">
+          {reserving && (viewer ? [strings.layout.home, editorial.discover, strings.library.nav]
+            : [strings.layout.home, strings.viewer.movies, strings.viewer.series, strings.viewer.anime,
+              editorial.collections]).map(text => (
             <span key={text} aria-hidden="true" className={link + ' invisible'}>{text}</span>
           ))}
           {!initializing && (authenticated ? (
             <>
               <NavLink className={link} to="/home">{strings.layout.home}</NavLink>
-              <Link className={link} aria-current={current === 'movies' ? 'page' : undefined}
-                to="/titles?section=movies&type=MOVIE">{strings.viewer.movies}</Link>
-              <Link className={link} aria-current={current === 'series' ? 'page' : undefined}
-                to="/titles?section=series&type=TV_SEASON&type=OVA&type=ONA&type=SPECIAL">{strings.viewer.series}</Link>
-              <Link className={link} aria-current={current === 'anime' ? 'page' : undefined}
-                to="/titles?anime=1">{strings.viewer.anime}</Link>
-              <NavLink className={link} to="/collections">{editorial.collections}</NavLink>
+              {viewer ? <>
+                <Link className={link} aria-current={/^\/(titles|search)(\/|$)/i.test(location.pathname) ? 'page' : undefined}
+                  to="/titles">{editorial.discover}</Link>
+                <NavLink className={link} to="/library">{strings.library.nav}</NavLink>
+              </> : <CatalogLinks current={current} />}
               {!searchEnabled && <Link className={link} to="/titles">{strings.layout.browse}</Link>}
             </>
           ) : !pending && (
@@ -79,14 +107,14 @@ export function ShellHeader({ initializing, authenticated, isAdmin, pending, sea
             </>
           ))}
         </nav>}
-        {reserving && <div aria-hidden="true" className="ml-auto h-[calc(1.5rem+18px)] basis-full lg:w-80 lg:basis-auto" />}
-        {reserving && <span aria-hidden="true" className={link + ' invisible'}>{strings.library.nav}</span>}
-        {reserving && <span aria-hidden="true" className="h-9 w-24" />}
+        {reserving && <div aria-hidden="true" className="search-space ml-auto h-[calc(1.5rem+18px)] basis-full lg:w-80 lg:basis-auto" />}
+        {reserving && !viewer && <span aria-hidden="true" className={link + ' invisible'}>{strings.library.nav}</span>}
+        {reserving && <span aria-hidden="true" className={viewer ? 'size-11' : 'h-9 w-24'} />}
         {showSearch && <SearchBox />}
-        {!initializing && authenticated && !managing && <NavLink className={link} to="/library">{strings.library.nav}</NavLink>}
+        {!initializing && authenticated && !managing && !viewer && <NavLink className={link} to="/library">{strings.library.nav}</NavLink>}
         {!initializing && (authenticated || pending) && (
           <div className={showSearch ? 'ml-auto text-metadata lg:ml-0' : 'ml-auto text-metadata'}>
-            <AccountMenu isAdmin={isAdmin} pending={pending} signOut={signOut} />
+            <AccountMenu avatar={viewer} studio={managing} isAdmin={isAdmin} pending={pending} signOut={signOut} />
           </div>
         )}
       </div>
@@ -117,31 +145,8 @@ export function GuestShell({ mainRef, children }: ShellProps) {
 
 export function AdminShell({ mainRef, children }: ShellProps) {
   return (
-    <div className="shell-frame admin-shell grid min-w-0 grid-cols-1 gap-5 py-5 xl:grid-cols-[200px_minmax(0,1fr)] xl:gap-7">
-      <nav
-        aria-label={strings.layout.administration}
-        className="admin-nav flex flex-wrap gap-1 self-start rounded-panel border border-line bg-surface p-2 xl:grid"
-      >
-        <span className="hidden px-3 py-2 text-sm font-semibold text-text-muted xl:block">{workspace.area}</span>
-        <NavLink
-          className="yuume-nav-link min-h-9 rounded-control px-3 py-2 text-metadata aria-[current=page]:bg-selected-bg"
-          to="/admin/titles"
-        >
-          {workspace.library}
-        </NavLink>
-        <NavLink
-          className="yuume-nav-link min-h-9 rounded-control px-3 py-2 text-metadata aria-[current=page]:bg-selected-bg"
-          to="/admin/franchises"
-        >
-          {strings.admin.franchises}
-        </NavLink>
-        <NavLink
-          className="yuume-nav-link min-h-9 rounded-control px-3 py-2 text-metadata aria-[current=page]:bg-selected-bg"
-          to="/admin/collections"
-        >
-          {editorial.admin}
-        </NavLink>
-      </nav>
+    <div className="shell-frame admin-shell">
+      <StudioNavigation />
       <MainRegion className="min-w-0" mainRef={mainRef}>{children}</MainRegion>
     </div>
   );

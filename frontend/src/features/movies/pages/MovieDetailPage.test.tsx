@@ -516,7 +516,8 @@ describe('MovieDetailPage through AppRoutes', () => {
     expect(fieldValue(strings.catalog.genres)).toHaveTextContent('<b>Drama</b>');
     expect(fieldValue(strings.admin.slug)).toHaveTextContent(movie.slug);
     expect(headingSection(strings.catalog.cast)).toHaveTextContent('<svg onload=alert(3)>');
-    expect(container.querySelector('img, script, svg, b')).toBeNull();
+    // The shell includes a static SVG search icon. No API text may introduce markup.
+    expect(container.querySelector('img, script, main svg, svg[onload], b')).toBeNull();
     // Every link stays an ordinary same-origin http URL, so no javascript:, data: or other scheme gets in.
     expect(container.querySelectorAll('a').length).toBeGreaterThan(0);
     expect([...container.querySelectorAll('a')].every((link) => new URL(link.href).origin === window.location.origin))

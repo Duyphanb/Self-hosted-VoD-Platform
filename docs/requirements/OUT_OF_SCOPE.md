@@ -44,7 +44,7 @@ Out of scope:
 Moved into scope (owner, 2026-11-25/26):
 
 - **1080p default for new encodes (conditional):** after the target-VM gate (#124, #233) passes, with preset, CRF and maxrate taken from that measurement; no upscaling; existing 720p assets stay as they are (ADR-016, frozen in #316)
-- **multi-audio:** every usable audio track of the source (up to four), packaged so the player can switch tracks (ADR-016 and ADR-018, frozen in #316 and #313; implementation planned)
+- **multi-audio:** planned under ADR-016 and ADR-018, deferred beyond Sprint 9. Keep V1 selection until the separate V2 gates pass ([schedule](SPRINT-9.md)).
 - **wider source support:** DTS and TrueHD audio converted to AAC; MPEG-2 video once real samples and a deinterlace policy exist (conditional); VC-1 only after Debian fixes CVE-2026-125199 and a media sandbox exists (conditional); PGS subtitles always preserved as `.sup` files, whether or not rendering ships, never dropped silently (ADR-016, frozen in #316)
 - **remux:** a spike only; copying source video into the package ships only if the spike measures a gain on the target VM (ADR-016, frozen in #316)
 - **HDR-to-SDR conversion (conditional):** a corrective conversion when HDR sources exist; native HDR output stays out
@@ -138,7 +138,7 @@ Out of scope:
 - public reviews and a social feed (removed by the owner on 2026-12-09); a personal rating is not a review
 - a community score: an average or count of this site's ratings across viewers anywhere, admin included, and any ranking computed from them, such as a Top Rated row (owner, 2026-12-09 and 2026-12-12)
 - measuring real viewing time, which needs recorded viewing sessions and a retention policy (owner, 2026-12-09: later); the basic statistics do not need it
-- avatar, password change and a theme choice on the Settings page (owner, 2026-12-12: "chưa phải option của MVP"); the owner reconsiders them under the rule at the end of this document
+- avatar (option C for future review), password changes and theme selection. The [2026-12-31 Appearance decision](SPRINT-9.md) requires a working setting before MVP but leaves the specific control and persistence model for review.
 - learned or collaborative recommendation engines, and numeric "% match" scores
 - a trending row, section or page computed from this site's own viewers (a handful of private viewers is no meaningful population, and it would expose other accounts' history); the owner confirmed this on 2026-12-08 and dropped a local popularity section ("Phổ biến trên Yuumé") from the Sprint 8 plan; provider trending charts are a different item, below
 - sharing lists

@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 // Keep the panel next to its trigger in Tab order, outside the scrolling rail's layout.
-export function useMenuPosition() {
+export function useMenuPosition(upperAnchor?: RefObject<HTMLElement>) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -26,12 +26,14 @@ export function useMenuPosition() {
         setOpen(false);
         return;
       }
-      const above = rect.top - gap - top;
+      // Home has a second control above its trigger. Keep both clear and leave no hover gap.
+      const edge = upperAnchor?.current?.getBoundingClientRect().top ?? rect.top - gap;
+      const above = edge - top;
       const below = bottom - rect.bottom - gap;
       const height = menu.scrollHeight + 2;
       const flip = below < height && above > below;
       const room = Math.max(0, Math.min(bottom - top, flip ? above : below));
-      const y = flip ? rect.top - gap - Math.min(room, height) : rect.bottom + gap;
+      const y = flip ? edge - Math.min(room, height) : rect.bottom + gap;
       menu.style.maxHeight = room + 'px';
       menu.style.top = Math.max(top, Math.min(y, bottom - Math.min(room, height))) + 'px';
       menu.style.left = Math.max(gap, Math.min(rect.left, root.clientWidth - menu.offsetWidth - gap)) + 'px';
@@ -50,6 +52,6 @@ export function useMenuPosition() {
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
-  }, [open]);
+  }, [open, upperAnchor]);
   return { trigger, menu: panel, open, setOpen };
 }

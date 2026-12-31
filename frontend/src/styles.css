@@ -66,21 +66,21 @@ select option:checked { background-color: rgb(var(--selected-bg)); color: #fbcfe
 .library-progress::-moz-progress-bar { background: rgb(var(--accent)); }
 
 @media (max-width: 899px) {
-  .library-row {
+  .library-row:where(:not(.library)) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 0.5rem;
   }
 
-  .library-row > :first-child, .library-row .library-tracking, .library-row time {
+  .library-row:where(:not(.library)) > :first-child, .library-row:where(:not(.library)) time {
     grid-column: 1 / -1;
   }
 
-  .library-row:has(.library-more) > :first-child {
+  .library-row.history:has(.library-more) > :first-child {
     grid-row: 1;
     padding-right: 2.75rem;
   }
 
-  .library-row .library-more {
+  .library-row.history .library-more {
     grid-column: 2;
     grid-row: 1;
     align-self: start;
@@ -100,11 +100,6 @@ select option:checked { background-color: rgb(var(--selected-bg)); color: #fbcfe
 }
 
 @media (min-width: 900px) {
-  .library-row.library {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 19% 15% 13% 13% 2.5rem;
-  }
-
   .library-row.ratings {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 18% 20%;

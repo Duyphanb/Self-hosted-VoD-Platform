@@ -1,7 +1,9 @@
-import { withList } from '../../library/listApi';
-import { Link, matchPath, useLocation } from 'react-router-dom';
+import { useId } from 'react';
+import { useTitleDestination } from '../../search/resultPosition';
+import { Link } from 'react-router-dom';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import type { MovieSummary } from '../moviesApi';
+import { homeMetadata, homeTitle } from '../homeMetadata';
 import { PosterArt } from './PosterArt';
 
 const MAX_CARD_GENRES = 2;
@@ -15,46 +17,47 @@ export const movieCardClass = 'flex h-full flex-col overflow-hidden rounded-lg b
  * One link to the movie's detail page holding the poster, title, release year (left out when null)
  * and up to two genres, all as plain text with nothing interactive inside.
  */
-export function MovieCard({ movie, listTile }: { movie: MovieSummary; listTile?: boolean }) {
-  const location = useLocation();
-  const isSearch = /^\/search\/?$/i.test(location.pathname);
-  const params = new URLSearchParams(isSearch ? location.hash.slice(1) : location.search);
+export function MovieCard({ movie, home, reason }: {
+  movie: MovieSummary; home?: boolean; reason?: string
+}) {
+  const { to, isSearch } = useTitleDestination(movie.id);
+  const metadataId = useId();
   // ADR-013 D15 uses one Browse badge. ADR-015 D1 distinguishes processing from unavailable.
   const badge = !isSearch ? strings.catalog.comingSoon : movie.videoStatus === 'PROCESSING'
     ? strings.catalog.processing : strings.search.noEpisodes;
-  const search = withList(new URLSearchParams(), params.get('list')).toString();
   const genres = movie.genres.slice(0, MAX_CARD_GENRES);
-  const to = { pathname: movieDetailPath(movie.id), search };
-  if (listTile) return (
-    <Link className="viewer-card grid grid-cols-1 gap-2" to={to}>
-      <PosterArt movie={movie} showTitle={false} className="rounded-lg border border-line" />
-      <strong className="line-clamp-2 leading-5">{movie.title}</strong>
-      <span className="line-clamp-2 text-sm text-text-muted">
-        {[...genres, movie.releaseYear].filter(Boolean).join(' · ')}
-      </span>
-    </Link>
-  );
+  if (home) return <Link className="home-poster grid grid-cols-1 gap-1 rounded-lg hover:text-accent"
+    aria-describedby={reason ? metadataId + ' ' + reason : metadataId}
+    aria-label={homeTitle(movie)} to={to}>
+    <div className="relative">
+      <PosterArt movie={movie} showTitle={false} className="rounded-lg" />
+      {movie.partLabel && movie.partLabel !== movie.title &&
+        <span className="part-label" title={movie.partLabel}>{movie.partLabel}</span>}
+    </div>
+    <strong className="mt-1 truncate" title={movie.title}>{movie.title}</strong>
+    <span id={metadataId} className="text-sm text-text-muted">{homeMetadata(movie, false)}</span>
+  </Link>;
   return (
-    <Link className={movieCardClass} to={to}
-      state={matchPath('/titles', location.pathname) ? { browseSearch: location.search } : undefined}>
-      <PosterArt movie={movie} showTitle={false} />
-      {movie.videoStatus !== 'READY' && <span className="px-3 pt-2 text-sm text-accent">{badge}</span>}
-      <div className="grid gap-1 p-3">
-        <h2 className="line-clamp-2 break-words text-sm font-semibold leading-5 text-white">
+    <Link className="home-poster grid grid-cols-1 gap-2 rounded-lg hover:text-accent" to={to}
+      data-result={movie.id}>
+      <div className="relative">
+        <PosterArt movie={movie} showTitle={false} className="rounded-lg" />
+        {movie.partLabel && movie.partLabel !== movie.title &&
+          <span className="part-label" title={movie.partLabel}>{movie.partLabel}</span>}
+        {movie.videoStatus !== 'READY' &&
+          <span className="absolute inset-x-1 bottom-1 rounded bg-black/90 px-2 py-1 text-xs text-accent">{badge}</span>}
+      </div>
+      <div className="grid gap-1">
+        <h2 className="line-clamp-2 break-words font-semibold leading-5">
           {movie.title}
         </h2>
         {movie.releaseYear !== null ? (
-          <p className="text-xs text-slate-300">{strings.common.formatYear(movie.releaseYear)}</p>
+          <p className="text-sm text-text-muted">{strings.common.formatYear(movie.releaseYear)}</p>
         ) : null}
         {genres.length > 0 ? (
-          <p className="line-clamp-2 break-words text-xs text-slate-400">{genres.join(' · ')}</p>
+          <p className="line-clamp-2 break-words text-sm text-text-muted">{genres.join(' · ')}</p>
         ) : null}
       </div>
     </Link>
   );
-}
-
-// The decoder accepts only canonical UUIDs; encoding the segment keeps the path safe regardless.
-function movieDetailPath(movieId: string): string {
-  return `/titles/${encodeURIComponent(movieId)}`;
 }

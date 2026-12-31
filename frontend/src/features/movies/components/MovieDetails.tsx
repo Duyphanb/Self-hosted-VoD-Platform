@@ -1,7 +1,7 @@
 import { CollectionChips } from '../../editorial/Collections';
 import { ProtectedImage } from './ProtectedImage';
 import { DiscoveryShelf } from './DiscoveryShelf';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { EpisodeList, SeriesAction } from '../EpisodeList';
 import { FranchiseParts } from '../FranchisePage';
 import { formatPlaybackPosition } from '../../progress/playbackTime';
@@ -17,6 +17,7 @@ import { videoAvailability } from '../movieAvailability';
 import type { MaturityRating, MovieCredit, MovieDetail } from '../moviesApi';
 import { MovieStatusBadge, VideoStatusBadge } from './MovieStatusBadges';
 import { PosterArt } from './PosterArt';
+import './movieDetails.css';
 
 const MATURITY_DESCRIPTIONS: Record<MaturityRating, string> = {
   P: strings.catalog.allAudiences,
@@ -36,34 +37,37 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
   const otherCredits = movie.people.filter((credit) => credit.role === 'UNKNOWN');
   const maturity = movie.maturityRating;
   const series = movie.contentType !== 'MOVIE';
-  const { hash } = useLocation();
-  const episodes = useRef<HTMLDivElement>(null);
-  // Home's +N can arrive before the asynchronous detail view has mounted.
+  const { hash, search, state, key } = useLocation();
+  // Replace this entry so a section jump never separates Detail from its Search result.
+  const section = (target: string, label: string) =>
+    <Link replace to={{ search, hash: target }} state={state}>{label}</Link>;
   useEffect(() => {
-    if (hash === '#danh-sach-tap') {
-      episodes.current?.focus({ preventScroll: true });
-      episodes.current?.scrollIntoView?.({ block: 'start' });
-    }
-  }, [hash, movie.id]);
+    if (!['#phan-heading', '#danh-sach-tap', '#e-kip'].includes(hash)) return;
+    const target = document.getElementById(hash.slice(1));
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'start' });
+  }, [hash, key, movie.id]);
   const [expanded, expand] = useState(false);
 
   const hasMetadata = movie.contentType !== 'UNKNOWN' || movie.releaseYear !== null
     || maturity || movie.genres.length > 0 || !series;
   return (
-    <article aria-labelledby="movie-title"
-      className="isolate grid min-w-0 grid-cols-1 items-start gap-6 [overflow-wrap:anywhere]
-        md:grid-rows-[auto_1fr] md:grid-cols-[clamp(180px,19vw,280px)_minmax(0,1fr)]">
-      <header className="relative grid min-w-0 grid-cols-1 gap-4 md:col-start-2 md:row-start-1">
-        {movie.backdropImage && <div aria-hidden="true" className="absolute inset-0 -z-10 opacity-15">
-          <ProtectedImage art={movie.backdropImage} />
-        </div>}
-        <h1 className="text-3xl font-semibold text-text md:text-4xl" id="movie-title">{movie.title}</h1>
+    <article aria-labelledby="movie-title" className="movie-detail">
+      <header className="detail-header">
+        <div aria-hidden="true" className="detail-backdrop">
+          {movie.backdropImage && <ProtectedImage art={movie.backdropImage} />}
+        </div>
+        <div className="detail-name">
+          {movie.partLabel && movie.partLabel !== movie.title &&
+            <p className="mb-1 font-semibold text-accent">{movie.partLabel}</p>}
+          <h1 className="font-bold leading-tight text-text" id="movie-title">{movie.title}</h1>
+        </div>
         {movie.description && <section aria-labelledby="movie-description-heading">
-          <h2 className="text-lg font-semibold text-white" id="movie-description-heading">{strings.catalog.description}</h2>
-          <p id="title-description" className={`mt-2 whitespace-pre-line text-slate-300
+          <h2 className="sr-only" id="movie-description-heading">{strings.catalog.description}</h2>
+          <p id="title-description" className={`max-w-prose whitespace-pre-line leading-relaxed text-slate-200
             ${!expanded && movie.description.length > 240 ? 'line-clamp-3' : ''}`}>{movie.description}</p>
           {movie.description.length > 240 && <button type="button" aria-controls="title-description"
-            aria-expanded={expanded} className="text-accent underline" onClick={() => expand(!expanded)}>
+            aria-expanded={expanded} className="min-h-9 text-accent underline" onClick={() => expand(!expanded)}>
             {expanded ? strings.series.less : strings.series.more}
           </button>}
         </section>}
@@ -83,9 +87,9 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
         {movie.playbackProgress ? <PlaybackProgress movie={movie} /> : null}
 
       </header>
-      <div className="contents md:col-start-1 md:row-start-1 md:row-span-2 md:grid md:gap-6">
-        <div className="order-first w-36 md:w-full">
-          <PosterArt className="rounded-lg" movie={movie} />
+      <div className="detail-side">
+        <div className="detail-poster">
+          <PosterArt className="rounded-lg" showTitle={false} movie={movie} />
         </div>
         {hasMetadata && <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-1">
           {movie.contentType !== 'UNKNOWN' && <MetadataField label={strings.viewer.type}>
@@ -106,19 +110,19 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
           </MetadataField>}
         </dl>}
       </div>
-      <div className="grid min-w-0 grid-cols-1 gap-6 md:col-start-2 md:row-start-2">
+      <div className="detail-sections grid min-w-0 grid-cols-1 gap-6">
         {(movie.franchise || !!movie.people.length) && (
           <nav aria-label={strings.series.sections} className="flex flex-wrap gap-4 text-accent [&_a:hover]:underline
             [&_a:focus-visible]:ring-2 [&_a]:rounded-control [&_a]:py-1">
-            {movie.franchise && <a href="#phan-heading">{strings.series.parts}</a>}
-            {series && <a href="#danh-sach-tap">{strings.series.episodes}</a>}
-            {!!movie.people.length && <a href="#e-kip">{strings.series.credits}</a>}
+            {movie.franchise && section('#phan-heading', strings.series.parts)}
+            {series && section('#danh-sach-tap', strings.series.episodes)}
+            {!!movie.people.length && section('#e-kip', strings.series.credits)}
           </nav>
         )}
         {movie.franchise && <div id="phan-heading" tabIndex={-1} className="scroll-mt-28 min-w-0">
           <FranchiseParts id={movie.franchise.id} current={movie.id} />
         </div>}
-        {series && <div ref={episodes} id="danh-sach-tap" tabIndex={-1} className="scroll-mt-28 min-w-0">
+        {series && <div id="danh-sach-tap" tabIndex={-1} className="scroll-mt-28 min-w-0">
           <EpisodeList titleId={movie.id} backdrop={movie.backdropImage} />
         </div>}
         {!!movie.people.length && <div id="e-kip" tabIndex={-1} className="scroll-mt-28 flex flex-wrap gap-x-12 gap-y-4 [overflow-wrap:anywhere]">

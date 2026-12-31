@@ -20,9 +20,30 @@ interface ResumeDetails {
  * the share watched, the title, the resume position and the time left, all as plain text with nothing
  * interactive inside. The bar is hidden from assistive technology because the text says the same.
  */
-export function ContinueWatchingCard({ item }: { item: ContinueWatchingItem }) {
+export function ContinueWatchingCard({ item, home }: { item: ContinueWatchingItem; home?: boolean }) {
   const { movie, episode, progress } = item;
   const resume = progress ? resumeDetails(progress) : null;
+  if (home) {
+    const label = item.kind === 'NEXT_EPISODE'
+      ? strings.progress.nextEpisode + ' ' + episode.displayLabel
+      : movie.contentType !== 'MOVIE' ? strings.library.episode(episode.displayLabel) : null;
+    return <Link className="home-resume grid min-w-0 rounded-lg hover:text-accent" to={`/watch/${episode.id}`}>
+      <div className="resume-background relative aspect-video overflow-hidden rounded-lg">
+        {/* ADR-020 D2/D3: this row projects a title poster, without a frame or backdrop. */}
+        <PosterArt movie={movie} showTitle={false} className="resume-art" />
+        <span className="resume-play" aria-hidden="true">▶</span>
+        {resume?.timeLeft && <span className="resume-left">{resume.timeLeft}</span>}
+        {resume?.percentWatched != null && <div aria-hidden="true"
+          className="absolute inset-x-0 bottom-0 h-1 bg-white/40">
+          <div className="h-full bg-accent" style={{ width: `${resume.percentWatched}%` }} />
+        </div>}
+      </div>
+      <strong className="mt-1 truncate" title={movie.title}>{movie.title}</strong>
+      <span className="line-clamp-2 text-sm text-text-muted [overflow-wrap:anywhere]">
+        {[movie.partLabel, label, resume && strings.progress.resumeAt(resume.position)].filter(Boolean).join(' · ')}
+      </span>
+    </Link>;
+  }
   return (
     <Link className={movieCardClass} to={`/watch/${episode.id}`}>
       <div className="relative">

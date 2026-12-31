@@ -26,6 +26,9 @@ function mount(reduced = false, count = 5) {
   </MemoryRouter>);
   return {
     unmount: view.unmount,
+    refresh: (items: typeof slides) => view.rerender(<MemoryRouter>
+      <Hero slides={items} error={null} retry={vi.fn()} fetching={false} settled />
+    </MemoryRouter>),
     motion: (on: boolean) => act(() => {
       media.matches = on;
       media.dispatchEvent(new Event('change'));
@@ -47,6 +50,8 @@ it('wraps every 2.5 seconds, exposes only the current targets and announces only
   const { unmount } = mount();
   const live = document.querySelector('[aria-live=polite]');
   for (let index = 0; index < slides.length; index++) {
+    expect(document.querySelectorAll('.hero-indicators > span')).toHaveLength(5);
+    expect(document.querySelector('[data-active=true] .hero-timer')).toHaveStyle({ animationDuration: '2500ms' });
     advance(2499);
     expect(heading()).toBe(slides[index].title);
     expect(screen.getAllByRole('link').map(link => link.getAttribute('href')))
@@ -66,11 +71,29 @@ it('wraps every 2.5 seconds, exposes only the current targets and announces only
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it('restarts progress with the full interval only when the next slide changes on refresh', () => {
+  const { refresh } = mount();
+  const timer = () => document.querySelector('.hero-timer');
+  const initial = timer();
+  expect(initial).toBeInTheDocument();
+  advance(1500);
+  refresh(slides.slice(0, 3));
+  expect(timer()).toBe(initial);
+  refresh([slides[0], slides[2]]);
+  expect(timer()).toBeInTheDocument();
+  expect(timer()).not.toBe(initial);
+  advance(2499);
+  expect(heading()).toBe(slides[0].title);
+  advance(1);
+  expect(heading()).toBe(slides[2].title);
+});
+
 it('restarts a full interval after hover and visibility, while focus and manual pause survive live motion changes', () => {
   const { hidden, motion } = mount();
   const target = button(copy.next);
   advance(1900);
   fireEvent.mouseEnter(target);
+  expect(document.querySelector('.hero-timer')).toBeNull();
   advance(6000);
   fireEvent.mouseLeave(target);
   advance(2300);
@@ -100,6 +123,7 @@ it('restarts a full interval after hover and visibility, while focus and manual 
 
 it('starts with no timer in reduce mode, responds instantly to manual steps and never auto-resumes a step', () => {
   const { motion } = mount(true);
+  expect(document.querySelector('.hero-timer')).toBeNull();
   advance(8200);
   expect(heading()).toBe('Phim 0');
   motion(false);

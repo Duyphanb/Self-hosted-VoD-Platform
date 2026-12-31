@@ -35,11 +35,18 @@ export function applied(raw: string, search: boolean) {
   // Batch B represents an explicit opt-out as type=all only in the URL.
   if (params.has('section')) params.delete('type', 'all');
   for (const key of [...params.keys()]) {
-    if (!filters.includes(key) && !['page','anime','list','section'].includes(key)
+    if (!filters.includes(key) && !['page','anime','list','listPage','section'].includes(key)
       && !(search && key === 'q')) params.delete(key);
   }
   if (!parseGenre(params.get('genre'))) params.delete('genre');
   if (!parseReleaseYear(params.get('year'))) params.delete('year');
+  // BrowseFilters validates raw occurrences before comparing UUIDs as a set.
+  for (const key of ['genreId', 'requiredGenreId']) {
+    const values = params.getAll(key).map(value => value.toLowerCase());
+    if (!values.length || values.length > (key === 'genreId' ? 20 : 1) || !values.every(isCanonicalUuid)) continue;
+    params.delete(key);
+    for (const id of new Set(values)) params.append(key, id);
+  }
   const page = Number(params.get('page'));
   params.set('page', String(Number.isInteger(page) && page >= 1 && page <= 10001 ? page : 1));
   if (!params.has('sort')) params.set('sort', search ? 'relevance' : 'added');
@@ -50,6 +57,32 @@ export function applied(raw: string, search: boolean) {
 export function removeValue(params: URLSearchParams, key: string, value: string) {
   params.delete(key, value);
   if (!params.has('genreId')) params.delete('genreMode');
+}
+
+// D15 has one required genre and one AND/OR group. Keep the bookmarked topic in
+// the intersection when switching to Anime. Never silently broaden a disjunction.
+export function requireAnime(request: URLSearchParams, anime: string) {
+  const topic = request.get('requiredGenreId');
+  const genres = request.getAll('genreId');
+  if (request.getAll('requiredGenreId').length > 1 || (topic !== null && !isCanonicalUuid(topic))
+    || genres.length > 20 || !genres.every(isCanonicalUuid)) return false;
+  request.set('requiredGenreId', anime);
+  if (!topic || topic === anime) return true;
+  if (request.get('genreMode') === 'OR') {
+    if (genres.includes(anime) || genres.includes(topic)) {
+      // A required genre already satisfies the OR group.
+      request.delete('genreId');
+    } else if (genres.length > 1) return false;
+    request.delete('genreMode');
+  }
+  // The required slot already enforces Anime, even with a full AND list.
+  request.delete('genreId', anime);
+  const remaining = request.getAll('genreId');
+  if (!remaining.includes(topic)) {
+    if (remaining.length >= 20) return false;
+    request.append('genreId', topic);
+  }
+  return true;
 }
 
 export async function loadViewer(client: ApiClient, params: URLSearchParams, search: boolean, signal: AbortSignal) {

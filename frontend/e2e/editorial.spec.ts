@@ -74,6 +74,8 @@ test('P26 Home, real keyboard order, motion and three pinned rails', async ({ pa
   await page.goto('/home');
   const hero = page.getByRole('region', { name: copy.hero });
   const next = hero.getByRole('button', { name: copy.next });
+  await expect(hero.locator('.hero-status > span')).toHaveText('1 / 5');
+  await expect(hero.locator('.hero-status > span')).toHaveCSS('clip-path', 'none');
   const previous = hero.getByRole('button', { name: copy.previous });
   await expect(previous).toBeVisible();
   await page.locator('main h1').focus();
@@ -331,3 +333,269 @@ for (const pins of [false, true]) {
       expect(reads).toBe(2);
     });
 }
+
+async function withLibrary(page: Page, index = 0) {
+  const writes: string[] = [];
+  let status: string | null = null;
+  let details = 0;
+  await page.route('**/api/v1/titles/' + id(index), route => {
+    details++;
+    return route.fulfill({ json: {
+      ...titles[index], completedPlayableEpisodeCount: 0, expectedEpisodeCount: null,
+      maturityRating: null, people: [], userRating: null, libraryStatus: status,
+      episode: { id: id(100 + index), titleId: id(index), ordinal: 1, displayLabel: '1',
+        name: null, videoStatus: 'READY', progress: null }
+    } });
+  });
+  await page.route('**/api/v1/me/library/' + id(index), route => {
+    const request = route.request();
+    writes.push(request.method());
+    if (request.method() === 'PUT') expect(request.postDataJSON()).toEqual({ status: 'PLANNING' });
+    status = request.method() === 'PUT' ? 'PLANNING' : null;
+    return route.fulfill({ status: 204 });
+  });
+  function startWatching() {
+    status = 'WATCHING';
+  }
+  return { writes, reads: () => details, startWatching };
+}
+
+test('Home quick view reads one chosen title and rechecks tracking before either save or removal', async ({ page }) => {
+  const reads = await fixtures(page);
+  const library = await withLibrary(page);
+  const { writes } = library;
+  await page.goto('/home');
+  const card = page.getByRole('region', { name: 'Bộ 0' }).getByRole('listitem').first();
+  const trigger = card.getByRole('button', { name: copy.preview + ' · Phim 0' });
+  await expect(trigger).toBeVisible();
+  expect(library.reads()).toBe(0);
+  await expect(card.getByRole('link')).toHaveAccessibleDescription('2025');
+  await expect(card.getByRole('button')).toHaveCount(1);
+  await trigger.press('Enter');
+  const preview = card.getByRole('group', { name: copy.preview });
+  await expect(preview.getByRole('link', { name: copy.WATCH })).toHaveAttribute('href', '/watch/' + id(100));
+  expect(library.reads()).toBe(1);
+  expect(reads.some(path => path.startsWith('/titles/') || path.includes('/playback'))).toBe(false);
+  await expect(page.locator('video')).toHaveCount(0);
+  const save = preview.getByRole('button', { name: copy.save });
+  const remove = preview.getByRole('button', { name: copy.remove });
+  await save.press('Space');
+  await expect(remove).toBeEnabled();
+  const saved = card.getByRole('button', { name: copy.remove + ' · Phim 0' });
+  await expect(saved).not.toHaveAttribute('aria-pressed');
+  await expect(saved).toHaveAttribute('data-saved', 'true');
+  await expect(saved).toHaveText('✓');
+  expect(writes).toEqual(['PUT']);
+  await remove.press('Enter');
+  await expect(save).toBeEnabled();
+  expect(writes).toEqual(['PUT', 'DELETE']);
+  library.startWatching();
+  await save.press('Enter');
+  await expect(preview.getByText(copy.changed)).toBeVisible();
+  await expect(preview.getByText(strings.library.statuses.WATCHING)).toBeVisible();
+  await expect(card.getByRole('button')).toHaveCount(1);
+  expect(writes).toEqual(['PUT', 'DELETE']);
+  await trigger.press('Escape');
+  await expect(preview).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
+for (const status of [403, 404]) {
+  test('Home removes denied titles across stale rows and retains the selected tab on ' + status, async ({ page }) => {
+    const reads = await fixtures(page);
+    await page.route('**/api/v1/titles/' + id(0), route => route.fulfill({ status, json: {
+      timestamp: '2026-12-30T00:00:00Z', status, code: 'TITLE_NOT_FOUND', message: 'Not found'
+    } }));
+    await page.route('**/me/recommendations', route => route.fulfill({ json: {
+      seed: { titleId: id(12), displayTitle: 'Personal seed', reason: 'WATCHED' },
+      items: titles.slice(0, 3).map(title => ({ title, kind: 'SIMILAR', reasons: { genres: ['A'], people: [] } }))
+    } }));
+    await page.goto('/home');
+    const links = page.locator('a[href="/titles/' + id(0) + '"]');
+    await expect(links).toHaveCount(5);
+    await page.getByRole('tab').last().click();
+    const trigger = page.getByRole('region', { name: 'Bộ 0' }).getByRole('button', {
+      name: copy.preview + ' · Phim 0', exact: true
+    });
+    await trigger.press('Enter');
+    await expect(page.getByRole('alert')).toHaveText(copy.unavailable);
+    await expect(page.locator('main [tabindex="-1"]:focus')).toContainText('Bộ 0');
+    await expect.poll(() => reads.filter(path => path === '/home/collections').length).toBe(2);
+    await expect(links).toHaveCount(0);
+    await expect(page.getByText(/Personal seed/)).toHaveCount(0);
+    await expect(page.locator('.home-preview')).toHaveCount(0);
+    await expect(page.locator('a[href="/watch/' + id(100) + '"]')).toHaveCount(0);
+    await expect(page.getByRole('tab').last()).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('region', { name: 'Bộ 0' }).getByRole('listitem')).toHaveCount(11);
+  });
+}
+
+test('Home keeps a failed hide retryable and removes a denied title even after menu dismissal', async ({ page }) => {
+  const reads = await fixtures(page);
+  const refresh = gate();
+  let recommendations = 0;
+  await page.route('**/me/recommendations', async route => {
+    if (++recommendations > 1) await refresh.wait;
+    await route.fulfill({ json: {
+      seed: { titleId: id(8), displayTitle: 'Phim 8', reason: 'WATCHED' },
+      items: titles.slice(recommendations > 1 ? 10 : 9).map(title => ({
+        title, kind: 'SIMILAR', reasons: { genres: ['A'], people: [] }
+      }))
+    } });
+  });
+  const progress = { episodeId: id(100), currentSeconds: 2, durationSeconds: 30, finished: false };
+  const episode = { id: id(100), titleId: id(0), ordinal: 1, displayLabel: '1', name: null,
+    videoStatus: 'READY', progress };
+  await page.route('**/api/v1/me/continue-watching', route => route.fulfill({ json: [
+    { title: titles[0], episode, progress, kind: 'RESUME' }
+  ] }));
+  const response = gate();
+  let calls = 0;
+  await page.route('**/me/continue-watching/' + id(0) + '/hidden', async route => {
+    expect(route.request().method()).toBe('PUT');
+    if (!calls++) return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
+    await response.wait;
+    await route.fulfill({ status: 404, json: {
+      timestamp: '2026-12-30T00:00:00Z', status: 404, code: 'TITLE_NOT_FOUND', message: 'Not found'
+    } });
+  });
+  await page.goto('/home');
+  const row = page.getByRole('region', { name: strings.viewer.watching, exact: true });
+  await row.getByRole('button', { name: strings.library.more + ' · Phim 0' }).press('Enter');
+  const hide = row.getByRole('button', { name: strings.library.hide });
+  await hide.press('Enter');
+  await expect(row.getByRole('alert')).toHaveText(strings.library.writeFailed);
+  await expect(page.locator('a[href="/watch/' + id(100) + '"]')).toHaveCount(2);
+  const personal = page.getByRole('region', { name: /Vì bạn đã xem Phim 8/ });
+  const last = personal.getByRole('link', { name: 'Phim 20', exact: true });
+  try {
+    await hide.press('Enter');
+    await expect.poll(() => calls).toBe(2);
+    await page.keyboard.press('Escape');
+    await expect(hide).toHaveCount(0);
+    await personal.getByRole('link').first().press('End');
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport();
+    response.open();
+    await expect.poll(() => recommendations).toBe(2);
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport();
+  } finally {
+    response.open();
+    refresh.open();
+  }
+  await expect(page.getByRole('alert')).toHaveText(copy.unavailable);
+  await expect.poll(() => reads.filter(path => path === '/home/collections').length).toBe(2);
+  await expect(row).toHaveCount(0);
+  await expect(personal.getByRole('listitem')).toHaveCount(11);
+  await expect(last).toBeFocused();
+  await expect(page.locator('a[href="/watch/' + id(100) + '"],a[href="/titles/' + id(0) + '"]')).toHaveCount(0);
+  expect(calls).toBe(2);
+});
+
+test.describe('Home touch targets', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 844 } });
+
+  test('Home hover on another poster respects keyboard focus until explicit selection', async ({ page }) => {
+    await fixtures(page);
+    await withLibrary(page);
+    const next = await withLibrary(page, 1);
+    await page.goto('/home');
+    const cards = page.locator('.home-card');
+    const first = cards.first();
+    const second = cards.nth(1);
+    await first.evaluate(card => card.scrollIntoView({ block: 'center' }));
+    await first.locator('.preview-trigger').focus();
+    await first.hover({ position: { x: 10, y: 12 } });
+    const save = first.locator('.preview-save');
+    await expect(save).toBeEnabled();
+    const watch = first.getByRole('link', { name: copy.WATCH, exact: true });
+    for (const control of [save, watch]) {
+      await first.hover({ position: { x: 10, y: 12 } });
+      await page.keyboard.press('Tab');
+      await expect(control).toBeFocused();
+      await second.hover({ position: { x: 10, y: 12 } });
+      await page.waitForTimeout(800);
+      expect(next.reads()).toBe(0);
+      await expect(control).toBeFocused();
+      await expect(page.locator('.home-preview')).toHaveCount(1);
+    }
+    await second.locator('.preview-trigger').tap();
+    await expect(first.getByRole('group')).toHaveCount(0);
+    await expect(second.locator('.preview-save')).toBeEnabled();
+    expect(next.reads()).toBe(1);
+  });
+
+  test('Home keeps long part badges clear of Save at 320px', async ({ page }) => {
+    await fixtures(page);
+    const season = { ...titles[0], contentType: 'TV_SEASON', partLabel: 'Phần cuối cùng của mùa thứ hai' };
+    await page.route('**/home/collections', route => route.fulfill({ json: [
+      { ...collections[0], visibleCount: 4, items: [season, ...titles.slice(1, 4)] }
+    ] }));
+    await page.route('**/api/v1/titles/' + season.id, route => route.fulfill({ json: {
+      ...season, completedPlayableEpisodeCount: 0, expectedEpisodeCount: null,
+      maturityRating: null, people: [], userRating: null, libraryStatus: null
+    } }));
+    await page.goto('/home');
+    const card = page.locator('.home-card').first();
+    await card.locator('.preview-trigger').tap();
+    const save = card.locator('.preview-save');
+    await expect(save).toBeEnabled();
+    await expect(save).toHaveCSS('width', '44px');
+    await expect(save).toHaveCSS('height', '44px');
+    const badge = card.locator('.part-label');
+    await expect(badge).toHaveText(season.partLabel);
+    const right = await badge.evaluate(element => element.getBoundingClientRect().right);
+    expect(right).toBeLessThanOrEqual(await save.evaluate(element => element.getBoundingClientRect().left));
+  });
+});
+
+test('Home supports deliberate hover, disabling hover and explicit touch without autoplay', async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 },
+    extraHTTPHeaders: { 'X-Fixture-App': '1' } });
+  try {
+    const page = await context.newPage();
+    await fixtures(page);
+    const library = await withLibrary(page);
+    await page.goto('/home');
+    const card = page.locator('.home-card').first();
+    const trigger = card.getByRole('button', { name: /Xem nhanh/ });
+    await card.getByRole('link').hover();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await page.mouse.move(1, 1);
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await trigger.click();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await page.mouse.move(1, 1);
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await page.getByRole('button', { name: new RegExp(strings.layout.accountMenu) }).tap();
+    const preference = page.getByRole('menuitemcheckbox', { name: copy.hover });
+    await preference.tap();
+    await expect(preference).not.toBeChecked();
+    await preference.press('Escape');
+    await card.getByRole('link').hover();
+    await page.waitForTimeout(800);
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await trigger.tap();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(card.getByRole('group')).toBeInViewport();
+    const save = card.getByRole('button', { name: copy.save + ' · Phim 0' });
+    await expect(save).toBeEnabled();
+    // When the preview flips above the trigger it must clear the save button as well.
+    await card.evaluate(element => element.scrollIntoView({ block: 'end' }));
+    await expect.poll(() => save.evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === button;
+    })).toBe(true);
+    await save.tap();
+    await expect(card.getByRole('button', { name: copy.remove + ' · Phim 0' })).toBeEnabled();
+    expect(library.writes).toEqual(['PUT']);
+    await expect(page).toHaveURL(/\/home$/);
+    await expect(page.locator('video')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  } finally {
+    await context.close();
+  }
+});

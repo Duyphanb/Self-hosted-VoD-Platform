@@ -47,7 +47,7 @@ export function SeriesAction({ movie, controls }: {
   const info = check && read.isSuccess && !read.isFetching && read.data.titleId === movie.id ? read.data : null;
   const target = items.find(item => item.id === info?.nextEpisode?.episodeId
     && item.videoStatus === 'READY' && !item.progress?.finished);
-  const replayAll = done === playable && info?.nextEpisodeUnavailable === false;
+  const replayAll = playable > 0 && done === playable && info?.nextEpisodeUnavailable === false;
   const action = target ?? (anchor?.videoStatus === 'READY' && !replayAll ? anchor : first);
   const label = target ? t.next + ' · ' + strings.library.episode(target.displayLabel)
     : action && (action.progress?.finished ? t.replay : resumePosition(action) ? t.resume : t.watch)
@@ -62,7 +62,10 @@ export function SeriesAction({ movie, controls }: {
       <p className="text-sm text-text-muted">{t.zeroAnchor(anchor.displayLabel)}</p>
     )}
     <div className="relative flex flex-wrap items-center gap-2">
-      {action && <Link className={primaryButtonClass} to={`/watch/${action.id}`}>{label}</Link>}
+      {/* A new episode can become playable between the Detail and Episodes reads. */}
+      {movie.status === 'PUBLISHED' && (action
+        ? <Link className={primaryButtonClass + ' episode-action'} to={`/watch/${action.id}`}>{label}</Link>
+        : playable > 0 && episodes.isPending && <span aria-hidden="true" className="episode-action rounded-control bg-raised" />)}
       {controls(!!anchor)}
     </div>
     <div className="flex flex-wrap items-center gap-2 empty:hidden">
@@ -83,7 +86,9 @@ export function EpisodeList({ titleId, current, duration, backdrop }: {
     return <div className={current ? 'vod-episodes min-w-0' : undefined}>
       {query.isError
         ? <ErrorState title={t.failedEpisodes} error={query.error} onRetry={() => void query.refetch()} />
-        : <LoadingState label={t.loadingEpisodes} />}
+        : <LoadingState label={t.loadingEpisodes}>
+            {!current && <div className="h-80 rounded-lg bg-surface" />}
+          </LoadingState>}
     </div>;
   }
   const items = query.data;
@@ -136,14 +141,19 @@ function EpisodeRow({ item, compact, active, duration, backdrop }: {
       </span>
     </span>
   </>;
-  const row = compact ? 'flex items-center gap-3' : 'grid gap-3';
+  const row = compact ? 'flex items-center gap-3' : 'episode-link grid gap-3';
+  const synopsis = item.synopsis?.trim() &&
+    <p className="whitespace-pre-line text-sm leading-relaxed text-text-muted">{item.synopsis}</p>;
   return <li className={`min-w-0 space-y-2 rounded-lg border p-2 [overflow-wrap:anywhere]
     ${active || (!compact && ready && resume > 0) ? 'border-accent bg-selected-bg' : 'border-transparent'}`}>
     {ready ? <Link aria-current={active ? 'page' : undefined} className={row + ' viewer-card'}
       to={`/watch/${item.id}`}>{caption}</Link> : <div className={row}>{caption}</div>}
-    {item.synopsis?.trim() && (
-      <p className="whitespace-pre-line text-sm leading-relaxed text-text-muted">{item.synopsis}</p>
-    )}
+    {compact ? synopsis : synopsis && <details>
+      <summary className="cursor-pointer py-2 text-sm font-semibold text-accent">
+        {strings.admin.synopsis}<span className="sr-only"> · {label}</span>
+      </summary>
+      {synopsis}
+    </details>}
     {!compact && <Mark compact episode={item} completed={!!progress?.finished} />}
   </li>;
 }

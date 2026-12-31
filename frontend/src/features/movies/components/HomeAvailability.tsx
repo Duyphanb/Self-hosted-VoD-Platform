@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { EmptyState, ErrorState, LoadingState } from '../../../components/StateViews';
 import { TitleRail } from '../../../components/TitleRail';
@@ -7,6 +7,11 @@ import { AuthenticationSupersededError } from '../../../lib/api/client';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { useApiClient, useAuth } from '../../auth/AuthContext';
 import { decodeAvailability, type AvailabilityTab } from '../homeAvailability';
+import { editorial } from '../../../strings/editorial';
+import { homeMetadata, homeTitle } from '../homeMetadata';
+import { HomeVisibility } from '../homeVisibility';
+import type { MovieSummary } from '../moviesApi';
+import './updates.css';
 import { PosterArt } from './PosterArt';
 
 const tabs = ['added', 'episodes'] as const;
@@ -38,7 +43,7 @@ function Tabs({ session, onReady }: { session: string } & AvailabilityProps) {
     controls.current?.querySelectorAll('button')[tabs.indexOf(next)].focus();
   }
 
-  return <section aria-labelledby={id} className="grid min-w-0 grid-cols-1 gap-3 [overflow-wrap:anywhere]">
+  return <section aria-labelledby={id} className="home-updates grid min-w-0 grid-cols-1 gap-3 [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 id={id} className="text-2xl font-semibold">{copy.heading}</h2>
       <Link className="text-accent hover:underline" to="/titles">{copy.explore} →</Link>
@@ -74,7 +79,8 @@ function Panel({ tab, session, id, host, onReady }: PanelProps) {
   const client = useApiClient();
   const panel = useRef<HTMLDivElement>(null);
   const lastFocused = useRef<HTMLElement | null>(null);
-  const { data, error, refetch, isFetching } = useQuery({
+  const { withdrawn } = useContext(HomeVisibility);
+  const { data: result, error, refetch, isFetching } = useQuery({
     queryKey: ['home-availability', session, tab],
     queryFn: async ({ signal }) => decodeAvailability(await client.request(`/home/availability?tab=${tab}`,
       { authenticated: true, cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) }), tab),
@@ -83,9 +89,10 @@ function Panel({ tab, session, id, host, onReady }: PanelProps) {
     retry: false,
     refetchOnMount: 'always'
   });
+  const data = result?.filter(item => !withdrawn.has(item.movie.id));
   useEffect(() => {
-    onReady?.(!!data || !!error);
-  }, [onReady, data, error]);
+    onReady?.(!!result || !!error);
+  }, [onReady, result, error]);
   // Keep focused cards mounted during a background refresh. If a link or retry button vanishes,
   // restore focus locally before the shell falls back to the page heading.
   useLayoutEffect(() => {
@@ -123,29 +130,53 @@ function Panel({ tab, session, id, host, onReady }: PanelProps) {
   </div>;
 }
 
+function UpdateTitle({ movie }: { movie: MovieSummary }) {
+  const metadataId = useId();
+  const details = homeMetadata(movie, false);
+  const part = movie.partLabel !== movie.title && movie.partLabel;
+  return <Link to={`/titles/${movie.id}`} aria-label={homeTitle(movie)}
+    aria-describedby={details ? metadataId : undefined}>
+    <PosterArt movie={movie} showTitle={false} className="update-art" />
+    <span className="min-w-0">
+      <strong className="line-clamp-2 text-sm" title={movie.title}>{movie.title}</strong>
+      <span className="line-clamp-2 text-sm text-text-muted">
+        {part}{part && details && ' · '}<span id={metadataId}>{details}</span>
+      </span>
+    </span>
+  </Link>;
+}
+
 function Cards({ data, label, host }: {
   data: ReturnType<typeof decodeAvailability>;
   label: string;
   host: HTMLElement | null;
 }) {
-  const chip = 'max-w-full rounded-control bg-surface px-2 py-2 text-sm font-semibold text-accent hover:underline';
-  return <TitleRail label={label} controlsHost={host}>
-    {data.map(({ movie, episodes, remaining }) => <li key={movie.id} className="min-w-0 snap-start">
-      <Link to={`/titles/${movie.id}`} className="grid grid-cols-1 gap-3 rounded-lg font-semibold hover:text-accent">
-        <PosterArt movie={movie} className="rounded-lg" />
-        <span>{movie.title}
-          {movie.partLabel && movie.partLabel !== movie.title
-            && <span className="block text-sm font-normal text-text-muted">{movie.partLabel}</span>}
-        </span>
-      </Link>
-      {!!episodes.length && <div className="mt-2 flex flex-wrap gap-1">
-        {episodes.map(({ episodeId, displayLabel }) => <Link key={episodeId} className={chip}
-          to={`/watch/${episodeId}`} aria-label={copy.watch(movie.title, displayLabel)}>
-          {strings.library.episode(displayLabel)}
-        </Link>)}
-        {remaining > 0 && <Link className={chip} to={`/titles/${movie.id}#danh-sach-tap`}
-          aria-label={copy.list(movie.title, remaining)}>{copy.more(remaining)}</Link>}
-      </div>}
-    </li>)}
-  </TitleRail>;
+  const [expanded, expand] = useState(false);
+  const chip = 'max-w-full rounded-control px-2 py-2 text-sm font-semibold text-accent hover:underline';
+  const listId = useId();
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // The disclosure follows the list. Resume keyboard navigation at the first new title.
+    if (expanded) list.current?.querySelector<HTMLAnchorElement>('li:nth-child(7) > a')?.focus();
+  }, [expanded]);
+  const more = data.length > 6;
+  return <div ref={list} data-expanded={expanded && more} id={listId}>
+    <TitleRail label={label} controlsHost={host}>
+      {data.map(({ movie, episodes, remaining }) => <li key={movie.id} className="min-w-0 snap-start">
+        <UpdateTitle movie={movie} />
+        {!!episodes.length && <div className="flex flex-wrap">
+          {episodes.map(({ episodeId, displayLabel }) => <Link key={episodeId} className={chip}
+            to={`/watch/${episodeId}`} aria-label={copy.watch(movie.title, displayLabel)}>
+            {strings.library.episode(displayLabel)}
+          </Link>)}
+          {remaining > 0 && <Link className={chip} to={`/titles/${movie.id}#danh-sach-tap`}
+            aria-label={copy.list(movie.title, remaining)}>{copy.more(remaining)}</Link>}
+        </div>}
+      </li>)}
+    </TitleRail>
+    {more && <button type="button" className="mx-auto block min-h-11 px-3 text-sm font-semibold text-accent"
+      aria-controls={listId} aria-expanded={expanded} onClick={() => expand(value => !value)}>
+      {expanded ? editorial.collapse : editorial.allUpdates(data.length)}
+    </button>}
+  </div>;
 }

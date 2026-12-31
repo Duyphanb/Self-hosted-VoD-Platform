@@ -2,9 +2,12 @@ import { CustomLists } from './CustomLists';
 import { More } from './More';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, Navigate, useSearchParams } from 'react-router-dom';
-import { Button, LinkButton } from '../../components/Button';
-import { EmptyState, ErrorState, LoadingState } from '../../components/StateViews';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Button } from '../../components/Button';
+import { EmptyState, ErrorState } from '../../components/StateViews';
+import { Pagination } from '../../components/Pagination';
+import { LibraryLoading } from './LibraryLoading';
+import './library.css';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { useApiClient } from '../auth/AuthContext';
 import { PosterArt } from '../movies/components/PosterArt';
@@ -32,7 +35,25 @@ export function LibraryPage() {
   }, [params]);
   const tab = params.get('tab');
   const current = tab && Object.keys(t.tabs).includes(tab) ? tab as keyof typeof t.tabs : 'library';
-  return <div className="grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]"
+  const active = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    const link = active.current;
+    const nav = link?.parentElement;
+    if (!link || !nav) return;
+    const reveal = () => {
+      const bounds = nav.getBoundingClientRect();
+      const item = link.getBoundingClientRect();
+      if (item.left < bounds.left) nav.scrollLeft += item.left - bounds.left;
+      else if (item.right > bounds.right) nav.scrollLeft += item.right - bounds.right;
+    };
+    reveal();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(nav);
+    observer.observe(link);
+    return () => observer.disconnect();
+  }, [current]);
+  return <div className="viewer-library grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]" data-section={current}
     onKeyDownCapture={event => {
       keyboardSelect.current = event.target instanceof HTMLSelectElement && event.key !== 'Enter';
     }}
@@ -40,10 +61,10 @@ export function LibraryPage() {
       keyboardSelect.current = false;
     }}>
     <h1 tabIndex={-1} className="text-3xl font-semibold">{t.title}</h1>
-    <nav aria-label={t.title} className="flex flex-wrap gap-2 border-b border-line pb-3">
+    <nav aria-label={t.title} className="library-tabs">
       {Object.entries(t.tabs).map(([key, label]) => (
         <Link key={key} data-library-tab={key} aria-current={current === key ? 'page' : undefined}
-          className="yuume-nav-link rounded-control px-3 py-2 font-semibold aria-[current=page]:bg-selected-bg"
+          ref={current === key ? active : undefined}
           to={key === 'library' ? '/library' : '?tab=' + key}>{label}</Link>
       ))}
     </nav>
@@ -75,20 +96,24 @@ function TabFeedback({ children }: { children: ReactNode }) {
 function Resume() {
   const query = useContinueWatching();
   if (query.isError) return <ErrorState title={t.failed} error={query.error} onRetry={() => void query.refetch()} />;
-  if (!query.data) return <LoadingState label={t.loading} />;
+  if (!query.data) return <LibraryLoading layout="resume" />;
   if (!query.data.length) return <EmptyState title={t.noResume} />;
-  return <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-    {query.data.map(item => <div key={item.movie.id} className="grid content-start gap-2">
-      <ContinueWatchingCard item={item} />
-      <Action label={t.hide} change={{ feedback: t.hidden,
-        path: `/me/continue-watching/${item.movie.id}/hidden`, method: 'PUT' }} />
-      {item.progress && <ResetProgress id={item.movie.id} title={item.movie.title} />}
-    </div>)}
+  return <div className="library-resume">
+    {query.data.map(item => <article key={item.movie.id} className="relative min-w-0">
+      <ContinueWatchingCard item={item} home />
+      <More label={[item.movie.title, item.movie.partLabel, item.movie.releaseYear].filter(Boolean).join(' · ')}>
+        <Link className="viewer-card px-2 py-3" to={'/titles/' + item.movie.id}>{strings.viewer.detail}</Link>
+        <Action label={t.hide} change={{ feedback: t.hidden,
+          path: `/me/continue-watching/${item.movie.id}/hidden`, method: 'PUT' }} />
+        {item.progress && <ResetProgress id={item.movie.id} title={item.movie.title} />}
+      </More>
+    </article>)}
   </div>;
 }
 
 function Paged({ section }: { section: Section }) {
   const apiClient = useApiClient();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const requested = Number(params.get('page'));
   const page = Number.isInteger(requested) && requested >= 0 && requested <= 10000 ? requested : 0;
@@ -117,22 +142,23 @@ function Paged({ section }: { section: Section }) {
     return <Navigate replace to={at(Math.max(0, data.totalPages - 1))} />;
   }
   return <>
-    {section === 'library' && <p className="text-sm text-text-muted">{strings.viewer.trackingHint}{' '}
-      <Link className="text-accent underline" to="?tab=resume">{strings.viewer.resumeLink} →</Link>
+    {section === 'library' && <p className="library-hint text-text-muted">
+      <span aria-hidden="true">ⓘ</span> {strings.viewer.trackingHint}{' '}
+      <Link className="font-semibold text-accent-hover hover:underline" to="?tab=resume">{strings.viewer.resumeLink} →</Link>
     </p>}
     {section === 'library' && <div className="flex flex-wrap items-center gap-1.5" data-library-filters role="group" aria-label={t.filter}>
       {[...views, ...LIBRARY_STATUSES].map(key => {
         const selected = key === (status ?? view);
         const item = LIBRARY_STATUSES.find(s => s === key);
         return <Button key={key} variant="secondary" size="compact" aria-pressed={selected}
-          className="!rounded-full !px-3 aria-pressed:!border-accent aria-pressed:!bg-selected-bg"
+          data-filter={key}
           onClick={() => setParams(item ? { status: item, sort } : { view: key, sort })}>
           {selected && <span className="mr-1" aria-hidden="true">✓</span>}
           {item ? <StatusLabel status={item} /> : key === 'ALL' ? t.all : key === 'TRACKED' ? t.tracked : t.unset}
         </Button>;
       })}
     </div>}
-    <div className="flex flex-wrap items-center gap-3 text-sm text-text-muted">
+    <div className="library-toolbar flex flex-wrap items-center justify-between gap-3 text-sm text-text-muted">
       {section === 'history' ? <p className="mr-auto">{t.historyHint}</p>
         : data && !query.isError && <span>{t.countFilms(data.totalElements)}</span>}
       {section !== 'history' && <label className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{t.sort}
@@ -150,9 +176,10 @@ function Paged({ section }: { section: Section }) {
           method: 'DELETE', feedback: t.historyRemoved }} />}
     </div>
     {query.isError ? <ErrorState title={t.failed} error={query.error} onRetry={() => void query.refetch()} />
-      : !data ? <LoadingState label={t.loading} />
-        : !data.rows.length ? <EmptyState title={empty[section]} />
-          : <div>
+      : !data ? <LibraryLoading layout="rows" />
+        : !data.rows.length ? <EmptyState title={section === 'library' && (status || view !== 'ALL')
+          ? t.filteredEmpty : empty[section]} />
+          : <div className={section === 'library' ? 'library-results' : undefined}>
             {section !== 'history' && <div aria-hidden="true" className={'library-row library-head ' + section}>
               <span>{t.film}</span>
               {section === 'library' && <><span>{t.status}</span><span>{t.progress}</span></>}
@@ -168,11 +195,8 @@ function Paged({ section }: { section: Section }) {
               </div>;
             })}
           </div>}
-    {data && !query.isError && data.totalPages > 1 && <div className="flex flex-wrap items-center gap-3">
-      {page > 0 && <LinkButton variant="secondary" to={at(page - 1)}>{t.previous}</LinkButton>}
-      <span>{strings.common.pageOf(page + 1, data.totalPages)}</span>
-      {page < Math.min(10000, data.totalPages - 1) && <LinkButton to={at(page + 1)}>{t.next}</LinkButton>}
-    </div>}
+    {data && !query.isError && <Pagination numberedOnMobile page={page + 1}
+      totalPages={Math.min(10001, data.totalPages)} onPageChange={value => void navigate(at(value - 1))} />}
   </>;
 }
 
@@ -225,7 +249,7 @@ function Row({ row, pagePath, titleLabel, subtitle }: {
   const movie = row.title.contentType === 'MOVIE';
   return <article className={'library-row ' + row.section}>
     <Link className="group flex min-w-0 items-center gap-3" to={'/titles/' + id}>
-      {row.section !== 'history' && <div className="w-12 shrink-0">
+      {row.section !== 'history' && <div className="library-poster shrink-0">
         <PosterArt movie={row.title} showTitle={false} className="rounded-control [&>span]:hidden" />
       </div>}
       <div className="min-w-0">
@@ -249,11 +273,13 @@ function Row({ row, pagePath, titleLabel, subtitle }: {
     </> : <>
       {row.section === 'library' && <>
         <Tracking id={id} status={row.status} pagePath={pagePath} />
-        {movie ? <span className={row.watched ? 'text-success' : 'text-text-muted'}>
+        {movie ? <span className={row.watched ? 'library-finished' : 'text-text-muted'}>
+          {row.watched > 0 && <span aria-hidden="true">✓ </span>}
           {row.watched ? strings.catalog.completed : row.total ? t.incomplete : strings.common.unspecified}
-        </span> : <div className="grid gap-1">
+        </span> : <div className="library-completion grid gap-1.5">
           <span>{t.episodes(row.watched, row.total)}</span>
-          {row.total > 0 && <progress className="library-progress h-2 w-full accent-accent" aria-label={t.episodes(row.watched, row.total)}
+          {row.total > 0 && <progress className="library-progress w-full accent-accent"
+            aria-label={t.episodes(row.watched, row.total)}
             value={row.watched} max={row.total} />}
           {row.total > 0 && row.total === row.watched && <span className="text-xs text-success">{t.available}</span>}
         </div>}
@@ -261,7 +287,9 @@ function Row({ row, pagePath, titleLabel, subtitle }: {
       <Rating compact title={titleLabel} id={id} score={row.score} />
       <time dateTime={row.date}>
         <span className="sr-only">{row.section === 'ratings' ? t.ratedAt : t.activity} </span>
-        {strings.common.formatDateTime(row.date)}
+        {row.section === 'library' ? <>{strings.common.formatDateTime(row.date, 'date')}{' '}
+          <small>{strings.common.formatDateTime(row.date, 'time')}</small>
+        </> : strings.common.formatDateTime(row.date)}
       </time>
       {row.section === 'library' && row.watched > 0 && <More label={titleLabel}>
         <ResetProgress id={id} title={titleLabel} />
@@ -278,7 +306,7 @@ function Stats() {
   });
   if (query.isError) return <ErrorState title={t.failed} error={query.error} onRetry={() => void query.refetch()} />;
   const data = query.data;
-  if (!data) return <LoadingState label={t.loading} />;
+  if (!data) return <LibraryLoading layout="stats" />;
   if (!data.ratedTitleCount && !data.completedEpisodeCount && !data.allAvailableWatchedTitleCount
     && data.statuses.every(s => !s.n)) return <EmptyState title={t.noStats} />;
   const genreMax = Math.max(1, ...data.genres.map(g => g.total));

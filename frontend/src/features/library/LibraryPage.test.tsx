@@ -24,6 +24,11 @@ function page(items: unknown[], index = 0, total = items.length) {
 }
 
 const request = vi.fn<typeof fetch>();
+function preview(titleId: string) {
+  return Response.json({ ...title, id: titleId, expectedEpisodeCount: null, people: [], maturityRating: null,
+    userRating: null, libraryStatus: 'WATCHING', completedPlayableEpisodeCount: 0,
+    episode: { id, titleId, ordinal: 1, name: null, displayLabel: '1', videoStatus: 'READY', progress: null } });
+}
 function open(tab: string) {
   vi.stubGlobal('fetch', request);
   installCookieSession(createAuthSession({ accessToken: 'fixture', expiresInSeconds: 900,
@@ -201,7 +206,8 @@ describe('library routes', () => {
       items: visible ? [{ title }] : [],
       page: { page: 0, size: 24, totalElements: Number(visible), totalPages: Number(visible) }
     });
-    request.mockResolvedValueOnce(items(true)).mockResolvedValueOnce(failure('TITLE_NOT_FOUND', 404))
+    request.mockResolvedValueOnce(items(true)).mockResolvedValueOnce(preview(id))
+      .mockResolvedValueOnce(failure('TITLE_NOT_FOUND', 404))
       .mockResolvedValueOnce(items(false));
     open('lists&list=' + id);
     fireEvent.click(await screen.findByRole('button', { name: /Fixture/ }));
@@ -222,13 +228,23 @@ describe('library routes', () => {
       })),
       page: { page, size: 24, totalElements: total, totalPages: Math.ceil(total / 24) }
     });
-    request.mockResolvedValueOnce(items(25, 1)).mockResolvedValueOnce(new Response(null, { status: 204 }))
+    const movieId = id.slice(0, -2) + '00';
+    request.mockResolvedValueOnce(items(25, 1)).mockResolvedValueOnce(preview(movieId))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(items(24, 1)).mockResolvedValueOnce(items(24, 0));
     open('lists&list=' + id + '&page=1');
+    expect(await screen.findByRole('link', { name: /Fixture/ })).toHaveAttribute('href',
+      '/titles/' + movieId + '?list=' + id + '&listPage=1');
+    expect(screen.getByRole('link', { name: new RegExp(labels.add) })).toHaveAttribute('href',
+      '/titles?list=' + id + '&listPage=1');
+    expect(request).toHaveBeenCalledTimes(1);
     fireEvent.click(await screen.findByRole('button', { name: /Fixture/ }));
+    expect(await screen.findByText(t.statuses.WATCHING)).toBeVisible();
     fireEvent.click(screen.getByText(labels.remove));
     expect(await screen.findByText(labels.range(1, 24, 24))).toBeVisible();
-    expect(request.mock.calls[3][0]).toBe('/api/v1/me/lists/' + id + '/items?page=0&size=24');
+    expect(request.mock.calls[2][0]).toBe('/api/v1/me/lists/' + id + '/items/' + movieId);
+    expect(request.mock.calls[2][1]?.method).toBe('DELETE');
+    expect(request.mock.calls[4][0]).toBe('/api/v1/me/lists/' + id + '/items?page=0&size=24');
   });
 
   it('clears private pages and ignores an in-flight create after another tab signs out', async () => {
@@ -431,7 +447,7 @@ describe('library routes', () => {
     expect(control).toHaveFocus();
     expect(request).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole('button', { name: t.tracked }));
-    await screen.findByText(t.empty);
+    await screen.findByText(t.filteredEmpty);
     expect(request.mock.calls[2][0]).toBe('/api/v1/me/library?page=0&size=20&view=TRACKED&sort=recent');
   });
 
@@ -484,6 +500,35 @@ describe('library routes', () => {
     expect(await screen.findByRole('progressbar', { name: t.episodes(3, 8) })).toHaveAttribute('value', '3');
     expect(screen.getAllByRole('button', { name: new RegExp(t.more) })).toHaveLength(1);
     expect(screen.getByText(t.incomplete)).toBeVisible();
+  });
+
+  it('keeps playable progress, tracking, ratings and the local activity time independent', async () => {
+    const activityAt = '2026-01-01T22:05:00Z';
+    const series = { ...title, contentType: 'TV_SEASON', episodeCount: 12 };
+    const rows = [0, 1, 6, 12, 0].map((watchedEpisodeCount, index) => ({
+      title: { ...series, id: String(index) + id.slice(1), playableEpisodeCount: index === 4 ? 0 : 12 },
+      watchedEpisodeCount, activityAt, userRating: index ? 8 : null, status: 'WATCHING'
+    }));
+    request.mockResolvedValueOnce(Response.json(page(rows)));
+    open('library');
+    const articles = await screen.findAllByRole('article');
+    expect(articles).toHaveLength(5);
+    for (const [index, article] of articles.entries()) {
+      const row = within(article);
+      const watched = rows[index].watchedEpisodeCount;
+      if (index < 4) {
+        const bar = row.getByRole('progressbar', { name: t.episodes(watched, 12) });
+        expect(bar).toHaveAttribute('value', String(watched));
+        expect(bar).toHaveAttribute('max', '12');
+      } else expect(row.queryByRole('progressbar')).toBeNull();
+      expect(row.getByRole('button', { name: new RegExp(t.status) })).toHaveTextContent(t.statuses.WATCHING);
+      expect(row.getByRole('button', { name: new RegExp(t.score) })).toHaveTextContent(index ? '8,0' : t.unrated);
+      const time = article.querySelector('time');
+      expect(time).toHaveAttribute('datetime', activityAt);
+      expect(time).toHaveTextContent(strings.common.formatDateTime(activityAt, 'date'));
+      expect(time?.querySelector('small')).toHaveTextContent(strings.common.formatDateTime(activityAt, 'time'));
+    }
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it('resets progress only, remains in the library and keeps the personal score', async () => {
@@ -540,7 +585,7 @@ describe('library routes', () => {
     fireEvent.click(screen.getByText(t.table));
     expect(screen.getByRole('rowheader', { name: '8,0–8,9' })).toBeInTheDocument();
     fireEvent.click(screen.getByText(t.statuses.PAUSED));
-    expect(await screen.findByText(t.empty)).toBeInTheDocument();
+    expect(await screen.findByText(t.filteredEmpty)).toBeInTheDocument();
     expect(request.mock.calls[1][0]).toBe('/api/v1/me/library?page=0&size=20&status=PAUSED&sort=recent');
   });
 });

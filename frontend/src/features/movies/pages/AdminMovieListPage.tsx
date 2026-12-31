@@ -1,10 +1,10 @@
 import { workspace as t } from '../../../strings/adminWorkspace';
-import { AdminPoster } from '../components/AdminPoster';
+import { AdminCatalogTable } from '../components/AdminCatalogTable';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import { Button, LinkButton } from '../../../components/Button';
-import { Select } from '../../../components/Primitives';
+import { Select, TextInput } from '../../../components/Primitives';
 import { Pagination } from '../../../components/Pagination';
 import { EmptyState, ErrorState, LoadingState } from '../../../components/StateViews';
 import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
@@ -12,9 +12,8 @@ import { ForbiddenPage } from '../../../pages/AccessPages';
 import { adminMovieListSearchParams, clearRejectedAdminFilters, parseAdminMovieListParams, toAdminMovieListQuery } from '../adminMovieListParams';
 import { useAdminMovies } from '../adminMovieQueries';
 import { ArchiveMovieDialog } from '../components/ArchiveMovieDialog';
-import { MovieStatusBadge, VideoStatusBadge } from '../components/MovieStatusBadges';
 import { type MovieStatus, type MovieSummary } from '../moviesApi';
-
+import './adminCatalog.css';
 
 function searchKey(value: string) {
   return value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').trim();
@@ -35,8 +34,13 @@ export function AdminMovieListPage() {
   const navigation = useNavigationType();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [filter, setFilterText] = useState(() => searchParams.get('find') ?? '');
+  const [composition, setComposition] = useState<string | null>(null);
+  const composing = useRef(false);
+  const search = useRef<HTMLInputElement>(null);
   const setFilter = (value: string) => {
+    setComposition(null);
     setFilterText(value);
+    if (value === (searchParams.get('find') ?? '')) return;
     const next = new URLSearchParams(searchParams);
     if (value) next.set('find', value);
     else next.delete('find');
@@ -61,7 +65,10 @@ export function AdminMovieListPage() {
 
   if (location.key !== noticeLocationKey) {
     // Restore history and same-route links, without overwriting keystrokes during a router transition.
-    if (navigation !== 'REPLACE' || !location.state?.editingFilter) setFilterText(searchParams.get('find') ?? '');
+    if (navigation !== 'REPLACE' || !location.state?.editingFilter) {
+      setComposition(null);
+      setFilterText(searchParams.get('find') ?? '');
+    }
     setNoticeLocationKey(location.key);
     setNotice(notice?.entryKey === null ? { ...notice, entryKey: location.key } : null);
     setStatusText('');
@@ -88,149 +95,37 @@ export function AdminMovieListPage() {
     return <ForbiddenPage />;
   }
 
-  const focusHeading = () => headingRef.current?.focus({ preventScroll: true });
+  const focusHeading = () => headingRef.current?.focus();
   const changePage = (page: number, replace = false) => {
-    setSearchParams(adminMovieListSearchParams({ ...params, page }), { replace });
+    setSearchParams(adminMovieListSearchParams({ ...params, page }, filter), { replace });
     focusHeading();
   };
   const changeStatus = (status: MovieStatus | null) => {
-    setSearchParams(adminMovieListSearchParams({ ...params, status, page: 1 }), { replace: true });
+    setSearchParams(adminMovieListSearchParams({ ...params, status, page: 1 }, filter), { replace: true });
   };
 
   let content: ReactNode;
   if (rejected) {
-    content = <Navigate replace to={{ search: `?${adminMovieListSearchParams(rejected).toString()}` }} />;
+    content = <Navigate replace to={{ search: `?${adminMovieListSearchParams(rejected, filter).toString()}` }} />;
   } else if (failed) {
     content = <ErrorState error={query.error} isRetrying={query.isFetching}
       onRetry={() => {
         focusHeading();
         void query.refetch();
       }} title={strings.catalog.titlesLoadFailed} />;
-  } else if (!query.data) {
-    content = <LoadingState label={strings.catalog.loadingAdminTitles} />;
+  } else if (!query.data || query.isPlaceholderData) {
+    const label = query.isPlaceholderData ? strings.common.loadingNextPage : strings.catalog.loadingAdminTitles;
+    content = <LoadingState label={label} />;
   } else if (query.data.items.length > 0) {
     content = (
-      <div
-        aria-busy={query.isPlaceholderData}
-        className="grid grid-cols-[minmax(0,1fr)] gap-6"
-      >
-        <div className="grid items-center gap-2 sm:grid-cols-[minmax(0,26rem)_1fr] sm:gap-4">
-          <label className="grid gap-1 text-sm font-medium">{t.find}
-            <input type="search" maxLength={255} value={filter}
-              onChange={event => setFilter(event.target.value)}
-              placeholder={t.placeholder} className="min-h-10 w-full rounded-control border border-control-boundary
-                bg-surface px-3 text-text placeholder:text-text-muted" />
-          </label>
-          <span className="text-sm text-text-muted sm:self-end sm:pb-2" role="status">
-            {matches.length ? t.matches(matches.length, query.data.items.length) : t.noMatches}
-          </span>
-        </div>
-        {/* A wide table scrolls in its own region instead of the page (UI-BRIEF section 7). */}
-        <div className="overflow-x-auto">
-          <table role="table" className="block w-full border-separate border-spacing-0 text-left text-sm md:table">
-            <caption className="sr-only">{strings.catalog.adminCaption}</caption>
-            <thead role="rowgroup" className="sr-only md:not-sr-only md:table-header-group">
-              <tr role="row">
-                {[
-                  strings.catalog.title, strings.catalog.year, strings.catalog.genres,
-                  strings.catalog.status, strings.catalog.video, strings.catalog.actions
-                ].map(label => (
-                  <th role="columnheader" className="border-b border-line p-3" key={label} scope="col">
-                    {label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody role="rowgroup" className="grid gap-4 md:table-row-group md:[&_td]:border-b md:[&_td]:border-line">
-              {matches.map((movie) => (
-                <tr role="row" className="grid gap-3 rounded-panel border border-line bg-surface p-4 hover:bg-raised md:table-row"
-                  key={movie.id}>
-                  <td role="cell" className="min-w-0 break-words md:p-3">
-                    <div className="flex items-center gap-3">
-                      <AdminPoster movie={movie} />
-                      <div className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
-                        <Link className="inline-block min-h-6 min-w-6 max-w-full break-words font-semibold text-accent"
-                          state={{ returnTo }} to={`/admin/titles/${movie.id}/edit`}>
-                          {movie.title}
-                        </Link>
-                        <span className="font-mono text-xs text-text-muted">{movie.slug}</span>
-                        {movie.contentType !== 'MOVIE' && <span className="text-sm text-text-muted">
-                          {t.total(movie.episodeCount ?? 0)}
-                        </span>}
-                      </div>
-                    </div>
-                  </td>
-                  <td role="cell" className="md:p-3">
-                    <span className="text-text-muted md:hidden">{strings.catalog.yearLabel} </span>
-                    {movie.releaseYear === null
-                      ? strings.common.unspecified : strings.common.formatYear(movie.releaseYear)}
-                  </td>
-                  <td role="cell" className="break-words md:p-3">
-                    <span className="text-text-muted md:hidden">{strings.catalog.genreLabel} </span>
-                    {movie.genres.join(' · ') || strings.catalog.genreUnlisted}
-                  </td>
-                  <td role="cell" className="md:p-3">
-                    <span className="text-text-muted md:hidden">{strings.catalog.statusLabel} </span>
-                    <MovieStatusBadge status={movie.status} />
-                  </td>
-                  <td role="cell" className="md:p-3">
-                    <span className="text-text-muted md:hidden">{strings.catalog.videoLabel} </span>
-                    <VideoStatusBadge status={movie.videoStatus} />
-                  </td>
-                  <td role="cell" className="md:p-3">
-                    <div className="flex flex-wrap items-center gap-3">
-                      {movie.status === 'PUBLISHED' ? (
-                        // The viewer page is published-only for every role (ADR-013 D3).
-                        <LinkButton aria-label={strings.catalog.viewAction(movie.title)}
-                          size="compact" variant="ghost" to={`/titles/${movie.id}`}>
-                          {strings.catalog.view}
-                        </LinkButton>
-                      ) : null}
-                      <LinkButton
-                        aria-label={strings.catalog.editAction(movie.title)}
-                        size="compact" variant="ghost"
-                        state={{ returnTo }}
-                        to={`/admin/titles/${movie.id}/edit`}
-                      >
-                        {strings.catalog.edit}
-                      </LinkButton>
-                      {movie.contentType === 'MOVIE' && movie.videoStatus === 'READY' &&
-                        <LinkButton size="compact" variant="secondary" state={{ returnTo }}
-                          to={`/admin/titles/${movie.id}/episodes`}>{t.video}</LinkButton>}
-                      {movie.contentType === 'MOVIE' ? <LinkButton
-                        aria-label={strings.upload.forTitle(movie.title)}
-                        size="compact" variant="ghost"
-                        state={{ returnTo }}
-                        to={`/admin/titles/${movie.id}/video`}
-                      >
-                        {strings.upload.heading}
-                      </LinkButton> : <LinkButton
-                        size="compact" variant="secondary" state={{ returnTo }}
-                        to={`/admin/titles/${movie.id}/episodes`}
-                      >
-                        {strings.admin.episodes}
-                      </LinkButton>}
-                      {movie.status !== 'ARCHIVED' ? (
-                        <Button
-                          aria-label={strings.catalog.archiveAction(movie.title)}
-                          size="compact" variant="danger"
-                          disabled={query.isPlaceholderData}
-                          onClick={(event) => {
-                            const trigger = event.currentTarget;
-                            setSelected((current) => current ?? { movie, trigger });
-                          }}
-                          type="button"
-                        >{strings.catalog.archive}</Button>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <Pagination onPageChange={changePage} page={params.page} totalPages={query.data.page.totalPages} />
-      </div>
+      <>
+        {matches.length > 0
+          ? <AdminCatalogTable movies={matches} returnTo={returnTo}
+              onArchive={(movie, trigger) => setSelected(current => current ?? { movie, trigger })} />
+          : <EmptyState title={t.noMatches} />}
+        <Pagination numberedOnMobile onPageChange={changePage}
+          page={params.page} totalPages={query.data.page.totalPages} />
+      </>
     );
   } else if (query.data.page.totalElements > 0) {
     content = <EmptyState description={strings.common.pageEnded(query.data.page.totalPages)}
@@ -251,40 +146,70 @@ export function AdminMovieListPage() {
   }
 
   return (
-    <section aria-labelledby="admin-movies-heading" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
+    <section aria-labelledby="admin-movies-heading" className="studio-catalog">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-page font-semibold text-text" id="admin-movies-heading" ref={headingRef} tabIndex={-1}>
           {t.library}
         </h1>
-        <LinkButton state={{ returnTo }} to="/admin/titles/new">{strings.catalog.newTitle}</LinkButton>
+        <LinkButton state={{ returnTo }} to="/admin/titles/new">
+          <span aria-hidden="true" className="mr-2 text-lg leading-none">+</span>{strings.catalog.newTitle}
+        </LinkButton>
       </div>
       <p aria-atomic="true" aria-label={strings.catalog.adminUpdates}
         className={notice ? 'rounded-panel border border-line bg-surface p-3 text-metadata text-success' : 'sr-only'}
         role="status">
         {statusText}
       </p>
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="studio-tools">
+        <div className="studio-search">
+          <label>{t.find}
+            <TextInput type="search" maxLength={255} ref={search} value={composition ?? filter}
+              onCompositionStart={() => { composing.current = true; }}
+              onCompositionEnd={event => {
+                composing.current = false;
+                setFilter(event.currentTarget.value);
+              }}
+              onChange={event => {
+                if (composing.current) setComposition(event.target.value);
+                else setFilter(event.target.value);
+              }}
+              placeholder={t.placeholder} />
+          </label>
+          {filter && <Button variant="ghost" size="icon" aria-label={t.clear} title={t.clear} onClick={() => {
+            setFilter('');
+            search.current?.focus();
+          }}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18">
+              <path d="m4 4 10 10M4 14 14 4" stroke="currentColor" strokeWidth="1.8" />
+            </svg>
+          </Button>}
+        </div>
+        <label>{strings.catalog.sort}
+          <Select onChange={event => {
+            const sort = event.target.value === 'title' ? 'title' : 'latest';
+            setSearchParams(adminMovieListSearchParams({ ...params, sort, page: 1 }, filter), { replace: true });
+          }} value={params.sort}>
+            <option value="latest">{strings.catalog.latest}</option>
+            <option value="title">{t.alphabetical}</option>
+          </Select>
+        </label>
+      </div>
+      <div className="studio-tools studio-filters">
         <div aria-label={strings.catalog.movieStatus} className="flex flex-wrap gap-2" role="group">
           {STATUS_FILTERS.map(({ label, value }) => <Button aria-pressed={params.status === value}
             className="yuume-status-filter" variant="secondary" key={label} onClick={() => changeStatus(value)}>
             {label}
           </Button>)}
         </div>
-        <label className="text-sm text-text">
-          {strings.catalog.sort}
-          <Select className="mt-1" onChange={event => {
-            const sort = event.target.value === 'title' ? 'title' : 'latest';
-            setSearchParams(adminMovieListSearchParams({ ...params, sort, page: 1 }), { replace: true });
-          }} value={params.sort}>
-            <option value="latest">{strings.catalog.latest}</option>
-            <option value="title">{strings.catalog.title}</option>
-          </Select>
-        </label>
+        <p className="studio-count text-xs text-text-muted empty:sr-only" role="status">
+          {!failed && !query.isPlaceholderData && query.data?.items.length
+            ? t.matches(matches.length, query.data.items.length) : ''}
+        </p>
+        <Button variant="ghost" size="compact" onClick={() => {
+          setSearchParams({}, { replace: true });
+          focusHeading();
+        }}>{t.reset}</Button>
       </div>
-      {/* A persistent status region outside the busy list announces the wait without moving focus. */}
-      <p className="text-metadata text-text-muted empty:sr-only" role="status">
-        {query.isPlaceholderData ? strings.common.loadingNextPage : ''}
-      </p>
       {content}
       {selected ? <ArchiveMovieDialog key={selected.movie.id} movie={selected.movie}
         onArchived={message => {

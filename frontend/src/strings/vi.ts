@@ -1,6 +1,8 @@
 const number = new Intl.NumberFormat('vi-VN');
 const decimal = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const dateTime = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+const calendarDate = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const shortTime = new Intl.DateTimeFormat('vi-VN', { timeStyle: 'short' });
 const integer = new Intl.NumberFormat('vi-VN', { useGrouping: false });
 const clockPart = new Intl.NumberFormat('vi-VN', { useGrouping: false, minimumIntegerDigits: 2 });
 
@@ -196,10 +198,11 @@ export const vietnameseStrings = {
   },
   library: {
     nav: 'Thư viện', title: 'Thư viện của tôi',
-    tabs: { library: 'Phim của tôi', resume: 'Tiếp tục xem', lists: 'Danh sách riêng',
+    tabs: { library: 'Tất cả phim', resume: 'Tiếp tục xem', lists: 'Danh sách riêng',
       history: 'Lịch sử', ratings: 'Đã đánh giá', stats: 'Thống kê' },
     loading: 'Đang tải thư viện…', failed: 'Không tải được dữ liệu thư viện',
-    empty: 'Chưa có phim', noStats: 'Chưa có số liệu', noHistory: 'Chưa có lịch sử xem',
+    empty: 'Chưa có phim', filteredEmpty: 'Không có phim phù hợp với bộ lọc',
+    noStats: 'Chưa có số liệu', noHistory: 'Chưa có lịch sử xem',
     noRatings: 'Bạn chưa chấm điểm phim nào', noResume: 'Chưa có phim để xem tiếp',
     previous: 'Trang trước', next: 'Trang sau', filter: 'Lọc theo trạng thái', sort: 'Sắp xếp',
     recent: 'Gần đây', byTitle: 'Tên phim', high: 'Điểm cao trước', low: 'Điểm thấp trước',
@@ -252,9 +255,10 @@ export const vietnameseStrings = {
     pageOf: (page: number, total: number) => `Trang ${number.format(page)} / ${number.format(total)}`,
     formatNumber: (value: number) => number.format(value),
     formatYear: (value: number) => integer.format(value),
-    formatDateTime: (value: string) => {
+    formatDateTime: (value: string, part?: 'date' | 'time') => {
       const timestamp = Date.parse(value);
-      return Number.isFinite(timestamp) ? dateTime.format(timestamp) : 'Không xác định';
+      if (!Number.isFinite(timestamp)) return part === 'time' ? '' : 'Không xác định';
+      return (part === 'date' ? calendarDate : part === 'time' ? shortTime : dateTime).format(timestamp);
     },
     account: "Cài đặt",
     cancel: "Hủy",
@@ -301,23 +305,28 @@ export const vietnameseStrings = {
     homeDescription: "Đăng nhập để xem thư viện phim. Nếu chưa có tài khoản, hãy đăng ký trước."
   },
   settings: {
+    heading: 'Hồ sơ và thiết lập', intro: 'Quản lý thông tin tài khoản và tùy chọn xem phim.',
+    identity: 'Thông tin tài khoản Yuumé.', admin: 'Quản trị viên', viewer: 'Người xem',
+    appearance: 'Giao diện', soon: 'Sắp có',
+    preferenceSaved: 'Đã lưu trên trình duyệt này.', applied: 'Đã áp dụng trong tab này.',
+    resetHelp: 'Chỉ khôi phục tự động chuyển tập và tốc độ phát. Hồ sơ, lịch sử, âm lượng và chế độ rạp được giữ nguyên.',
     sections: 'Các phần cài đặt', profile: 'Hồ sơ', player: 'Trình phát',
     save: 'Lưu thay đổi', saving: 'Đang lưu…', saved: 'Đã lưu tên hiển thị.',
     failed: 'Không lưu được tên hiển thị. Vui lòng thử lại.',
     length: '2–100 ký tự.', emailHelp: 'Email dùng để đăng nhập. Bạn không thể đổi email ở đây.',
-    local: 'Mỗi tài khoản có cài đặt riêng. Cài đặt không đồng bộ sang trình duyệt hay thiết bị khác.',
+    local: 'Tùy chọn phát riêng cho tài khoản trên trình duyệt này.',
     on: 'Bật', off: 'Tắt',
     speedHelp: 'Áp dụng từ lần mở trình phát tiếp theo. Đổi tốc độ trong trình phát cũng lưu vào đây.',
     temporary: 'Không thể lưu trên trình duyệt này. Thay đổi chỉ áp dụng trong tab này đến khi tải lại.',
-    device: 'Lưu trên trình duyệt này', speed: 'Tốc độ phát mặc định',
-    auto: 'Tự động phát tập tiếp theo', delay: 'Áp dụng ngay. Khi hết tập, tập tiếp theo sẽ phát sau 3 giây. Bạn có thể hủy trong lúc đếm ngược.',
+    device: 'Lưu trên trình duyệt này · Không đồng bộ giữa thiết bị', speed: 'Tốc độ phát mặc định',
+    auto: 'Tự động chuyển tập', delay: 'Phát tập kế tiếp sau 3 giây khi đủ điều kiện. Bạn có thể hủy trên trình phát.',
     reset: 'Khôi phục mặc định', restored: 'Đã khôi phục mặc định.',
     shortcuts: 'Phím tắt', scope: 'Khi dùng bộ điều khiển tùy chỉnh, hãy đặt tiêu điểm trong trình phát.',
     native: 'Bộ điều khiển mặc định dùng phím tắt của trình duyệt. Esc hủy đếm ngược trong trình phát.',
     keys: [
       ['Space / K', 'Phát hoặc tạm dừng'], ['J / L / ← / →', 'Tua lùi hoặc tới 10 giây'],
       ['↑ / ↓', 'Âm lượng ±5 %'], ['M', 'Tắt hoặc bật tiếng'], ['F', 'Toàn màn hình'],
-      ['T', 'Chế độ rạp'], ['0', 'Về đầu tập'], ['Esc', 'Đóng menu hoặc hủy đếm ngược']
+      ['T', 'Chế độ rạp khi không toàn màn hình'], ['0', 'Về đầu tập'], ['Esc', 'Đóng menu hoặc hủy chuyển tập tự động']
     ]
   },
   auth: {
@@ -383,7 +392,7 @@ export const vietnameseStrings = {
     archiveTitle: (title: string) => `Lưu trữ “${title}”?`,
     archiveAction: (title: string) => `Lưu trữ ${title}`,
     viewAction: (title: string) => `Xem ${title}`,
-    editAction: (title: string) => `Sửa ${title}`,
+    editAction: (title: string) => `Quản lý ${title}`,
     titles: "Tựa phim",
     details: "Chi tiết tựa phim",
     title: "Tên tựa phim",
@@ -464,7 +473,7 @@ export const vietnameseStrings = {
     archiving: "Đang lưu trữ tựa phim…",
     archiveFailed: "Không thể lưu trữ tựa phim",
     titleGone: "Tựa phim không còn tồn tại",
-    archiveHelp: "Tựa phim sẽ ẩn với người xem. Video và dữ liệu người dùng vẫn được giữ. Chọn Bản nháp hoặc Đã xuất bản để khôi phục.",
+    archiveHelp: "Tựa phim sẽ ẩn với người xem. Video, lịch sử xem và dữ liệu liên quan vẫn được giữ. Chọn Bản nháp hoặc Đã xuất bản để khôi phục.",
     adminCaption: "Danh sách tựa phim để quản trị",
     adminUpdates: "Cập nhật tựa phim",
     genreLabel: "Thể loại:",
@@ -736,7 +745,7 @@ export const vietnameseStrings = {
     noVideo: 'Chưa có video'
   },
   homeAvailability: {
-    heading: 'Mới trên Yuumé',
+    heading: 'Mới cập nhật',
     explore: 'Khám phá tất cả phim',
     tabs: 'Nội dung mới',
     added: {
@@ -779,7 +788,7 @@ export const vietnameseStrings = {
     resumeLink: 'Xem theo tiến độ',
     trackedWatching: 'Đã đánh dấu Đang xem',
     resumeHint: 'Tiếp tục xem dựa trên tiến độ tập gần nhất. Nếu tập đó ở 0 giây, phim có thể chưa hiện ở đây.',
-    trackingHint: 'Đang xem là trạng thái bạn tự đặt. Số tập đã xem chỉ tính các tập đã hoàn thành.',
+    trackingHint: 'Trạng thái do bạn đặt. Tiến độ chỉ tính các tập đã hoàn thành.',
     allTitles: 'Xem tất cả',
     detail: 'Chi tiết',
     added: 'Mới thêm vào Yuumé',
@@ -819,6 +828,7 @@ export const vietnameseStrings = {
     reset: 'Xóa bộ lọc',
     requiredAnime: 'Anime bắt buộc',
     requiredGenre: 'Thể loại bắt buộc',
+    topicConflict: 'Không thể kết hợp chủ đề này với Anime và bộ lọc hiện tại. Hãy giảm số thể loại hoặc chọn ghép tất cả.',
     loading: 'Đang tải thể loại…',
     failed: 'Không tải được thể loại',
     corrected: 'Đã chuyển đến trang cuối. ',

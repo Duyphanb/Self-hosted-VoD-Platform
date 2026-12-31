@@ -1,5 +1,5 @@
 import type { MovieSummary } from '../moviesApi';
-import { MovieCard } from './MovieCard';
+import { HomeCard } from './HomeCard';
 
 /** The columns of every movie grid: 2 on phones, then 3 at sm, 4 at md and 5 at lg, 6 at xl. */
 export const movieGridClass = 'grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6';
@@ -9,9 +9,7 @@ export function MovieGrid({ movies }: { movies: MovieSummary[] }) {
   return (
     <ul className={movieGridClass}>
       {movies.map((movie) => (
-        <li key={movie.id}>
-          <MovieCard movie={movie} />
-        </li>
+        <HomeCard key={movie.id} movie={movie} catalog />
       ))}
     </ul>
   );

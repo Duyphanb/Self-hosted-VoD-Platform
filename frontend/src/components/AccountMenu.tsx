@@ -1,16 +1,22 @@
 import { vietnameseStrings as strings } from '../strings/vi';
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { AccountInitial } from './AccountInitial';
+import { HomeHover } from './HomeHover';
+import { editorial } from '../strings/editorial';
+import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../features/auth/AuthContext';
 
 interface AccountMenuProps {
+  avatar?: boolean;
+  studio?: boolean;
   isAdmin: boolean;
   pending: boolean;
   signOut: () => void;
 }
 
-export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
+export function AccountMenu({ avatar, studio, isAdmin, pending, signOut }: AccountMenuProps) {
   const { user } = useAuth();
+  const hover = useContext(HomeHover);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -20,7 +26,7 @@ export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
 
   useEffect(() => {
     if (!open) return;
-    const items = menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]');
+    const items = menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]');
     if (items?.length) {
       items[firstFocus.current === 'first' ? 0 : items.length - 1].focus();
     }
@@ -32,7 +38,7 @@ export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
   }, [open]);
 
   const handleKeys = (event: KeyboardEvent<HTMLDivElement>) => {
-    const items = Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+    const items = Array.from(menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []);
     const current = items.findIndex(item => item === document.activeElement);
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -92,7 +98,8 @@ export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
         type="button"
       >
         <span className="block max-w-[min(60vw,15rem)] whitespace-normal text-left [overflow-wrap:anywhere]">
-          {pending ? strings.auth.signingOut : user?.displayName ?? strings.layout.accountMenu}
+          {avatar || studio ? pending ? '…' : <AccountInitial name={user?.displayName} />
+            : pending ? strings.auth.signingOut : user?.displayName ?? strings.layout.accountMenu}
         </span>
       </button>
       {open && !pending && (
@@ -110,6 +117,10 @@ export function AccountMenu({ isAdmin, pending, signOut }: AccountMenuProps) {
           <NavLink className={item} onClick={closeToTrigger} role="menuitem" tabIndex={-1} to="/account">
             {strings.common.account}
           </NavLink>
+          {avatar && <button className={item} type="button" role="menuitemcheckbox"
+            tabIndex={-1} aria-checked={hover.enabled} onClick={hover.toggle}>
+            <span aria-hidden="true">{hover.enabled ? '✓ ' : '○ '}</span>{editorial.hover}
+          </button>}
           {isAdmin && (
             <NavLink className={item} onClick={closeToTrigger} role="menuitem" tabIndex={-1} to="/admin/titles">
               {strings.layout.admin}

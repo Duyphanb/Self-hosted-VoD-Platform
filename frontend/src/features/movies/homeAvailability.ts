@@ -1,5 +1,6 @@
 import { isCanonicalUuid } from '../../lib/uuid';
-import { decodeMovieSummary, type MovieSummary } from './moviesApi';
+import type { MovieSummary } from './moviesApi';
+import { decodeHomeSummary } from './homeMetadata';
 
 export type AvailabilityTab = 'added' | 'episodes';
 type Episode = { episodeId: string; displayLabel: string };
@@ -20,7 +21,7 @@ export function decodeAvailability(value: unknown, tab: AvailabilityTab): Card[]
   }
   return value.items.map((item: unknown) => {
     if (!record(item)) throw new Error('Invalid availability item');
-    const movie = decodeMovieSummary(item.title);
+    const movie = decodeHomeSummary(item.title);
     const { episodes, remainingEpisodeCount: remaining } = item;
     if (!movie || movie.status !== 'PUBLISHED' || movie.videoStatus !== 'READY'
       || !Array.isArray(episodes) || episodes.length > 3 || !episodes.every(episode)

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { isCanonicalUuid } from '../../lib/uuid';
 import { useApiClient, useAuth } from '../auth/AuthContext';
 import { decodeArt } from '../movies/artwork';
-import { decodeMovieSummary } from '../movies/moviesApi';
+import { decodeHomeSummary } from '../movies/homeMetadata';
 
 function check(valid: unknown): asserts valid {
   if (!valid) throw new Error('Invalid editorial response');
@@ -49,7 +49,7 @@ function count(item: Record<string, unknown>) {
 }
 
 function member(item: unknown) {
-  const movie = decodeMovieSummary(item);
+  const movie = decodeHomeSummary(item);
   check(movie?.status === 'PUBLISHED');
   return movie;
 }

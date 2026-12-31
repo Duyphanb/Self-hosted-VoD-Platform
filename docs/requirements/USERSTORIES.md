@@ -259,7 +259,7 @@ Acceptance criteria:
 
 - The page edits the display name (US-019), Auto Next and default speed, later also audio language (Issue 8.40). It lists the player shortcuts as help ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md)).
 - Player preferences are stored on this device for this user and take effect in the player.
-- Avatar, password change and theme are not offered (deferred by the owner, 2026-12-12).
+- Before MVP, replace the temporary “Giao diện · Sắp có” label with a working Appearance setting after review of its behavior, storage and accessibility. Avatar C, password changes and theme selection remain separate future decisions ([Owner schedule](SPRINT-9.md)).
 
 ### US-024 - See What Is New
 

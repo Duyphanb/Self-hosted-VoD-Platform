@@ -70,7 +70,8 @@ export function TitleRail({ children, label, action, controlsHost }: PropsWithCh
       onKeyDown={event => {
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         // Only move between primary links. Nested menus handle their own keyboard events.
-        const links = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>(':scope > li > a'));
+        const links = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>(':scope > li > a'))
+          .filter(link => getComputedStyle(link.parentElement!).display !== 'none');
         const index = links.indexOf(event.target as HTMLAnchorElement);
         const steps: Record<string, number> = { ArrowLeft: index - 1, ArrowRight: index + 1,
           Home: 0, End: links.length - 1 };

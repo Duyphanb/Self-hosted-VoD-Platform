@@ -1,10 +1,13 @@
-import type { UseQueryResult } from '@tanstack/react-query';
-import { useRef, useState, type ReactNode } from 'react';
+import { CardVisit } from '../features/movies/components/CardVisit';
+import { type UseQueryResult } from '@tanstack/react-query';
+import { useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import './viewerHome.css';
 import { useAuth } from '../features/auth/AuthContext';
 import { Hero } from '../features/editorial/Hero';
 import { decodeHero, decodePins, useEditorial } from '../features/editorial/editorial';
 import { PosterLoading } from '../features/movies/components/PosterArt';
-import { MovieCard } from '../features/movies/components/MovieCard';
+import { HomeCard } from '../features/movies/components/HomeCard';
+import { HomeVisibility, titleAccessDenied } from '../features/movies/homeVisibility';
 import { editorial } from '../strings/editorial';
 import { TitleRail } from '../components/TitleRail';
 import { HomeAvailability } from '../features/movies/components/HomeAvailability';
@@ -20,13 +23,15 @@ import { vietnameseStrings as strings } from '../strings/vi';
 
 export function ViewerHome() {
   const { user, generation } = useAuth();
-  return user ? <Home key={user.id + ':' + generation} /> : null;
+  return user ? <CardVisit key={user.id + ':' + generation} home><Home /></CardVisit> : null;
 }
 
 // Fetch in parallel. Only the first unresolved rail owns a skeleton. Later results stay
 // out of the layout until the preceding rows have either data (including empty) or an error.
 function Home() {
   const hero = useEditorial('/home/hero', decodeHero);
+  const { withdrawn } = useContext(HomeVisibility);
+  const slides = useMemo(() => hero.data?.filter(slide => !withdrawn.has(slide.titleId)), [hero.data, withdrawn]);
   const watching = useContinueWatching(true);
   const pins = useEditorial('/home/collections', decodePins);
   const [personalReady, setPersonalReady] = useState(false);
@@ -35,9 +40,9 @@ function Home() {
   const showPins = watching.isFetched;
   const showPersonal = showPins && pins.isFetched;
   const showAvailability = showPersonal && personalReady;
-  return <div className="-mt-4 grid min-w-0 grid-cols-1 gap-8 lg:-mt-6">
+  return <div className="viewer-home grid min-w-0 grid-cols-1 gap-7">
     <h1 className="sr-only" tabIndex={-1}>{strings.layout.home}</h1>
-    <Hero slides={hero.data} error={hero.error} fetching={hero.isFetching}
+    <Hero slides={slides} error={hero.error} fetching={hero.isFetching}
       retry={() => void hero.refetch()} settled={showAvailability && availabilityReady} />
     <PosterLoading defer={!hero.isFetched}>
       <Watching query={watching} />
@@ -52,6 +57,7 @@ function Home() {
 
 type RailProps<T> = {
   query: UseQueryResult<T[]>;
+  data: T[] | undefined;
   loading: string;
   failed: string;
   children: (items: T[]) => ReactNode;
@@ -59,9 +65,9 @@ type RailProps<T> = {
 
 // Retry removes the error button. Keep a local focus target through loading and recovery.
 // An empty result stays announced only while that target has focus, then takes no space.
-function Rail<T>({ query, loading, failed, children }: RailProps<T>) {
+function Rail<T>({ query, data, loading, failed, children }: RailProps<T>) {
   const region = useRef<HTMLDivElement>(null);
-  const { error, data } = query;
+  const { error } = query;
   const empty = !error && data?.length === 0;
   function retry() {
     region.current?.focus({ preventScroll: true });
@@ -77,32 +83,38 @@ function Rail<T>({ query, loading, failed, children }: RailProps<T>) {
 }
 
 function Pins({ query }: { query: UseQueryResult<ReturnType<typeof decodePins>> }) {
-  return <Rail query={query} loading={editorial.loading} failed={editorial.failed}>
+  const { withdrawn } = useContext(HomeVisibility);
+  const data = query.data?.map(row => ({
+    ...row, items: row.items.filter(movie => !withdrawn.has(movie.id))
+  })).filter(row => row.items.length >= 4);
+  return <Rail query={query} data={data} loading={editorial.loading} failed={editorial.failed}>
     {rows => rows.map(row => <TitleRail key={row.id} label={row.name} action={
       <Link className="py-2 text-accent hover:underline" to={`/collections/${row.id}`}>
         {editorial.more} →
       </Link>
     }>
-      {row.items.map(movie => <li className="min-w-0 snap-start" key={movie.id}>
-        <MovieCard movie={movie} listTile />
-      </li>)}
+      {row.items.map(movie => <HomeCard key={movie.id} movie={movie} />)}
     </TitleRail>)}
   </Rail>;
 }
 
 function Watching({ query }: { query: ReturnType<typeof useContinueWatching> }) {
-  return <Rail query={query} loading={strings.progress.loading} failed={strings.viewer.cwFailed}>
-    {data => <TitleRail label={strings.viewer.watching} action={
-      <div className="flex flex-wrap gap-x-4 gap-y-2">
+  const { withdrawn, withdraw } = useContext(HomeVisibility);
+  const data = query.data?.filter(item => !withdrawn.has(item.movie.id));
+  return <Rail query={query} data={data} loading={strings.progress.loading} failed={strings.viewer.cwFailed}>
+    {items => <TitleRail label={strings.viewer.watching} action={
+      <div className="resume-links flex flex-wrap gap-x-4 gap-y-2 text-sm">
         <Link className="text-accent hover:underline" to="/library?status=WATCHING">{strings.viewer.trackedWatching}</Link>
         <Link className="text-accent hover:underline" to="/library?tab=resume">{strings.viewer.allTitles}</Link>
       </div>
     }>
-      {data.map(item => <li className="relative grid min-w-0 content-start snap-start gap-2" key={item.movie.id}>
-        <ContinueWatchingCard item={item} />
+      {items.map(item => <li className="relative grid min-w-0 content-start snap-start gap-2" key={item.movie.id}>
+        <ContinueWatchingCard item={item} home />
         <More card="movie" label={item.movie.title}>
           <Link to={`/titles/${item.movie.id}`}>{strings.viewer.detail}</Link>
-          <Action label={strings.library.hide} change={{ feedback: strings.library.hidden,
+          <Action label={strings.library.hide} onError={error => {
+            if (titleAccessDenied(error)) withdraw(item.movie.id);
+          }} change={{ feedback: strings.library.hidden,
             path: `/me/continue-watching/${item.movie.id}/hidden`, method: 'PUT' }} />
         </More>
       </li>)}

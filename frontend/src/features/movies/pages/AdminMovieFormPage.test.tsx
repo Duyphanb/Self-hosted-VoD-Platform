@@ -396,6 +396,7 @@ describe('AdminMovieFormPage through the data router', () => {
     renderForm({ path: `/admin/titles/${movieId}/edit` });
     await screen.findByLabelText(strings.catalog.title);
     fireEvent.click(screen.getByText(strings.common.cancel, { selector: 'a' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Thao tác cho Existing movie/ }));
     fireEvent.click(await screen.findByLabelText(strings.catalog.archiveAction("Existing movie")));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: strings.catalog.archive }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -682,7 +683,7 @@ describe('AdminMovieFormPage through the data router', () => {
       await router.navigate(-1);
     });
     fireEvent.click(await screen.findByText(strings.catalog.discard, { selector: 'button' }));
-    expect(await screen.findByRole('heading', { name: strings.common.account })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: strings.settings.heading })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/account');
   });
 

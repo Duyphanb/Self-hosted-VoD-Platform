@@ -1,4 +1,5 @@
 import { editorial } from '../src/strings/editorial';
+import { workspace } from '../src/strings/adminWorkspace';
 import { controls } from '../src/strings/playerControls';
 import { vietnameseStrings as strings } from '../src/strings/vi';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
@@ -220,6 +221,58 @@ test('P05 library rating, keyboard, scopes, axe and reflow', async ({ page }) =>
   await expect(page.getByRole('button', { name: t.clear, exact: true })).toBeFocused();
 });
 
+test.describe('Library on a touch screen', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('9A keeps row actions reachable without obscuring partial progress', async ({ page }) => {
+    await signIn(page);
+    const t = strings.library;
+    const series = { ...title, contentType: 'TV_SEASON', episodeCount: 14,
+      playableEpisodeCount: 12, availability: 'PLAYABLE' };
+    await page.route('**/api/v1/me/library?*', route => route.fulfill({ json: {
+      page: listing.page, items: [{ title: series, status: 'WATCHING', userRating: null,
+        watchedEpisodeCount: 1, activityAt: '2026-01-01T00:00:00Z' }]
+    } }));
+    await page.goto('/library');
+    const bar = page.getByRole('progressbar', { name: t.episodes(1, 12) });
+    await expect(bar).toHaveCSS('height', '4px');
+    await expect(bar).toHaveJSProperty('position', 1 / 12);
+    const row = page.getByRole('article');
+    const more = row.getByRole('button', { name: new RegExp(t.more) });
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const targets = await row.getByRole('button').evaluateAll(buttons => buttons.map(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.width >= 44 && rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth;
+      }));
+      expect(targets).toEqual([true, true, true]);
+      await more.tap();
+      await expect(row.getByRole('button', { name: t.reset })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(more).toBeFocused();
+    }
+  });
+});
+
+test('9A keeps the current library link visible on narrow direct visits and keyboard navigation', async ({ page }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.route('**/api/v1/me/ratings?*', route => route.fulfill({ json: {
+    items: [], page: { size: 20, page: 0, totalElements: 0, totalPages: 0 }
+  } }));
+  await page.goto('/library?tab=ratings');
+  await expect(page.getByText(strings.library.noRatings)).toBeVisible();
+  const active = page.locator('.library-tabs [aria-current=page]');
+  await expect(active).toHaveText(strings.library.tabs.ratings);
+  await expect(active).toBeInViewport({ ratio: 0.99 });
+  await active.focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('.library-tabs :focus')).toHaveText(strings.library.tabs.history);
+  await page.keyboard.press('Enter');
+  await expect(active).toHaveText(strings.library.tabs.history);
+  await expect(active).toBeInViewport({ ratio: 0.99 });
+});
+
 test('P05 hiding the last resume card preserves keyboard focus and announces success', async ({ page }) => {
   await signIn(page);
   const t = strings.library;
@@ -240,6 +293,8 @@ test('P05 hiding the last resume card preserves keyboard focus and announces suc
   const card = page.locator('main a[href^="/watch/"]');
   await expect(card).toHaveAttribute('href', '/watch/' + episodeId);
   await expect(page.locator('main a[href^="/titles/"]')).toHaveCount(0);
+  await page.getByRole('button', { name: new RegExp(t.more) }).press('Enter');
+  await expect(page.locator('main a[href^="/titles/"]')).toHaveAttribute('href', '/titles/' + titleId);
   await page.getByRole('button', { name: t.reset }).click();
   await expect(page.getByRole('dialog')).toContainText(t.resetInfo);
   await page.keyboard.press('Escape');
@@ -486,15 +541,13 @@ test('guest pages supply titles and clean accessibility scans', async ({ page })
 test('keyboard menu and dialogs preserve focus across viewer and admin shells', async ({ page }) => {
   await signIn(page);
   const trigger = page.getByRole('button', { name: strings.layout.accountMenu });
-  await page.getByRole('link', { name: 'Anime', exact: true }).focus();
+  await page.getByRole('link', { name: editorial.discover, exact: true }).focus();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: editorial.collections, exact: true })).toBeFocused();
+  await expect(page.getByRole('link', { name: strings.library.nav, exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('combobox', { name: strings.search.query })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: strings.search.heading, exact: true })).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: strings.library.nav, exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(trigger).toBeFocused();
   await page.keyboard.press('ArrowDown');
@@ -506,6 +559,8 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   await expect(trigger).toBeFocused();
   await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitemcheckbox', { name: editorial.hover })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: strings.layout.admin })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveTitle(strings.layout.adminTitles + ' · Yuumé');
@@ -514,16 +569,26 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   await expect(page.getByRole('heading', { name: 'Kho phim', level: 1 })).not.toHaveCSS('outline-style', 'none');
   await expect(page.getByRole('link', { name: 'Kho phim', exact: true })).toHaveAttribute('aria-current', 'page');
   await scan(page);
-  const archive = page.getByRole('button', { name: strings.catalog.archiveAction(title.title), exact: true });
-  await archive.focus();
+  const more = page.getByRole('button', { name: workspace.actions(title.title, title.slug) });
+  await more.focus();
+  await page.keyboard.press('ArrowUp');
+  const archive = page.getByRole('menuitem', { name: strings.catalog.archiveAction(title.title), exact: true });
+  await expect(archive).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: strings.catalog.viewAction(title.title) })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(archive).toBeFocused();
+  await scan(page);
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: strings.catalog.archiveTitle(title.title) });
+  await expect(dialog).toHaveAccessibleDescription(/night-train · 2025/);
   await expect(dialog.getByRole('button', { name: strings.common.cancel })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(dialog.getByRole('button', { name: strings.catalog.archive })).toBeFocused();
   await scan(page);
   await page.keyboard.press('Escape');
-  await expect(archive).toBeFocused();
+  await expect(more).toBeFocused();
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
 
   let logoutRequests = 0;
   page.on('request', request => {
@@ -549,6 +614,108 @@ test('the open account menu passes the accessibility scan', async ({ page }) => 
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: strings.common.account })).toBeFocused();
   await scan(page);
+});
+
+test('9A Studio keeps page-local IME and history separate from server paging, filters and sort', async ({ page }) => {
+  await fixtures(page);
+  const queries: URLSearchParams[] = [];
+  await page.route('**/api/v1/admin/titles?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    queries.push(params);
+    const index = Number(params.get('page'));
+    const items = Array.from({ length: index ? 4 : 20 }, (_, i) => ({
+      ...title, id: titleId.slice(0, -3) + String(index * 20 + i).padStart(3, '0'),
+      slug: 'ga-' + index + '-' + i, title: index && !i ? 'Đường về' : 'Chuyến tàu',
+      status: params.get('status') ?? title.status
+    }));
+    return route.fulfill({ json: { items, page: { page: index, size: 20, totalElements: 24, totalPages: 2 } } });
+  });
+  await page.goto('/admin');
+  await expect(page).toHaveURL('/admin/titles');
+  const search = page.getByRole('searchbox', { name: workspace.find });
+  await expect(page.getByText(workspace.matches(20, 20))).toBeVisible();
+  await search.focus();
+  await search.evaluate((element: HTMLInputElement) => {
+    element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(element, 'duow');
+    element.dispatchEvent(new InputEvent('input', { data: 'duow', bubbles: true, isComposing: true }));
+  });
+  await expect(search).toHaveValue('duow');
+  await expect(page).toHaveURL('/admin/titles');
+  await expect(page.locator('tbody tr')).toHaveCount(20);
+  await search.evaluate((element: HTMLInputElement) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(element, 'duong');
+    element.dispatchEvent(new CompositionEvent('compositionend', { data: 'duong', bubbles: true }));
+    element.dispatchEvent(new InputEvent('input', { data: 'duong', bubbles: true }));
+  });
+  await expect(page.getByText(workspace.noMatches)).toBeVisible();
+  await expect(page.getByText(workspace.matches(0, 20))).toBeVisible();
+  expect(queries).toHaveLength(1);
+  await page.getByRole('button', { name: strings.common.page(2), exact: true }).click();
+  await expect(page).toHaveURL('/admin/titles?page=2&find=duong');
+  await expect(page.getByText(workspace.matches(1, 4))).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText(workspace.noMatches)).toBeVisible();
+  await page.goForward();
+  await expect(page.getByText('ga-1-0')).toBeVisible();
+  await page.getByLabel(strings.catalog.sort).selectOption('title');
+  await expect(page).toHaveURL('/admin/titles?sort=title&find=duong');
+  await page.getByRole('button', { name: strings.common.next }).click();
+  await page.getByRole('button', { name: strings.catalog.draft, exact: true }).click();
+  await expect(page).toHaveURL('/admin/titles?status=DRAFT&sort=title&find=duong');
+  await expect(page.getByText(workspace.noMatches)).toBeVisible();
+  await page.getByRole('button', { name: workspace.clear }).click();
+  await expect(search).toBeFocused();
+  await expect(page).toHaveURL('/admin/titles?status=DRAFT&sort=title');
+  await page.getByRole('button', { name: workspace.reset }).click();
+  await expect(page).toHaveURL('/admin/titles');
+  expect(queries.every(q => !q.has('find') && q.get('size') === '20')).toBe(true);
+});
+
+test.describe('9A Studio at touch widths', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test('admin navigation, duplicate identity and archive focus survive reflow', async ({ page }) => {
+    await fixtures(page);
+    const other = { ...title, id: franchiseId, slug: 'night-train-other', status: 'DRAFT', availability: 'PLAYABLE' };
+    await page.route('**/api/v1/admin/titles?*', route => route.fulfill({ json: {
+      items: [title, other], page: { ...listing.page, totalElements: 2 }
+    } }));
+    await page.goto('/admin/titles/new');
+    const toggle = page.getByRole('button', { name: workspace.sectionsLabel });
+    await toggle.tap();
+    await page.getByRole('link', { name: workspace.library, exact: true }).tap();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByRole('heading', { name: workspace.library })).toBeFocused();
+    const trigger = page.getByRole('button', { name: workspace.actions(other.title, other.slug), exact: true });
+    const row = page.getByRole('row').filter({ has: trigger });
+    await expect(row.getByRole('link', { name: strings.catalog.editAction(other.title) }))
+      .toHaveAccessibleDescription(other.slug);
+    await trigger.tap();
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitem', { name: workspace.edit })).toBeFocused();
+    await expect(menu.getByRole('menuitem', { name: workspace.video })).toHaveAttribute('href',
+      `/admin/titles/${other.id}/episodes`);
+    await expect(menu.getByRole('menuitem', { name: strings.catalog.viewAction(other.title) })).toHaveCount(0);
+    await menu.getByRole('menuitem', { name: strings.catalog.archiveAction(other.title) }).tap();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toHaveAccessibleDescription(/night-train-other · 2025/);
+    await expect(dialog.getByRole('button', { name: strings.common.cancel })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    await trigger.press('ArrowUp');
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: strings.catalog.archiveAction(other.title) })).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveCSS('min-width', '44px');
+    await toggle.tap();
+    await page.getByRole('link', { name: workspace.library, exact: true }).press('Enter');
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
 });
 
 test('P31 Admin keeps duplicate titles and episodes distinct from the account menu to reload', async ({ page }) => {
@@ -654,7 +821,8 @@ test('archive confirmation scans clean while pending and after a recoverable err
     } });
   });
   await page.goto('/admin/titles');
-  await page.getByRole('button', { name: strings.catalog.archiveAction(title.title), exact: true }).click();
+  await page.getByRole('button', { name: workspace.actions(title.title, title.slug) }).click();
+  await page.getByRole('menuitem', { name: strings.catalog.archiveAction(title.title), exact: true }).click();
   const dialog = page.getByRole('dialog', { name: strings.catalog.archiveTitle(title.title) });
   await dialog.getByRole('button', { name: strings.catalog.archive, exact: true }).click();
   await expect(dialog.getByRole('button', { name: strings.catalog.archivingShort })).toBeVisible();
@@ -708,8 +876,11 @@ test('the shell refocuses the page when the loading heading is replaced', async 
     await gate;
     await route.fulfill({ json: detail });
   });
-  await page.getByRole('link', { name: 'Phim lẻ', exact: true }).click();
-  await page.getByRole('link', { name: title.title }).first().click();
+  await page.locator('summary').getByText(strings.viewer.type, { exact: true }).click();
+  await page.getByRole('checkbox', { name: strings.contentTypes.MOVIE, exact: true }).check();
+  await page.getByRole('button', { name: strings.viewer.apply, exact: true }).click();
+  await expect(page).toHaveURL(/types?=MOVIE/);
+  await page.getByRole('link', { name: title.title }).first().press('Enter');
   await expect(page.getByRole('heading', { name: strings.catalog.details, level: 1 })).toBeFocused();
   release();
   await expect(page.getByRole('heading', { name: title.title, level: 1 })).toBeFocused();
@@ -813,7 +984,7 @@ test('viewer routes and admin form and upload shells render through fixture APIs
     [`/titles/${titleId}`, strings.catalog.details, title.title],
     [`/watch/${episodeId}`, strings.layout.watch, title.title],
     ['/continue-watching', strings.progress.continueWatching, strings.progress.continueWatching],
-    ['/account', strings.common.account, strings.common.account],
+    ['/account', strings.settings.heading, strings.settings.heading],
     ['/admin/titles/new', strings.catalog.newTitle, strings.catalog.newTitle],
     [`/admin/titles/${titleId}/edit`, strings.catalog.editTitle, title.title],
     [`/admin/titles/${titleId}/video`, strings.upload.heading, title.title]
@@ -838,7 +1009,7 @@ test('admin status filter exposes its visible selection in normal and forced col
   await draft.focus();
   await page.keyboard.press('Enter');
   await expect(draft).toHaveAttribute('aria-pressed', 'true');
-  await expect(draft).toHaveCSS('background-color', 'rgb(58, 20, 40)');
+  await expect(draft).toHaveCSS('background-color', 'rgb(57, 38, 56)');
   await expect(all).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByRole('table', { name: strings.catalog.adminCaption })).toBeVisible();
   const heading = page.getByRole('heading', { level: 1, name: 'Kho phim' });
@@ -906,12 +1077,20 @@ test('shell reflows, keeps focus and selected indicators, and captures desktop f
   await expect(page.getByText(title.title)).toBeVisible();
   const row = page.getByRole('row').filter({ hasText: title.title });
   const titleLink = row.getByRole('link', { name: title.title, exact: true });
-  await expect(titleLink).toHaveCSS('color', 'rgb(236, 72, 153)');
+  await expect(titleLink).toHaveCSS('color', 'rgb(242, 239, 246)');
+  await titleLink.hover();
+  await expect(titleLink).toHaveCSS('color', 'rgb(243, 142, 182)');
   await expect(titleLink).toHaveCSS('text-align', 'left');
   await expect(titleLink).toHaveCSS('word-break', 'normal');
   const actions = row.getByRole('cell').last();
   const controls = actions.getByRole('link').or(actions.getByRole('button'));
-  await expect(controls).toHaveCount(4);
+  await expect(controls).toHaveCount(2);
+  const statuses = row.locator('.studio-status');
+  await expect(statuses).toHaveCount(2);
+  for (const status of await statuses.all()) {
+    await expect(status).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    expect(await status.evaluate(node => getComputedStyle(node, '::before').height)).toBe('6px');
+  }
   for (const action of await controls.all()) {
     await expect(action).toHaveCSS('padding-left', '8px');
     await expect(action).toHaveCSS('padding-right', '8px');
@@ -982,10 +1161,14 @@ test('admin form and upload keep actions visible when text grows and the viewpor
 
 async function assertReflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  const adminLinks = page.getByRole('navigation', { name: strings.layout.administration }).getByRole('link');
+  const nav = page.getByRole('navigation', { name: strings.layout.administration });
+  const toggle = nav.getByRole('button', { name: workspace.sectionsLabel });
+  if (await toggle.isVisible()) await toggle.click();
+  const adminLinks = nav.getByRole('link');
+  await expect(adminLinks).toHaveCount(3);
   await expect(adminLinks.first()).toBeVisible();
   const controls = page.locator('header a, header button, main a, main button, main input, main select, main textarea')
-    .or(adminLinks).filter({ visible: true });
+    .or(adminLinks).or(toggle).filter({ visible: true });
   for (const control of await controls.all()) {
     // Firefox can lose subpixel precision when Playwright reconstructs a box from viewport coordinates.
     const size = await control.evaluate(element => {
@@ -994,6 +1177,11 @@ async function assertReflow(page: Page) {
     });
     expect(size.width).toBeGreaterThanOrEqual(24);
     expect(size.height).toBeGreaterThanOrEqual(24);
+  }
+  if (await toggle.isVisible()) {
+    await adminLinks.first().press('Escape');
+    await expect(toggle).toBeFocused();
+    await expect(adminLinks.first()).toBeHidden();
   }
 }
 
@@ -1054,7 +1242,7 @@ test('P-CL2 private lists, keyboard, Browse context, multiple memberships and ax
       await page.setViewportSize({ width, height });
       await checkWidth();
       if (grid) {
-        const columns = await page.locator('main ul:has(.library-more)').evaluate(element =>
+        const columns = await page.locator(grid === 'lists' ? '.library-lists' : 'main ul:has(.home-card)').evaluate(element =>
           getComputedStyle(element).gridTemplateColumns.split(' ').length);
         const expected = width < 640 ? 1 : width <= 950 ? 2 : 3;
         expect(columns).toBe(grid === 'movies' ? expected * 2 : expected);
@@ -1337,6 +1525,8 @@ test('P20b Home, Anime and M3 retain server order and recover independently', as
     return route.fulfill({json:{items,page:{page:0,size:24,totalElements:24,totalPages:1}}});
   });
   await page.getByRole('link',{name:'Anime',exact:true}).click();
+  // Keep the pointer off the grid during resize. A 404 preview would refresh the list independently of M3.
+  await page.mouse.move(0, 0);
   const cards = page.locator('main li a');
   await expect(cards).toHaveCount(24);
   expect(calls[0].get('requiredGenreId')).toBe(episodeId);
@@ -1384,6 +1574,221 @@ test('P20b Home, Anime and M3 retain server order and recover independently', as
   await page.goto('/titles/'+titleId);
   await expect(page.getByRole('heading',{name:title.title})).toBeVisible();
   await capture('detail');
+});
+
+test('9A follows the visible rows when tabbing the header and numbered pages', async ({ page }) => {
+  await fixtures(page);
+  await page.route('**/api/v1/titles?*', route => route.fulfill({ json: {
+    items: [title], page: { page: 1, size: 24, totalElements: 276, totalPages: 12 }
+  } }));
+  await page.goto('/titles?page=2');
+  await expect(page.getByRole('button', { name: strings.common.page(12), exact: true })).toBeVisible();
+  for (const width of [390, 320, 768, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const region of ['header', '.viewer-pagination']) {
+      const controls = page.locator(region).locator(':is(a,button:enabled,input):visible');
+      await controls.first().focus();
+      const count = await controls.count();
+      expect(count).toBeGreaterThanOrEqual(7);
+      let previous = -Infinity;
+      for (let i = 0; i < count; i++) {
+        if (i) await page.keyboard.press('Tab');
+        const control = controls.nth(i);
+        await expect(control).toBeFocused();
+        const center = await control.evaluate(node => {
+          const rect = node.getBoundingClientRect();
+          return rect.y + rect.height / 2 + scrollY;
+        });
+        expect.soft(center, region + ' at ' + width).toBeGreaterThanOrEqual(previous - 2);
+        previous = center;
+      }
+    }
+  }
+});
+
+test('9A keeps the Search fragment private and returns to the selected result', async ({ page }) => {
+  await fixtures(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const term = 'private-fixture';
+  const series = { ...detail, contentType: 'TV_SEASON', episode: undefined,
+    franchise: { id: franchiseId, name: franchise.name, order: 1 },
+    people: [{ personId: franchiseId, name: 'Đỗ Thanh', role: 'DIRECTOR' }] };
+  await page.route('**/api/v1/titles/' + titleId, route => route.fulfill({ json: series }));
+  await page.route('**/api/v1/franchises/**', route => route.fulfill({ json: {
+    franchise: { ...franchise, status: 'PUBLISHED' }, items: [{ ...series, franchiseRole: 'MAIN' }], page: onePage
+  } }));
+  await page.route('**/api/v1/titles/*/episodes?*', route => route.fulfill({ json: { items: [episode], page: onePage } }));
+  const items = Array.from({ length: 24 }, (_, i) => ({
+    title: { ...title, id: i === 16 ? titleId : titleId.slice(0, -3) + String(i).padStart(3, '0') },
+    matchedName: null
+  }));
+  let reads = 0;
+  page.on('request', request => {
+    expect(request.url()).not.toContain(term);
+    if (new URL(request.url()).pathname === '/api/v1/titles/' + titleId) reads++;
+  });
+  await page.route('**/api/v1/search?*', route => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toMatchObject({ q: term, sort: 'rating-desc' });
+    return route.fulfill({ json: { query: term, approximate: false, items,
+      page: { page: 1, size: 24, totalElements: 273, totalPages: 12 } } });
+  });
+  const fragment = '#q=' + term + '&sort=rating-desc&page=2';
+  await page.goto('/search' + fragment);
+  const card = page.locator('[data-result="' + titleId + '"]');
+  await expect(page.getByRole('button', { name: strings.common.page(12), exact: true })).toBeVisible();
+  await card.evaluate(element => element.scrollIntoView({ block: 'center' }));
+  const before = (await card.boundingBox())!.y;
+  expect(reads).toBe(0);
+  await card.press('Enter');
+  await expect(page.locator('article h1')).toHaveText(title.title);
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(term);
+  const crumbs = page.getByRole('navigation', { name: strings.series.breadcrumb });
+  for (const hash of ['#phan-heading', '#e-kip', '#danh-sach-tap']) {
+    await page.locator('article a[href$="' + hash + '"]').press('Enter');
+    await expect(page.locator(hash)).toBeFocused();
+    await expect(crumbs.getByRole('button', { name: strings.search.heading })).toBeVisible();
+  }
+  await page.reload();
+  await expect(page.locator('#danh-sach-tap')).toBeFocused();
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(term);
+  await crumbs.getByRole('button', { name: strings.search.heading }).press('Enter');
+  await expect(card).toBeFocused();
+  expect(new URL(page.url()).hash).toBe(fragment);
+  expect(Math.abs((await card.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
+  await page.goForward();
+  await expect(page.locator('article h1')).toHaveText(title.title);
+  await page.reload();
+  await expect(page.locator('article h1')).toHaveText(title.title);
+  await expect(crumbs.getByRole('button', { name: strings.search.heading })).toBeVisible();
+  await page.goBack();
+  await expect(card).toBeFocused();
+  expect(Math.abs((await card.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
+  await page.reload();
+  await expect(card).toBeFocused();
+  expect(new URL(page.url()).hash).toBe(fragment);
+  expect(Math.abs((await card.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(term);
+  // A card that was near the bottom of a tall viewport must still be visible after rotation.
+  await card.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top - 540));
+  await card.press('Enter');
+  await expect(page.locator('article h1')).toHaveText(title.title);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goBack();
+  await expect(card).toBeFocused();
+  await expect(card).toBeInViewport();
+  // A fresh marker can reuse generation zero. Never restore another account's selection.
+  await card.press('Enter');
+  await expect(page.locator('article h1')).toHaveText(title.title);
+  await page.evaluate(() => localStorage.removeItem('vod.auth.marker.v2'));
+  await page.route('**/api/v1/auth/refresh', route => route.fulfill({ json: {
+    accessToken: 'fixture-synthetic-token', expiresInSeconds: 900,
+    user: { id: episodeId, email: 'other@example.test', displayName: 'Other Viewer', roles: ['ROLE_USER'] }
+  } }));
+  await page.reload();
+  await expect(page.locator('article h1')).toHaveText(title.title);
+  await expect(crumbs.getByRole('button', { name: strings.search.heading })).toHaveCount(0);
+});
+
+test('9A leaves focus in the search field when results return during composition', async ({ page }) => {
+  await fixtures(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route('**/api/v1/search?*', route => route.fulfill({ json: {
+    query: 'film', approximate: false, items: [{ title, matchedName: null }], page: onePage
+  } }));
+  await page.goto('/search#q=film');
+  const card = page.locator('[data-result="' + titleId + '"]');
+  await card.press('Enter');
+  await expect(page.locator('article h1')).toHaveText(title.title);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/search?*', async route => {
+    await pending;
+    await route.fallback();
+  });
+  const request = page.waitForRequest('**/api/v1/search?*');
+  await page.goBack();
+  await request;
+  const input = page.getByRole('combobox', { name: strings.search.query });
+  await input.focus();
+  await input.dispatchEvent('compositionstart');
+  release();
+  await expect(card).toBeVisible();
+  await expect(input).toBeFocused();
+  await input.dispatchEvent('compositionend');
+});
+
+test('9A corrects a stale search page without discarding an in-progress query', async ({ page }) => {
+  await fixtures(page);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/search?*', async route => {
+    const index = Number(new URL(route.request().url()).searchParams.get('page'));
+    if (index === 1) await pending;
+    await route.fulfill({ json: {
+      query: 'film', approximate: false, items: index ? [] : [{ title, matchedName: null }],
+      page: { ...onePage, size: 24, page: index }
+    } });
+  });
+  const request = page.waitForRequest('**/api/v1/search?*');
+  await page.goto('/search#q=film&page=2');
+  await request;
+  const input = page.getByRole('combobox', { name: strings.search.query });
+  await input.focus();
+  await input.dispatchEvent('compositionstart');
+  await input.fill('Mùa hạ');
+  release();
+  await expect(page.locator('[data-result="' + titleId + '"]')).toBeVisible();
+  expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('page')).toBe('1');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('Mùa hạ');
+  await input.dispatchEvent('compositionend');
+});
+
+test('9A restores a surviving result after its page disappears', async ({ page }) => {
+  await fixtures(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  let shrunk = false;
+  const items = Array.from({ length: 24 }, (_, i) => ({
+    title: { ...title, id: i === 12 ? titleId : titleId.slice(0, -3) + String(i).padStart(3, '0') },
+    matchedName: null
+  }));
+  await page.route('**/api/v1/search?*', route => {
+    const index = Number(new URL(route.request().url()).searchParams.get('page'));
+    return route.fulfill({ json: {
+      query: 'film', approximate: false, items: shrunk && index ? [] : items,
+      page: { page: index, size: 24, totalElements: shrunk ? 24 : 48, totalPages: shrunk ? 1 : 2 }
+    } });
+  });
+  await page.goto('/search#q=film&page=2');
+  const card = page.locator('[data-result="' + titleId + '"]');
+  await card.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  const top = (await card.boundingBox())!.y;
+  await card.press('Enter');
+  await expect(page.locator('article h1')).toHaveText(title.title);
+  shrunk = true;
+  await page.goBack();
+  await expect(card).toBeFocused();
+  expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('page')).toBe('1');
+  expect(Math.abs((await card.boundingBox())!.y - top)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain('film');
+});
+
+test('S4 uses a newly playable episode even when Detail still reports zero', async ({ page }) => {
+  await fixtures(page);
+  await page.route('**/api/v1/titles/' + titleId, route => route.fulfill({ json: {
+    ...detail, contentType: 'TV_SEASON', episode: undefined, playableEpisodeCount: 0
+  } }));
+  await page.route('**/api/v1/titles/*/episodes?*', route => route.fulfill({ json: {
+    items: [{ ...episode, videoStatus: 'READY', synopsis: null }], page: onePage
+  } }));
+  await page.goto('/titles/' + titleId);
+  await expect(page.locator('#danh-sach-tap a.episode-link')).toHaveAttribute('href', '/watch/' + episodeId);
+  await expect(page.locator('a.episode-action')).toHaveAttribute('href', '/watch/' + episodeId);
 });
 
 test('S4 loads parts and episodes independently, retries and keeps hidden gaps out of the CTA', async ({ page }) => {
@@ -1556,6 +1961,7 @@ async function seriesFixture(page: Page) {
   } }));
   await page.route('**/api/v1/episodes/' + episodeId + '/playback', route => route.fulfill({ json: {
     episodeId, titleId, videoAssetId: episodeId, hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
+    vietsubMode: 'HARD', vietsubRevision: '1', subtitles: [],
     progressGeneration: 0, nextEpisodeUnavailable: false, nextEpisode: { episodeId: items[1].id, displayLabel: '2' }
   } }));
   // Keep the first segment pending as in server.mjs. A terminal HLS error would
@@ -1863,7 +2269,7 @@ test('M4 keeps adjacent actions still when list membership arrives and empty col
     await expect(more).toBeFocused();
   });
 
-test('M7 panel fits the player with long lists and stacks on narrow screens or in theater', async ({ page }) => {
+test('M7 panel fits the player with long lists and stacks on narrow screens or in theater', async ({ page }, info) => {
   const items = await seriesFixture(page);
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.goto('/watch/' + episodeId);
@@ -1923,9 +2329,16 @@ test('M7 panel fits the player with long lists and stacks on narrow screens or i
     await expect.poll(below).toBe(true);
     await page.getByRole('button', { name: controls.theater, exact: true }).press('Enter');
   }
-  await page.setViewportSize({ width: 320, height: 720 });
-  await expect.poll(below).toBe(true);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const header = page.getByRole('banner');
+  await expect(header.getByRole('link', { name: editorial.discover })).toHaveAttribute('href', '/titles');
+  await expect(header.getByRole('button', { name: strings.layout.accountMenu })).toHaveText('F');
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : width === 390 ? 844 : 720 });
+    await expect.poll(below).toBe(width < 1440);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath('watch-' + width + '.png') });
+  }
 });
 
 test('P31 Home separates progress and tracking and opens card actions without shifting the row', async ({ page }) => {
@@ -2007,8 +2420,13 @@ test('P31 uses the latest zero-second episode, shows saved lists and keeps overl
   await expect(picker).toHaveText(lists.saved(1));
   await expect(page.getByText(strings.series.zeroAnchor('SP1'))).toBeVisible();
   await expect(page.locator('article header a[href^="/watch/"]')).toHaveAttribute('href', '/watch/' + rows[1].id);
+  const summary = page.locator('.vod-episodes summary').first();
+  await expect(page.locator('.vod-episodes details')).toHaveCount(2);
+  await expect(page.getByText(synopsis)).toBeHidden();
+  await summary.press('Enter');
   await expect(page.getByText(synopsis)).toBeVisible();
-  await expect(page.locator('.vod-episodes details')).toHaveCount(0);
+  await summary.press('Space');
+  await expect(page.getByText(synopsis)).toBeHidden();
   await expect(page.locator('.vod-episodes li').nth(1).locator('p')).toHaveCount(0);
   await expect(page.locator('.vod-episodes li').last()).toContainText('Một chuyến đi.');
   expect(reads).toEqual([]);
@@ -2115,6 +2533,14 @@ test('S4 detail uses real counts, private progress and compact controls across w
       const poster = await page.locator('article > div').first().boundingBox();
       expect(poster!.width).toBeGreaterThanOrEqual(240);
       expect(poster!.width).toBeLessThanOrEqual(280);
+    } else {
+      const link = grid.locator('a').first();
+      const thumb = (await link.locator(':scope > span').first().boundingBox())!;
+      const text = (await link.locator('strong').boundingBox())!;
+      expect(thumb.x + thumb.width).toBeLessThanOrEqual(text.x);
+      // Firefox can return a subpixel float just above 120 for a 120 CSS px track.
+      expect(await link.locator(':scope > span').first().evaluate(el => el.clientWidth)).toBeLessThanOrEqual(120);
+      expect(Math.abs(thumb.y - text.y)).toBeLessThanOrEqual(2);
     }
   }
   await scan(page);
@@ -2147,7 +2573,11 @@ test('M11 profile mutation, keyboard, reset, axe and narrow layout', async ({ pa
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   const name = page.getByRole('textbox', { name: strings.auth.displayName });
-  for (const section of [t.profile, t.player]) {
+  await expect(page.getByText(t.admin, { exact: true })).toBeVisible();
+  await expect(page.getByText(t.soon)).toBeVisible();
+  await expect(page.getByRole('link', { name: new RegExp(t.appearance) })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: new RegExp(t.appearance) })).toHaveCount(0);
+  for (const section of [t.profile, t.player, t.shortcuts]) {
     await page.keyboard.press('Tab');
     await expect(page.getByRole('link', { name: section, exact: true })).toBeFocused();
   }
@@ -2169,9 +2599,14 @@ test('M11 profile mutation, keyboard, reset, axe and narrow layout', async ({ pa
   await name.fill(' Minh An ');
   await name.press('Enter');
   await expect(page.getByText(t.failed)).toBeVisible();
+  await expect(name).toHaveValue(' Minh An ');
+  await expect(trigger).toHaveText('F');
+  await expect(page.locator('#profile .account-initial')).toHaveText('F');
   await name.press('Enter');
   await expect(page.getByText(t.saved)).toBeVisible();
-  await expect(trigger).toHaveText('Minh An');
+  await expect(trigger).toHaveText('M');
+  await expect(page.locator('#profile .account-initial')).toHaveText('M');
+  await expect(page.getByText('Minh An', { exact: true })).toBeVisible();
   await expect(trigger).toHaveAccessibleName(strings.layout.accountMenu + ' Minh An');
   await expect(name).toHaveValue('Minh An');
   expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(before);
@@ -2199,14 +2634,20 @@ test('M11 profile mutation, keyboard, reset, axe and narrow layout', async ({ pa
   expect(records.other).toEqual({ autoNext: false, playbackRate: 2 });
   await expect(page.getByText(t.on, { exact: true })).toBeVisible();
   const sections = page.getByRole('navigation', { name: t.sections });
-  for (const width of [1280, 1024, 1023, 768, 320]) {
+  const keys = page.locator('.account-keys');
+  await expect(keys.locator('kbd')).toHaveCount(t.keys.length);
+  await page.locator('#shortcuts').press('Enter');
+  await expect(keys).toBeHidden();
+  await page.locator('#shortcuts').press('Space');
+  await expect(keys).toBeVisible();
+  for (const width of [1280, 1024, 1023, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 700 });
     await expect(sections).toHaveCSS('position', width >= 1024 ? 'sticky' : 'static');
     await expect(sections).toHaveCSS('flex-direction', width >= 1024 ? 'column' : 'row');
-    for (const [id, label] of [['player', t.player], ['profile', t.profile]]) {
+    for (const [id, label] of [['player', t.player], ['shortcuts', t.shortcuts], ['profile', t.profile]]) {
       await sections.getByRole('link', { name: label }).click();
       await expect(page).toHaveURL(new RegExp('#' + id + '$'));
-      const heading = page.getByRole('heading', { name: label });
+      const heading = page.getByRole('heading', { name: label, exact: true });
       await expect(heading).toBeInViewport({ ratio: 1 });
       await expect.poll(() => heading.evaluate(element => {
         const bottom = document.querySelector('header')!.getBoundingClientRect().bottom;
@@ -2219,6 +2660,51 @@ test('M11 profile mutation, keyboard, reset, axe and narrow layout', async ({ pa
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath('settings-' + width + '.png'), fullPage: true });
   }
+});
+
+test('M11 keeps valid preferences independent of the profile draft and usable at 200% text', async ({ page }) => {
+  const t = strings.settings;
+  await fixtures(page);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/account#player');
+  const speed = page.getByRole('combobox', { name: t.speed });
+  await expect(speed).toHaveValue('1');
+  await expect(page.getByRole('link', { name: t.player, exact: true })).toHaveAttribute('aria-current', 'location');
+  const name = page.getByRole('textbox', { name: strings.auth.displayName });
+  const save = page.getByRole('button', { name: t.save });
+  await expect(save).toBeDisabled();
+  await name.fill('  Fixture Admin  ');
+  await expect(save).toBeDisabled();
+  await name.fill('Đỗ Thu Hà');
+  await expect(save).toBeEnabled();
+  await expect(speed.locator('option')).toHaveText(['0,5×', '0,75×', '1×', '1,25×', '1,5×', '1,75×', '2×']);
+  for (const rate of [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]) {
+    await speed.selectOption(String(rate));
+    expect(await page.evaluate(id =>
+      JSON.parse(localStorage.getItem('vod.player.preferences.v1')!).users[id].playbackRate, titleId)).toBe(rate);
+  }
+  await page.getByRole('button', { name: t.reset }).click();
+  await expect(name).toHaveValue('Đỗ Thu Hà');
+  await expect(page.locator('#profile .account-initial')).toHaveText('F');
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 800 });
+    const help = (await page.locator('#speed-help').boundingBox())!;
+    const field = (await speed.boundingBox())!;
+    expect(help.width).toBeGreaterThan(230);
+    expect(field.y).toBeGreaterThanOrEqual(help.y + help.height - 1);
+    expect(Math.abs(field.width - help.width)).toBeLessThan(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+  await speed.press('Shift+Tab');
+  await expect(page.getByRole('switch')).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('switch')).not.toBeChecked();
+  await expect(page.getByRole('switch')).toHaveCSS('outline-style', 'solid');
+  await page.reload();
+  await expect(page.getByRole('switch')).not.toBeChecked();
+  await expect(speed).toHaveValue('1');
 });
 
 test('M11 disables the running countdown from another tab', async ({ page }) => {
@@ -2267,7 +2753,8 @@ test('M11 serializes saves across visits to Settings', async ({ page }) => {
   await expect(name).toHaveJSProperty('readOnly', true);
   expect(names).toEqual(['First']);
   release();
-  await expect(menu).toHaveText('Second');
+  await expect(menu).toHaveText('S');
+  await expect(menu).toHaveAccessibleName(strings.layout.accountMenu + ' Second');
   await expect(name).toHaveValue('Second');
   expect(names).toEqual(['First', 'Second']);
 });
@@ -2435,8 +2922,10 @@ test('Discovery handles a single next part, long explanations and a long series'
   const row = page.getByRole('region', { name: t.RATED(name) });
   const next = row.getByRole('link', { name: name + ' Phần 3' });
   await expect(next).toHaveAttribute('href', '/titles/' + parts[2].id);
-  await expect(next).toHaveAccessibleDescription(t.next);
-  await expect(row.getByRole('button')).toHaveCount(0);
+  await expect(next).toHaveAccessibleDescription(`2025 · ${episodes.length} tập ${t.next}`);
+  await expect(row.getByRole('button', { name: t.left(t.RATED(name)) })).toHaveCount(0);
+  await expect(row.getByRole('button', { name: t.right(t.RATED(name)) })).toHaveCount(0);
+  await expect(row.getByRole('button', { name: editorial.preview + ' · ' + name + ' Phần 3' })).toBeVisible();
   await expect(row.getByText(t.next)).toBeVisible();
   await page.screenshot({ path: info.outputPath('next-only.png'), fullPage: true });
   await page.goto('/titles/' + titleId);
@@ -2483,6 +2972,8 @@ test('Home availability keeps both tabs accessible and links to the selected epi
   await expect(selected).toBeFocused();
   const panel = page.getByRole('tabpanel');
   await expect(panel.getByText('Tập 6.5')).toHaveAttribute('href', '/watch/' + episodeId);
+  await expect(panel.getByRole('link', { name: title.title, exact: true }))
+    .toHaveAccessibleDescription('2025 · 6 tập');
   expect(calls).toEqual(['added', 'episodes']);
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 820 });
@@ -2518,10 +3009,12 @@ test('Home tab selection survives blur, forced colors and 200% text with respons
       await expect(selected).toHaveText(tab.label);
       await expect(selected).toHaveAttribute('tabindex', '0');
       await expect(page.getByRole('tab', { selected: false })).toHaveAttribute('tabindex', '-1');
+      await page.setViewportSize({ width: 1440, height: 840 });
       await expect(panel.getByRole('listitem')).toHaveCount(8);
       await panel.focus();
-      await expect(selected).toHaveCSS('background-color', 'rgb(58, 20, 40)');
-      await expect(indicator).toHaveCSS('border-top-color', 'rgb(236, 72, 153)');
+      await expect(selected).toHaveCSS('background-color', 'rgb(255, 130, 181)');
+      await expect(selected).toHaveCSS('color', 'rgb(48, 18, 34)');
+      await expect(indicator).toHaveCSS('border-top-color', 'rgb(255, 130, 181)');
       const right = page.getByRole('button', { name: strings.discovery.right(tab.label) });
       for (const width of [1440, 390, 320]) {
         await page.setViewportSize({ width, height: 840 });
@@ -2551,6 +3044,25 @@ test('Home tab selection survives blur, forced colors and 200% text with respons
         }
         await page.emulateMedia({ forcedColors: 'none' });
       }
+      const items = panel.getByRole('listitem');
+      await expect(items).toHaveCount(6);
+      const expand = panel.getByRole('button', { name: 'Xem tất cả (8)' });
+      await expand.press('Enter');
+      await expect(items).toHaveCount(8);
+      await expect(items.nth(6).getByRole('link').first()).toBeFocused();
+      await page.keyboard.press('Tab');
+      if (tab === copy.episodes) {
+        await expect(items.nth(6).getByRole('link').last()).toBeFocused();
+        await page.keyboard.press('Tab');
+      }
+      await expect(items.last().getByRole('link').first()).toBeFocused();
+      await expect(items.last().getByRole('link').first()).toHaveText(/Phim 7/);
+      if (tab === copy.episodes) await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await expect(panel.getByRole('button', { name: 'Thu gọn' })).toBeFocused();
+      await page.keyboard.press('Space');
+      await expect(items).toHaveCount(6);
+      await expect(expand).toBeFocused();
       await selected.press('ArrowRight');
       await expect(selected).toBeFocused();
     }
@@ -2720,6 +3232,13 @@ test('P11 Home retry keeps the image box stable with a delayed private WebP', as
   console.log('P11 home before/after WebP', before, after);
   expect(after - before).toBe(0);
   expect(await image.locator('..').boundingBox()).toEqual(box);
+  const tile = await resume.locator('.resume-background').boundingBox();
+  if (!tile || !box) throw new Error('Missing resume tile or poster');
+  expect(tile.width / tile.height).toBeCloseTo(16 / 9, 2);
+  expect(box.width / box.height).toBeCloseTo(2 / 3, 2);
+  expect(box.height).toBeLessThanOrEqual(tile.height);
+  expect(box.y).toBe(tile.y);
+  expect(box.x + box.width / 2).toBeCloseTo(tile.x + tile.width / 2, 1);
   await page.route('**/api/v1/auth/logout', route => route.fulfill({ status: 204 }));
   await page.getByRole('button', { name: strings.layout.accountMenu }).click();
   await page.getByRole('menuitem', { name: strings.auth.signOut }).click();

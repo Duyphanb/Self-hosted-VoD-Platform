@@ -7,6 +7,7 @@ import { ProtectedImage } from '../movies/components/ProtectedImage';
 import type { Slide } from './editorial';
 import './hero.css';
 
+const interval = 2500;
 const motion = '(prefers-reduced-motion: reduce)';
 
 function observePreferences(notify: () => void) {
@@ -38,7 +39,7 @@ export function Hero({ slides, error, retry, fetching, settled }: HeroProps) {
   const [paused, pause] = useState(false);
   const section = useRef<HTMLElement>(null);
   return <section aria-label={copy.hero} ref={section} tabIndex={-1} onFocusCapture={() => pause(true)}
-    className="home-hero relative isolate grid min-w-0 grid-cols-1 overflow-auto rounded-panel bg-surface
+    className="home-hero relative isolate grid min-w-0 grid-cols-1 overflow-auto
       [overflow-wrap:anywhere]">
     {error ? <div className="m-auto w-full max-w-xl">
       <ErrorState error={error} title={copy.heroFailed} onRetry={() => {
@@ -50,7 +51,7 @@ export function Hero({ slides, error, retry, fetching, settled }: HeroProps) {
         <div className="mb-6 h-12 w-2/3 rounded-control bg-raised" />
         <div className="h-10 w-28 rounded-control bg-raised" />
       </LoadingState>
-    </div> : !slides.length ? <div className="home-hero-copy self-end">
+    </div> : !slides.length ? <div className="home-hero-copy self-center">
       <h2 className={heading}>{copy.explore}</h2>
       <p>{copy.browseHint}</p>
       <LinkButton className="hero-primary w-fit" to="/titles">{strings.viewer.browse}</LinkButton>
@@ -92,7 +93,7 @@ function Carousel({ slides, settled, paused, pause }: {
       const image = preview.current?.querySelector('img');
       if (image && (!image.src || !image.complete)) timer = setTimeout(advance, 1000);
       else advance();
-    }, 2500);
+    }, interval);
     return () => clearTimeout(timer);
   }, [rotation, current.titleId, next.titleId]);
 
@@ -104,7 +105,7 @@ function Carousel({ slides, settled, paused, pause }: {
   }
 
   return <div onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-    className="relative grid min-w-0 grid-cols-1 items-end">
+    className="relative grid min-w-0 grid-cols-1 items-center">
     {(speculate ? [current, next] : [current]).map(item => item.backdrop && (
       <div key={item.titleId} aria-hidden="true" ref={item === next && speculate ? preview : undefined}
         className={item === current ? 'absolute inset-0 -z-20' : 'invisible absolute inset-0 -z-20'}>
@@ -112,7 +113,7 @@ function Carousel({ slides, settled, paused, pause }: {
       </div>
     ))}
     <div aria-hidden="true" className="hero-shade absolute inset-0 -z-10" />
-    {slides.length > 1 && <div role="group" className="contents" aria-label={copy.controls}>
+    {slides.length > 1 && <div role="group" className="hero-controls" aria-label={copy.controls}>
       {[-1, 1].map(direction => <button type="button" key={direction}
         className={direction === -1 ? 'hero-arrow hero-back' : 'hero-arrow hero-forward'}
         aria-label={direction === -1 ? copy.previous : copy.next} onClick={() => step(direction)}>
@@ -122,7 +123,10 @@ function Carousel({ slides, settled, paused, pause }: {
         </svg>
       </button>)}
       <div className="hero-indicators" aria-hidden="true">
-        {slides.map((item, i) => <span key={item.titleId} data-active={i === index} />)}
+        {slides.map((item, i) => <span key={item.titleId} data-active={i === index}>
+          {i === index && <span key={next.titleId} className={rotation ? 'hero-timer' : ''}
+            style={{ animationDuration: interval + 'ms' }} />}
+        </span>)}
       </div>
       <div className="hero-status">
         <span className="text-sm tabular-nums">{index + 1} / {slides.length}</span>
@@ -146,10 +150,10 @@ function Carousel({ slides, settled, paused, pause }: {
     </div>}
     <div className="home-hero-copy">
       <p className="flex items-center gap-3 text-xs font-semibold uppercase tracking-[0.16em]">
-        <span aria-hidden="true" className="h-0.5 w-7 bg-accent" />{copy.selection}
+        <span aria-hidden="true">✦</span>{copy.selection}
       </p>
       <h2 className={heading} title={current.title}>{current.title}</h2>
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap gap-2">
         <LinkButton className="hero-primary" to={`/watch/${current.episodeId}`}>
           <svg aria-hidden="true" height="20" width="20" viewBox="0 0 20 20" className="mr-2">
             <path d="M5 2.8Q5 1.4 6.4 2.2L18 9.25Q19 10 18 10.75L6.4 17.8Q5 18.6 5 17.2Z" fill="currentColor" />
