@@ -35,28 +35,18 @@ PR01 và PR02 dưới đây là ký hiệu kế hoạch R4. [Backlog](../require
 ## Quyết định kế hoạch sau 9A
 
 **Giao diện trước MVP.** Owner chọn hiển thị “Giao diện · Sắp có” chỉ trong thiết lập tài khoản.
-Đây là nhãn tĩnh. Khi lập kế hoạch MVP cần liên kết issue và milestone, duyệt chức năng thật, xác định phạm vi
-lưu, kiểm tra máy tính, điện thoại và khả năng tiếp cận rồi bỏ nhãn trước khi nghiệm thu. Backlog cũ hoãn theme.
-Cần đối chiếu phạm vi với Owner trước khi sửa hợp đồng. Hai mức Thoáng/Gọn mới là đề xuất để đánh giá riêng
-trên Home, Khám phá, Thư viện và Studio. Không thêm tùy chọn giảm chuyển động riêng cho Hero.
+Đây là nhãn tĩnh trong 9A. Sau 9G–9H, duyệt chức năng và phạm vi lưu, kiểm bàn phím, điện thoại và khả năng
+tiếp cận. Phải thay nhãn bằng chức năng thật trước MVP. Hai mức Thoáng/Gọn vẫn là đề xuất, chưa chốt theme
+hay cách lưu. Giữ tùy chọn giảm chuyển động của hệ điều hành, không thêm công tắc riêng cho Hero.
 
 **Ảnh đại diện sau này.** Owner ưu tiên phương án C khi có ảnh chỉnh sửa được. Hồ sơ và menu dùng cùng ảnh,
 quay về chữ đầu nếu thiếu, lỗi hoặc đã xóa. Chưa ấn định mốc. Trước khi làm cần quyết định riêng về chủ sở hữu,
 định dạng và dung lượng, xác thực tệp, phục vụ ảnh, ACL, cache, thay thế, xóa, dọn tệp, sao lưu và cách ly tài khoản.
 
-**Một đường âm thanh cho mỗi bản phát trước.** Ví dụ phim tiếng Anh và anime tiếng Nhật có thể có ngôn ngữ khác nhau.
-Giữ V1, nguồn gốc, Vietsub và hardsub. Hoãn chọn nhiều đường tiếng và tùy chọn ngôn ngữ.
-[ADR-011](../architecture/adr/ADR-011.md), [ADR-016](../architecture/adr/ADR-016.md),
-[ADR-018 D6](../architecture/adr/ADR-018.md), [ADR-019](../architecture/adr/ADR-019.md) và các mục
-9.9–9.10 của Backlog cần được đối chiếu trước khi điều chỉnh lịch. Chưa thay đổi hợp đồng hoặc số PR dự kiến.
+**Một đường âm thanh trước.** Giữ V1 theo [ADR-016 D9](../architecture/adr/ADR-016.md). Chọn đường mặc định
+hợp lệ hoặc đường hợp lệ đầu tiên. Không suy ngôn ngữ từ thể loại. Kiểm đúng tiếng trên bản đích khi QA.
+Nguồn không có tiếng vẫn là video-only. Giữ nguồn gốc, Vietsub và hardsub.
 
-| Mã R4 | Phần phải xem lại khi lập kế hoạch |
-| --- | --- |
-| D05–D06 · PR13 và D07 · PR14 | Dời phần nhiều tiếng của bộ đọc V2, menu, mặc định ngôn ngữ và bộ ghi. Xác minh riêng nhu cầu tương thích V2. Chưa hoàn thành 9.9 và 9.10. |
-| I01 · PR29 | Tách trao đổi dữ liệu nhiều tiếng khỏi ảnh và chương. Xác minh phụ thuộc ADR-016 cho các phần còn lại. |
-| G01 · PR24 | Quy tắc ngôn ngữ phụ thuộc D05. Chỉ dựa trên dữ liệu tiếng và phụ đề đã xác minh. |
-| I02 · PR31 | Giữ kiểm toàn vẹn và phục hồi V1. Xác định lại bằng chứng V2 đang phụ thuộc PR14. Giữ nguyên điều kiện phục hồi và khóa xóa nguồn. |
-| J01 · PR35 | Xem lại điều kiện D07 cho thử nghiệm 1080p một đường tiếng. Chưa bỏ phụ thuộc hoặc thông qua các cổng G1–G6. |
-
-Đối chiếu lại phụ thuộc chương, phụ đề, ảnh tua và an toàn sao lưu khi tới nhóm tương ứng.
+[Lịch Sprint 9 đã duyệt](../requirements/SPRINT-9.md) ghi phần dời ở PR13–14, phần phụ đề giữ lại và điều kiện
+cho PR24, PR29, PR31, PR35 và PR37. Đây là quyết định về kế hoạch, chưa xác nhận triển khai các nhóm sau 9A.
 Các mục kiểm tay DoD 12, 14, 20 và 26 vẫn để sau Sprint 9.

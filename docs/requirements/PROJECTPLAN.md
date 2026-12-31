@@ -30,9 +30,9 @@ See `BACKLOG.md` for detailed sprint backlog with issues, acceptance criteria, d
 | 6 | Streaming | Playback API, HLS delivery, player integration, progress save/resume |
 | 7 | Content model and search | Titles and episodes with optional franchises (ADR-013), search on titles with accent folding and aliases (ADR-015), UI overhaul phase 1 |
 | 8 | Library, player core and viewer UI | One library ("Thư viện của tôi") with tracking statuses, history management and a personal rating from 1.0 to 10.0 per title, history per episode, custom lists and basic statistics; a Settings page with the profile; own player controls with shortcut help, speed, picture-in-picture, theater mode and Auto Next (3-second countdown), always-on Vietsub with authorized preview and release review; viewer pages with advanced Browse filters, series pages with franchise orders and part roles, bulk episode creation; discovery rows (similar titles, personal row), the "Mới thêm" and "Mới cập nhật tập" tabs, editorial collections and the Home hero; protected images with variants and the admin image upload; media, image, player, library and collection designs with disk admission and the media sandbox |
-| 9 | Admin operations and media | Encoding dashboard and retry per episode, activation with Admin Preview, markers, multi-audio, backup receipts and source-file tracking, the frame crop tool, smart collections |
-| Metadata and Upload | Metadata and upload | TMDB and AniList import with review, admin trending list, worldwide trending for viewers once its gate passes, one external reference score and a Top Rated row ranked by it once their gate passes |
-| 10 | Polish | Error handling, docs, Swagger/OpenAPI, Postman, VPS preparation, player polish (Media Session, seek thumbnails) |
+| 9 | [9A-9K](SPRINT-9.md) | Viewer and Studio, upload and queue, versioned Preview and activation, V1 playback, markers, subtitles, seek thumbnails (10.10), discovery, private lists, recovery, artwork and measured experiments including 10.11 |
+| 9E-9G | Metadata and Upload (conditional) | Retain MU IDs. After ADR-014 and per-use rights, build the shared comparison flow and prioritize AniList before TMDB TV. Trending and external scores have separate gates. MU.6 and MU.7 stay withdrawn |
+| 10 | Polish | Error handling, docs, Swagger/OpenAPI, Postman, VPS preparation, Media Session |
 | Pre-production gate | Target-VM evidence | Measure encode, upload and mixed load. Qualify 1080p, source-file release and the image lane separately. Keep one-shot uploads at 2048 MiB and the decimal 2 GB test (#180). The 8 GiB target needs a new Owner decision on the mechanism and qualification (#379). Verify backups and HTTPS. |
 
 ## Implementation Principles
@@ -99,7 +99,10 @@ Phase 3 - Feature Development is active.
 
 - [Sprint 8](../testing/SPRINT-8-CLOSEOUT.md) closed at [v0.8.0](https://github.com/Duyphanb/Self-hosted-VoD-Platform/releases/tag/v0.8.0).
   The owner accepted the layout approval timing exception for Sprint 8 only. The manual parts of items 12, 14, 20
-  and 26 are due after Sprint 9. Sprint 9 planning covers Admin Operations and Media.
+  and 26 are due after Sprint 9. The [Owner plan of 2026-12-31](SPRINT-9.md) orders UX review by journey
+  and implementation by dependency. Prepare backup safety, ADR-016 and telemetry early. Defer multi-audio
+  without weakening the V2, R2 or 1080p gates. Require working Appearance settings before MVP.
+  Avatar C remains future work and Follow stays deferred until after MVP.
 - The [Sprint 6](../testing/SPRINT-6-CLOSEOUT.md) and [Sprint 7](../testing/SPRINT-7-CLOSEOUT.md) records describe
   coverage at each tag. The follow-ups added the Sprint 6 Postman collection (#254), the Sprint 7 collection and
   the missing admin read tests (#325). The [cold-start measurements](../testing/CATALOG-COLD-START.md) and the
