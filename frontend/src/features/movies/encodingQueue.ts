@@ -75,13 +75,16 @@ export async function fetchQueue(client: ApiClient, query: string, signal?: Abor
   return page;
 }
 
-export type Outcome = 'ACCEPTED' | 'APPLIED' | 'STOPPING' | 'CONFLICT' | 'MISSING' | 'AUTH'
+export type Outcome = 'ACCEPTED' | 'APPLIED' | 'STOPPING' | 'CONFLICT' | 'DRAFT_REQUIRED' | 'MISSING' | 'AUTH'
   | 'UNKNOWN' | 'BLOCKED' | 'UNSENT';
 export interface Result { item?: QueueItem; outcome: Outcome; requestId?: string | null }
 
 function rejected(error: unknown, item?: QueueItem): Result {
   if (error instanceof AuthenticationSupersededError) return { item, outcome: 'AUTH' };
   const status = error instanceof ApiRequestError ? error.status : 0;
+  if (status === 409 && error instanceof ApiRequestError && error.apiError?.code === 'VIDEO_DRAFT_REQUIRED') {
+    return { item, outcome: 'DRAFT_REQUIRED', requestId: error.apiError.requestId };
+  }
   const outcome = status === 401 || status === 403 ? 'AUTH' : status === 409 ? 'CONFLICT'
     : status === 404 ? 'MISSING' : status === 400 ? 'BLOCKED' : 'UNKNOWN';
   return { item, outcome, requestId: error instanceof ApiRequestError ? error.apiError?.requestId : null };
@@ -120,7 +123,7 @@ export async function applyControl(client: ApiClient, command: Control, signal: 
     } catch (error) {
       const failure = rejected(error, item);
       results.push(failure);
-      halted = !['CONFLICT', 'MISSING'].includes(failure.outcome);
+      halted = !['CONFLICT', 'DRAFT_REQUIRED', 'MISSING'].includes(failure.outcome);
     }
   }
   return results;

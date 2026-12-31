@@ -27,6 +27,7 @@ export const queue = {
   action: { CANCEL: 'Hủy việc', HOLD: 'Giữ việc', RELEASE: 'Bỏ giữ', PRIORITY: 'Đổi ưu tiên' },
   level: { NORMAL: 'Bình thường', HIGH: 'Cao', LOW: 'Thấp' },
   result: { ACCEPTED: 'Đã nhận yêu cầu mã hóa', APPLIED: 'Đã cập nhật', STOPPING: 'Đã yêu cầu dừng',
+    DRAFT_REQUIRED: 'Hãy chuyển phim lẻ hoặc đúng tập của phim bộ về bản nháp trước khi thử lại.',
     CONFLICT: 'Trạng thái đã thay đổi. Hãy kiểm tra lại.', MISSING: 'Không còn tìm thấy video hoặc công việc.',
     AUTH: 'Cần xác minh lại quyền quản trị.', UNKNOWN: 'Chưa rõ kết quả. Lô đã dừng.',
     BLOCKED: 'Yêu cầu bị từ chối.', UNSENT: 'Chưa gửi' },

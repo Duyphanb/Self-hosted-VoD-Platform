@@ -151,6 +151,17 @@ describe('SPA batch coordinator', () => {
 describe('independent manual retries', () => {
   const items = [1, 2, 3].map(n => ({ id: id(n), status: 'FAILED', newest: true, jobId: id(10 + n),
     retryEligible: true, draftRequired: false, superseded: false } as QueueItem));
+  it('keeps the draft requirement visible and continues with the next confirmed asset', async () => {
+    const { request, client } = fixture();
+    request.mockRejectedValueOnce(new ApiRequestError(409, {
+      code: 'VIDEO_DRAFT_REQUIRED', status: 409, message: 'fixture', requestId: 'request-2', timestamp: '2026-01-01T00:00:00Z'
+    })).mockResolvedValueOnce({ videoAssetId: id(2), status: 'QUEUED' });
+    const results = await applyControl(client, { kind: 'retry', items: items.slice(0, 2) }, new AbortController().signal);
+    expect(results[0]).toMatchObject({ item: items[0], outcome: 'DRAFT_REQUIRED', requestId: 'request-2' });
+    expect(results[1]).toMatchObject({ item: items[1], outcome: 'ACCEPTED' });
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     [409, 'CONFLICT'], [404, 'MISSING'], [401, 'AUTH'], [403, 'AUTH'], [503, 'UNKNOWN'], [0, 'UNKNOWN']
   ] as const)('keeps prior 202 and handles %i without replay', async (status, outcome) => {
