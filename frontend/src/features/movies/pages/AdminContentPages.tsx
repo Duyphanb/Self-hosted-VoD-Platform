@@ -27,7 +27,7 @@ import {
 } from '../catalogAdminApi';
 import { BulkEpisodes } from '../components/BulkEpisodes';
 import { useAdminMovieDetail } from '../adminMovieQueries';
-import { movieKeys, UNKNOWN_ENUM_VALUE, VIDEO_ASSET_STATUSES, type MovieStatus } from '../moviesApi';
+import { getMovie, movieKeys, UNKNOWN_ENUM_VALUE, VIDEO_ASSET_STATUSES, type MovieStatus } from '../moviesApi';
 
 
 const VietsubPanel = lazy(() => import('../vietsub/VietsubPanel'));
@@ -222,6 +222,14 @@ function Episodes({ titleId }: { titleId: string }) {
   const [reconciling, setReconciling] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const title = useAdminMovieDetail(titleId);
+  // Admin READY includes private and unreviewed assets. Only the viewer projection counts releases.
+  const viewer = useQuery({
+    queryKey: movieKeys.detail(titleId),
+    queryFn: ({ signal }) => getMovie(apiClient, titleId, signal),
+    enabled: title.data?.status === 'PUBLISHED' && title.data.contentType !== 'MOVIE',
+    retry: false,
+    refetchOnMount: 'always'
+  });
   const path = episodesPath(titleId);
   const query = useQuery({
     queryKey: [...episodeKey, titleId],
@@ -295,10 +303,18 @@ function Episodes({ titleId }: { titleId: string }) {
   const last = items[items.length - 1];
   const consistent = !query.isError && !title.isError && items.length === query.data.page.totalElements
     && items.every(item => item.titleId === titleId) && new Set(items.map(item => item.id)).size === items.length;
+  const published = consistent ? items.filter(item => item.status === 'PUBLISHED').length : null;
+  const playable = () => {
+    if (!consistent || title.data.episodeCount !== items.length) return null;
+    if (title.data.status === 'DRAFT' || title.data.status === 'ARCHIVED') return 0;
+    if (title.data.status !== 'PUBLISHED' || !viewer.isSuccess || viewer.isFetching
+      || viewer.data.status !== 'PUBLISHED' || viewer.data.contentType !== title.data.contentType
+      || viewer.data.episodeCount !== published) return null;
+    return viewer.data.playableEpisodeCount;
+  };
   const counts = [
     [studio.planned, title.data.expectedEpisodeCount], [studio.created, consistent ? items.length : null],
-    [studio.published, consistent ? items.filter(item => item.status === 'PUBLISHED').length : null],
-    [studio.playable, consistent && title.data.episodeCount === items.length ? title.data.playableEpisodeCount : null]
+    [studio.published, published], [studio.playable, playable()]
   ] as const;
   return <section className="grid min-w-0 grid-cols-1 gap-4">
     <AdminTitleHeader movie={title.data} section="episodes" heading={heading} />
