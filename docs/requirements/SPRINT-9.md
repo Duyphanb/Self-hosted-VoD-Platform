@@ -17,7 +17,7 @@ data change, including any in 9B. Verify backups again after each format change.
 
 PR01 through PR37 are planning IDs. The table retains all 60 work IDs. PR01 and PR02 merged together in
 [#393](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/393). The Owner combined PR03–06 (B01–B08)
-in one pull request for [#394](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/394), including
+in [#395](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/395) for [#394](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/394), including
 [#168](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/168). The four sections keep their own
 criteria. P1–5 cover create and manage alongside PR06, P6–10 cover pairing and uploads, P11–17 cover Queue
 and manual retry. B09 stays in PR09. The estimate with PR13 and PR14 deferred falls from 34 to **31** including
