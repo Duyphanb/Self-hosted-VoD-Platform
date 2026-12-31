@@ -203,7 +203,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
                     java.util.concurrent.TimeUnit.SECONDS);
             completion = processMedia(attempt, raw, bytes, reservation, pending);
             finished = finishOrCancel(attempt, completion, reservation);
-        } catch (RecoveryRequired exhausted) {
+        } catch (RecoveryRequired unresolved) {
             // Close the heartbeat first. The stale claim stays fenced and visible for operator reconciliation.
             var hold = new DatabaseBackoff("operator recovery", attempt);
             while (true) hold.pause();
@@ -531,6 +531,8 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             try {
                 // A heartbeat can see our own committed cancellation before its reply arrives.
                 if (stopRequested && status.cancelStopped(attempt)) return new Finish(FinishOutcome.LOST, null);
+                // A rejected stop or lost claim needs reconciliation. Never keep the writer looking healthy.
+                throw new RecoveryRequired();
             } catch (SQLException unavailable) {
                 // Same token, same attempt. The operation recognizes a committed cancellation.
             }

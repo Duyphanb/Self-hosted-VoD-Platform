@@ -586,6 +586,41 @@ class WorkerPipelineProcessorTests {
     }
 
     @Test
+    void refusedCancellationStopsPulsesAndKeepsTheDeliveryUntilShutdown() throws Exception {
+        when(status.claim(attempt)).thenReturn(new Claim(ClaimOutcome.ACQUIRED, raw));
+        when(status.finish(eq(attempt), any())).thenThrow(new SQLException("stop won", "P0395"));
+        var refused = new CountDownLatch(1);
+        when(status.cancelStopped(attempt)).thenAnswer(call -> {
+            refused.countDown();
+            return false;
+        });
+        var latePulse = new CountDownLatch(1);
+        when(status.heartbeat(attempt)).thenAnswer(call -> {
+            if (refused.getCount() == 0) latePulse.countDown();
+            return WorkerJobStatus.Pulse.STOPPING;
+        });
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE);
+                var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var worker = new WorkerPipelineProcessor(status, workspace, disk, storage, probe, transcode,
+                    upload, cleanup, raw.bucket(), admission, () -> {}, slot,
+                    new FramePublication(status, upload, disk, "vod-thumbnails", 20), 1);
+            var delivery = executor.submit(() -> worker.process(message));
+            try {
+                assertThat(refused.await(5, TimeUnit.SECONDS)).isTrue();
+                assertThat(latePulse.await(1500, TimeUnit.MILLISECONDS)).isFalse();
+                assertThat(delivery.isDone()).isFalse();
+                verify(status).cancelStopped(attempt);
+                verify(reservation).awaitStorageTail();
+                verifyNoInteractions(cleanup);
+            } finally {
+                delivery.cancel(true);
+            }
+        }
+        verify(reservation, times(0)).release();
+    }
+
+    @Test
     void stopAtPutBoundaryWaitsForStorageBeforeCancellingAndNeverFinishesFailed() throws Exception {
         downloadsThreeRawBytes();
         when(probe.probe(any(), eq("mp4"), any(), eq(selection))).thenReturn(metadata);
