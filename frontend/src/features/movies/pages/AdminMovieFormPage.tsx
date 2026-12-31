@@ -1,4 +1,5 @@
 import { workspace as t } from '../../../strings/adminWorkspace';
+import { studio } from '../../../strings/encodingStudio';
 import { AdminTitleHeader } from '../components/AdminTitleHeader';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { Field, Select, TextArea, TextInput } from '../../../components/Primitives';
@@ -54,7 +55,7 @@ function EditMovieRequest({ movieId }: { movieId: string }) {
     return <NotFoundPage title={strings.catalog.titleMissing} description={strings.catalog.titleMissingDescription}
       link={{ to: '/admin/titles', label: strings.catalog.backToTitles }} />;
   }
-  if (failed && error instanceof ApiRequestError && error.status === 403) return <ForbiddenPage />;
+  if (isError && error instanceof ApiRequestError && error.status === 403) return <ForbiddenPage />;
   if (failed && initialMovie === null) return <ErrorState error={error} headingLevel={1} isRetrying={isFetching}
     onRetry={() => void refetch()} title={strings.catalog.titleLoadFailed} />;
   if (initialMovie === null) return <>
@@ -102,6 +103,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   const [generalErrors, setGeneralErrors] = useState<string[]>([]);
   const [genreDraft, setGenreDraft] = useState(false);
   const [summaryRevision, focusSummary] = useReducer((revision: number) => revision + 1, 0);
+  const [unknown, setUnknown] = useState(false);
   const [forbidden, setForbidden] = useState(false);
   const [missing, setMissing] = useState(false);
   const summaryRef = useRef<HTMLDivElement>(null);
@@ -172,7 +174,9 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (inFlight.current) return;
+    if (inFlight.current || unknown) return;
+    const next = !movieId && values.status === 'DRAFT'
+      && (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'continue';
     setHasSubmitted(true);
     const validation = validateMovieForm(values);
     if (genreDraft) validation.genres = strings.catalog.unresolvedGenre;
@@ -185,9 +189,21 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
     }
     inFlight.current = true;
     try {
-      await mutation.mutateAsync(toMoviePayload(values));
+      const saved = await mutation.mutateAsync(toMoviePayload(values));
       if (!mounted.current) return;
+      if (next && (saved.status !== 'DRAFT' || saved.contentType !== (values.contentType ?? 'MOVIE'))) {
+        setUnknown(true);
+        setGeneralErrors([studio.createUnknown]);
+        focusSummary();
+        return;
+      }
       allowNavigation.current = true;
+      if (next) {
+        navigate(`/admin/titles/${saved.id}/${film ? 'video' : 'episodes'}`, {
+          replace: true, state: { returnTo }
+        });
+        return;
+      }
       const message = movieId ? strings.catalog.updated : strings.catalog.created;
       navigate(returnTo, { replace: true, state: { message } });
     } catch (error) {
@@ -199,7 +215,10 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
       else {
         const failure = mapMovieFormError(error, values);
         setServerErrors(failure.fields);
-        setGeneralErrors(failure.general);
+        const uncertain = !movieId && (!(error instanceof ApiRequestError)
+          || error.status >= 500 || error.status === 408);
+        setUnknown(uncertain);
+        setGeneralErrors(uncertain ? [studio.createUnknown] : failure.general);
       }
       focusSummary();
     } finally {
@@ -244,10 +263,27 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
               </li>)}
               {generalErrors.map((message, index) => <li key={index}>{message}</li>)}
             </ul>
+            {unknown && <div className="mt-3 flex flex-wrap gap-2">
+              <LinkButton to="/admin/titles" target="_blank" rel="noopener" variant="secondary">
+                {studio.checkLibrary}
+              </LinkButton>
+              <Button onClick={() => {
+                setUnknown(false);
+                setGeneralErrors([]);
+              }}>{studio.checked}</Button>
+            </div>}
           </div>
         ) : null}
         <fieldset className="admin-block grid grid-cols-1 gap-5" disabled={pending}>
           <legend className="mb-4 text-xl font-semibold">{strings.catalog.formBasics}</legend>
+          <Field id="movie-contentType" label={strings.admin.titleType} error={errors.contentType}>{props =>
+            // The status is never changed for the admin: switching the type back must not leave a film unpublished.
+            <Select {...props} value={values.contentType ?? 'MOVIE'}
+              onChange={event => update({ contentType: event.target.value })}>
+              {CONTENT_TYPES.map(type => <option key={type} value={type}>{strings.contentTypes[type]}</option>)}
+              {values.contentType === 'UNKNOWN' && <option value="UNKNOWN">{strings.common.unknown}</option>}
+            </Select>}
+          </Field>
           {field('title', strings.catalog.title)}
           {field('slug', strings.admin.slug)}
           {field('description', strings.catalog.description, attributes => (
@@ -265,16 +301,11 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
             {strings.catalog.characterCount([...trimCatalogText(values.description)].length, 5000)}
           </p>
           {field('releaseYear', strings.catalog.optionalYear)}
-          <Field id="movie-contentType" label={strings.admin.titleType} error={errors.contentType}>{props =>
-            // The status is never changed for the admin: switching the type back must not leave a film unpublished.
-            <Select {...props} value={values.contentType ?? 'MOVIE'}
-              onChange={event => update({ contentType: event.target.value })}>
-              {CONTENT_TYPES.map(type => <option key={type} value={type}>{strings.contentTypes[type]}</option>)}
-              {values.contentType === 'UNKNOWN' && <option value="UNKNOWN">{strings.common.unknown}</option>}
-            </Select>}
-          </Field>
+        </fieldset>
+        <fieldset className="admin-block grid grid-cols-1 gap-5" disabled={pending}>
+          <legend className="mb-4 text-xl font-semibold">{film ? studio.franchise : studio.parts}</legend>
           {!film && <Field id="movie-expectedEpisodeCount" label={strings.series.expected}
-            error={errors.expectedEpisodeCount}>{props =>
+            help={studio.expected} error={errors.expectedEpisodeCount}>{props =>
               <TextInput {...props} inputMode="numeric" value={values.expectedEpisodeCount ?? ''}
                 onChange={event => update({ expectedEpisodeCount: event.target.value, expectationChanged: true })} />}
           </Field>}
@@ -360,9 +391,14 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
           </Select>)}
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
-          <Button loading={pending} type="submit">
-            {pending ? strings.common.saving : movieId ? strings.common.saveChanges : strings.catalog.createTitle}
+          <Button loading={pending} disabled={unknown} type="submit">
+            {pending ? strings.common.saving : movieId ? strings.common.saveChanges
+              : values.status === 'DRAFT' ? studio.draftBack : strings.catalog.createTitle}
           </Button>
+          {!movieId && values.status === 'DRAFT' && <Button disabled={pending || unknown}
+            type="submit" value="continue" variant="secondary">
+            {film ? studio.draftMovie : studio.draftSeries}
+          </Button>}
           {pending ? <span role="status">{strings.catalog.savingTitle}</span>
             : <LinkButton variant="secondary" to={returnTo}>{strings.common.cancel}</LinkButton>}
         </div>
