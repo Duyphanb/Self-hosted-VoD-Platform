@@ -34,12 +34,12 @@ export function UploadCoordinator({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [batch]);
 
-  const start: Coordinator['start'] = (title, rows) => {
+  const start: Coordinator['start'] = (title, rows, origin) => {
     if (active.current || !owner || batch || !rows.length) return;
     const controller = new AbortController();
     active.current = controller;
     halted.current = false;
-    setSaved({ owner, title, rows: rows.map(row => ({ ...row, phase: 'queued' })), state: 'running' });
+    setSaved({ owner, title, origin, rows: rows.map(row => ({ ...row, phase: 'queued' })), state: 'running' });
     void sendBatch(apiClient, title, rows, controller.signal, () => halted.current, (index, update) => {
       if (controller.signal.aborted) return;
       setSaved(current => current && current.owner === owner ? { ...current,
@@ -63,7 +63,8 @@ export function UploadCoordinator({ children }: { children: ReactNode }) {
   return <UploadContext.Provider value={{ batch, start, stop, clear }}>
     {batch && pathname !== batchPath(batch.title.id) &&
       <aside className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 border-b border-line bg-surface p-3">
-        <Link to={batchPath(batch.title.id)} className="min-w-0 text-accent underline [overflow-wrap:anywhere]">
+        <Link to={batchPath(batch.title.id)} state={batch.origin}
+          className="min-w-0 text-accent underline [overflow-wrap:anywhere]">
           {t.tray} · {batch.title.title} · {batch.title.partLabel}
         </Link>
         <span role="status">{t.tally(batch.rows.filter(row => row.phase === 'accepted').length, batch.rows.length)}</span>

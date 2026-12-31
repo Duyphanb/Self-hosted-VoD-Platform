@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import { Button, LinkButton } from '../../../components/Button';
 import { Select, TextInput } from '../../../components/Primitives';
 import { ErrorState, LoadingState } from '../../../components/StateViews';
@@ -11,6 +11,7 @@ import { batchText as t } from '../../../strings/batch';
 import { queue } from '../../../strings/encoding';
 import { studio } from '../../../strings/encodingStudio';
 import { getAdminMovie, type AdminTitleDetail } from '../adminMoviesApi';
+import { adminTitleNavigation } from '../adminMovieNavigation';
 import { evaluate, initialBasis, plan, suggest, type Basis, type Match } from '../batchPlan';
 import { batchPath, pendingReplacements, useCoordinator, type Batch, type Coordinator } from '../batchUpload';
 import { type AdminEpisode, episodesPath, loadAll } from '../catalogAdminApi';
@@ -41,8 +42,8 @@ function Receipt({ batch, control, review }: {
     {unknown && <p role="alert" className="text-amber-200">{studio.unknown}</p>}
     <div className="flex flex-wrap gap-2">
       {state === 'running' && <Button onClick={control.stop}>{t.stop}</Button>}
-      <LinkButton variant="secondary" to={queueLink(title.id)}>{queue.heading}</LinkButton>
-      <LinkButton variant="ghost" to={episodesPath(title.id)}>{queue.back}</LinkButton>
+      <LinkButton variant="secondary" state={batch.origin} to={queueLink(title.id)}>{queue.heading}</LinkButton>
+      <LinkButton variant="ghost" state={batch.origin} to={episodesPath(title.id)}>{queue.back}</LinkButton>
     </div>
     <ol className="encoding-panel divide-y divide-line">
       {rows.map(row => <li className="encoding-row" key={row.episode.id}>
@@ -54,7 +55,8 @@ function Receipt({ batch, control, review }: {
           <p>{row.detail} {row.requestId}</p>
           {row.assetId && <p className="text-sm text-text-muted">{t.receipt} · {row.assetId}</p>}
         </div>
-        <div><LinkButton variant="secondary" to={queueLink(title.id, row.episode.id)}>{queue.reconcile}</LinkButton></div>
+        <div><LinkButton variant="secondary" state={batch.origin}
+          to={queueLink(title.id, row.episode.id)}>{queue.reconcile}</LinkButton></div>
       </li>)}
     </ol>
     {(state === 'paused' || state === 'finished') && <>
@@ -83,6 +85,7 @@ function Matching({ movie: loadedTitle, episodes: loadedEpisodes, initial, contr
   const heading = useRef<HTMLHeadingElement>(null);
   const rows = evaluate(matches, movie, episodes, busy);
   const targets = plan(rows);
+  const { origin } = adminTitleNavigation(useLocation().state, movie.franchise?.id);
   const used = new Set(targets.map(row => row.episode.id));
   const missing = episodes.filter(episode => !used.has(episode.id));
   const invalid = rows.filter(row => row.issue).length;
@@ -150,7 +153,7 @@ function Matching({ movie: loadedTitle, episodes: loadedEpisodes, initial, contr
       {!!missing.length && <p>{t.missing(missing.map(label).join(', '))}</p>}
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" onClick={() => stage(false)}>{t.back}</Button>
-        <Button disabled={!targets.length} onClick={() => control.start(movie, targets)}>
+        <Button disabled={!targets.length} onClick={() => control.start(movie, targets, origin)}>
           {t.submit(targets.length)}
         </Button>
       </div>
@@ -211,7 +214,8 @@ function BatchPage({ titleId }: { titleId: string }) {
       setInitial(files);
       control.clear();
     }} />
-    : <section><p>{t.different}</p><LinkButton to={batchPath(control.batch.title.id)}>{t.tray}</LinkButton></section>;
+    : <section><p>{t.different}</p><LinkButton state={control.batch.origin}
+      to={batchPath(control.batch.title.id)}>{t.tray}</LinkButton></section>;
   return <Targets titleId={titleId} initial={initial} control={control} />;
 }
 

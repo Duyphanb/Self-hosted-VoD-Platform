@@ -98,6 +98,7 @@ export function classifyUploadFailure(error: unknown, options: { userCancelled?:
   }
   if (status === 403) return failure('forbidden', strings.upload.permissionDenied);
   if (status === 404) return failure('notFound', strings.catalog.titleMissing);
+  if (status === 409 && trustedCode === 'VIDEO_TARGET_CHANGED') return failure('rejected', studio.changed);
   if (status === 409 && trustedCode === 'VIDEO_DRAFT_REQUIRED') return failure('rejected', studio.mustWithdraw);
   if (status === 409) return failure('inProgress', strings.upload.alreadySending);
   if (status === 413) {

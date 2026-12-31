@@ -31,6 +31,7 @@ export interface UploadOptions {
   method?: 'POST' | 'PUT';
   timeoutMs?: number;
   idempotencyKey?: string;
+  videoTargetRevision?: string;
   signal?: AbortSignal;
   onProgress?: (loaded: number, total: number | null) => void;
   onBodySent?: () => void;
@@ -408,6 +409,9 @@ export class ApiClient {
       try {
         xhr.open(options.method ?? 'POST', this.url(path));
         if (options.idempotencyKey) xhr.setRequestHeader('Idempotency-Key', options.idempotencyKey);
+        if (options.videoTargetRevision) {
+          xhr.setRequestHeader('X-Video-Target-Revision', options.videoTargetRevision);
+        }
         xhr.timeout = options.timeoutMs ?? 0;
         xhr.withCredentials = false;
         xhr.setRequestHeader('Authorization', `Bearer ${authentication.accessToken}`);

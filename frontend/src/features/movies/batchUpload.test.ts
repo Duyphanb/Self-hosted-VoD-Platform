@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient, ApiRequestError, UploadTransportError } from '../../lib/api/client';
 import { batchText as t } from '../../strings/batch';
+import { studio } from '../../strings/encodingStudio';
 import { initialBasis, evaluate, plan, sameTarget, suggest } from './batchPlan';
 import { pendingReplacements, sendBatch, type Transfer } from './batchUpload';
 import type { AdminEpisode } from './catalogAdminApi';
@@ -10,6 +11,7 @@ import { checkVideoFile } from './videoUpload';
 const id = (n: number) => '70000000-0000-4000-b000-' + String(n).padStart(12, '0');
 const title = { id: id(100), title: 'Mùa ba', slug: 'mua-ba', partLabel: 'Phần 2' };
 const episode = (n: number): AdminEpisode => ({ id: id(n), titleId: title.id, ordinal: n, displayLabel: String(n),
+  uploadTargetRevision: String(n).padStart(64, '0'),
   name: null, synopsis: null, status: 'DRAFT', currentReadyAssetId: null, videoStatus: null });
 const episodes = Array.from({ length: 35 }, (_, i) => episode(i + 1));
 const files = (...names: string[]) => names.map(name => new File(['fixture'], name + '.mp4'));
@@ -77,7 +79,8 @@ describe('one explicit title and numbering basis', () => {
     }
   });
   it('refuses changed identity, order, release or replacement', () => {
-    for (const patch of [{ id: id(2) }, { titleId: id(101) }, { displayLabel: '2' }, { ordinal: 2 },
+    for (const patch of [{ uploadTargetRevision: 'f'.repeat(64) }, { uploadTargetRevision: 'invalid' },
+      { id: id(2) }, { titleId: id(101) }, { displayLabel: '2' }, { ordinal: 2 },
       { status: 'PUBLISHED' as const }, { currentReadyAssetId: id(2) }, { videoStatus: 'PROCESSING' }]) {
       expect(sameTarget(episode(1), { ...episode(1), ...patch })).toBe(false);
     }
@@ -112,6 +115,8 @@ describe('SPA batch coordinator', () => {
     expect(result.rows[0].detail).toBeUndefined();
     expect(result.done).toBe(true);
     expect(upload.mock.calls.map(([path]) => path)).toEqual(episodes.map(row => '/admin/episodes/' + row.id + '/video'));
+    expect(upload.mock.calls.map(([, , options]) => options.videoTargetRevision))
+      .toEqual(episodes.map(row => row.uploadTargetRevision));
     expect(result.rows.every(row => row.phase === 'accepted')).toBe(true);
   });
   it('stopping allows the active file to settle and never sends the next', async () => {
@@ -133,6 +138,7 @@ describe('SPA batch coordinator', () => {
     [500, 'INTERNAL_ERROR', 'unknown'], [500, 'UPLOAD_DATABASE_ERROR', 'failed'],
     [503, 'UPLOAD_STORAGE_UNAVAILABLE', 'failed'], [503, 'AUTH_STATE_UNAVAILABLE', 'failed'],
     [403, 'FORBIDDEN', 'failed'], [401, 'UNAUTHORIZED', 'failed'], [404, 'EPISODE_NOT_FOUND', 'failed'],
+    [409, 'VIDEO_TARGET_CHANGED', 'failed'],
     [409, 'VIDEO_DRAFT_REQUIRED', 'failed'], [413, 'PAYLOAD_TOO_LARGE', 'failed'], [0, '', 'unknown']
   ] as const)('stops on %i %s', async (status, code, expected) => {
     const { client, upload } = fixture();
@@ -142,6 +148,7 @@ describe('SPA batch coordinator', () => {
     const { rows } = await run(client);
     expect(rows[0].phase).toBe(expected);
     if (status) expect(rows[0].requestId).toBe('request-1');
+    if (code === 'VIDEO_TARGET_CHANGED') expect(rows[0].detail).toBe(studio.changed);
     if (status === 413) expect(rows[0].reselect).toBe(true);
     expect(rows[1].phase).toBe('queued');
     expect(upload).toHaveBeenCalledTimes(1);

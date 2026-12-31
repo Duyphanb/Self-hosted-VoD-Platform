@@ -44,6 +44,7 @@ async function videoFixture(page: Page, size = 35) {
     episode: null, partLabel: 'Mùa 3 · Phần 2', expectedEpisodeCount: size, episodeCount: size,
     franchiseRole: null, status: 'DRAFT' };
   const episodes = Array.from({ length: size }, (_, i) => ({ ...adminEpisode, ordinal: i + 1, id: batchId(i + 1),
+    uploadTargetRevision: String(i + 1).padStart(64, '0'),
     displayLabel: String(i + 1), status: 'DRAFT', name: null, currentReadyAssetId: null }));
   const rows = episodes.map((item, index) => ({
     titleId, titleName: series.title, episodeId: item.id, episodeLabel: item.displayLabel, ordinal: item.ordinal,
@@ -92,6 +93,7 @@ test('9B sends 35 ordered files once across SPA navigation and keeps the receipt
   });
   await page.route('**/api/v1/admin/episodes/*/video', async route => {
     expect(++active).toBe(1);
+    expect(route.request().headers()['x-video-target-revision']).toBe(episodes[requests.length].uploadTargetRevision);
     requests.push(new URL(route.request().url()).pathname);
     await gate;
     active--;
@@ -114,6 +116,34 @@ test('9B sends 35 ordered files once across SPA navigation and keeps the receipt
   await expect(page.getByRole('heading', { name: batch.results })).toBeFocused();
   expect(requests).toEqual(episodes.map(row => '/api/v1/admin/episodes/' + row.id + '/video'));
   await page.getByRole('button', { name: batch.finish }).click();
+});
+
+test('9B rechecks the reviewed revision on POST and preserves the library filter through the tray', async ({ page }) => {
+  const { series, episodes } = await videoFixture(page, 2);
+  const library = '/admin/titles?page=2&find=night';
+  await page.route('**/api/v1/admin/titles?*', route => route.fulfill({
+    json: { items: [series], page: { page: 1, size: 20, totalElements: 21, totalPages: 2 } }
+  }));
+  let uploads = 0;
+  await page.route('**/api/v1/admin/episodes/*/video', route => {
+    ++uploads;
+    expect(route.request().headers()['x-video-target-revision']).toBe(episodes[0].uploadTargetRevision);
+    return route.fulfill({ status: 409, json: { code: 'VIDEO_TARGET_CHANGED', status: 409,
+      message: 'fixture', requestId: 'batch-change', timestamp: '2026-01-01T00:00:00Z' } });
+  });
+  await page.goto(library);
+  await page.locator('a.studio-episodes').click();
+  await page.locator('a[href="' + batchRoute + '"]').first().click();
+  await page.getByLabel(batch.choose).setInputFiles(uploadFiles(2));
+  await page.getByRole('button', { name: batch.selectAll }).click();
+  await page.getByRole('button', { name: batch.review }).first().click();
+  await page.getByRole('button', { name: batch.submit(2) }).click();
+  await expect(page.getByText(studio.changed, { exact: false })).toBeVisible();
+  await page.getByRole('main').getByRole('link', { name: queue.heading, exact: true }).click();
+  await page.getByRole('link', { name: new RegExp(batch.tray) }).click();
+  await page.getByRole('link', { name: queue.back, exact: true }).click();
+  await expect(page.locator('main a[href="' + library + '"]')).toBeVisible();
+  expect(uploads).toBe(1);
 });
 
 test('9B stops after the active body, keeps unknown receipts and never replays on reload', async ({ page }) => {

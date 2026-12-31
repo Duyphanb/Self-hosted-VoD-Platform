@@ -65,7 +65,9 @@ export function plan(rows: ReturnType<typeof evaluate>): Target[] {
 }
 
 export function sameTarget(old: AdminEpisode, row: AdminEpisode) {
-  return old.id === row.id && old.titleId === row.titleId && old.ordinal === row.ordinal
+  return typeof old.uploadTargetRevision === 'string' && /^[0-9a-f]{64}$/.test(old.uploadTargetRevision)
+    && old.uploadTargetRevision === row.uploadTargetRevision
+    && old.id === row.id && old.titleId === row.titleId && old.ordinal === row.ordinal
     && old.name === row.name && old.displayLabel === row.displayLabel && row.status === 'DRAFT'
     && row.currentReadyAssetId === old.currentReadyAssetId && row.videoStatus === old.videoStatus;
 }

@@ -18,13 +18,14 @@ export interface Transfer extends Target {
 }
 export interface Batch {
   title: BatchTitle;
+  origin: { returnTo: string; series: string | undefined };
   rows: Transfer[];
   state: 'running' | 'stopping' | 'paused' | 'finished';
 }
 export const batchPath = (id: string) => '/admin/titles/' + id + '/batch';
 export interface Coordinator {
   batch: Batch | null;
-  start(title: BatchTitle, rows: Target[]): void;
+  start(title: BatchTitle, rows: Target[], origin: Batch['origin']): void;
   stop(): void;
   clear(): void;
 }
@@ -106,6 +107,7 @@ export async function sendBatch(client: ApiClient, title: BatchTitle, rows: Targ
       report(index, { phase: 'sending' });
       const { response } = await uploadMovieVideo(client, episode.id, file, check.declaredType, {
         signal,
+        videoTargetRevision: episode.uploadTargetRevision,
         onProgress: (loaded, total) => report(index, { percent: uploadPercent(loaded, total) }),
         onBodySent: () => report(index, { phase: 'saving', percent: null })
       });
