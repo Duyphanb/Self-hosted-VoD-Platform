@@ -242,6 +242,56 @@ describe('MovieListPage', () => {
       types:['MOVIE','OVA'],yearTo:2020,sort:'relevance'}));
   });
 
+  it('keeps the explicit required genre separate from the type group and editable genre filters', async () => {
+    const calls: URLSearchParams[] = [];
+    fetchMock.mockImplementation(async input => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname.endsWith('/genre-options')) {
+        return Response.json([{ id: regularUser.id, name: 'Anime', slug: 'anime' },
+          { id: otherUser.id, name: 'Drama', slug: 'drama' }]);
+      }
+      calls.push(url.searchParams);
+      return moviePage([movieSummary(1)]);
+    });
+    renderMovieList(['/titles?requiredGenreId=' + otherUser.id + '&genreId=' + regularUser.id + '&genreMode=OR']);
+    await screen.findByText('Movie 1');
+    for (const label of [strings.viewer.movies, strings.viewer.series, strings.viewer.all]) {
+      const groups = within(screen.getByRole('group', { name: strings.viewer.browse }));
+      fireEvent.click(groups.getByRole('button', { name: label }));
+      await screen.findByText('Movie 1');
+      expect(Object.fromEntries(calls.at(-1)!)).toMatchObject({
+        requiredGenreId: otherUser.id, genreId: regularUser.id, genreMode: 'OR'
+      });
+    }
+    fireEvent.click(screen.getByText(strings.viewer.reset));
+    await screen.findByText('Movie 1');
+    expect(calls.at(-1)?.get('requiredGenreId')).toBe(otherUser.id);
+    expect(calls.at(-1)?.has('genreId')).toBe(false);
+    const groups = within(screen.getByRole('group', { name: strings.viewer.browse }));
+    fireEvent.click(groups.getByRole('button', { name: strings.viewer.anime }));
+    await screen.findByText('Movie 1');
+    expect(calls.at(-1)?.get('requiredGenreId')).toBe(regularUser.id);
+    expect(calls.at(-1)?.getAll('genreId')).toEqual([otherUser.id]);
+    expect(currentLocation()).toContain('requiredGenreId=' + otherUser.id);
+  });
+
+  it('does not broaden two required topics and an unrelated OR group into a different query', async () => {
+    const query = vi.fn();
+    fetchMock.mockImplementation(async input => {
+      if (String(input).includes('genre-options')) {
+        return Response.json([{ id: regularUser.id, name: 'Anime', slug: 'anime' }]);
+      }
+      query();
+      return moviePage([]);
+    });
+    renderMovieList(['/titles?anime=1&requiredGenreId=' + otherUser.id + '&genreMode=OR&genreId='
+      + movieSummary(1).id + '&genreId=' + movieSummary(2).id]);
+    await screen.findByText(strings.viewer.topicConflict);
+    expect(query).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText(strings.viewer.reset));
+    await waitFor(() => expect(query).toHaveBeenCalledTimes(1));
+  });
+
   it('changes the catalog group without dropping the applied sort, year or list context', async () => {
     const calls: URLSearchParams[] = [];
     fetchMock.mockImplementation(async input => {

@@ -828,6 +828,7 @@ export const vietnameseStrings = {
     reset: 'Xóa bộ lọc',
     requiredAnime: 'Anime bắt buộc',
     requiredGenre: 'Thể loại bắt buộc',
+    topicConflict: 'Không thể kết hợp chủ đề này với Anime và bộ lọc hiện tại. Hãy giảm số thể loại hoặc chọn ghép tất cả.',
     loading: 'Đang tải thể loại…',
     failed: 'Không tải được thể loại',
     corrected: 'Đã chuyển đến trang cuối. ',

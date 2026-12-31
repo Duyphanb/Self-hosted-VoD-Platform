@@ -146,7 +146,8 @@ export function ViewerFilters({ params, search, genres, onGenres, apply }: Props
     </form>
     <div className="flex flex-wrap gap-2 text-sm empty:hidden">
       {params.has('anime') && <strong>{t.requiredAnime}</strong>}
-      {params.has('requiredGenreId') && !params.has('anime') &&
+      {params.has('requiredGenreId') && !(params.has('anime') &&
+        genres.some(g => g.id === params.get('requiredGenreId') && g.slug === 'anime')) &&
         <strong>{genres.find(g => g.id === params.get('requiredGenreId'))?.name ?? t.requiredGenre}</strong>}
       {chips.map(([key,value],i) => {
         const displayed = key.startsWith('rating') ? value.replace('.', ',') : value;

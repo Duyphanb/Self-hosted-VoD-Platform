@@ -52,6 +52,28 @@ export function removeValue(params: URLSearchParams, key: string, value: string)
   if (!params.has('genreId')) params.delete('genreMode');
 }
 
+// D15 has one required genre and one AND/OR group. Keep the bookmarked topic in
+// the intersection when switching to Anime. Never silently broaden a disjunction.
+export function requireAnime(request: URLSearchParams, anime: string) {
+  const topic = request.get('requiredGenreId');
+  request.set('requiredGenreId', anime);
+  if (!topic || topic === anime) return true;
+  const genres = request.getAll('genreId');
+  if (request.get('genreMode') === 'OR') {
+    if (genres.includes(anime) || genres.includes(topic)) {
+      // A required genre already satisfies the OR group.
+      request.delete('genreId');
+    } else if (genres.length > 1) return false;
+    request.delete('genreMode');
+  }
+  const remaining = request.getAll('genreId');
+  if (!remaining.includes(topic)) {
+    if (remaining.length >= 20) return false;
+    request.append('genreId', topic);
+  }
+  return true;
+}
+
 export async function loadViewer(client: ApiClient, params: URLSearchParams, search: boolean, signal: AbortSignal) {
   const query = new URLSearchParams();
   const body: Record<string, unknown> = { q: params.get('q') };

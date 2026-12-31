@@ -14,7 +14,7 @@ import { useApiClient, useAuth } from '../auth/AuthContext';
 import { ListReturn } from '../library/CustomLists';
 import { MovieGrid, MovieGridSkeleton } from '../movies/components/MovieGrid';
 import { ViewerFilters } from './ViewerFilters';
-import { applied, genreOptions, loadViewer, presetTypes } from './viewer';
+import { applied, genreOptions, loadViewer, presetTypes, requireAnime } from './viewer';
 
 export function SearchPage() {
   return <Viewer search />;
@@ -50,19 +50,17 @@ function Results({ search }: { search: boolean }) {
   const request = new URLSearchParams(params);
   const legacy = params.get('genre');
   const match = legacy && options.data?.find(g => g.slug === slugify(legacy));
-  if (anime && required) {
-    request.set('requiredGenreId', required.id);
-    if (match) {
-      request.delete('genre');
-      request.append('genreId', match.id);
-    }
+  if (anime && match) {
+    request.delete('genre');
+    request.append('genreId', match.id);
   }
+  const conflict = anime && required && !requireAnime(request, required.id);
   const missing = anime && (!required || (!!legacy && !match));
   const ready = !search || !!params.get('q')?.trim();
   const {data, error, isFetching, refetch} = useQuery({
     queryKey: ['movies', 'viewer', user?.id, search, request.toString()],
     queryFn: ({signal}) => loadViewer(apiClient, request, search, signal),
-    enabled: ready && !missing,
+    enabled: ready && !missing && !conflict,
     gcTime: 0
   });
   const last = data?.page.totalPages ?? 0;
@@ -114,7 +112,7 @@ function Results({ search }: { search: boolean }) {
         aria-pressed={group === (anime ? 'anime' : params.get('section') ?? 'all')}
         onClick={() => {
           const next = new URLSearchParams(params);
-          for (const key of ['section', 'anime', 'type', 'types', 'requiredGenreId']) next.delete(key);
+          for (const key of ['section', 'anime', 'type', 'types']) next.delete(key);
           if (group === 'anime') next.set('anime', '1');
           if (group === 'movies' || group === 'series') {
             next.set('section', group);
@@ -134,7 +132,8 @@ function Results({ search }: { search: boolean }) {
       {data && !past ? strings.catalog.resultCount(data.page.totalElements) : strings.viewer.results}
       {!!data?.items.length && !past && ` · ${from}–${from + data.items.length - 1}`}
     </h2>
-    {failed ? <ErrorState title={search ? strings.search.error : strings.catalog.titlesLoadFailed}
+    {conflict ? <p role="alert">{strings.viewer.topicConflict}</p>
+      : failed ? <ErrorState title={search ? strings.search.error : strings.catalog.titlesLoadFailed}
       error={error} isRetrying={isFetching} onRetry={() => {
         results.current?.focus();
         void refetch();
