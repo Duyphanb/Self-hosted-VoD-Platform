@@ -20,7 +20,7 @@ export const movieCardClass = 'flex h-full flex-col overflow-hidden rounded-lg b
 export function MovieCard({ movie, home, reason }: {
   movie: MovieSummary; home?: boolean; reason?: string
 }) {
-  const { to, state, isSearch } = useTitleDestination(movie.id);
+  const { to, isSearch } = useTitleDestination(movie.id);
   const metadataId = useId();
   // ADR-013 D15 uses one Browse badge. ADR-015 D1 distinguishes processing from unavailable.
   const badge = !isSearch ? strings.catalog.comingSoon : movie.videoStatus === 'PROCESSING'
@@ -39,7 +39,7 @@ export function MovieCard({ movie, home, reason }: {
   </Link>;
   return (
     <Link className="home-poster grid grid-cols-1 gap-2 rounded-lg hover:text-accent" to={to}
-      data-result={movie.id} state={state}>
+      data-result={movie.id}>
       <div className="relative">
         <PosterArt movie={movie} showTitle={false} className="rounded-lg" />
         {movie.partLabel && movie.partLabel !== movie.title &&

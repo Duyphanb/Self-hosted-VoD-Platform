@@ -1612,9 +1612,28 @@ test('9A keeps the Search fragment private and returns to the selected result', 
   expect(Math.abs((await card.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
   await page.goForward();
   await expect(page.locator('article h1')).toHaveText(title.title);
+  await page.reload();
+  await expect(page.locator('article h1')).toHaveText(title.title);
+  await expect(crumbs.getByRole('button', { name: strings.search.heading })).toBeVisible();
   await page.goBack();
   await expect(card).toBeFocused();
   expect(Math.abs((await card.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
+  await page.reload();
+  await expect(card).toBeFocused();
+  expect(new URL(page.url()).hash).toBe(fragment);
+  expect(Math.abs((await card.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(term);
+  // A fresh marker can reuse generation zero. Never restore another account's selection.
+  await card.press('Enter');
+  await expect(page.locator('article h1')).toHaveText(title.title);
+  await page.evaluate(() => localStorage.removeItem('vod.auth.marker.v2'));
+  await page.route('**/api/v1/auth/refresh', route => route.fulfill({ json: {
+    accessToken: 'fixture-synthetic-token', expiresInSeconds: 900,
+    user: { id: episodeId, email: 'other@example.test', displayName: 'Other Viewer', roles: ['ROLE_USER'] }
+  } }));
+  await page.reload();
+  await expect(page.locator('article h1')).toHaveText(title.title);
+  await expect(crumbs.getByRole('button', { name: strings.search.heading })).toHaveCount(0);
 });
 
 test('S4 loads parts and episodes independently, retries and keeps hidden gaps out of the CTA', async ({ page }) => {

@@ -4,14 +4,12 @@ import { useAuth } from '../features/auth/AuthContext';
 import { FormExitGuardContext, type FormExitGuard } from './FormExitGuardContext';
 import { AdminShell, GuestShell, HomeFooter, ShellHeader, ViewerShell } from './Shells';
 import { HomeHover } from './HomeHover';
-import { ResultPosition, type Position } from '../features/search/resultPosition';
 import './homeShell.css';
 import './studio.css';
 import { useRoutePresentation } from './RoutePresentation';
 
 export function AppLayout() {
-  const { isAuthenticated, isInitializing, logout, user, generation } = useAuth();
-  const [position, remember] = useState<Position>();
+  const { isAuthenticated, isInitializing, logout, user } = useAuth();
   const isAdmin = user?.roles.includes('ROLE_ADMIN') ?? false;
   const [hover, setHover] = useState(true);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -67,10 +65,7 @@ export function AppLayout() {
             searchEnabled={Shell === ViewerShell}
             signOut={() => void signOut()}
           />
-          <ResultPosition.Provider value={{ position: position?.generation === generation ? position : undefined,
-            remember }}>
-            <Shell mainRef={main}><Outlet /></Shell>
-          </ResultPosition.Provider>
+          <Shell mainRef={main}><Outlet /></Shell>
           {viewer && isAuthenticated && <HomeFooter />}
         </div>
       </HomeHover.Provider>

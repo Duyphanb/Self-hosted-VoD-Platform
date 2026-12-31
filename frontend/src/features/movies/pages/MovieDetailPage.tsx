@@ -1,7 +1,7 @@
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { type ReactNode, useContext, useRef } from 'react';
+import { type ReactNode, useRef } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ResultPosition } from '../../search/resultPosition';
+import { resultPosition, type Position } from '../../search/resultPosition';
 import { CardVisit } from '../components/CardVisit';
 import { useAuth } from '../../auth/AuthContext';
 import type { MovieDetail } from '../moviesApi';
@@ -16,15 +16,14 @@ import { useMovieDetail } from '../movieQueries';
 export function MovieDetailPage() {
   const { state } = useLocation();
   const { generation, user } = useAuth();
-  const { position } = useContext(ResultPosition);
-  const search = state?.browseSearch;
+  const movieId = (useParams().movieId ?? '').toLowerCase();
+  const position = resultPosition(state?.result, user?.id, generation);
+  const source = position?.id === movieId ? position : undefined;
+  const search = source && state?.browseSearch;
   const fromBrowse = typeof search === 'string' && (search === '' || search.startsWith('?'));
   const [params] = useSearchParams();
   const context = withList(new URLSearchParams(), params).toString();
   const browse = fromBrowse ? '/titles' + search : context ? '/titles?' + context : '/titles';
-  const movieId = (useParams().movieId ?? '').toLowerCase();
-  const source = position && position.key === state?.resultsKey && position.generation === generation
-    && position.id === movieId ? position.key : undefined;
   const { data, error, isError, isFetching, refetch } = useMovieDetail(movieId);
   const pageRef = useRef<HTMLDivElement>(null);
   const failed = isError && !(error instanceof AuthenticationSupersededError);
@@ -90,7 +89,7 @@ function ReturnToSearch() {
 }
 
 function Breadcrumb({ movie, fallback, fromBrowse, source }: {
-  movie?: MovieDetail; fallback: string; fromBrowse: boolean; source?: string
+  movie?: MovieDetail; fallback: string; fromBrowse: boolean; source?: Position
 }) {
   const params = new URLSearchParams(fallback.split('?')[1]);
   const typed = movie && movie.contentType !== 'UNKNOWN' && !fromBrowse && fallback === '/titles';
@@ -104,7 +103,7 @@ function Breadcrumb({ movie, fallback, fromBrowse, source }: {
     <Link className="py-1 hover:text-accent" to="/home">{strings.layout.home}</Link>
     <span aria-hidden="true">›</span>
     {source && !fromBrowse ? <ReturnToSearch /> :
-      <Link className="py-1 hover:text-accent" to={to} state={source ? { returnKey: source } : undefined}>{label}</Link>}
+      <Link className="py-1 hover:text-accent" to={to} state={source ? { returnTo: source } : undefined}>{label}</Link>}
     {movie && <>
       <span aria-hidden="true">›</span>
       <span aria-current="page" className="max-w-full truncate">{movie.title}</span>

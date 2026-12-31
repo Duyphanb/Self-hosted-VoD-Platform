@@ -2,7 +2,7 @@ import { slugify } from '../../lib/slug';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ResultPosition } from './resultPosition';
+import { rememberResult, resultPosition } from './resultPosition';
 import { CardVisit } from '../movies/components/CardVisit';
 import { HomeVisibility } from '../movies/homeVisibility';
 import './catalog.css';
@@ -30,7 +30,6 @@ export function Viewer({ search = false }: { search?: boolean }) {
 
 function Results({ search }: { search: boolean }) {
   const { user, generation } = useAuth();
-  const { position, remember } = useContext(ResultPosition);
   const { withdrawn } = useContext(HomeVisibility);
   const location = useLocation();
   const navigate = useNavigate();
@@ -76,9 +75,9 @@ function Results({ search }: { search: boolean }) {
   useEffect(() => {
     if (past) return go(params, last, true);
     if (restored.current) return;
-    const target = position;
-    if (target && target.generation === generation &&
-      (target.key === location.key || target.key === location.state?.returnKey)) {
+    const saved = resultPosition(window.history.state?.yuumeResult, user?.id, generation);
+    const target = saved?.key === location.key ? saved : resultPosition(location.state?.returnTo, user?.id, generation);
+    if (target) {
       if (!data) return;
       const link = results.current?.parentElement?.querySelector<HTMLElement>(`[data-result="${target.id}"]`);
       if (link) {
@@ -87,7 +86,7 @@ function Results({ search }: { search: boolean }) {
       } else results.current?.focus();
     } else if (location.state?.viewer) results.current?.focus();
     restored.current = true;
-  }, [location.key, location.state, past, last, go, params, generation, data, position]);
+  }, [location.key, location.state, past, last, go, params, user?.id, generation, data]);
   const back = <ListReturn context={params} />;
   if (!ready) return <>{back}<EmptyState title={strings.search.start} /></>;
   const failed = error && !(error instanceof AuthenticationSupersededError);
@@ -101,8 +100,15 @@ function Results({ search }: { search: boolean }) {
         || event.altKey || event.button !== 0) return;
       const link = event.target.closest('a');
       const card = link?.closest('li')?.querySelector<HTMLElement>('[data-result]');
-      if (!card?.dataset.result || link?.pathname !== '/titles/' + card.dataset.result) return;
-      remember({ generation, key: location.key, id: card.dataset.result, top: card.getBoundingClientRect().top });
+      if (!user || generation === undefined || !card?.dataset.result
+        || link?.pathname !== '/titles/' + card.dataset.result
+        || link.target || link.hasAttribute('download') || event.defaultPrevented) return;
+      const result = { userId: user.id, generation, key: location.key, id: card.dataset.result,
+        top: card.getBoundingClientRect().top };
+      rememberResult(result);
+      event.preventDefault();
+      const state = search ? { result } : { result, browseSearch: location.search };
+      void navigate(link.pathname + link.search, { state });
     }}>
     <h1 className="text-3xl font-semibold" tabIndex={-1}>
       {search ? strings.search.heading : anime ? strings.viewer.anime : strings.catalog.titles}

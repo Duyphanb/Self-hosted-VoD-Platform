@@ -110,7 +110,7 @@ function Preview({ movie, id, panel, restoreFocus, actions }: {
 }) {
   useLayoutEffect(restoreFocus);
   const apiClient = useApiClient();
-  const { to, state } = useTitleDestination(movie.id);
+  const { to } = useTitleDestination(movie.id);
   const cache = useQueryClient();
   const { withdraw } = useContext(HomeVisibility);
   const { user, generation } = useAuth();
@@ -176,7 +176,7 @@ function Preview({ movie, id, panel, restoreFocus, actions }: {
           <p className="line-clamp-3 text-sm text-text-muted">{movie.description}</p>
           <div className="flex flex-wrap gap-2">
             {watch && <Link className="bg-accent text-on-accent" to={`/watch/${watch}`}>{copy.WATCH}</Link>}
-            <Link className="bg-raised" to={to} state={state}>{strings.viewer.detail}</Link>
+            <Link className="bg-raised" to={to}>{strings.viewer.detail}</Link>
             {canSave && <button type="button" aria-disabled={busy} className="bg-raised" onClick={save}>
               {action}
             </button>}
