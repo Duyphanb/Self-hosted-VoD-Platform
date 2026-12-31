@@ -49,7 +49,7 @@ class UploadLedger {
 
     void admit(UUID reservation, UUID episode) {
         transaction.executeWithoutResult(tx -> {
-            jdbc.queryForList("select id from titles where id=(select title_id from episodes where id=?) for update",
+            jdbc.queryForList("select id from titles where id=(select title_id from episodes where id=?) for share",
                     episode);
             if (jdbc.queryForList("select id from episodes where id=? for update", episode).isEmpty()) {
                 throw new com.vodplatform.catalog.exception.EpisodeNotFoundException();
