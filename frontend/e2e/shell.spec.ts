@@ -1652,6 +1652,36 @@ test('9A keeps the Search fragment private and returns to the selected result', 
   await expect(crumbs.getByRole('button', { name: strings.search.heading })).toHaveCount(0);
 });
 
+test('9A leaves focus in the search field when results return during composition', async ({ page }) => {
+  await fixtures(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route('**/api/v1/search?*', route => route.fulfill({ json: {
+    query: 'film', approximate: false, items: [{ title, matchedName: null }], page: onePage
+  } }));
+  await page.goto('/search#q=film');
+  const card = page.locator('[data-result="' + titleId + '"]');
+  await card.press('Enter');
+  await expect(page.locator('article h1')).toHaveText(title.title);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/search?*', async route => {
+    await pending;
+    await route.fallback();
+  });
+  const request = page.waitForRequest('**/api/v1/search?*');
+  await page.goBack();
+  await request;
+  const input = page.getByRole('combobox', { name: strings.search.query });
+  await input.focus();
+  await input.dispatchEvent('compositionstart');
+  release();
+  await expect(card).toBeVisible();
+  await expect(input).toBeFocused();
+  await input.dispatchEvent('compositionend');
+});
+
 test('S4 loads parts and episodes independently, retries and keeps hidden gaps out of the CTA', async ({ page }) => {
   await signIn(page);
   const t = strings.series;

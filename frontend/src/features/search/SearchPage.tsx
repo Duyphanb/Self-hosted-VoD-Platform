@@ -79,6 +79,12 @@ function Results({ search }: { search: boolean }) {
     const target = saved?.key === location.key ? saved : resultPosition(location.state?.returnTo, user?.id, generation);
     if (target) {
       if (!data) return;
+      // A slow response must not interrupt a new search or a filter interaction.
+      const active = document.activeElement;
+      if (active && !active.matches('body, #main-content, main h1') && active !== results.current) {
+        restored.current = true;
+        return;
+      }
       const link = results.current?.parentElement?.querySelector<HTMLElement>(`[data-result="${target.id}"]`);
       if (link) {
         link.focus({ preventScroll: true });
