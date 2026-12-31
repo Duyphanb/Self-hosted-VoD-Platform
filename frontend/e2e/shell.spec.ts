@@ -876,8 +876,11 @@ test('the shell refocuses the page when the loading heading is replaced', async 
     await gate;
     await route.fulfill({ json: detail });
   });
-  await page.getByRole('link', { name: 'Phim lẻ', exact: true }).click();
-  await page.getByRole('link', { name: title.title }).first().click();
+  await page.locator('summary').getByText(strings.viewer.type, { exact: true }).click();
+  await page.getByRole('checkbox', { name: strings.contentTypes.MOVIE, exact: true }).check();
+  await page.getByRole('button', { name: strings.viewer.apply, exact: true }).click();
+  await expect(page).toHaveURL(/types?=MOVIE/);
+  await page.getByRole('link', { name: title.title }).first().press('Enter');
   await expect(page.getByRole('heading', { name: strings.catalog.details, level: 1 })).toBeFocused();
   release();
   await expect(page.getByRole('heading', { name: title.title, level: 1 })).toBeFocused();
@@ -1522,6 +1525,8 @@ test('P20b Home, Anime and M3 retain server order and recover independently', as
     return route.fulfill({json:{items,page:{page:0,size:24,totalElements:24,totalPages:1}}});
   });
   await page.getByRole('link',{name:'Anime',exact:true}).click();
+  // Keep the pointer off the grid during resize. A 404 preview would refresh the list independently of M3.
+  await page.mouse.move(0, 0);
   const cards = page.locator('main li a');
   await expect(cards).toHaveCount(24);
   expect(calls[0].get('requiredGenreId')).toBe(episodeId);
