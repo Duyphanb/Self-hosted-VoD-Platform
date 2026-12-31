@@ -1576,6 +1576,36 @@ test('P20b Home, Anime and M3 retain server order and recover independently', as
   await capture('detail');
 });
 
+test('9A follows the visible rows when tabbing the header and numbered pages', async ({ page }) => {
+  await fixtures(page);
+  await page.route('**/api/v1/titles?*', route => route.fulfill({ json: {
+    items: [title], page: { page: 1, size: 24, totalElements: 276, totalPages: 12 }
+  } }));
+  await page.goto('/titles?page=2');
+  await expect(page.getByRole('button', { name: strings.common.page(12), exact: true })).toBeVisible();
+  for (const width of [390, 320, 768, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const region of ['header', '.viewer-pagination']) {
+      const controls = page.locator(region).locator(':is(a,button:enabled,input):visible');
+      await controls.first().focus();
+      const count = await controls.count();
+      expect(count).toBeGreaterThanOrEqual(7);
+      let previous = -Infinity;
+      for (let i = 0; i < count; i++) {
+        if (i) await page.keyboard.press('Tab');
+        const control = controls.nth(i);
+        await expect(control).toBeFocused();
+        const center = await control.evaluate(node => {
+          const rect = node.getBoundingClientRect();
+          return rect.y + rect.height / 2 + scrollY;
+        });
+        expect.soft(center, region + ' at ' + width).toBeGreaterThanOrEqual(previous - 2);
+        previous = center;
+      }
+    }
+  }
+});
+
 test('9A keeps the Search fragment private and returns to the selected result', async ({ page }) => {
   await fixtures(page);
   await page.setViewportSize({ width: 390, height: 844 });

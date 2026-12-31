@@ -51,6 +51,7 @@
 
 [data-viewer] :is([role=search], .search-space) {
   flex: 1 1 0;
+  min-width: min(10rem, 100%);
   max-width: 20rem;
   height: max(44px, 2.625rem);
   gap: 0;
@@ -119,15 +120,14 @@
 @media (max-width: 56rem) {
   [data-viewer] > header > div { padding-block: 6px 2px; }
   [data-viewer] > header nav {
-    order: 1;
-    width: 100%;
-    justify-content: space-between;
+    flex: 1 1 auto;
+    justify-content: space-evenly;
   }
-  [data-viewer] :is([role=search], .search-space) { max-width: none; min-width: 8rem; }
+  [data-viewer] :is([role=search], .search-space) {
+    flex-basis: 60%;
+    max-width: none;
+    min-width: min(8rem, 60%);
+  }
   [data-viewer] .home-brand { font-size: clamp(24px, 6vw, 28px); }
   [data-viewer] nav .yuume-nav-link { padding-inline: 3px; }
-  [data-viewer] [role=search] :is(ul, p:not(.sr-only)) {
-    left: calc(-1 * min(25vw, 6rem));
-    right: -44px;
-  }
 }

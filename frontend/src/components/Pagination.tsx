@@ -25,19 +25,23 @@ export function Pagination({ page, totalPages, onPageChange, numberedOnMobile = 
     return null;
   }
 
+  // On small Viewer screens both step buttons follow the numbered row in Tab order.
+  const previous = (visibility: string) => (
+    <button
+      className={stepButtonClass + ' ' + visibility}
+      disabled={page <= 1}
+      onClick={() => onPageChange(page - 1)}
+      type="button"
+    >
+      {strings.common.previous}
+    </button>
+  );
   return (
     <nav aria-label={strings.common.pagination} className={`flex flex-wrap items-center justify-center gap-x-2 gap-y-3
       ${numberedOnMobile ? 'viewer-pagination' : ''}`}>
-      <button
-        className={stepButtonClass}
-        disabled={page <= 1}
-        onClick={() => onPageChange(page - 1)}
-        type="button"
-      >
-        {strings.common.previous}
-      </button>
+      {previous(numberedOnMobile ? 'max-sm:hidden' : '')}
       <ul className={`flex-wrap items-center justify-center gap-2 ${numberedOnMobile
-        ? 'flex max-sm:order-first max-sm:basis-full' : 'hidden sm:flex'}`}>
+        ? 'flex max-sm:basis-full' : 'hidden sm:flex'}`}>
         {paginationItems(page, totalPages).map((item) => (typeof item === 'number' ? (
           <li key={item}>
             <button
@@ -58,6 +62,7 @@ export function Pagination({ page, totalPages, onPageChange, numberedOnMobile = 
           <li aria-hidden="true" className="px-1 text-slate-400" key={item}>…</li>
         )))}
       </ul>
+      {numberedOnMobile && previous('sm:hidden')}
       {/* Between the step buttons on narrow screens; on its own line below them from sm. */}
       <p className="flex-1 text-center text-sm text-slate-400 sm:order-last sm:basis-full">
         {strings.common.pageOf(page, totalPages)}
