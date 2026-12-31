@@ -55,3 +55,6 @@ Repository-wide boundaries and completion criteria live in [AGENTS.md](../AGENTS
 
 [Owner UI refinement, 2026-12-17](design/OWNER-UI-REFINEMENT-2026-12-17.md) records the M4-B, M5 and M7 A2
 decisions and separates S4 from UX-3, extended credits and provider ranking research.
+
+[Yuumé Sprint 9A](design/SPRINT-9A.md) maps the Viewer, Studio and account designs to existing contracts
+and records the remaining Appearance, avatar and single-audio planning decisions.
