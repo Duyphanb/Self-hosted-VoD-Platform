@@ -577,8 +577,11 @@ class WorkerOrchestrationIntegrationTests {
         try (var query = blocker.createStatement()) {
             await("READY blocked at job", () -> {
                 try (var rows = query.executeQuery("""
-                        SELECT EXISTS (SELECT FROM pg_locks
-                            WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))
+                        -- A heartbeat can also be waiting for the job. Only READY already holds the title.
+                        SELECT EXISTS (SELECT FROM pg_locks waiter
+                            WHERE NOT waiter.granted AND pg_backend_pid() = ANY(pg_blocking_pids(waiter.pid))
+                              AND EXISTS (SELECT FROM pg_locks held WHERE held.pid=waiter.pid AND held.granted
+                                  AND held.relation='public.titles'::regclass AND held.mode='RowShareLock'))
                         """)) {
                     rows.next();
                     return rows.getBoolean(1);
