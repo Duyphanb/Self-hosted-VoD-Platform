@@ -2436,7 +2436,7 @@ External IDs per title, episode and person; provider texts and field provenance 
 
 ### Issue MU.2: TMDB Movie Import
 
-PR20 includes a shared comparison and review pipeline. Isolate that foundation from gated TMDB movie access if necessary. Prioritize MU.4 (PR22) before MU.3 (PR21) once the common pipeline is available. Neither provider grants rights for the other.
+PR20 includes both the shared comparison and review pipeline and TMDB movie import. Prioritize MU.4 (PR22) before MU.3 (PR21) after PR20. If TMDB access blocks the shared work, splitting PR20 or changing the MU.4 dependency requires a separate Owner decision (PLAN-10).
 
 **GitHub:** [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245)
 
@@ -2472,7 +2472,7 @@ One title at a time: names, description, year and season, genres, a type suggest
 **Acceptance Criteria:**
 - Per #246; rate budget with `Retry-After`; partial data never clears a field; no viewer call
 
-**Dependencies:** Issue MU.2 shared pipeline, ADR-014 and AniList rights. No MU.3 or TMDB access required for AniList.
+**Dependencies:** Issue MU.2 (PR20, for the shared pipeline), ADR-014 and clearance for AniList use. MU.4 does not depend on MU.3. Each provider requires its own clearance.
 
 ---
 
@@ -2871,7 +2871,7 @@ The sprint order intentionally addresses high-priority risks from RISKREGISTER.m
 - FFmpeg and FFprobe must be available in worker Docker image
 - Oracle Cloud Free Tier VPS account for demo deployment (Phase 5)
 - Let's Encrypt for HTTPS (deferred to Phase 5 deployment)
-- A free TMDB API key before the Metadata and Upload milestone; TMDB and AniList terms re-read at implementation
+- A free TMDB API key before any TMDB calls. Recheck TMDB and AniList terms for each planned use at implementation and record clearance in ADR-014 before accessing that source.
 
 **Internal Dependencies:**
 - Auth (Sprint 2) must complete before catalog, upload, streaming features

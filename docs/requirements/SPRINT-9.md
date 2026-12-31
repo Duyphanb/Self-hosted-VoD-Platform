@@ -10,9 +10,9 @@ before the work it governs.
 
 Review the user journey from the shared interface through catalog creation, upload, queue,
 version review, publication, playback, discovery and return visits. Review operating procedures
-and failure paths alongside the screens. Implement in dependency order below. Design review of
-9B may overlap verification of 9A. Close 9A before implementing 9B. Prepare recovery, PR29 and
-PR30 early, even though their group is 9I. Rehearse restore and rollback before the first risky
+and failure paths alongside the screens. Follow the dependency order below. Close 9A before
+implementing 9B. Prepare recovery, PR29 and PR30 early, even though their group is 9I.
+Rehearse restore and rollback before the first risky
 data change, including any in 9B. Verify backups again after each format change.
 
 PR01 through PR37 are planning IDs. The table retains all 60 work IDs. Combining PR01 and PR02
@@ -20,6 +20,11 @@ in [#393](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/393) and def
 PR14 gives an estimate of **34 pull requests including #393**, or **33 remaining after it merges**.
 The estimate assumes the other splits stay fixed, including conditional work such as PR28.
 Rights, separate design decisions and deferrals can change the count. There is no PR quota.
+
+**Open decisions.** The Owner has yet to decide when reviews can overlap implementation (PLAN-08),
+where to schedule Appearance implementation (PLAN-09), whether to split PR20 (PLAN-10),
+how to count deferred work at closeout (PLAN-11) and how to stage verification across groups
+(PLAN-12). Existing acceptance criteria and release gates remain in force.
 
 | Group | Plan ID | Work IDs | Effective order and scope |
 | --- | --- | --- | --- |
@@ -42,8 +47,8 @@ Rights, separate design decisions and deferrals can change the count. There is n
 | 9D | PR17 | D11 | Move 10.11 here. Measure ASS and PGS separately with rights-cleared samples (#248). |
 | 9E | PR18 | E01 | Prepare ADR-014 early. Settle rights, retention, mapping, attribution and withdrawal before using each source. |
 | 9E | PR19 | E02 | Conditional MU.1 after PR10 and PR18. Preserve manual edits, provenance, unlink and revocation. |
-| 9E | PR20 | E03 | MU.2 shared comparison after PR10 and PR19. Separate TMDB movie access if permission lags. |
-| 9E | PR22 | E05 | Prioritize AniList MU.4 after the common MU.2 pipeline and AniList clearance. Independent of TMDB TV. |
+| 9E | PR20 | E03 | MU.2 shared comparison and TMDB movie import after PR10 and PR19. Splitting PR20 if access is blocked still needs an Owner decision (PLAN-10). |
+| 9E | PR22 | E05 | Prioritize AniList MU.4 once PR20 delivers the shared comparison flow and AniList use is cleared. Independent of TMDB TV. |
 | 9E | PR21 | E04 | TMDB TV MU.3 after MU.2 and 7.3, subject to season and episode mapping and rights. |
 | 9F | PR23 | F01 F02 | Credits after PR02 and PR22. Verify the exact part, roles, approval and artwork rights. |
 | 9G | PR24 | G01 G02 | After PR02 and 8.15 use only admin type, genre and year for 9.17. Hold both audio and subtitle language rules for 9.9 and 8.9. |
