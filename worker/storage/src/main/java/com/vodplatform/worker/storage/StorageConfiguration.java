@@ -58,7 +58,8 @@ public class StorageConfiguration {
                 .writeTimeout(write, TimeUnit.MILLISECONDS)
                 // Steady raw downloads can outlast each stall budget.
                 .callTimeout(readiness ? HEALTH_TIMEOUT_MS : 0, TimeUnit.MILLISECONDS);
-        if (hlsWrites != null) builder.addInterceptor(hlsWrites);
+        // MinIO retries inside an application interceptor. Fence every actual request, including retries.
+        if (hlsWrites != null) builder.addNetworkInterceptor(hlsWrites);
         OkHttpClient httpClient = builder.build();
         MinioClient client = MinioClient.builder().endpoint(properties.endpoint())
                 .credentials(properties.accessKey(), properties.secretKey()).region("us-east-1")

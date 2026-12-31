@@ -25,7 +25,7 @@ class HlsWriteGuardTests {
         var stopped = new AtomicBoolean();
         var dispatcher = new Dispatcher();
         var guard = new HlsWriteGuard(dispatcher);
-        var client = new OkHttpClient.Builder().dispatcher(dispatcher).addInterceptor(guard).build();
+        var client = new OkHttpClient.Builder().dispatcher(dispatcher).addNetworkInterceptor(guard).build();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
             server.setExecutor(threads);

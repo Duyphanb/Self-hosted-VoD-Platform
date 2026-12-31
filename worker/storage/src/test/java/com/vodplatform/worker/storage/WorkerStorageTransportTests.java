@@ -81,6 +81,40 @@ class WorkerStorageTransportTests {
         });
     }
 
+    @Test
+    void retryAfterSlowDownMustReauthorizeBeforeSendingAnotherFrame() throws Exception {
+        var puts = new AtomicInteger();
+        var checks = new AtomicInteger();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                if (exchange.getRequestMethod().equals("PUT")) puts.incrementAndGet();
+                var body = "<Error><Code>SlowDown</Code></Error>".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/xml");
+                exchange.sendResponseHeaders(503, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        server.start();
+        var properties = properties(server, 5_000);
+        var config = new StorageConfiguration();
+        try (var client = config.workerMinioClient(properties)) {
+            var upload = config.hlsUploadService(new WorkerObjectStorage(client, properties), properties);
+            upload.authorizeWrites(() -> {
+                checks.incrementAndGet();
+                if (puts.get() > 0) throw new IllegalStateException("Ownership lost after 503");
+            });
+            var variant = new com.vodplatform.worker.transcode.FrameStage.Variant("w320", 320, 180, new byte[32]);
+            assertThrows(IOException.class, () -> upload.uploadFrames("vod-thumbnails", java.util.UUID.randomUUID(),
+                    1, java.util.UUID.randomUUID(), java.util.List.of(variant), () -> false, bytes -> {}));
+            assertEquals(1, puts.get());
+            assertTrue(checks.get() >= 2);
+        } finally {
+            server.stop(0);
+        }
+    }
+
     private static StorageProperties properties(HttpServer server, int readTimeout) {
         return StorageProperties.fromEnvironment(WorkerStorageConfigurationTests.environment()
                 .withProperty("MINIO_ENDPOINT", "http://127.0.0.1:" + server.getAddress().getPort())
