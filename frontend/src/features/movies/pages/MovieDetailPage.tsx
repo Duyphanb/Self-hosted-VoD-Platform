@@ -20,7 +20,7 @@ export function MovieDetailPage() {
   const search = state?.browseSearch;
   const fromBrowse = typeof search === 'string' && (search === '' || search.startsWith('?'));
   const [params] = useSearchParams();
-  const context = withList(new URLSearchParams(), params.get('list')).toString();
+  const context = withList(new URLSearchParams(), params).toString();
   const browse = fromBrowse ? '/titles' + search : context ? '/titles?' + context : '/titles';
   const movieId = (useParams().movieId ?? '').toLowerCase();
   const source = position && position.key === state?.resultsKey && position.generation === generation

@@ -6,10 +6,16 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/StateView
 import { ApiRequestError } from '../../lib/api/client';
 import { isCanonicalUuid } from '../../lib/uuid';
 import { vietnameseStrings as strings } from '../../strings/vi';
-import { MovieCard } from '../movies/components/MovieCard';
+import { Pagination } from '../../components/Pagination';
+import { useAuth } from '../auth/AuthContext';
+import { CardVisit } from '../movies/components/CardVisit';
+import { HomeCard } from '../movies/components/HomeCard';
+import { MovieGridSkeleton } from '../movies/components/MovieGrid';
+import { HomeVisibility } from '../movies/homeVisibility';
+import { LibraryLoading } from './LibraryLoading';
 import { LibraryFeedback } from './libraryApi';
 import { More } from './More';
-import { listError, listPath, overview, useItems, useListEdit, useLists, type PersonalList } from './listApi';
+import { listError, listPage, listPath, overview, useItems, useListEdit, useLists, type PersonalList } from './listApi';
 
 const t = strings.lists;
 const l = strings.library;
@@ -45,7 +51,9 @@ function useRemovalFocus() {
 export function ListReturn({ context }: { context?: URLSearchParams }) {
   const [params] = useSearchParams();
   const id = (context ?? params).get('list');
-  return isCanonicalUuid(id) ? <Link className="underline" to={listPath(id)}>← {t.back}</Link> : null;
+  const page = listPage((context ?? params).get('listPage'));
+  return isCanonicalUuid(id) ? <Link className="underline"
+    to={listPath(id) + (page ? '&page=' + page : '')}>← {t.back}</Link> : null;
 }
 
 function Popup({ label, hint, children, status }: {
@@ -166,11 +174,14 @@ function Actions({ list, detail }: { list: PersonalList; detail?: boolean }) {
 export function CustomLists() {
   const [params] = useSearchParams();
   const id = params.get('list');
-  const page = Number(params.get('page'));
+  const page = listPage(params.get('page'));
+  const { user, generation } = useAuth();
   if (!id) return <Overview />;
   return <>
     <Link className="justify-self-start underline" to={overview}>← {l.tabs.lists}</Link>
-    <Detail key={id} id={id} page={Number.isInteger(page) && page >= 0 && page <= 41 ? page : 0} />
+    <CardVisit list key={[user?.id, generation, id, page].join(':')}>
+      <Detail id={id} page={page} />
+    </CardVisit>
   </>;
 }
 
@@ -178,7 +189,7 @@ function Overview() {
   const onFocus = useRemovalFocus();
   const query = useLists();
   const failure = readFailure(query);
-  if (!query.data || unavailable(query)) return failure ?? <LoadingState label={l.loading} />;
+  if (!query.data || unavailable(query)) return failure ?? <LibraryLoading layout="lists" />;
   return <Refresh.Provider value={failure}>
     {failure}
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -186,10 +197,9 @@ function Overview() {
       <Popup label={t.create} hint={t.private}>{close => <NameForm source={query} close={close} />}</Popup>
     </div>
     {!query.data.length && <EmptyState title={t.empty} />}
-    <ul onFocusCapture={onFocus}
-      className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 min-[951px]:grid-cols-3">
+    <ul onFocusCapture={onFocus} className="library-lists">
       {query.data.map(list => <li key={list.id}
-        className="grid grid-cols-1 gap-2 rounded-panel border border-line bg-surface p-4 sm:grid-cols-[1fr_auto]">
+        className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-panel border border-line bg-surface p-4">
         <Link className="viewer-card grid min-w-0 flex-1 gap-2" to={listPath(list.id)}>
           <span aria-hidden="true" className="text-2xl text-accent">▤</span>
           <h3 className="text-lg font-semibold">{list.name}</h3>
@@ -206,10 +216,14 @@ function Overview() {
 
 function Detail({ id, page }: { id: string; page: number }) {
   const onFocus = useRemovalFocus();
+  const navigate = useNavigate();
+  const { withdrawn } = useContext(HomeVisibility);
   const query = useItems(id, page);
   const failure = readFailure(query);
-  if (!query.data || unavailable(query)) return failure ?? <LoadingState label={l.loading} />;
-  const { movies, pages, list } = query.data;
+  if (!query.data || unavailable(query)) return failure ??
+    <LoadingState label={l.loading}><MovieGridSkeleton /></LoadingState>;
+  const { pages, list } = query.data;
+  const movies = query.data.movies.filter(movie => !withdrawn.has(movie.id));
   const at = (n: number) => listPath(id) + '&page=' + n;
   if (page && page >= pages) return <Navigate replace to={at(Math.max(0, pages - 1))} />;
   return <Refresh.Provider value={failure}>
@@ -217,7 +231,7 @@ function Detail({ id, page }: { id: string; page: number }) {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h3 className="text-2xl font-semibold">{list.name}</h3>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <LinkButton to={'/titles?list=' + id}>+ {t.add}</LinkButton>
+        <LinkButton to={'/titles?list=' + id + (page ? '&listPage=' + page : '')}>+ {t.add}</LinkButton>
         <Actions list={list} detail />
       </div>
     </div>
@@ -228,17 +242,11 @@ function Detail({ id, page }: { id: string; page: number }) {
     {!movies.length && <EmptyState title={t.noFilms} />}
     <ul onFocusCapture={onFocus}
       className="grid grid-cols-2 items-start gap-4 sm:grid-cols-4 min-[951px]:grid-cols-6">
-      {movies.map(movie => <li key={movie.id} className="grid min-w-0 grid-cols-1 gap-2">
-        <MovieCard movie={movie} listTile />
-        <More label={movie.title} card="movie">
-          <Membership list={list} titleId={movie.id} remove />
-        </More>
-      </li>)}
+      {movies.map(movie => <HomeCard catalog key={movie.id} movie={movie}
+        actions={<Membership list={list} titleId={movie.id} remove />} />)}
     </ul>
-    <div className="flex flex-wrap gap-2">
-      {page > 0 && <LinkButton to={at(page - 1)}>{l.previous}</LinkButton>}
-      {page + 1 < pages && <LinkButton to={at(page + 1)}>{l.next}</LinkButton>}
-    </div>
+    <Pagination numberedOnMobile page={page + 1} totalPages={pages}
+      onPageChange={value => void navigate(at(value - 1))} />
   </Refresh.Provider>;
 }
 

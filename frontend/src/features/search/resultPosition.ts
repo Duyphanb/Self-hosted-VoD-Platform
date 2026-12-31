@@ -19,7 +19,7 @@ export function useTitleDestination(id: string) {
   const location = useLocation();
   const isSearch = !!matchPath('/search', location.pathname);
   const params = new URLSearchParams(isSearch ? location.hash.slice(1) : location.search);
-  const search = withList(new URLSearchParams(), params.get('list')).toString();
+  const search = withList(new URLSearchParams(), params, !!matchPath('/library', location.pathname)).toString();
   const state = matchPath('/titles', location.pathname) ? { browseSearch: location.search, resultsKey: location.key }
     : isSearch ? { resultsKey: location.key } : undefined;
   return { to: { pathname: '/titles/' + encodeURIComponent(id), search }, state, isSearch };

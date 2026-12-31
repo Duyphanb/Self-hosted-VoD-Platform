@@ -35,7 +35,7 @@ export function applied(raw: string, search: boolean) {
   // Batch B represents an explicit opt-out as type=all only in the URL.
   if (params.has('section')) params.delete('type', 'all');
   for (const key of [...params.keys()]) {
-    if (!filters.includes(key) && !['page','anime','list','section'].includes(key)
+    if (!filters.includes(key) && !['page','anime','list','listPage','section'].includes(key)
       && !(search && key === 'q')) params.delete(key);
   }
   if (!parseGenre(params.get('genre'))) params.delete('genre');

@@ -220,6 +220,58 @@ test('P05 library rating, keyboard, scopes, axe and reflow', async ({ page }) =>
   await expect(page.getByRole('button', { name: t.clear, exact: true })).toBeFocused();
 });
 
+test.describe('Library on a touch screen', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('9A keeps row actions reachable without obscuring partial progress', async ({ page }) => {
+    await signIn(page);
+    const t = strings.library;
+    const series = { ...title, contentType: 'TV_SEASON', episodeCount: 14,
+      playableEpisodeCount: 12, availability: 'PLAYABLE' };
+    await page.route('**/api/v1/me/library?*', route => route.fulfill({ json: {
+      page: listing.page, items: [{ title: series, status: 'WATCHING', userRating: null,
+        watchedEpisodeCount: 1, activityAt: '2026-01-01T00:00:00Z' }]
+    } }));
+    await page.goto('/library');
+    const bar = page.getByRole('progressbar', { name: t.episodes(1, 12) });
+    await expect(bar).toHaveCSS('height', '4px');
+    await expect(bar).toHaveJSProperty('position', 1 / 12);
+    const row = page.getByRole('article');
+    const more = row.getByRole('button', { name: new RegExp(t.more) });
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const targets = await row.getByRole('button').evaluateAll(buttons => buttons.map(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.width >= 44 && rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth;
+      }));
+      expect(targets).toEqual([true, true, true]);
+      await more.tap();
+      await expect(row.getByRole('button', { name: t.reset })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(more).toBeFocused();
+    }
+  });
+});
+
+test('9A keeps the current library link visible on narrow direct visits and keyboard navigation', async ({ page }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.route('**/api/v1/me/ratings?*', route => route.fulfill({ json: {
+    items: [], page: { size: 20, page: 0, totalElements: 0, totalPages: 0 }
+  } }));
+  await page.goto('/library?tab=ratings');
+  await expect(page.getByText(strings.library.noRatings)).toBeVisible();
+  const active = page.locator('.library-tabs [aria-current=page]');
+  await expect(active).toHaveText(strings.library.tabs.ratings);
+  await expect(active).toBeInViewport({ ratio: 0.99 });
+  await active.focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('.library-tabs :focus')).toHaveText(strings.library.tabs.history);
+  await page.keyboard.press('Enter');
+  await expect(active).toHaveText(strings.library.tabs.history);
+  await expect(active).toBeInViewport({ ratio: 0.99 });
+});
+
 test('P05 hiding the last resume card preserves keyboard focus and announces success', async ({ page }) => {
   await signIn(page);
   const t = strings.library;
@@ -240,6 +292,8 @@ test('P05 hiding the last resume card preserves keyboard focus and announces suc
   const card = page.locator('main a[href^="/watch/"]');
   await expect(card).toHaveAttribute('href', '/watch/' + episodeId);
   await expect(page.locator('main a[href^="/titles/"]')).toHaveCount(0);
+  await page.getByRole('button', { name: new RegExp(t.more) }).press('Enter');
+  await expect(page.locator('main a[href^="/titles/"]')).toHaveAttribute('href', '/titles/' + titleId);
   await page.getByRole('button', { name: t.reset }).click();
   await expect(page.getByRole('dialog')).toContainText(t.resetInfo);
   await page.keyboard.press('Escape');
@@ -1054,7 +1108,7 @@ test('P-CL2 private lists, keyboard, Browse context, multiple memberships and ax
       await page.setViewportSize({ width, height });
       await checkWidth();
       if (grid) {
-        const columns = await page.locator('main ul:has(.library-more)').evaluate(element =>
+        const columns = await page.locator(grid === 'lists' ? '.library-lists' : 'main ul:has(.home-card)').evaluate(element =>
           getComputedStyle(element).gridTemplateColumns.split(' ').length);
         const expected = width < 640 ? 1 : width <= 950 ? 2 : 3;
         expect(columns).toBe(grid === 'movies' ? expected * 2 : expected);

@@ -1,6 +1,8 @@
 const number = new Intl.NumberFormat('vi-VN');
 const decimal = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const dateTime = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+const calendarDate = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const shortTime = new Intl.DateTimeFormat('vi-VN', { timeStyle: 'short' });
 const integer = new Intl.NumberFormat('vi-VN', { useGrouping: false });
 const clockPart = new Intl.NumberFormat('vi-VN', { useGrouping: false, minimumIntegerDigits: 2 });
 
@@ -196,10 +198,11 @@ export const vietnameseStrings = {
   },
   library: {
     nav: 'Thư viện', title: 'Thư viện của tôi',
-    tabs: { library: 'Phim của tôi', resume: 'Tiếp tục xem', lists: 'Danh sách riêng',
+    tabs: { library: 'Tất cả phim', resume: 'Tiếp tục xem', lists: 'Danh sách riêng',
       history: 'Lịch sử', ratings: 'Đã đánh giá', stats: 'Thống kê' },
     loading: 'Đang tải thư viện…', failed: 'Không tải được dữ liệu thư viện',
-    empty: 'Chưa có phim', noStats: 'Chưa có số liệu', noHistory: 'Chưa có lịch sử xem',
+    empty: 'Chưa có phim', filteredEmpty: 'Không có phim phù hợp với bộ lọc',
+    noStats: 'Chưa có số liệu', noHistory: 'Chưa có lịch sử xem',
     noRatings: 'Bạn chưa chấm điểm phim nào', noResume: 'Chưa có phim để xem tiếp',
     previous: 'Trang trước', next: 'Trang sau', filter: 'Lọc theo trạng thái', sort: 'Sắp xếp',
     recent: 'Gần đây', byTitle: 'Tên phim', high: 'Điểm cao trước', low: 'Điểm thấp trước',
@@ -252,9 +255,10 @@ export const vietnameseStrings = {
     pageOf: (page: number, total: number) => `Trang ${number.format(page)} / ${number.format(total)}`,
     formatNumber: (value: number) => number.format(value),
     formatYear: (value: number) => integer.format(value),
-    formatDateTime: (value: string) => {
+    formatDateTime: (value: string, part?: 'date' | 'time') => {
       const timestamp = Date.parse(value);
-      return Number.isFinite(timestamp) ? dateTime.format(timestamp) : 'Không xác định';
+      if (!Number.isFinite(timestamp)) return part === 'time' ? '' : 'Không xác định';
+      return (part === 'date' ? calendarDate : part === 'time' ? shortTime : dateTime).format(timestamp);
     },
     account: "Cài đặt",
     cancel: "Hủy",
@@ -779,7 +783,7 @@ export const vietnameseStrings = {
     resumeLink: 'Xem theo tiến độ',
     trackedWatching: 'Đã đánh dấu Đang xem',
     resumeHint: 'Tiếp tục xem dựa trên tiến độ tập gần nhất. Nếu tập đó ở 0 giây, phim có thể chưa hiện ở đây.',
-    trackingHint: 'Đang xem là trạng thái bạn tự đặt. Số tập đã xem chỉ tính các tập đã hoàn thành.',
+    trackingHint: 'Trạng thái do bạn đặt. Tiến độ chỉ tính các tập đã hoàn thành.',
     allTitles: 'Xem tất cả',
     detail: 'Chi tiết',
     added: 'Mới thêm vào Yuumé',

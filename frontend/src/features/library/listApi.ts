@@ -12,8 +12,19 @@ const t = strings.lists;
 export const overview = '/library?tab=lists';
 export const listPath = (id: string) => overview + '&list=' + id;
 
-export function withList(params: URLSearchParams, id: string | null) {
-  if (isCanonicalUuid(id)) params.set('list', id);
+// Browse/Search are one-based. The private list keeps its own zero-based page.
+export function listPage(value: string | null) {
+  const page = Number(value);
+  return Number.isInteger(page) && page >= 0 && page <= 41 ? page : 0;
+}
+
+export function withList(params: URLSearchParams, source: URLSearchParams, library = false) {
+  const id = source.get('list');
+  if (isCanonicalUuid(id)) {
+    params.set('list', id);
+    const page = listPage(source.get(library ? 'page' : 'listPage'));
+    if (page) params.set('listPage', String(page));
+  }
   return params;
 }
 
@@ -56,14 +67,20 @@ export function useLists(titleId?: string) {
 
 export function useItems(id: string, page: number) {
   const api = useApiClient();
+  const { userId, generation } = api.getAuthenticationSnapshot() ?? {};
   return useQuery({
-    queryKey: [root, id, page],
+    queryKey: [root, id, page, userId, generation],
+    gcTime: 0,
     queryFn: async ({ signal }) => {
+      const identity = api.getAuthenticationSnapshot();
+      if (!identity || identity.userId !== userId || identity.generation !== generation) {
+        throw new AuthenticationSupersededError();
+      }
       valid(isCanonicalUuid(id));
       const path = root + '/' + id + '/items?page=' + page + '&size=24';
       const data = await api.request<{ list: unknown; items: { title: unknown }[];
         page: { size: number; page: number; totalElements: number; totalPages: number } }>(
-        path, { authenticated: true, signal });
+        path, { authenticated: true, signal, identity });
       const list = decodeList(data.list, false);
       const pages = Math.ceil(list.itemCount / 24);
       valid(list.id === id && data.page.size === 24 && data.page.page === page

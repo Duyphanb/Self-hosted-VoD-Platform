@@ -15,9 +15,9 @@ import { MovieCard } from './MovieCard';
 import { ProtectedImage } from './ProtectedImage';
 import './homeCard.css';
 
-type Props = { movie: MovieSummary; reason?: string; children?: ReactNode; catalog?: boolean };
+type Props = { movie: MovieSummary; reason?: string; children?: ReactNode; catalog?: boolean; actions?: ReactNode };
 
-export function HomeCard({ movie, reason, children, catalog }: Props) {
+export function HomeCard({ movie, reason, children, catalog, actions }: Props) {
   const { enabled } = useContext(HomeHover);
   const card = useRef<HTMLLIElement>(null);
   const { trigger, menu, open, setOpen } = useMenuPosition(card);
@@ -90,7 +90,8 @@ export function HomeCard({ movie, reason, children, catalog }: Props) {
     }}>
     <MovieCard movie={movie} home={!catalog} reason={reason} />
     <button type="button" className="home-icon preview-trigger" ref={trigger}
-      aria-label={copy.preview + ' · ' + homeTitle(movie)} aria-expanded={open} aria-controls={open ? id : undefined}
+      aria-label={(actions ? strings.library.more : copy.preview) + ' · ' + homeTitle(movie)}
+      aria-expanded={open} aria-controls={open ? id : undefined}
       onPointerDown={event => {
         mousePreview.current = event.pointerType === 'mouse';
       }}
@@ -98,14 +99,14 @@ export function HomeCard({ movie, reason, children, catalog }: Props) {
         if (!event.detail) mousePreview.current = false;
         setOpen(!open);
       }}>•••</button>
-    {open && <Preview movie={movie} id={id} panel={menu} restoreFocus={restoreFocus} />}
+    {open && <Preview movie={movie} id={id} panel={menu} restoreFocus={restoreFocus} actions={actions} />}
     {children}
   </li>;
 }
 
 // Only an open quick view reads one title. A summary cannot prove the caller's library status.
-function Preview({ movie, id, panel, restoreFocus }: {
-  movie: MovieSummary; id: string; panel: React.RefObject<HTMLDivElement>; restoreFocus: () => void
+function Preview({ movie, id, panel, restoreFocus, actions }: {
+  movie: MovieSummary; id: string; panel: React.RefObject<HTMLDivElement>; restoreFocus: () => void; actions?: ReactNode
 }) {
   useLayoutEffect(restoreFocus);
   const apiClient = useApiClient();
@@ -169,6 +170,7 @@ function Preview({ movie, id, panel, restoreFocus }: {
         </div>
         <div className="grid min-w-0 gap-2 p-3">
           <h3 className="text-lg font-bold">{movie.title}</h3>
+          {actions}
           <p className="text-sm text-text-muted">{homeMetadata(movie)}</p>
           <p className="text-sm">{movie.genres.join(' · ')}</p>
           <p className="line-clamp-3 text-sm text-text-muted">{movie.description}</p>

@@ -74,7 +74,7 @@ export function ViewerFilters({ params, search, genres, onGenres, apply }: Props
   const types = params.getAll('type');
   const fixed = preset.length === types.length && preset.every(type => types.includes(type));
   const chips = [...params].filter(([key]) => !(fixed && key === 'type') &&
-    !['q','sort','size','page','list','anime','section','requiredGenreId'].includes(key));
+    !['q','sort','size','page','list','listPage','anime','section','requiredGenreId'].includes(key));
   chips.forEach(([key]) => reset.delete(key));
   reset.delete('type');
   preset.forEach(type => reset.append('type', type));

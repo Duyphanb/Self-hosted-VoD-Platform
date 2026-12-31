@@ -17,8 +17,8 @@ export const movieCardClass = 'flex h-full flex-col overflow-hidden rounded-lg b
  * One link to the movie's detail page holding the poster, title, release year (left out when null)
  * and up to two genres, all as plain text with nothing interactive inside.
  */
-export function MovieCard({ movie, listTile, home, reason }: {
-  movie: MovieSummary; listTile?: boolean; home?: boolean; reason?: string
+export function MovieCard({ movie, home, reason }: {
+  movie: MovieSummary; home?: boolean; reason?: string
 }) {
   const { to, state, isSearch } = useTitleDestination(movie.id);
   const metadataId = useId();
@@ -37,15 +37,6 @@ export function MovieCard({ movie, listTile, home, reason }: {
     <strong className="mt-1 truncate" title={movie.title}>{movie.title}</strong>
     <span id={metadataId} className="text-sm text-text-muted">{homeMetadata(movie, false)}</span>
   </Link>;
-  if (listTile) return (
-    <Link className="viewer-card grid grid-cols-1 gap-2" to={to}>
-      <PosterArt movie={movie} showTitle={false} className="rounded-lg border border-line" />
-      <strong className="line-clamp-2 leading-5">{movie.title}</strong>
-      <span className="line-clamp-2 text-sm text-text-muted">
-        {[...genres, movie.releaseYear].filter(Boolean).join(' · ')}
-      </span>
-    </Link>
-  );
   return (
     <Link className="home-poster grid grid-cols-1 gap-2 rounded-lg hover:text-accent" to={to}
       data-result={movie.id} state={state}>

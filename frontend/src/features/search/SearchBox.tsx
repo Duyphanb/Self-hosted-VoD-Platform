@@ -74,7 +74,7 @@ function SearchInput({ search, initial }: { search: boolean; initial: string }) 
     if (!item) return;
     close();
     const params = new URLSearchParams(search ? location.hash.slice(1) : location.search);
-    const list = withList(new URLSearchParams(), params.get('list'));
+    const list = withList(new URLSearchParams(), params, location.pathname === '/library');
     void navigate({ pathname: `/titles/${item.titleId}`, search: list.toString() });
   };
 

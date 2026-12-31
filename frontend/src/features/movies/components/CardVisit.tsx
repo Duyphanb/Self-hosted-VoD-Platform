@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState, type PropsWithChildren } from 'react'
 import { editorial } from '../../../strings/editorial';
 import { HomeVisibility } from '../homeVisibility';
 
-export function CardVisit({ home, children }: PropsWithChildren<{ home?: boolean }>) {
+export function CardVisit({ home, list, children }: PropsWithChildren<{ home?: boolean; list?: boolean }>) {
   const cache = useQueryClient();
   const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(() => new Set());
   const [announced, setAnnounced] = useState(0);
@@ -17,11 +17,11 @@ export function CardVisit({ home, children }: PropsWithChildren<{ home?: boolean
       type: 'active',
       predicate: ({ queryKey: [key, view] }) => home
         ? key === 'editorial' || key === 'home-availability' || key === 'progress'
-        : key === 'movies' && view === 'viewer'
+        : list ? key === '/me/lists' : key === 'movies' && view === 'viewer'
     });
     const timer = setTimeout(() => setAnnounced(withdrawn.size), 5000);
     return () => clearTimeout(timer);
-  }, [withdrawn, cache, home]);
+  }, [withdrawn, cache, home, list]);
   return <HomeVisibility.Provider value={{ withdrawn, withdraw }}>
     {children}
     {withdrawn.size > announced && <p role="alert" className="pointer-events-none fixed inset-x-4 bottom-4 z-30

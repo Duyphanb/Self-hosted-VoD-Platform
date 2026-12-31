@@ -83,7 +83,7 @@ export function Rating({ id, score, title, compact, hero }: {
       : { path, method: 'PUT', json: { rating: value }, feedback: t.scoreSaved(value) },
     { onSuccess: () => setDraft(null) });
   }
-  return <div>
+  return <div data-rated={compact ? score !== null : undefined}>
     <Button ref={trigger} variant={compact ? 'ghost' : 'secondary'} className={hero ? 'min-h-10' : ''}
       size={compact || hero ? 'compact' : 'default'} onClick={() => {
       remember();
@@ -189,7 +189,7 @@ export function Tracking({ id, status, pagePath }: {
   return <div className="library-tracking relative min-w-0 max-w-full" onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }}>
-    <Button ref={trigger} variant="secondary" size="compact" className="min-h-9"
+    <Button ref={trigger} variant="secondary" size="compact" className="min-h-9" data-tracking={status}
       aria-haspopup="menu" aria-expanded={open} aria-disabled={action.isPending}
       onKeyDown={event => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

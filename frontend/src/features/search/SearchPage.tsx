@@ -94,7 +94,7 @@ function Results({ search }: { search: boolean }) {
   if (!ready) return <>{back}<EmptyState title={strings.search.start} /></>;
   const failed = error && !(error instanceof AuthenticationSupersededError);
   const emptyCatalog = !search && !anime && [...params.keys()].every(key =>
-    ['list','sort','page','size','section'].includes(key));
+    ['list','listPage','sort','page','size','section'].includes(key));
   const from = (page - 1) * 24 + 1;
   const items = data?.items.filter(item => !withdrawn.has(item.id));
   return <section className="catalog-view grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]"
