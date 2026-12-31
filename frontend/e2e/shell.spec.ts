@@ -1580,6 +1580,14 @@ test('9A keeps the Search fragment private and returns to the selected result', 
   await fixtures(page);
   await page.setViewportSize({ width: 390, height: 844 });
   const term = 'private-fixture';
+  const series = { ...detail, contentType: 'TV_SEASON', episode: undefined,
+    franchise: { id: franchiseId, name: franchise.name, order: 1 },
+    people: [{ personId: franchiseId, name: 'Đỗ Thanh', role: 'DIRECTOR' }] };
+  await page.route('**/api/v1/titles/' + titleId, route => route.fulfill({ json: series }));
+  await page.route('**/api/v1/franchises/**', route => route.fulfill({ json: {
+    franchise: { ...franchise, status: 'PUBLISHED' }, items: [{ ...series, franchiseRole: 'MAIN' }], page: onePage
+  } }));
+  await page.route('**/api/v1/titles/*/episodes?*', route => route.fulfill({ json: { items: [episode], page: onePage } }));
   const items = Array.from({ length: 24 }, (_, i) => ({
     title: { ...title, id: i === 16 ? titleId : titleId.slice(0, -3) + String(i).padStart(3, '0') },
     matchedName: null
@@ -1606,6 +1614,14 @@ test('9A keeps the Search fragment private and returns to the selected result', 
   await expect(page.locator('article h1')).toHaveText(title.title);
   expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(term);
   const crumbs = page.getByRole('navigation', { name: strings.series.breadcrumb });
+  for (const hash of ['#phan-heading', '#e-kip', '#danh-sach-tap']) {
+    await page.locator('article a[href$="' + hash + '"]').press('Enter');
+    await expect(page.locator(hash)).toBeFocused();
+    await expect(crumbs.getByRole('button', { name: strings.search.heading })).toBeVisible();
+  }
+  await page.reload();
+  await expect(page.locator('#danh-sach-tap')).toBeFocused();
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(term);
   await crumbs.getByRole('button', { name: strings.search.heading }).press('Enter');
   await expect(card).toBeFocused();
   expect(new URL(page.url()).hash).toBe(fragment);

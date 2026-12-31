@@ -1,7 +1,7 @@
 import { CollectionChips } from '../../editorial/Collections';
 import { ProtectedImage } from './ProtectedImage';
 import { DiscoveryShelf } from './DiscoveryShelf';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { EpisodeList, SeriesAction } from '../EpisodeList';
 import { FranchiseParts } from '../FranchisePage';
 import { formatPlaybackPosition } from '../../progress/playbackTime';
@@ -37,15 +37,16 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
   const otherCredits = movie.people.filter((credit) => credit.role === 'UNKNOWN');
   const maturity = movie.maturityRating;
   const series = movie.contentType !== 'MOVIE';
-  const { hash } = useLocation();
-  const episodes = useRef<HTMLDivElement>(null);
-  // Home's +N can arrive before the asynchronous detail view has mounted.
+  const { hash, search, state, key } = useLocation();
+  // Replace this entry so a section jump never separates Detail from its Search result.
+  const section = (target: string, label: string) =>
+    <Link replace to={{ search, hash: target }} state={state}>{label}</Link>;
   useEffect(() => {
-    if (hash === '#danh-sach-tap') {
-      episodes.current?.focus({ preventScroll: true });
-      episodes.current?.scrollIntoView?.({ block: 'start' });
-    }
-  }, [hash, movie.id]);
+    if (!['#phan-heading', '#danh-sach-tap', '#e-kip'].includes(hash)) return;
+    const target = document.getElementById(hash.slice(1));
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'start' });
+  }, [hash, key, movie.id]);
   const [expanded, expand] = useState(false);
 
   const hasMetadata = movie.contentType !== 'UNKNOWN' || movie.releaseYear !== null
@@ -113,15 +114,15 @@ export function MovieDetails({ movie }: { movie: MovieDetail }) {
         {(movie.franchise || !!movie.people.length) && (
           <nav aria-label={strings.series.sections} className="flex flex-wrap gap-4 text-accent [&_a:hover]:underline
             [&_a:focus-visible]:ring-2 [&_a]:rounded-control [&_a]:py-1">
-            {movie.franchise && <a href="#phan-heading">{strings.series.parts}</a>}
-            {series && <a href="#danh-sach-tap">{strings.series.episodes}</a>}
-            {!!movie.people.length && <a href="#e-kip">{strings.series.credits}</a>}
+            {movie.franchise && section('#phan-heading', strings.series.parts)}
+            {series && section('#danh-sach-tap', strings.series.episodes)}
+            {!!movie.people.length && section('#e-kip', strings.series.credits)}
           </nav>
         )}
         {movie.franchise && <div id="phan-heading" tabIndex={-1} className="scroll-mt-28 min-w-0">
           <FranchiseParts id={movie.franchise.id} current={movie.id} />
         </div>}
-        {series && <div ref={episodes} id="danh-sach-tap" tabIndex={-1} className="scroll-mt-28 min-w-0">
+        {series && <div id="danh-sach-tap" tabIndex={-1} className="scroll-mt-28 min-w-0">
           <EpisodeList titleId={movie.id} backdrop={movie.backdropImage} />
         </div>}
         {!!movie.people.length && <div id="e-kip" tabIndex={-1} className="scroll-mt-28 flex flex-wrap gap-x-12 gap-y-4 [overflow-wrap:anywhere]">
