@@ -4,9 +4,12 @@ import { workspace } from '../strings/adminWorkspace';
 import { editorial } from '../strings/editorial';
 import { vietnameseStrings as strings } from '../strings/vi';
 
+import { queue } from '../strings/encoding';
+
 const sections = [
   { to: '/admin/titles', label: workspace.library,
     path: 'M3 4h18v16H3z M7 4v16 M17 4v16 M3 9h4 M3 15h4 M17 9h4 M17 15h4' },
+  { to: '/admin/queue', label: queue.heading, path: 'M4 5h16 M4 12h9 M4 19h9 M16 10l6 5-6 5z' },
   { to: '/admin/franchises', label: strings.admin.franchises,
     path: 'M4 9h16v12H4z M6 6h12 M8 3h8 M10 12l5 3-5 3z' },
   { to: '/admin/collections', label: editorial.admin,

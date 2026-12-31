@@ -151,6 +151,15 @@ MVP uses `X-Request-ID`.
 - Queue payloads include `encodingJobId` and `videoAssetId`.
 - The versioned IDs-only envelope is `{schemaVersion: 1, encodingJobId, videoAssetId, attempt}`; optional `x-request-id` is an AMQP header, not a Java class/type header. [ADR-010](adr/ADR-010.md#message-consumer-and-recovery-d18-d21) is the schema/claim/ack authority; backend and worker parse the same golden fixture in implementation tests.
 
+### Encoding queue (ADR-010 D29–D36)
+
+Correlate the job ID, asset ID, attempt and fixed dispatch, confirm, claim, finish or reconciliation outcome.
+Use `encoding_waiting.eligible_seconds` for p50, p95 and maximum eligible wait, and compare effective with
+base priority for promotions. Count held separately. A public health check or an empty disk ledger cannot
+establish writer quiescence. A heartbeat older than `ENCODING_STALE_SECONDS` raises a reconciliation warning.
+Never log ownership values, credentials, object keys, paths, filenames or broker bodies. The admin projection
+uses the D28 safe mapping, including INTERNAL_ERROR for unrecognized stored errors. No automatic retry.
+
 ## Dashboards
 
 No Grafana dashboard is required for MVP.

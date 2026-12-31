@@ -92,6 +92,8 @@ class WorkerPipelineProcessorTests {
     void admitAttempt() throws Exception {
         when(transcode.frames(any(), any(), any(), any()))
                 .thenReturn(new FrameStage.Result(null, null));
+        when(status.nominated(attempt)).thenReturn(true);
+        when(status.heartbeat(attempt)).thenReturn(WorkerJobStatus.Pulse.RUNNING);
         when(status.inspect(attempt)).thenReturn(new Claim(ClaimOutcome.RETRY, raw));
         when(probe.inventory(any(), any(), any())).thenReturn(selection);
         when(selection.report(anyBoolean())).thenReturn(null);
@@ -541,6 +543,121 @@ class WorkerPipelineProcessorTests {
         }
     }
 
+    @Test
+    void stopDuringRawDownloadClosesTheWriterBeforeCancellation() throws Exception {
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        var signalled = new CountDownLatch(1);
+        when(status.claim(attempt)).thenReturn(new Claim(ClaimOutcome.ACQUIRED, raw));
+        when(storage.rawSize(raw.objectKey())).thenReturn(3L);
+        when(status.heartbeat(attempt)).thenReturn(WorkerJobStatus.Pulse.STOPPING);
+        doAnswer(call -> {
+            signalled.countDown();
+            return null;
+        }).when(upload).cancelActiveUpload();
+        when(storage.downloadRaw(eq(raw.objectKey()), any())).thenAnswer(call -> {
+            OutputStream output = call.getArgument(1);
+            output.write(1);
+            assertThat(signalled.await(5, TimeUnit.SECONDS)).isTrue();
+            try {
+                output.write(new byte[2]);
+                throw new AssertionError("The second chunk was written after STOPPING");
+            } finally {
+                try (var jobs = Files.list(workspace.root())) {
+                    assertThat(jobs.findFirst().orElseThrow().resolve("source")).hasSize(1);
+                }
+            }
+        });
+        when(status.cancelStopped(attempt)).thenAnswer(call -> {
+            assertWorkspaceEmpty(workspace);
+            return true;
+        });
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
+            var frames = new FramePublication(status, upload, disk, "vod-thumbnails", 20);
+            new WorkerPipelineProcessor(status, workspace, disk, storage, probe, transcode, upload, cleanup,
+                    raw.bucket(), admission, () -> { throw new AssertionError(); }, slot, frames, 1).process(message);
+        }
+        var order = inOrder(reservation, status);
+        order.verify(reservation).beforeWorkspaceRemoval();
+        order.verify(reservation).awaitStorageTail();
+        order.verify(status).cancelStopped(attempt);
+        order.verify(reservation).release();
+        verify(status, times(0)).finish(any(), any());
+        verifyNoInteractions(probe, transcode);
+    }
+
+    @Test
+    void refusedCancellationStopsPulsesAndKeepsTheDeliveryUntilShutdown() throws Exception {
+        when(status.claim(attempt)).thenReturn(new Claim(ClaimOutcome.ACQUIRED, raw));
+        when(status.finish(eq(attempt), any())).thenThrow(new SQLException("stop won", "P0395"));
+        var refused = new CountDownLatch(1);
+        when(status.cancelStopped(attempt)).thenAnswer(call -> {
+            refused.countDown();
+            return false;
+        });
+        var latePulse = new CountDownLatch(1);
+        when(status.heartbeat(attempt)).thenAnswer(call -> {
+            if (refused.getCount() == 0) latePulse.countDown();
+            return WorkerJobStatus.Pulse.STOPPING;
+        });
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE);
+                var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var worker = new WorkerPipelineProcessor(status, workspace, disk, storage, probe, transcode,
+                    upload, cleanup, raw.bucket(), admission, () -> {}, slot,
+                    new FramePublication(status, upload, disk, "vod-thumbnails", 20), 1);
+            var delivery = executor.submit(() -> worker.process(message));
+            try {
+                assertThat(refused.await(5, TimeUnit.SECONDS)).isTrue();
+                assertThat(latePulse.await(1500, TimeUnit.MILLISECONDS)).isFalse();
+                assertThat(delivery.isDone()).isFalse();
+                verify(status).cancelStopped(attempt);
+                verify(reservation).awaitStorageTail();
+                verifyNoInteractions(cleanup);
+            } finally {
+                delivery.cancel(true);
+            }
+        }
+        verify(reservation, times(0)).release();
+    }
+
+    @Test
+    void stopAtPutBoundaryWaitsForStorageBeforeCancellingAndNeverFinishesFailed() throws Exception {
+        downloadsThreeRawBytes();
+        when(probe.probe(any(), eq("mp4"), any(), eq(selection))).thenReturn(metadata);
+        when(transcode.transcode(any(), any(), eq("mp4"), eq(metadata), any())).thenReturn(mock(HlsOutput.class));
+        when(status.heartbeat(attempt)).thenReturn(WorkerJobStatus.Pulse.STOPPING);
+        when(status.cancelStopped(attempt)).thenThrow(new SQLException("commit reply lost")).thenReturn(true);
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
+            processor(workspace, disk).process(message);
+        }
+        var order = inOrder(status, reservation, cleanup);
+        order.verify(status).heartbeat(attempt);
+        order.verify(reservation).beforeWorkspaceRemoval();
+        order.verify(reservation).awaitStorageTail();
+        order.verify(status, times(2)).cancelStopped(attempt);
+        order.verify(cleanup).deleteUnreferenced(attempt, null);
+        order.verify(reservation).release();
+        verify(status, times(0)).finish(any(), any());
+        verify(upload, times(0)).upload(any(), eq(1), any(), any(), any(), any());
+    }
+
+    @Test
+    void aStopThatWinsTheFinalJobLockRollsBackFailedAndAcknowledgesOnlyAfterReconciliation() throws Exception {
+        when(status.claim(attempt)).thenReturn(new Claim(ClaimOutcome.ACQUIRED, raw));
+        when(status.finish(eq(attempt), any())).thenThrow(new SQLException("stop won", "P0395"));
+        when(status.cancelStopped(attempt)).thenReturn(true);
+        var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
+        try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
+            processor(workspace, disk).process(message);
+        }
+        var order = inOrder(status, reservation);
+        order.verify(status).finish(eq(attempt), any(Failed.class));
+        order.verify(reservation).awaitStorageTail();
+        order.verify(status).cancelStopped(attempt);
+        order.verify(reservation).release();
+    }
+
     private void downloadsThreeRawBytes() throws Exception {
         when(status.claim(attempt)).thenReturn(new Claim(ClaimOutcome.ACQUIRED, raw));
         when(storage.rawSize(raw.objectKey())).thenReturn(3L);
@@ -557,7 +674,7 @@ class WorkerPipelineProcessorTests {
     }
 
     @Test
-    void anUnstoppableHlsSinkFailsTheAttemptBeforeHaltingAndKeepsTheWorkspace() throws Exception {
+    void anUnstoppableHlsSinkKeepsTheClaimAndWorkspaceUntilProvenStopped() throws Exception {
         var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
         var failure = new FfmpegHlsService.SinkDidNotStop();
         var failed = new Failed(ENCODE_FAILED);
@@ -579,7 +696,7 @@ class WorkerPipelineProcessorTests {
         try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
             var processor = new WorkerPipelineProcessor(status, workspace, disk, storage, probe, transcode,
                     upload, cleanup, "vod-raw", admission, () -> {
-                        assertThat(persisted).isTrue();
+                        assertThat(persisted).isFalse();
                         halted.set(true);
                     }, slot);
             assertThatThrownBy(() -> processor.process(message)).isSameAs(failure);

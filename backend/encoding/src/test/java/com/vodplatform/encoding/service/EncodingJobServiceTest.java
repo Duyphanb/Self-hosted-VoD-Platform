@@ -20,6 +20,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.vodplatform.catalog.exception.MovieNotFoundException;
 import com.vodplatform.catalog.service.LockedEpisode;
 import com.vodplatform.catalog.service.EpisodeRowLocks;
+import com.vodplatform.encoding.config.EncodingQueueProperties;
 import com.vodplatform.encoding.exception.UploadCommitUnknownException;
 import com.vodplatform.encoding.exception.UploadDatabaseException;
 import com.vodplatform.encoding.messaging.EncodingJobMessage;
@@ -78,7 +79,11 @@ class EncodingJobServiceTest {
         when(lock.episodeId()).thenReturn(movie);
         when(locks.lockForMediaWrite(movie)).thenReturn(lock);
         when(assets.save(any())).thenAnswer(call -> call.getArgument(0));
-        return new EncodingJobService(assets, jobs, locks, publisher, clock, manager);
+        when(jobs.nominate(10000L, 1800))
+                .thenReturn(Optional.of(new EncodingJobRepository.Dispatch(job, asset, 1, 4L)));
+        return new EncodingJobService(assets, jobs, locks,
+                mock(com.vodplatform.catalog.service.EpisodeAdminService.class), publisher, clock, manager,
+                new EncodingQueueProperties("video-encoding-queue", 5000), 1800);
     }
 
     @Test
@@ -130,13 +135,25 @@ class EncodingJobServiceTest {
         var service = service();
         var message = new EncodingJobMessage(job, asset, 1);
         when(publisher.publish(any(), any())).thenReturn(new PublishOutcome.Confirmed());
-        when(jobs.markPublished(eq(job), any()))
+        when(jobs.markPublished(eq(job), eq(4L), any()))
                 .thenThrow(new IllegalStateException("database unavailable"))
                 .thenReturn(0);
         assertThat(service.publish(message, Optional.empty())).isFalse();
         assertThat(service.publish(message, Optional.empty())).isTrue();
         verify(publisher, times(2)).publish(eq(message), eq(Optional.empty()));
-        verify(jobs, times(2)).markPublished(job, clock.instant());
+        verify(jobs, times(2)).markPublished(job, 4L, clock.instant());
+    }
+
+    @Test
+    void failedSelectionLogsTheExceptionClassWithoutTheMessage() {
+        var service = service();
+        when(jobs.nominate(10000L, 1800)).thenThrow(new IllegalStateException("secret\\nforged"));
+        assertThat(service.relay()).isFalse();
+        verifyNoInteractions(publisher);
+        var event = capture.list.getFirst();
+        assertThat(event.getFormattedMessage())
+                .isEqualTo("encoding dispatch deferred exceptionClass=IllegalStateException");
+        assertThat(event.getThrowableProxy()).isNull();
     }
 
     private void assertSafeWarn(String prefix) {
@@ -175,7 +192,7 @@ class EncodingJobServiceTest {
         var message = new EncodingJobMessage(job, asset, 1);
         when(publisher.publish(any(), any()))
                 .thenReturn(new PublishOutcome.Returned(312, "secret broker text"));
-        assertThat(service.republish(message)).isFalse();
+        assertThat(service.relay()).isFalse();
         assertThat(capture.list).hasSize(1);
         var event = capture.list.getFirst();
         assertThat(event.getFormattedMessage())

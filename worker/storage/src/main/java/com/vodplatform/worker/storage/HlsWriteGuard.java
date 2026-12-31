@@ -15,6 +15,12 @@ final class HlsWriteGuard implements Interceptor {
     private final Dispatcher dispatcher;
     private final AtomicReference<BooleanSupplier> active = new AtomicReference<>();
 
+    private volatile Runnable authorization;
+
+    void authorizeWrites(Runnable check) {
+        authorization = check;
+    }
+
     HlsWriteGuard(Dispatcher dispatcher) {
         this.dispatcher = dispatcher;
     }
@@ -38,7 +44,18 @@ final class HlsWriteGuard implements Interceptor {
     @Override
     public Response intercept(Chain chain) throws IOException {
         BooleanSupplier upload = active.get();
-        if (upload != null && isWrite(chain.request())) check(upload);
+        if (upload != null && isWrite(chain.request())) {
+            check(upload);
+            Runnable verify = authorization;
+            if (verify != null) {
+                try {
+                    verify.run();
+                } catch (RuntimeException rejected) {
+                    throw new IOException("Storage write no longer authorized");
+                }
+            }
+            check(upload);
+        }
         return chain.proceed(chain.request());
     }
 

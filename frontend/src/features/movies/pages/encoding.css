@@ -1,0 +1,44 @@
+.encoding {
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.encoding :is(fieldset, label, input, select, li, div, section, details) {
+  min-width: 0;
+  max-width: 100%;
+}
+.encoding-panel {
+  @apply rounded-panel border border-line bg-surface p-4;
+}
+.encoding-fields {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  align-items: end;
+}
+.encoding-fields label {
+  @apply grid gap-1 text-sm;
+}
+.encoding-row {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: 1.25rem;
+}
+.encoding-row:first-child { padding-top: 0; }
+.encoding-row:last-child { padding-bottom: 0; }
+@container (min-width: 47rem) {
+  .encoding-row { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) 13rem; }
+}
+
+.encoding :is(input[type="checkbox"], summary, a) {
+  min-width: 24px;
+  min-height: 24px;
+}
+.encoding input[type="checkbox"] {
+  accent-color: rgb(var(--accent));
+  vertical-align: middle;
+}
+.encoding a { display: inline-flex; align-items: center; }
+.encoding :is(button, a) { white-space: normal; max-width: 100%; }
+.encoding select { width: 100%; }
+.encoding input[type="file"] { width: 100%; }

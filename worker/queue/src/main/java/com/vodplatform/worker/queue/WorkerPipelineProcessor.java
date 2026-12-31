@@ -64,6 +64,11 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
     private final MediaSlot slot;
     private final FramePublication frames;
     private volatile boolean stopping;
+    private volatile boolean stopRequested;
+    private volatile boolean fenced;
+    private boolean claimed;
+
+    private final int heartbeatSeconds;
 
     WorkerPipelineProcessor(WorkerJobStatus status, JobWorkspace workspace, WorkerDiskBudget disk,
             WorkerObjectStorage storage, StreamSelector probe, FfmpegHlsService transcode,
@@ -85,6 +90,16 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             WorkerObjectStorage storage, StreamSelector probe, FfmpegHlsService transcode,
             HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket, WorkerDiskAdmission admission,
             Runnable haltWorker, MediaSlot slot, FramePublication frames) {
+        this(status, workspace, disk, storage, probe, transcode, upload, cleanup, rawBucket, admission,
+                haltWorker, slot, frames, 10);
+    }
+
+    WorkerPipelineProcessor(WorkerJobStatus status, JobWorkspace workspace, WorkerDiskBudget disk,
+            WorkerObjectStorage storage, StreamSelector probe, FfmpegHlsService transcode,
+            HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket, WorkerDiskAdmission admission,
+            Runnable haltWorker, MediaSlot slot, FramePublication frames, int heartbeatSeconds) {
+        if (heartbeatSeconds <= 0) throw new IllegalArgumentException("Heartbeat interval must be positive");
+        this.heartbeatSeconds = heartbeatSeconds;
         this.frames = frames;
         this.slot = slot;
         this.admission = admission;
@@ -107,6 +122,18 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
 
     private void processInSlot(EncodingJobMessage message) {
         var attempt = new Attempt(message.encodingJobId(), message.videoAssetId(), message.attempt());
+        claimed = false;
+        stopRequested = false;
+        fenced = false;
+        status.beginDelivery(attempt, admission.incarnation());
+        try {
+            handle(attempt);
+        } finally {
+            status.endDelivery();
+        }
+    }
+
+    private void handle(Attempt attempt) {
         RawObject raw = claim(attempt, true);
         if (raw == null) return;
         long bytes;
@@ -117,16 +144,23 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             bytes = 0;
         }
         var reservation = admission.begin(attempt.jobId(), this::requireRunning);
+        reservation.onWait(() -> checkAdmission(attempt));
         try {
             if (!reservation.admit(Math.max(1, bytes), false)) {
                 failQueued(attempt);
             } else {
                 RawObject claimed = claim(attempt, false);
-                if (claimed != null) complete(attempt, claimed, raw.equals(claimed) ? bytes : 0, reservation);
+                if (claimed != null) {
+                    this.claimed = true;
+                    complete(attempt, claimed, raw.equals(claimed) ? bytes : 0, reservation);
+                }
             }
         } catch (FfmpegHlsService.SinkDidNotStop | StreamSelector.WriterDidNotStop fatal) {
             // A successor alone can release this reservation, after the process and sink are gone.
             throw fatal;
+        } catch (Revoked revoked) {
+            // No worker ever acquired this nomination. Release the provisional reservation and acknowledge.
+            log.info("Encoding job {} lost nomination before claim", attempt.jobId());
         } catch (ImmediateRequeueAmqpException stopped) {
             throw stopped;
         } catch (RuntimeException failure) {
@@ -157,12 +191,27 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
         }
     }
 
+    private static final class RecoveryRequired extends RuntimeException {}
+
     private void complete(Attempt attempt, RawObject raw, long bytes, Reservation reservation) {
         var pending = frames.new Pending(attempt);
-        Completion completion = processMedia(attempt, raw, bytes, reservation, pending);
-        Finish finished = finish(attempt, completion);
+        Completion completion;
+        Finish finished;
+        try (var timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
+                Thread.ofPlatform().daemon().name("encoding-heartbeat").factory())) {
+            timer.scheduleWithFixedDelay(() -> pulse(attempt), heartbeatSeconds, heartbeatSeconds,
+                    java.util.concurrent.TimeUnit.SECONDS);
+            completion = processMedia(attempt, raw, bytes, reservation, pending);
+            finished = finishOrCancel(attempt, completion, reservation);
+        } catch (RecoveryRequired unresolved) {
+            // Close the heartbeat first. The stale claim stays fenced and visible for operator reconciliation.
+            var hold = new DatabaseBackoff("operator recovery", attempt);
+            while (true) hold.pause();
+        }
         pending.afterFinish(reservation);
-        if (finished.outcome() == FinishOutcome.LOST) {
+        if (stopRequested && finished.outcome() == FinishOutcome.LOST) {
+            log.info("Encoding job {} stopped and reconciled", attempt.jobId());
+        } else if (finished.outcome() == FinishOutcome.LOST) {
             log.warn("Encoding job {} for video asset {} attempt {} lost its conditional finish to a newer state",
                     attempt.jobId(), attempt.assetId(), attempt.number());
         } else if (completion instanceof Failed failed) {
@@ -236,6 +285,10 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             } catch (CommitOutcomeUnknownException ignored) {
                 readback = true;
             } catch (SQLException failure) {
+                if ("P0395".equals(failure.getSQLState())) {
+                    stopRequested = true;
+                    throw new StopRequested();
+                }
                 // One counter per completion. Readback and outage retries neither spend nor reset the budget.
                 if (!readback && completion instanceof Ready && "40P01".equals(failure.getSQLState())) {
                     if (++deadlocks == 3) {
@@ -243,8 +296,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
                                 + "Holding delivery, HLS and reservation for fenced operator recovery.",
                                 attempt.jobId(), attempt.number());
                         // Do not return to the listener, requeue, release the ledger or run media again.
-                        var hold = new DatabaseBackoff("operator recovery", attempt);
-                        while (true) hold.pause();
+                        throw new RecoveryRequired();
                     }
                     continue;
                 }
@@ -256,6 +308,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
     private Completion processMedia(Attempt attempt, RawObject raw, long rawBytes, Reservation reservation,
                                     FramePublication.Pending pending) {
         Path job = null;
+        boolean authorizing = false;
         List<StreamSelection.SourceStream> report = null;
         try {
             requireRunning();
@@ -277,7 +330,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             var inventoryWatch = disk.watchDownload(job);
             try (inventoryWatch) {
                 inventoryWatch.check();
-                selection = probe.inventory(input, extension, () -> stopping || inventoryWatch.failed());
+                selection = probe.inventory(input, extension, () -> cancelled() || inventoryWatch.failed());
                 report = selection.report(false);
                 selection.requireUsable();
             } finally {
@@ -294,7 +347,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
                 var splitWatch = disk.watchSplit(job, bound);
                 try (splitWatch) {
                     splitWatch.check();
-                    split = probe.split(input, extension, selection, () -> stopping || splitWatch.failed());
+                    split = probe.split(input, extension, selection, () -> cancelled() || splitWatch.failed());
                 } catch (StreamSelector.WriterDidNotStop fatal) {
                     throw fatal;
                 } catch (RuntimeException | IOException failure) {
@@ -318,7 +371,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             var strictWatch = disk.watchDownload(job);
             try (strictWatch) {
                 strictWatch.check();
-                metadata = probe.probe(input, extension, () -> stopping || strictWatch.failed(), selection);
+                metadata = probe.probe(input, extension, () -> cancelled() || strictWatch.failed(), selection);
             } finally {
                 strictWatch.check();
             }
@@ -329,7 +382,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             var encode = disk.watchEncode(job, sourceBytes, metadata.duration());
             try (encode) {
                 encode.check();
-                hls = transcode.transcode(job, input, extension, metadata, () -> stopping || encode.failed());
+                hls = transcode.transcode(job, input, extension, metadata, () -> cancelled() || encode.failed());
             } catch (FfmpegHlsService.SinkDidNotStop | StreamSelector.WriterDidNotStop fatal) {
                 throw fatal;
             } catch (RuntimeException failure) {
@@ -342,14 +395,17 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             reservation.report(sidecars + output);
             Files.delete(input);
             requireRunning();
-            var winner = frames.select(attempt, transcode, hls, job, sidecars, metadata.duration(), () -> stopping);
+            var winner = frames.select(attempt, transcode, hls, job, sidecars, metadata.duration(), this::cancelled);
             requireRunning();
             var watch = disk.watchUpload(job, sidecars, metadata.duration(), upload::cancelActiveUpload);
             HlsUploadService.UploadedHls result;
             try (watch) {
                 watch.check();
-                BooleanSupplier cancelled = () -> stopping || watch.failed();
+                BooleanSupplier cancelled = () -> cancelled() || watch.failed();
                 try {
+                    verifyWriter(attempt);
+                    upload.authorizeWrites(() -> verifyWriter(attempt));
+                    authorizing = true;
                     reservation.uploading();
                     result = upload.upload(attempt.assetId(), attempt.number(), hls, selection.pgs(),
                             cancelled, reservation::stored);
@@ -364,15 +420,20 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             }
             watch.check();
             requireRunning();
-            var frame = pending.store(winner, job, sidecars, metadata.duration(), reservation, () -> stopping);
+            verifyWriter(attempt);
+            var frame = pending.store(winner, job, sidecars, metadata.duration(), reservation, this::cancelled);
             requireRunning();
             return new Ready(new HlsObject(result.bucket(), result.masterObjectKey()), metadata,
                     selection.report(true), frame);
         } catch (FfmpegHlsService.SinkDidNotStop | StreamSelector.WriterDidNotStop fatal) {
             // An output writer may still own an open file. Leave the workspace for startup recovery.
             job = null;
-            stopAfterSinkFailure(attempt, new Failed(ENCODE_FAILED, report));
+            log.error("Encoding writer for {} did not stop. Retaining its claim for recovery.", attempt.jobId());
+            haltWorker.run();
             throw fatal;
+        } catch (StopRequested stopped) {
+            // Only finishOrCancel may reconcile a stopped writer. Never persist a failure for this signal.
+            return new Failed(INTERNAL_ERROR, report);
         } catch (WorkerFailureException failure) {
             requireRunning();
             log.warn("Encoding job {} for video asset {} attempt {} failed as {}", attempt.jobId(),
@@ -384,6 +445,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
                     attempt.assetId(), attempt.number(), INTERNAL_ERROR);
             return new Failed(INTERNAL_ERROR, report);
         } finally {
+            if (authorizing) upload.authorizeWrites(null);
             if (job != null) {
                 try {
                     // Serialize against periodic reports and lower before local and remote cleanup.
@@ -403,20 +465,78 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
         }
     }
 
-    private void stopAfterSinkFailure(Attempt attempt, Failed failure) {
-        log.error("Output writer did not stop for encoding job {} attempt {}. Exiting worker with {}",
-                attempt.jobId(), attempt.number(), ENCODE_FAILED);
-        try {
-            // Keep a bounded chance to persist the terminal code without delaying a failed worker indefinitely.
-            Thread writeStatus = Thread.ofPlatform().daemon().name("encode-fatal-status")
-                    .start(() -> finish(attempt, failure));
-            if (!writeStatus.join(Duration.ofSeconds(5))) {
-                log.error("Encoding job {} status could not be confirmed before worker exit", attempt.jobId());
+    private static final class Revoked extends RuntimeException {}
+    private static final class StopRequested extends RuntimeException {}
+
+    private void checkAdmission(Attempt attempt) {
+        requireRunning();
+        if (claimed) {
+            if (cancelled()) throw new StopRequested();
+            return;
+        }
+        var backoff = new DatabaseBackoff("nomination", attempt);
+        while (true) {
+            try {
+                if (!status.nominated(attempt)) throw new Revoked();
+                return;
+            } catch (SQLException unavailable) {
+                backoff.pause();
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } finally {
-            haltWorker.run();
+        }
+    }
+
+    private boolean cancelled() {
+        return stopping || stopRequested || fenced;
+    }
+
+    private void pulse(Attempt attempt) {
+        try {
+            var outcome = status.heartbeat(attempt);
+            if (outcome == WorkerJobStatus.Pulse.STOPPING) stopRequested = true;
+            if (outcome == WorkerJobStatus.Pulse.FENCED) fenced = true;
+            if (cancelled()) upload.cancelActiveUpload();
+        } catch (SQLException unavailable) {
+            log.warn("Heartbeat unavailable for encoding job {}", attempt.jobId());
+        }
+    }
+
+    private void verifyWriter(Attempt attempt) {
+        var backoff = new DatabaseBackoff("write authorization", attempt);
+        while (true) {
+            requireRunning();
+            try {
+                var outcome = status.heartbeat(attempt);
+                if (outcome == WorkerJobStatus.Pulse.STOPPING) stopRequested = true;
+                if (outcome == WorkerJobStatus.Pulse.FENCED) fenced = true;
+                if (cancelled()) throw new StopRequested();
+                return;
+            } catch (SQLException unavailable) {
+                backoff.pause();
+            }
+        }
+    }
+
+    private Finish finishOrCancel(Attempt attempt, Completion result, Reservation reservation) {
+        if (!stopRequested && !fenced) {
+            try {
+                return finish(attempt, result);
+            } catch (StopRequested ignored) {
+                // Stop acquired the paired job lock before READY or FAILED. Both writes rolled back.
+            }
+        }
+        reservation.awaitStorageTail();
+        var backoff = new DatabaseBackoff("stop reconciliation", attempt);
+        while (true) {
+            requireRunning();
+            try {
+                // A heartbeat can see our own committed cancellation before its reply arrives.
+                if (stopRequested && status.cancelStopped(attempt)) return new Finish(FinishOutcome.LOST, null);
+                // A rejected stop or lost claim needs reconciliation. Never keep the writer looking healthy.
+                throw new RecoveryRequired();
+            } catch (SQLException unavailable) {
+                // Same token, same attempt. The operation recognizes a committed cancellation.
+            }
+            backoff.pause();
         }
     }
 
@@ -480,7 +600,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
         }
     }
 
-    private static final class BoundedDownload extends FilterOutputStream {
+    private final class BoundedDownload extends FilterOutputStream {
         private long remaining;
         private final WorkerDiskBudget.Watch watch;
 
@@ -505,6 +625,8 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
         }
 
         private void requireCapacity(int length) throws IOException {
+            requireRunning();
+            if (cancelled()) throw new StopRequested();
             watch.check();
             if (length > remaining) throw new IOException("Raw object exceeded its verified length");
         }

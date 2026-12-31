@@ -69,6 +69,8 @@ class VideoUploadApiIntegrationTests implements PostgresTestDatabase, UploadFixt
 
     @Autowired JdbcTemplate jdbc;
 
+    @Autowired com.vodplatform.catalog.service.EpisodeAdminService episodes;
+
     @RegisterExtension
     final BearerSessionFixture bearerSessions = new BearerSessionFixture();
 
@@ -126,6 +128,65 @@ class VideoUploadApiIntegrationTests implements PostgresTestDatabase, UploadFixt
             request.header("X-Request-ID", requestId);
         }
         return mvc.perform(request);
+    }
+
+    private ResultActions reviewed(UUID episode, String... conditions) throws Exception {
+        var file = new MockPart("file", "episode.mp4", MP4);
+        file.getHeaders().setContentType(MediaType.parseMediaType("video/mp4"));
+        return mvc.perform(multipart("/api/v1/admin/episodes/{episodeId}/video", episode).part(file)
+                .header("Authorization", admin()).header("X-Video-Target-Revision", (Object[]) conditions));
+    }
+
+    private UUID draftEpisode() {
+        UUID title = UUID.randomUUID();
+        UUID episode = UUID.randomUUID();
+        var now = Timestamp.from(Instant.now());
+        DatabaseFixtures.insertTitle(jdbc, title, "Reviewed", "batch-" + title, "fixture",
+                "DRAFT", "TV_SEASON", 2026, now, now);
+        movies.add(title);
+        EpisodeFixtures.insertEpisode(jdbc, episode, title, 1, "1", "DRAFT", now);
+        return episode;
+    }
+
+    @Test
+    void batchUsesTheRevisionShownOnTheListAndRejectsInvalidOrRepeatedHeaders() throws Exception {
+        UUID episode = draftEpisode();
+        var revision = episodes.list(movies.getFirst(), 0, 20).items().getFirst().uploadTargetRevision();
+        assertThat(revision).matches("[0-9a-f]{64}").isEqualTo(episodes.get(episode).uploadTargetRevision());
+        reviewed(episode, "invalid").andExpect(status().isBadRequest());
+        reviewed(episode, revision, revision).andExpect(status().isBadRequest());
+        verify(storage, never()).put(anyString(), anyString(), any(), anyLong(), anyString());
+        reviewed(episode, revision).andExpect(status().isAccepted()).andExpect(jsonPath("$.status").value("QUEUED"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void batchRejectsChangesAtAdmissionAndAgainAfterTheBodyIsStored(boolean duringPut) throws Exception {
+        UUID episode = draftEpisode();
+        String revision = episodes.get(episode).uploadTargetRevision();
+        if (duringPut) {
+            doAnswer(call -> {
+                ((InputStream) call.getArgument(2)).readAllBytes();
+                jdbc.update("UPDATE episodes SET display_label='2' WHERE id=?", episode);
+                return null;
+            }).when(storage).put(anyString(), anyString(), any(), anyLong(), anyString());
+        } else {
+            jdbc.update("UPDATE episodes SET ordinal=2 WHERE id=?", episode);
+        }
+        reviewed(episode, revision).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VIDEO_TARGET_CHANGED"));
+        if (duringPut) {
+            var key = ArgumentCaptor.forClass(String.class);
+            verify(storage).put(eq("vod-raw"), key.capture(), any(), anyLong(), anyString());
+            verify(storage).delete("vod-raw", key.getValue());
+        } else {
+            verify(storage, never()).put(anyString(), anyString(), any(), anyLong(), anyString());
+        }
+        verify(publisher, never()).publish(any(), any());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM video_assets WHERE episode_id=?",
+                Long.class, episode)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM video_admissions WHERE episode_id=?",
+                Long.class, episode)).isZero();
     }
 
     private long pendingJobs(UUID movieId) {

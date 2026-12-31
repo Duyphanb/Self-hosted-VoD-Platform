@@ -30,7 +30,7 @@ Choose the contract sections relevant to the task; this list is not a required r
 | [ADR-007](adr/ADR-007.md) | Body-based refresh tokens (superseded by ADR-012, Issue 6.9 shipped in #237) |
 | [ADR-008](adr/ADR-008.md) | Case-insensitive email identity |
 | [ADR-009](adr/ADR-009.md) | Catalog visibility, archive retention and slugs |
-| [ADR-010](adr/ADR-010.md) | Upload transport, video asset lifecycle, encoding handoff and cleanup (Sprint 4-5 and the ADR-013 S2 rules delivered, pre-S5 READY finish delivered in #360, S5 activation planned) |
+| [ADR-010](adr/ADR-010.md) | Upload transport, video asset lifecycle, encoding handoff and cleanup (Sprint 4-5 and the ADR-013 S2 rules delivered, pre-S5 READY finish delivered in #360, D29–D36 delivered in [#395](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/395), S5 activation planned) |
 | [ADR-011](adr/ADR-011.md) | Authenticated HLS playback, player behaviour and playback progress (Sprint 6 and the ADR-013 S2 rules delivered; D17 and S5 planned; Redis removed by #234) |
 | [ADR-012](adr/ADR-012.md) | Browser session: HttpOnly refresh cookie, in-memory access token, sessions and bounded revocation (Issue 6.9 delivered in #237, Issue 6.10 in #251) |
 | [ADR-013](adr/ADR-013.md) | Content model: franchises, titles, episodes and asset activation (S1-S3 delivered in #272/#274/#287; P-B1 delivered in #356, pre-S5 P24a locks and cutover in #360, P20a Browse backend delivered in [#362](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/362), S4 series navigation and V19 delivered in [#365](https://github.com/Duyphanb/Self-hosted-VoD-Platform/pull/365), S5 planned) |

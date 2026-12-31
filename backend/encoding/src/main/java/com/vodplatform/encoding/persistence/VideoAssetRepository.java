@@ -71,7 +71,8 @@ public interface VideoAssetRepository extends JpaRepository<VideoAsset, UUID> {
 
     String EPISODE_VIDEO_STATUS = """
             CASE WHEN current_asset.asset_id IS NOT NULL THEN 'READY' ELSE (
-                SELECT nullif(asset.status, 'READY') FROM video_assets asset
+                SELECT nullif(nullif(asset.status, 'READY'), 'CANCELLED')
+                FROM video_assets asset
                 WHERE asset.episode_id = episode.id
                 ORDER BY asset.created_at DESC, asset.id DESC LIMIT 1
             ) END

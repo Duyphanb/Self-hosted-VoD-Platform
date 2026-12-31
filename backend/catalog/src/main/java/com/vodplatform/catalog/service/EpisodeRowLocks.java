@@ -26,7 +26,7 @@ public class EpisodeRowLocks {
      * hide the previous writer's committed state. Under this lock, read newest/in-flight, insert
      * the asset (or conditionally claim a FAILED retry), then insert the unpublished job. Commit
      * before publishing. Generate the asset id and finish the raw PUT before entering this transaction.
-     * Lock the parent first to serialize release. Pre-S5 READY locks the title first,
+     * Take a shared parent lock first to serialize release. Pre-S5 READY locks the title first,
      * then this episode before any media rows. PESSIMISTIC_WRITE uses FOR NO KEY UPDATE on PostgreSQL
      * and FOR UPDATE on H2.
      *
@@ -36,7 +36,7 @@ public class EpisodeRowLocks {
     @Transactional(propagation = Propagation.MANDATORY)
     public LockedEpisode lockForMediaWrite(UUID episodeId) {
         var parent = episodes.findTitleId(episodeId).orElseThrow(EpisodeNotFoundException::new);
-        movies.findForUpdateById(parent).orElseThrow(EpisodeNotFoundException::new);
+        movies.findForMediaById(parent).orElseThrow(EpisodeNotFoundException::new);
         Episode episode = episodes.findForUpdateById(episodeId).orElseThrow(EpisodeNotFoundException::new);
         var title = episode.getTitle();
         var status = title.getContentType().name().equals("MOVIE") ? title.getStatus() : episode.getStatus();

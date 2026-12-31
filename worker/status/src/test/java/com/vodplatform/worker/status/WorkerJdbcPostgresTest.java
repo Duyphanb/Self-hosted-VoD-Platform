@@ -22,7 +22,6 @@ import com.vodplatform.worker.status.WorkerJobStatus.FinishOutcome;
 import com.vodplatform.worker.status.WorkerJobStatus.HlsObject;
 import com.vodplatform.worker.status.WorkerJobStatus.Ready;
 import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -82,8 +81,9 @@ class WorkerJdbcPostgresTest {
     @Test
     void bothTerminalOutcomesStoreTheirReportAndALostFinishCannotOverwriteIt() throws SQLException {
         for (boolean success : List.of(true, false)) {
-            try (var fixture = fixture("PROCESSING", "PROCESSING")) {
-                var service = new WorkerJobStatus(fixture.worker());
+            try (var fixture = fixture("QUEUED", "QUEUED")) {
+                var service = fixture.service();
+                assertEquals(ClaimOutcome.ACQUIRED, service.claim(fixture.attempt()).outcome());
                 var report = List.of(new SourceStream(0, "AUDIO", "mp2", null, "DROPPED", "UNSUPPORTED_CODEC"));
                 var ready = new Ready(fixture.ready().hls(), fixture.ready().metadata(), report);
                 var failed = new WorkerJobStatus.Failed(WorkerFailureCode.UNSUPPORTED_MEDIA, report);
@@ -112,7 +112,7 @@ class WorkerJdbcPostgresTest {
         for (boolean claim : List.of(true, false)) {
             try (var fixture = fixture("QUEUED", "QUEUED");
                     var connection = fixture.worker().getConnection()) {
-                var service = new WorkerJobStatus(fixture.worker());
+                var service = fixture.service();
                 var attempt = fixture.attempt();
                 try (var seed = fixture.backend().getConnection()) {
                     update(seed, "UPDATE video_assets SET source_streams = '[]' WHERE id = ?", attempt.assetId());
@@ -134,7 +134,7 @@ class WorkerJdbcPostgresTest {
     @Test
     void claimsAndFinishesThePairWithTrustedKeysTimestampsAndMetadata() throws SQLException {
         try (var fixture = fixture("QUEUED", "QUEUED")) {
-            var service = new WorkerJobStatus(fixture.worker());
+            var service = fixture.service();
             var claim = service.claim(fixture.attempt());
             assertEquals(ClaimOutcome.ACQUIRED, claim.outcome());
             assertEquals(new WorkerJobStatus.RawObject("vod-raw", fixture.rawKey()), claim.raw());
@@ -167,10 +167,10 @@ class WorkerJdbcPostgresTest {
     @Test
     void invalidIdsAndInconsistentPairsDoNotClaimOrFinish() throws SQLException {
         try (var fixture = fixture("QUEUED", "PROCESSING")) {
-            var service = new WorkerJobStatus(fixture.worker());
+            var service = fixture.service();
             var attempt = fixture.attempt();
             assertEquals(ClaimOutcome.INVALID,
-                    service.claim(new Attempt(attempt.jobId(), attempt.assetId(), 2)).outcome());
+                    service.inspect(new Attempt(attempt.jobId(), attempt.assetId(), 2)).outcome());
             assertEquals(ClaimOutcome.UNRESOLVED, service.claim(attempt).outcome());
             assertEquals(ClaimOutcome.UNRESOLVED, service.readClaimAfterUnknownCommit(attempt).outcome());
             assertEquals(FinishOutcome.UNRESOLVED, service.finish(attempt, fixture.ready()).outcome());
@@ -204,7 +204,7 @@ class WorkerJdbcPostgresTest {
             when(source.getConnection()).thenReturn(fault);
 
             var failure = assertThrows(SQLException.class,
-                    () -> new WorkerJobStatus(source).claim(processing.attempt()));
+                    () -> new WorkerJobStatus(source).inspect(processing.attempt()));
             assertEquals(SQLException.class, failure.getClass());
             assertEquals("08006", failure.getSQLState());
             assertEquals("Worker status transaction failed", failure.getMessage());
@@ -217,7 +217,7 @@ class WorkerJdbcPostgresTest {
     @Test
     void malformedTerminalHlsKeepsTheDeliveryUnresolvedOnReplayAndReadback() throws SQLException {
         try (var fixture = fixture("READY", "READY"); var seed = fixture.backend().getConnection()) {
-            var status = new WorkerJobStatus(fixture.worker());
+            var status = fixture.service();
             for (String blank : List.of("\t", "\n", "\u2003", "\u001f")) {
                 for (boolean badBucket : List.of(false, true)) {
                     update(seed, "UPDATE video_assets SET hls_bucket=?, hls_master_object_key=? WHERE id=?",
@@ -255,7 +255,7 @@ class WorkerJdbcPostgresTest {
                 var error = assertThrows(SQLException.class, () -> status.finish(fixture.attempt(), fixture.ready()));
                 if (committed) {
                     assertEquals(WorkerJobStatus.CommitOutcomeUnknownException.class, error.getClass());
-                    var readback = new WorkerJobStatus(fixture.worker())
+                    var readback = fixture.service()
                             .readFinishAfterUnknownCommit(fixture.attempt(), fixture.ready());
                     assertEquals(FinishOutcome.COMPLETED, readback.outcome());
                 } else {
@@ -268,21 +268,21 @@ class WorkerJdbcPostgresTest {
     }
 
     @Test
-    void rollsBackTheRealAssetUpdateWhenTheSecondUpdateAffectsZeroRows() throws SQLException {
+    void rollsBackTheRealPairedClaimWhenTheLockedReadbackFails() throws SQLException {
         try (var fixture = fixture("QUEUED", "QUEUED");
                 var connection = fixture.worker().getConnection()) {
             var fault = mock(Connection.class, delegatesTo(connection));
             doAnswer(invocation -> {
                 String sql = invocation.getArgument(0);
-                if (sql.startsWith("UPDATE encoding_jobs")) {
-                    return mock(PreparedStatement.class);
+                if (sql.contains("FROM video_assets WHERE id = ? FOR UPDATE")) {
+                    throw new SQLException("Lost locked read");
                 }
                 return connection.prepareStatement(sql);
             }).when(fault).prepareStatement(org.mockito.ArgumentMatchers.anyString());
             var source = mock(DataSource.class);
             when(source.getConnection()).thenReturn(fault);
 
-            assertThrows(SQLException.class, () -> new WorkerJobStatus(source).claim(fixture.attempt()));
+            assertThrows(SQLException.class, () -> fixture.service(source).claim(fixture.attempt()));
             assertEquals("QUEUED", fixture.snapshot().assetState());
             assertEquals("QUEUED", fixture.snapshot().jobState());
         }
@@ -292,7 +292,7 @@ class WorkerJdbcPostgresTest {
     void onlyOneConcurrentClaimOwnsTheAttempt() throws Exception {
         try (var fixture = fixture("QUEUED", "QUEUED");
                 var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            var service = new WorkerJobStatus(fixture.worker());
+            var service = fixture.service();
             var start = new CountDownLatch(1);
             var a = executor.submit(() -> {
                 start.await();
@@ -300,10 +300,10 @@ class WorkerJdbcPostgresTest {
             });
             var b = executor.submit(() -> {
                 start.await();
-                return service.claim(fixture.attempt()).outcome();
+                return fixture.service().claim(fixture.attempt()).outcome();
             });
             start.countDown();
-            assertEquals(Set.of(ClaimOutcome.ACQUIRED, ClaimOutcome.UNRESOLVED),
+            assertEquals(Set.of(ClaimOutcome.ACQUIRED, ClaimOutcome.STALE),
                     Set.of(a.get(8, TimeUnit.SECONDS), b.get(8, TimeUnit.SECONDS)));
         }
     }
@@ -312,19 +312,22 @@ class WorkerJdbcPostgresTest {
     void readsBackTheCommittedClaimAndContinuesToReadyAfterTheClientLosesCommit() throws Exception {
         try (var fixture = fixture("QUEUED", "QUEUED");
                 var proxy = new CommitResponseDrop(fixture.worker().getPortNumbers()[0])) {
-            var faulty = new WorkerJobStatus(proxy.dataSource(fixture.worker()));
-            var service = new WorkerJobStatus(fixture.worker());
+            var source = mock(DataSource.class);
+            org.mockito.Mockito.doReturn(proxy.dataSource(fixture.worker()).getConnection())
+                    .doAnswer(call -> fixture.worker().getConnection()).when(source).getConnection();
+            var faulty = fixture.service(source);
+            var service = fixture.service();
             assertThrows(WorkerJobStatus.CommitOutcomeUnknownException.class, () -> faulty.claim(fixture.attempt()));
             assertTrue(proxy.droppedCommit(), "PostgreSQL must complete COMMIT before the proxy cuts the response");
             var started = fixture.snapshot().started();
             assertNotNull(started);
-            assertEquals(ClaimOutcome.UNRESOLVED, service.claim(fixture.attempt()).outcome());
-            var owned = service.readClaimAfterUnknownCommit(fixture.attempt());
+            assertEquals(ClaimOutcome.STALE, service.claim(fixture.attempt()).outcome());
+            var owned = faulty.readClaimAfterUnknownCommit(fixture.attempt());
             assertEquals(ClaimOutcome.ACQUIRED, owned.outcome());
             assertEquals(fixture.rawKey(), owned.raw().objectKey());
 
-            // The fixture supplies the media result; Issue 5.7 verifies the actual processor and broker ACK.
-            assertEquals(FinishOutcome.COMPLETED, service.finish(fixture.attempt(), fixture.ready()).outcome());
+            // Only the original delivery may finish after a lost commit.
+            assertEquals(FinishOutcome.COMPLETED, faulty.finish(fixture.attempt(), fixture.ready()).outcome());
             assertEquals("READY", fixture.snapshot().assetState());
             assertEquals(started, fixture.snapshot().started());
         }
@@ -334,11 +337,16 @@ class WorkerJdbcPostgresTest {
     void aCommittedReadyWithALostResponseKeepsItsStoredHlsReference() throws Exception {
         try (var fixture = fixture("QUEUED", "QUEUED");
                 var proxy = new CommitResponseDrop(fixture.worker().getPortNumbers()[0])) {
-            var service = new WorkerJobStatus(fixture.worker());
+            var service = fixture.service();
             assertEquals(ClaimOutcome.ACQUIRED, service.claim(fixture.attempt()).outcome());
             assertEquals(FinishOutcome.RETRY, service.readFinishAfterUnknownCommit(fixture.attempt(), fixture.ready())
                     .outcome());
-            var faulty = new WorkerJobStatus(proxy.dataSource(fixture.worker()));
+            var source = mock(DataSource.class);
+            org.mockito.Mockito.doAnswer(call -> fixture.worker().getConnection())
+                    .doAnswer(call -> proxy.dataSource(fixture.worker()).getConnection()).when(source).getConnection();
+            var faulty = new WorkerJobStatus(source);
+            // Simulate a non-overlapping restart taking the recorded token before the faulted finish.
+            faulty.recoverOwner(fixture.attempt());
             assertThrows(WorkerJobStatus.CommitOutcomeUnknownException.class,
                     () -> faulty.finish(fixture.attempt(), fixture.ready()));
             assertTrue(proxy.droppedCommit(), "PostgreSQL must complete COMMIT before the proxy cuts the response");
@@ -357,7 +365,7 @@ class WorkerJdbcPostgresTest {
     @Test
     void persistsOnlyTheRecoveryFailureCodeAndRejectsALateFinishAfterANewerAttempt() throws SQLException {
         try (var fixture = fixture("QUEUED", "QUEUED")) {
-            var service = new WorkerJobStatus(fixture.worker());
+            var service = fixture.service();
             assertEquals(ClaimOutcome.ACQUIRED, service.claim(fixture.attempt()).outcome());
             var failed = new WorkerJobStatus.Failed(WorkerFailureCode.WORKER_INTERRUPTED);
             assertEquals(FinishOutcome.COMPLETED, service.finish(fixture.attempt(), failed).outcome());
@@ -422,7 +430,24 @@ class WorkerJdbcPostgresTest {
                     """, job, asset, jobStatus);
             connection.commit();
         }
-        return new Fixture(worker, backend, movie, new Attempt(job, asset, 1), raw);
+        UUID holder = UUID.randomUUID();
+        if (assetStatus.equals("QUEUED") && jobStatus.equals("QUEUED")) {
+            try (var connection = worker.getConnection();
+                    var register = connection.prepareStatement("SELECT disk_register('WORKER',?,100000000000,100000)");
+                    var reserve = connection.prepareStatement("""
+                            SELECT disk_reserve('WORKER',?,gen_random_uuid(),?,100,100000000000,false)
+                            """)) {
+                register.setObject(1, holder);
+                register.execute();
+                reserve.setObject(1, holder);
+                reserve.setObject(2, job);
+                reserve.execute();
+            }
+            try (var connection = backend.getConnection(); var statement = connection.createStatement()) {
+                statement.execute("SELECT * FROM encoding_dispatch(10000,1800)");
+            }
+        }
+        return new Fixture(worker, backend, movie, new Attempt(job, asset, 1), raw, holder);
     }
 
     private static void update(Connection connection, String sql, Object... arguments) throws SQLException {
@@ -432,8 +457,18 @@ class WorkerJdbcPostgresTest {
         }
     }
 
-    private record Fixture(PGSimpleDataSource worker, DataSource backend, UUID movie, Attempt attempt, String rawKey)
-            implements AutoCloseable {
+    private record Fixture(PGSimpleDataSource worker, DataSource backend, UUID movie, Attempt attempt,
+                           String rawKey, UUID holder) implements AutoCloseable {
+        WorkerJobStatus service() {
+            return service(worker);
+        }
+
+        WorkerJobStatus service(DataSource source) {
+            var service = new WorkerJobStatus(source);
+            service.beginDelivery(attempt, holder);
+            return service;
+        }
+
         Ready ready() {
             return new Ready(new HlsObject("vod-hls", "video-assets/" + attempt.assetId() + "/attempt-1/master.m3u8"),
                     new MediaMetadata(Duration.ofMillis(1500), 1920, 1080, 0, false, "h264", null));

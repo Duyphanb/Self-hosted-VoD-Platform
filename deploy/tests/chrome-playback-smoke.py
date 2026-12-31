@@ -107,7 +107,12 @@ def wait_for_ready(stack, asset):
             print(f"READY wait seconds: {time.monotonic() - started:.2f}", flush=True)
             return
         if status == "FAILED":
-            raise SmokeFailure("worker marked the uploaded asset FAILED")
+            # Use the fixed operator code, never an arbitrary diagnostic from a stored job.
+            known = {"INSUFFICIENT_DISK", "STORAGE_ERROR", "WORKER_INTERRUPTED", "PROBE_FAILED", "ENCODE_FAILED",
+                     "PROBE_TIMEOUT", "ENCODE_TIMEOUT", "UNSUPPORTED_MEDIA", "MEDIA_LIMIT_EXCEEDED"}
+            reason = stack.sql(f"SELECT failure_reason FROM video_assets WHERE id='{asset}'")
+            code = reason if reason in known else "INTERNAL_ERROR"
+            raise SmokeFailure(f"worker marked the uploaded asset FAILED ({code})")
         time.sleep(max(0, min(1, deadline - time.monotonic())))
     raise SmokeFailure(f"uploaded asset did not reach READY in {READY_TIMEOUT_SECONDS} seconds")
 
@@ -167,16 +172,76 @@ def seed(project, base_url, env, worker_image, group, series, episodes):
             raise SmokeFailure(f"{method} {path} rejected (HTTP {code})")
         return response
 
-    def prepare(episode, media):
+    def gate(paused):
+        status, queue = stack.request("/api/v1/admin/encoding-queue", token)
+        if status != 200 or queue["paused"] == paused:
+            raise SmokeFailure(f"unexpected initial queue gate (HTTP {status})")
+        status, _ = stack.request("/api/v1/admin/encoding-queue", token,
+                                  json.dumps({"paused": paused, "revision": queue["revision"]}).encode(),
+                                  "application/json", method="PUT")
+        if status != 200:
+            raise SmokeFailure(f"queue control rejected (HTTP {status})")
+
+    def retry_after_storage_fault(episode, asset):
+        nonlocal token
+        path = f"/api/v1/admin/encoding-queue?view=HISTORY&episodeId={episode}"
+        status, queue = stack.request(path, token)
+        if status != 200 or not queue["paused"] or queue["counts"] != {"QUEUED": 1}:
+            raise SmokeFailure("paused queue did not retain the accepted upload")
+        before = stack.sql(f"SELECT md5(raw_bucket || '/' || raw_object_key) FROM video_assets WHERE id='{asset}'")
+        # Stack.container verifies the disposable Compose owner. Only interrupt its Silo, after durable ingress.
+        command(["docker", "stop", stack.minio], "interrupt fixture storage")
+        try:
+            gate(False)
+            deadline = time.monotonic() + 90
+            while stack.sql(f"SELECT status FROM video_assets WHERE id='{asset}'") != "FAILED":
+                if time.monotonic() > deadline:
+                    raise SmokeFailure("storage interruption did not settle to FAILED")
+                time.sleep(1)
+        finally:
+            command(["docker", "start", stack.minio], "restore fixture storage")
+        deadline = time.monotonic() + 60
+        while command(["docker", "inspect", "--format", "{{.State.Health.Status}}", stack.minio],
+                      "fixture storage health").stdout.strip() != "healthy":
+            if time.monotonic() > deadline:
+                raise SmokeFailure("fixture storage failed to recover")
+            time.sleep(1)
+        # A stopped Compose service also disappears from DNS. Allow the JVM negative cache to expire.
+        time.sleep(15)
+        token = login_admin()
+        status, queue = stack.request(path, token)
+        item = queue["items"][0] if status == 200 else {}
+        if (item.get("id") != str(asset) or item["failureCode"] != "STORAGE_ERROR"
+                or not item["retryEligible"] or item["attempt"] != 1 or item["draftRequired"]):
+            raise SmokeFailure("wrong failed attempt or retry projection")
+        status, response = stack.request(f"/api/v1/admin/video-assets/{asset}/retry", token, method="POST")
+        if status != 202 or response.get("videoAssetId") != str(asset) or response["status"] != "QUEUED":
+            raise SmokeFailure(f"manual retry rejected (HTTP {status})")
+        wait_for_ready(stack, asset)
+        proof = stack.sql(f"""
+            SELECT md5(raw_bucket || '/' || raw_object_key), string_agg(j.status, ',' ORDER BY j.attempt)
+            FROM video_assets a JOIN encoding_jobs j ON j.video_asset_id=a.id
+            WHERE a.id='{asset}' GROUP BY a.id;
+        """)
+        if proof != before + "|FAILED,READY":
+            raise SmokeFailure("manual retry changed RAW or created unexpected attempts")
+        print("PASS paused upload, storage failure, manual retry, same asset and RAW, attempts FAILED/READY", flush=True)
+
+    def prepare(episode, media, retry=False):
         nonlocal token
         content_type, body = worker["multipart"]("file", "chrome-fixture.mp4", "video/mp4", media)
         stack.wait_for_upload_admission()
+        if retry:
+            gate(True)
         status, accepted = stack.request(f"/api/v1/admin/episodes/{episode}/video", token,
                                          body, content_type, timeout=120)
         if status != 202:
             raise SmokeFailure(f"fixture upload rejected (HTTP {status})")
         asset = uuid.UUID(accepted["videoAssetId"])
-        wait_for_ready(stack, asset)
+        if retry:
+            retry_after_storage_fault(episode, asset)
+        else:
+            wait_for_ready(stack, asset)
         # Encoding can outlive this scenario's deliberately short token lifetime.
         token = login_admin()
         worker["review_clip"](stack, token, episode, asset)
@@ -186,7 +251,7 @@ def seed(project, base_url, env, worker_image, group, series, episodes):
         created = write("titles", payload)
         title = uuid.UUID(created["id"])
         episode = uuid.UUID(created["episode"]["id"])
-        asset = prepare(episode, media)
+        asset = prepare(episode, media, retry=payload["slug"] == "chrome-playback-smoke")
         write(f"titles/{title}", dict(payload, status="PUBLISHED"), "PUT")
         return title, episode, asset
 

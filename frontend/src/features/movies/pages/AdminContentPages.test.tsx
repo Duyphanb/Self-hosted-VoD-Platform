@@ -5,14 +5,17 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { ApiRequestError } from '../../../lib/api/client';
+import { studio } from '../../../strings/encodingStudio';
+import { queue } from '../../../strings/encoding';
 import { AdminEpisodesPage, AdminFranchisePage } from './AdminContentPages';
 
-const { request } = vi.hoisted(() => ({ request: vi.fn() }));
+const { request, adminDetail } = vi.hoisted(() => ({ request: vi.fn(), adminDetail: vi.fn() }));
 vi.mock('../../auth/AuthContext', () => ({ useApiClient: () => ({ request }) }));
 vi.mock('../vietsub/Editor', () => ({ Editor: () => null }));
 vi.mock('../adminMovieQueries', () => ({
   useAdminMovieDetail: () => ({ refetch: async () => ({}), data: {
-    id: titleId, title: 'Mùa phim mẫu', contentType: 'TV_SEASON', slug: 'mua-mau', releaseYear: null, status: 'DRAFT'
+    id: titleId, title: 'Mùa phim mẫu', contentType: 'TV_SEASON', slug: 'mua-mau', releaseYear: null, status: 'DRAFT',
+    ...adminDetail()
   } })
 }));
 
@@ -34,7 +37,33 @@ function renderPage(path: string) {
 }
 
 describe('Franchise and episode administration', () => {
-  beforeEach(() => request.mockReset());
+  beforeEach(() => {
+    request.mockReset();
+    adminDetail.mockReset();
+  });
+
+  it.each([
+    ['DRAFT', 0, '0'], ['PUBLISHED', 0, '0'], ['PUBLISHED', 1, '1'], ['PUBLISHED', null, queue.missing]
+  ] as const)('separates private READY from viewer releases for %s with %s playable', async (status, count, expected) => {
+    adminDetail.mockReturnValue({ status, episodeCount: 2, playableEpisodeCount: 2 });
+    const items = [episodeId, secondTitleId].map((id, i) => ({
+      id, titleId, ordinal: i + 1, status: i === 0 ? 'DRAFT' : status, videoStatus: 'READY', currentReadyAssetId: id
+    }));
+    request.mockImplementation(async (path: string) => {
+      if (path.split('?')[0].endsWith('/episodes')) return { items, page };
+      if (path !== '/titles/' + titleId || count === null) throw new TypeError('unavailable');
+      return { id: titleId, title: 'Mùa phim mẫu', slug: 'mua-mau', description: 'Mùa phim', releaseYear: null,
+        posterUrl: null, genres: [], status, contentType: 'TV_SEASON', partLabel: null, expectedEpisodeCount: null,
+        episodeCount: 1, playableEpisodeCount: count, availability: count ? 'PLAYABLE' : 'UNAVAILABLE',
+        completedPlayableEpisodeCount: 0, maturityRating: null, people: [], userRating: null, libraryStatus: null };
+    });
+    renderPage(`/admin/titles/${titleId}/episodes`);
+    const label = await screen.findByText(studio.playable);
+    await waitFor(() => expect(label.nextElementSibling?.textContent).toBe(expected));
+    expect(screen.getByText(studio.created).nextElementSibling).toHaveTextContent('2');
+    expect(screen.getByText(studio.published).nextElementSibling).toHaveTextContent(status === 'DRAFT' ? '0' : '1');
+    expect(request.mock.calls.filter(([path]) => path === '/titles/' + titleId)).toHaveLength(status === 'DRAFT' ? 0 : 1);
+  });
 
   it('restores focus to the batch or exact episode after leaving Vietsub', async () => {
     const items = [episodeId, secondTitleId].map((id, i) => ({

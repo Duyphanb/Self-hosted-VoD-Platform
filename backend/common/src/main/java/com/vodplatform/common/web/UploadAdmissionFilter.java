@@ -70,7 +70,14 @@ final class UploadAdmissionFilter extends OncePerRequestFilter {
         try (reservation) {
             try {
                 String[] parts = request.getRequestURI().split("/");
-                reservation.admit(com.vodplatform.shared.web.CanonicalUuid.parse(parts[parts.length - 2]));
+                var revisions = request.getHeaders("X-Video-Target-Revision");
+                String revision = revisions.hasMoreElements() ? revisions.nextElement() : null;
+                if (revision != null && (revisions.hasMoreElements() || !revision.matches("[0-9a-f]{64}"))) {
+                    throw new ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                            "VALIDATION_ERROR", "Invalid video target revision");
+                }
+                var episode = com.vodplatform.shared.web.CanonicalUuid.parse(parts[parts.length - 2]);
+                reservation.admit(episode, revision);
             } catch (IllegalArgumentException invalid) {
                 response.setStatus(400);
                 response.setContentType(MediaType.APPLICATION_JSON_VALUE);

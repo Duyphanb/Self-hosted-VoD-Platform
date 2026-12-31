@@ -64,15 +64,16 @@ class EncodingVideoStatusLookupTest {
 
     @ParameterizedTest
     @EnumSource(VideoAssetStatus.class)
-    void aSingleAssetReturnsItsStatus(VideoAssetStatus status) {
+    void aSingleAssetReturnsItsCatalogStatus(VideoAssetStatus status) {
         assets.saveAndFlush(asset(uuid(1), uuid(10), status, T0));
 
-        assertThat(lookup.videoStatus(titleId(uuid(10)))).isEqualTo(status.name());
+        assertThat(lookup.videoStatus(titleId(uuid(10))))
+                .isEqualTo(status == VideoAssetStatus.CANCELLED ? null : status.name());
         assertAgreesWithRepository(uuid(10));
     }
 
     @ParameterizedTest
-    @EnumSource(value = VideoAssetStatus.class, names = {"UPLOADED", "QUEUED", "PROCESSING", "FAILED"})
+    @EnumSource(value = VideoAssetStatus.class, names = {"UPLOADED", "QUEUED", "PROCESSING", "FAILED", "CANCELLED"})
     void olderReadyKeepsAvailabilityWhileANewerReplacementIsNotReady(VideoAssetStatus replacement) {
         assets.saveAllAndFlush(List.of(asset(uuid(1), uuid(10), VideoAssetStatus.READY, T0),
                 asset(uuid(2), uuid(10), replacement, T0.plusSeconds(1))));
@@ -144,6 +145,7 @@ class EncodingVideoStatusLookupTest {
     private void assertAgreesWithRepository(UUID movieId) {
         String expected = assets.findCurrentReadyByEpisodeId(movieId).map(asset -> "READY")
                 .orElseGet(() -> assets.findNewestByEpisodeId(movieId)
+                        .filter(asset -> asset.getStatus() != VideoAssetStatus.CANCELLED)
                         .map(asset -> asset.getStatus().name())
                         .orElse(null));
         assertThat(lookup.videoStatus(titleId(movieId))).isEqualTo(expected);

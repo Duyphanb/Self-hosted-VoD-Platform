@@ -17,6 +17,9 @@ export interface AuthRequestController {
 export interface ApiRequestOptions extends Omit<RequestInit, 'body'> {
   authenticated?: boolean;
   json?: unknown;
+  /** Mutations whose outcome must be reconciled explicitly can forbid a second send. */
+  singleAttempt?: boolean;
+  expectedStatus?: number;
   /**
    * For an authenticated request that belongs to one identity, such as a player's progress save: when
    * another identity is signed in, nothing is sent and AuthenticationSupersededError is thrown.
@@ -28,6 +31,7 @@ export interface UploadOptions {
   method?: 'POST' | 'PUT';
   timeoutMs?: number;
   idempotencyKey?: string;
+  videoTargetRevision?: string;
   signal?: AbortSignal;
   onProgress?: (loaded: number, total: number | null) => void;
   onBodySent?: () => void;
@@ -157,7 +161,7 @@ export class ApiClient {
     }
     let response = await this.send(path, options, accessToken);
 
-    if (initialAuthentication && response.status === 401) {
+    if (initialAuthentication && response.status === 401 && !options.singleAttempt) {
       const recover = () => this.recoverAuthentication(initialAuthentication);
       await (options.signal ? untilAborted(options.signal, recover) : recover());
       options.signal?.throwIfAborted();
@@ -184,6 +188,9 @@ export class ApiClient {
       throw error;
     }
 
+    if (options.expectedStatus !== undefined && response.status !== options.expectedStatus) {
+      throw new Error('Unexpected successful response status');
+    }
     const payload = await responsePayload<T>(response);
     if (authenticated) {
       this.assertCurrentIdentity(initialAuthentication);
@@ -402,6 +409,9 @@ export class ApiClient {
       try {
         xhr.open(options.method ?? 'POST', this.url(path));
         if (options.idempotencyKey) xhr.setRequestHeader('Idempotency-Key', options.idempotencyKey);
+        if (options.videoTargetRevision) {
+          xhr.setRequestHeader('X-Video-Target-Revision', options.videoTargetRevision);
+        }
         xhr.timeout = options.timeoutMs ?? 0;
         xhr.withCredentials = false;
         xhr.setRequestHeader('Authorization', `Bearer ${authentication.accessToken}`);
@@ -422,6 +432,8 @@ export class ApiClient {
     const {
       authenticated: _authenticated,
       identity: _identity,
+      singleAttempt: _singleAttempt,
+      expectedStatus: _expectedStatus,
       json,
       headers: initialHeaders,
       ...requestInit

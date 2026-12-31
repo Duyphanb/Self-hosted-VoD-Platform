@@ -127,7 +127,7 @@ SELECT format('ALTER %s %s OWNER TO %I',
                     WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid
                       AND d.deptype IN ('a', 'i', 'e'))
  ORDER BY c.oid \gexec
--- Keep the V18 definer and the V18/V20 trigger functions with the table owner during identity rotation.
+-- Keep the V18–V32 definer and trigger functions with the table owner during identity rotation.
 -- Resolve only the exact application signatures. Earlier versions have none of these objects.
 SET LOCAL search_path = pg_catalog, pg_temp;
 SELECT format('ALTER FUNCTION %s OWNER TO %I', p.oid::regprocedure, :'owner_user')
@@ -135,6 +135,17 @@ SELECT format('ALTER FUNCTION %s OWNER TO %I', p.oid::regprocedure, :'owner_user
  WHERE p.oid IN (
         to_regprocedure('public.finish_ready(uuid,uuid,integer,text,text,integer,integer,integer,text,integer,jsonb)'),
         to_regprocedure('public.guard_encoding_transition()'),
+        to_regprocedure('public.encoding_gate_changed()'),
+        to_regprocedure('public.encoding_disk_gate()'),
+        to_regprocedure('public.encoding_age()'),
+        to_regprocedure('public.encoding_dispatch(bigint,integer)'),
+        to_regprocedure('public.encoding_acquire(uuid,uuid,integer,uuid,uuid,boolean)'),
+        to_regprocedure('public.encoding_heartbeat(uuid,uuid,integer,uuid,uuid)'),
+        to_regprocedure('public.encoding_finish_guard()'),
+        to_regprocedure('public.encoding_failed_pair()'),
+        to_regprocedure('public.encoding_cancel_stopped(uuid,uuid,integer,uuid,uuid)'),
+        CASE WHEN to_regtype('public.encoding_queue_control') IS NOT NULL
+            THEN to_regprocedure('public.encoding_elapsed(public.encoding_queue_control,timestamptz)') END,
         to_regprocedure('public.record_first_playable()'),
         to_regprocedure('public.check_image_selection()'),
         to_regprocedure('public.remember_image_version()'),

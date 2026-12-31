@@ -1,4 +1,8 @@
 import { workspace as t } from '../../../strings/adminWorkspace';
+import { queue } from '../../../strings/encoding';
+import { studio } from '../../../strings/encodingStudio';
+import { useCoordinator } from '../batchUpload';
+import { queueLink } from '../encodingQueue';
 import { AdminTitleHeader } from '../components/AdminTitleHeader';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { useState } from 'react';
@@ -104,8 +108,15 @@ interface MovieUploadFormProps {
 function MovieUploadForm({ movieId, episode, movie, videoStatus, returnTo }: MovieUploadFormProps) {
   const { origin } = adminTitleNavigation(useLocation().state, movie.franchise?.id);
   const backLabel = episode ? strings.admin.backToEpisodes : strings.catalog.backToTitles;
+  const batch = useCoordinator()?.batch;
+  const busy = batch?.state === 'running' || batch?.state === 'stopping';
+  const film = movie.contentType === 'MOVIE';
+  const draft = (film ? movie.status : episode?.status) === 'DRAFT';
+  const target = episode ?? movie.episode;
+  const [checked, setChecked] = useState(false);
   const { phase, file, validation, percent, outcome, pending, canUpload, selectFile, submit, cancel,
-    statusRef, outcomeRef, fileInputRef } = useVideoUpload(movieId, episode?.id);
+    statusRef, outcomeRef, fileInputRef } = useVideoUpload(movieId, episode?.id, target?.id, film);
+  const unresolved = outcome?.kind === 'unknown' && !checked;
   const guard = <UploadExitGuard pending={pending} sending={phase === 'sending'} cancel={cancel}
     outcomeRef={outcomeRef} statusRef={statusRef} />;
   if (outcome?.kind === 'forbidden' || outcome?.kind === 'notFound') return <>{guard}
@@ -130,19 +141,37 @@ function MovieUploadForm({ movieId, episode, movie, videoStatus, returnTo }: Mov
       {videoStatus === null ? strings.common.none : strings.videoStatuses[videoStatus]}
     </p>
     <LinkButton className="mt-4" variant="secondary" state={origin} to={returnTo}>{backLabel}</LinkButton>
+    {!draft && <div className="mt-3 grid gap-2">
+      <p className="text-amber-200">{film ? studio.movieWithdraw : studio.episodeWithdraw}</p>
+      <LinkButton variant="secondary" state={origin}
+        to={'/admin/titles/' + movieId + (film ? '/edit' : '/episodes')}>{film ? t.info : t.episodes}</LinkButton>
+    </div>}
+    {busy && <p role="status">{studio.busy}</p>}
+    {videoStatus === 'READY' && <p>{studio.ready}</p>}
+    {target && <p className="mt-3 text-sm text-text-muted [overflow-wrap:anywhere]">
+      {queue.title} · {movie.id} · {queue.episode} · {target.id}
+    </p>}
     <form className="mt-6 grid gap-4" onSubmit={(event) => {
       event.preventDefault();
+      if (!draft || busy || unresolved) return;
+      setChecked(false);
       void submit();
     }}>
       <Field id="movie-video-file" label={strings.upload.file} help={strings.upload.fileHelp(MAX_UPLOAD_SIZE_MB)}
         error={validation ?? undefined}>
-        {attributes => <TextInput {...attributes} accept={VIDEO_FILE_ACCEPT} disabled={pending}
+        {attributes => <TextInput {...attributes} accept={VIDEO_FILE_ACCEPT}
+          disabled={pending || !draft || busy || unresolved}
           className="file:mr-3 file:min-h-6 file:rounded-control file:border-0 file:bg-raised file:px-2 file:text-text"
           onChange={event => selectFile(event.target.files?.[0] ?? null)} ref={fileInputRef} type="file" />}
       </Field>
       {!file ? <p className="text-metadata text-text-muted">{strings.upload.noFile}</p> : null}
+      {file && target && <p className="[overflow-wrap:anywhere]">
+        {studio.match(file.name, [movie.title, movie.partLabel, target.displayLabel, target.name]
+          .filter(Boolean).join(' · '))}
+      </p>}
+      <p className="text-sm text-text-muted">{studio.limits}</p>
       <div className="flex flex-wrap gap-3">
-        <Button disabled={!canUpload} type="submit">{strings.upload.button}</Button>
+        <Button disabled={!canUpload || busy || !draft || unresolved} type="submit">{strings.upload.button}</Button>
         {phase === 'sending' ? <Button id="cancel-video-upload" variant="secondary" onClick={cancel}>
           {strings.upload.cancelUpload}
         </Button> : null}
@@ -162,6 +191,14 @@ function MovieUploadForm({ movieId, episode, movie, videoStatus, returnTo }: Mov
       {outcome.requestId ? <p className="mt-2">
         {strings.common.requestId} <span className="font-mono">{outcome.requestId}</span>
       </p> : null}
+      {target && <LinkButton to={queueLink(movie.id, target.id)} state={origin} variant="secondary"
+        target="_blank" rel="noopener">{queue.reconcile}</LinkButton>}
+      {outcome.kind === 'accepted' && <p>{studio.receipt}</p>}
+      {outcome.kind === 'unknown' && <div>
+        <p>{studio.unknown}</p>
+        <label><input type="checkbox" checked={checked}
+          onChange={event => setChecked(event.target.checked)} /> {studio.replace}</label>
+      </div>}
       {guidance ? <div className="mt-3">
         <p>{strings.upload.noExistingChanges}</p>
         <p>{strings.upload.noAutoRetry}</p>

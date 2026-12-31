@@ -1,35 +1,27 @@
 package com.vodplatform.encoding.persistence;
 
-import org.springframework.data.domain.Pageable;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
-
-import java.time.Instant;
-import java.util.List;
-import java.util.UUID;
 
 public interface EncodingJobRepository extends JpaRepository<EncodingJob, UUID> {
-    interface PendingJob {
-        UUID getId();
+    record Dispatch(UUID jobId, UUID assetId, int attempt, long generation) {}
 
-        UUID getVideoAssetId();
+    @Query(value = "SELECT * FROM encoding_dispatch(:graceMs, :agingSeconds)", nativeQuery = true)
+    Optional<Dispatch> nominate(long graceMs, int agingSeconds);
 
-        int getAttempt();
-    }
-
-    @Query(
-            "select j.id as id, j.videoAsset.id as videoAssetId, j.attempt as attempt from"
-                + " EncodingJob j where j.status ="
-                + " com.vodplatform.encoding.persistence.EncodingJobStatus.QUEUED and j.publishedAt"
-                + " is null and j.queuedAt <= :cutoff order by j.queuedAt, j.id")
-    List<PendingJob> pending(@Param("cutoff") Instant cutoff, Pageable limit);
-
-    // Deliberately neither reads nor writes status: a worker may already have finished.
+    // Take the same control lock as selection, before touching the job. A late confirm cannot revive a ticket.
     @Modifying
-    @Query(
-            "update EncodingJob j set j.publishedAt = :at where j.id = :id and j.publishedAt is"
-                    + " null")
-    int markPublished(@Param("id") UUID id, @Param("at") Instant at);
+    @Query(value = """
+            WITH ticket AS (
+                SELECT dispatch_job_id FROM encoding_queue_control
+                WHERE singleton AND dispatch_job_id=:id AND dispatch_generation=:generation FOR UPDATE
+            )
+            UPDATE encoding_jobs SET published_at=:at
+            WHERE id IN (SELECT dispatch_job_id FROM ticket) AND published_at IS NULL
+            """, nativeQuery = true)
+    int markPublished(UUID id, long generation, Instant at);
 }

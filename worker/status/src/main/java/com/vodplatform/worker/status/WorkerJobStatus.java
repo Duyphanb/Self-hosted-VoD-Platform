@@ -30,6 +30,102 @@ public final class WorkerJobStatus {
         }
     }
 
+    // There is one media slot. The UUID is chosen once per delivery, before the first claim transaction.
+    private record Ownership(Attempt attempt, UUID incarnation, UUID token) {}
+    private volatile Ownership delivery;
+
+    public void beginDelivery(Attempt attempt, UUID incarnation) {
+        delivery = new Ownership(attempt, Objects.requireNonNull(incarnation), UUID.randomUUID());
+    }
+
+    public void endDelivery() {
+        delivery = null;
+    }
+
+    public boolean nominated(Attempt attempt) throws SQLException {
+        return read(connection -> {
+            try (var check = prepare(connection, """
+                    SELECT EXISTS(SELECT FROM encoding_queue_control WHERE dispatch_job_id=?)
+                    """, attempt.jobId()); var result = check.executeQuery()) {
+                return result.next() && result.getBoolean(1);
+            }
+        });
+    }
+
+    private Ownership owner(Attempt attempt) throws SQLException {
+        var bound = delivery;
+        if (bound == null || !bound.attempt().equals(attempt)) throw new SQLException("Missing delivery owner");
+        return bound;
+    }
+
+    /** The conditional transaction doubles as readback after a lost COMMIT reply. */
+    private Claim acquire(Attempt attempt, boolean refused) throws SQLException {
+        var bound = owner(attempt);
+        return transaction(connection -> {
+            try (var statement = prepare(connection, "SELECT public.encoding_acquire(?,?,?,?,?,?)",
+                    attempt.jobId(), attempt.assetId(), attempt.number(), bound.incarnation(), bound.token(), refused);
+                    var rows = statement.executeQuery()) {
+                if (!rows.next()) throw new SQLException("Missing encoding claim result");
+                var outcome = ClaimOutcome.valueOf(rows.getString(1));
+                var raw = outcome == ClaimOutcome.ACQUIRED ? lockPair(connection, attempt).asset().raw() : null;
+                return new WorkResult<>(new Claim(outcome, raw), outcome == ClaimOutcome.ACQUIRED
+                        || outcome == ClaimOutcome.STALE);
+            }
+        });
+    }
+
+    public enum Pulse { RUNNING, STOPPING, FENCED }
+
+    public Pulse heartbeat(Attempt attempt) throws SQLException {
+        var bound = owner(attempt);
+        try (var connection = dataSource.getConnection();
+                var statement = prepare(connection, "SELECT public.encoding_heartbeat(?,?,?,?,?)",
+                        attempt.jobId(), attempt.assetId(), attempt.number(), bound.incarnation(), bound.token());
+                var result = statement.executeQuery()) {
+            if (!result.next()) throw new SQLException("Missing heartbeat response");
+            return Pulse.valueOf(result.getString(1));
+        }
+    }
+
+    public boolean cancelStopped(Attempt attempt) throws SQLException {
+        var bound = owner(attempt);
+        return transaction(connection -> {
+            try (var statement = prepare(connection, "SELECT public.encoding_cancel_stopped(?,?,?,?,?)",
+                    attempt.jobId(), attempt.assetId(), attempt.number(), bound.incarnation(), bound.token());
+                    var result = statement.executeQuery()) {
+                if (!result.next()) throw new SQLException("Missing stop response");
+                return new WorkResult<>(result.getBoolean(1), result.getBoolean(1));
+            }
+        });
+    }
+
+    /** Only the non-overlapping startup recovery, before replacing the ledger holder, may reconcile an old owner. */
+    public boolean recoverOwner(Attempt attempt) throws SQLException {
+        return read(connection -> {
+            try (var statement = prepare(connection, """
+                    SELECT worker_incarnation, claim_id, stop_requested_at IS NOT NULL FROM encoding_jobs
+                    WHERE id=? AND video_asset_id=? AND attempt=? AND status='PROCESSING'
+                    """, attempt.jobId(), attempt.assetId(), attempt.number()); var row = statement.executeQuery()) {
+                if (!row.next()) throw new SQLException("Missing interrupted job");
+                var owner = row.getObject(1, UUID.class);
+                var token = row.getObject(2, UUID.class);
+                if (token == null || owner == null) throw new SQLException("Inconsistent interrupted job");
+                delivery = new Ownership(attempt, owner, token);
+                return row.getBoolean(3);
+            }
+        });
+    }
+
+    private void bindFinish(Connection connection, Attempt attempt) throws SQLException {
+        if (delivery == null) return;
+        var bound = owner(attempt);
+        try (var bind = prepare(connection, """
+                SELECT set_config('vod.encoding_claim',?,true),set_config('vod.encoding_worker',?,true)
+                """, bound.token().toString(), bound.incarnation().toString())) {
+            bind.execute();
+        }
+    }
+
     public record RawObject(String bucket, String objectKey) {}
 
     public enum ClaimOutcome { ACQUIRED, RETRY, STALE, INVALID, UNRESOLVED }
@@ -122,7 +218,7 @@ public final class WorkerJobStatus {
     public Claim inspect(Attempt attempt) throws SQLException {
         return read(connection -> {
             Pair pair = lockPair(connection, attempt);
-            Claim observed = classifyClaim(pair, false);
+            Claim observed = classifyClaim(pair);
             if (observed.outcome() != ClaimOutcome.RETRY) return observed;
             return new Claim(ClaimOutcome.RETRY, pair.asset().raw());
         });
@@ -130,43 +226,16 @@ public final class WorkerJobStatus {
 
     /** Retrying an ambiguous commit rechecks both statuses and the latest attempt before writing again. */
     public ClaimOutcome failQueued(Attempt attempt) throws SQLException {
-        return transaction(connection -> {
-            Claim observed = classifyClaim(lockPair(connection, attempt), false);
-            if (observed.outcome() != ClaimOutcome.RETRY) return new WorkResult<>(observed.outcome(), false);
-            requireOne(update(connection, """
-                    UPDATE video_assets SET status = 'FAILED', failure_reason = 'INSUFFICIENT_DISK',
-                           updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'QUEUED'
-                    """, attempt.assetId()));
-            requireOne(update(connection, """
-                    UPDATE encoding_jobs SET status = 'FAILED', error_message = 'INSUFFICIENT_DISK',
-                           finished_at = CURRENT_TIMESTAMP
-                    WHERE id = ? AND video_asset_id = ? AND attempt = ? AND status = 'QUEUED'
-                    """, attempt.jobId(), attempt.assetId(), attempt.number()));
-            return new WorkResult<>(ClaimOutcome.STALE, true);
-        });
+        return acquire(attempt, true).outcome();
     }
 
     public Claim claim(Attempt attempt) throws SQLException {
-        return transaction(connection -> {
-            Pair pair = lockPair(connection, attempt);
-            Claim observed = classifyClaim(pair, false);
-            if (observed.outcome() != ClaimOutcome.RETRY) return new WorkResult<>(observed, false);
-
-            requireOne(update(connection, """
-                    UPDATE video_assets SET status = 'PROCESSING', updated_at = CURRENT_TIMESTAMP
-                    WHERE id = ? AND status = 'QUEUED'
-                    """, attempt.assetId()));
-            requireOne(update(connection, """
-                    UPDATE encoding_jobs SET status = 'PROCESSING', started_at = CURRENT_TIMESTAMP
-                    WHERE id = ? AND video_asset_id = ? AND attempt = ? AND status = 'QUEUED'
-                    """, attempt.jobId(), attempt.assetId(), attempt.number()));
-            return new WorkResult<>(new Claim(ClaimOutcome.ACQUIRED, pair.asset().raw()), true);
-        });
+        return acquire(attempt, false);
     }
 
-    /** Call only when this delivery's claim COMMIT outcome is unknown. */
+    /** Acquire is idempotent only for the owner of this delivery. */
     public Claim readClaimAfterUnknownCommit(Attempt attempt) throws SQLException {
-        return read(connection -> classifyClaim(lockPair(connection, attempt), true));
+        return acquire(attempt, false);
     }
 
     public UUID reserveFrame(Attempt attempt, UUID reservation) throws SQLException {
@@ -207,7 +276,10 @@ public final class WorkerJobStatus {
         String streams = completion.streams() == null ? null : JSON.writeValueAsString(completion.streams());
         if (completion instanceof Ready ready) {
             // Never lock the asset in Java first. The function locks title, episode, asset, then job.
-            return transaction(connection -> finishReady(connection, attempt, ready, streams));
+            return transaction(connection -> {
+                bindFinish(connection, attempt);
+                return finishReady(connection, attempt, ready, streams);
+            });
         }
         String error = ((Failed) completion).code().name();
         return transaction(connection -> {
@@ -215,6 +287,7 @@ public final class WorkerJobStatus {
             Finish observed = classifyFinish(pair, completion);
             if (observed.outcome() != FinishOutcome.RETRY) return new WorkResult<>(observed, false);
 
+            bindFinish(connection, attempt);
             // Transaction-local P09 payload for the FAILED transition. No worker grants on READY media.
             try (var report = prepare(connection, "SELECT pg_catalog.set_config('vod.failed_source_streams', ?, true)",
                     streams == null ? "" : streams)) {
@@ -281,15 +354,12 @@ public final class WorkerJobStatus {
         return read(connection -> classifyFinish(lockPair(connection, attempt), completion));
     }
 
-    private static Claim classifyClaim(Pair pair, boolean recoveringOwnClaim) {
+    private static Claim classifyClaim(Pair pair) {
         if (pair.job() == null) {
-            return new Claim(recoveringOwnClaim ? ClaimOutcome.UNRESOLVED : ClaimOutcome.INVALID, null);
+            return new Claim(ClaimOutcome.INVALID, null);
         }
         if (pair.job().superseded() || pair.terminal()) return new Claim(ClaimOutcome.STALE, null);
         if (pair.both("QUEUED")) return new Claim(ClaimOutcome.RETRY, null);
-        if (recoveringOwnClaim && pair.both("PROCESSING")) {
-            return new Claim(ClaimOutcome.ACQUIRED, pair.asset().raw());
-        }
         return new Claim(ClaimOutcome.UNRESOLVED, null);
     }
 
@@ -419,7 +489,7 @@ public final class WorkerJobStatus {
         }
 
         boolean terminal() {
-            return (both("READY") && asset.hls() != null) || both("FAILED");
+            return (both("READY") && asset.hls() != null) || both("FAILED") || both("CANCELLED");
         }
     }
 }

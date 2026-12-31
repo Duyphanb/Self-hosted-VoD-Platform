@@ -2144,6 +2144,16 @@ paths:
     post:
       tags: [Upload, Admin]
       summary: Upload raw video for a movie
+      parameters:
+        - in: header
+          name: X-Video-Target-Revision
+          required: false
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+          description: >
+            Studio sends the reviewed AdminEpisode.uploadTargetRevision on every batch file.
+            Single-file uploads may omit it. Reject malformed or repeated conditions with 400 VALIDATION_ERROR.
+            Under title and episode locks check it before multipart parsing and again at enqueue.
+            A changed target returns 409 VIDEO_TARGET_CHANGED without accepting a new asset.
       description: >
         From P17 until S5, check the ADR-019 D1 movie or episode DRAFT gate before replacement admission and at job creation. Reject a missing withdrawal with 409 VIDEO_DRAFT_REQUIRED.
         Requires ROLE_ADMIN. Long-running multipart request, streamed through Nginx
@@ -2208,7 +2218,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: VIDEO_UPLOAD_IN_PROGRESS - the episode already has an in-flight video asset. From P17 before S5, VIDEO_DRAFT_REQUIRED if the replacement target is not in DRAFT.
+          description: VIDEO_UPLOAD_IN_PROGRESS - the episode already has an in-flight video asset. VIDEO_TARGET_CHANGED - review the changed batch target again. From P17 before S5, VIDEO_DRAFT_REQUIRED if the replacement target is not in DRAFT.
           content:
             application/json:
               schema:
@@ -3420,6 +3430,126 @@ paths:
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
 
+  /api/v1/admin/encoding-queue:
+    get:
+      tags: [Admin]
+      summary: Inspect the server queue or chronological asset history
+      description: >
+        ROLE_ADMIN. NEXT ranks all eligible waiting jobs before filtering. Held jobs follow without rank.
+        HISTORY uses the video-assets order. Counts reflect the filtered view before paging.
+      parameters:
+        - name: view
+          in: query
+          schema: {type: string, enum: [NEXT, HISTORY], default: NEXT}
+        - name: titleId
+          in: query
+          schema: {type: string, format: uuid}
+        - name: episodeId
+          in: query
+          schema: {type: string, format: uuid}
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/AdminAssetStatus"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: Current queue state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EncodingQueuePage"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+    put:
+      tags: [Admin]
+      summary: Pause or resume new claims
+      description: ROLE_ADMIN. Check the queue revision. Return 409 ENCODING_QUEUE_CONFLICT on stale state.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paused, revision]
+              properties:
+                paused: {type: boolean}
+                revision: {type: integer, format: int64, minimum: 0}
+      responses:
+        "200":
+          description: Current queue state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EncodingControlResult"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
+  /api/v1/admin/encoding-queue/jobs/{jobId}:
+    put:
+      tags: [Admin]
+      summary: Control an encoding attempt
+      description: >
+        ROLE_ADMIN. Require job revision and priority only for PRIORITY. Hold, release or reprioritize
+        an unclaimed job. Cancel an unclaimed job or request a running writer to stop.
+        Return 404 ENCODING_JOB_NOT_FOUND or 409 ENCODING_QUEUE_CONFLICT on missing or stale state.
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, action]
+              properties:
+                revision: {type: integer, format: int64, minimum: 0}
+                action: {type: string, enum: [HOLD, RELEASE, PRIORITY, CANCEL]}
+                priority: {type: string, enum: [LOW, NORMAL, HIGH]}
+      responses:
+        "200":
+          description: Current queue state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EncodingControlResult"
+        "202":
+          description: Writer stop requested, reconciliation pending
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EncodingControlResult"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/AuthStateUnavailable"
+
   /api/v1/admin/video-assets:
     get:
       tags: [Admin]
@@ -3453,7 +3583,7 @@ paths:
           in: query
           required: false
           schema:
-            $ref: "#/components/schemas/VideoAssetStatus"
+            $ref: "#/components/schemas/AdminAssetStatus"
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
       responses:
@@ -3483,8 +3613,8 @@ paths:
         Requires ROLE_ADMIN. Only the newest asset (greatest created_at, id) of
         its episode with status FAILED is eligible (ADR-013 D6); a newer asset of
         another episode of the same title does not affect it. Conditionally claim FAILED to
-        QUEUED and insert the next attempt in one transaction, then publish after
-        commit; broker failure leaves 202 QUEUED for the relay. A concurrent loser,
+        QUEUED and insert the next attempt in one transaction, then request dispatch after
+        commit. ADR-010 D29 selects the next eligible job. Broker failure leaves 202 QUEUED for the relay. A concurrent loser,
         non-FAILED or superseded asset returns 409 VIDEO_ASSET_NOT_RETRYABLE.
         A missing asset returns 404 VIDEO_ASSET_NOT_FOUND; a videoAssetId that is
         not a UUID returns 400 VALIDATION_ERROR.
@@ -4327,8 +4457,12 @@ components:
         status: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED] }
     AdminEpisode:
       type: object
-      required: [id, titleId, ordinal, displayLabel, name, synopsis, videoStatus, status, currentReadyAssetId]
+      required: [id, titleId, ordinal, displayLabel, name, synopsis, videoStatus, status, currentReadyAssetId, uploadTargetRevision]
       properties:
+        uploadTargetRevision:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Opaque condition for the reviewed upload destination. See ADR-010 D29.
         currentReadyAssetId:
           type: string
           format: uuid
@@ -5742,6 +5876,66 @@ components:
           type: string
           nullable: true
 
+    AdminAssetStatus:
+      type: string
+      enum: [UPLOADED, QUEUED, PROCESSING, READY, FAILED, CANCELLED]
+
+    EncodingControlResult:
+      type: object
+      required: [revision, phase]
+      properties:
+        revision: {type: integer, format: int64}
+        phase: {type: string, enum: [OPEN, PAUSED, WAITING, DISPATCHED, STOPPING, CANCELLED]}
+
+    EncodingQueueItem:
+      allOf:
+        - $ref: "#/components/schemas/VideoAssetAdmin"
+        - type: object
+          required: [newest, current, ordinal, draftRequired, held, phase, reasons]
+          properties:
+            partLabel: {type: string, nullable: true}
+            ordinal: {type: integer}
+            jobId: {type: string, format: uuid, nullable: true}
+            attempt: {type: integer, nullable: true}
+            revision: {type: integer, format: int64, nullable: true}
+            newest: {type: boolean}
+            current: {type: boolean}
+            draftRequired: {type: boolean}
+            priority: {type: string, enum: [LOW, NORMAL, HIGH, null], nullable: true}
+            effectivePriority: {type: string, enum: [LOW, NORMAL, HIGH, null], nullable: true}
+            held: {type: boolean}
+            eligibleSeconds: {type: integer, format: int64, nullable: true}
+            rank: {type: integer, format: int64, nullable: true}
+            heartbeatAt: {type: string, format: date-time, nullable: true}
+            stopRequestedAt: {type: string, format: date-time, nullable: true}
+            phase:
+              type: string
+              enum: [UPLOADED, WAITING, DISPATCHED, RUNNING, STOPPING, RECONCILING, READY, FAILED, CANCELLED]
+            reasons:
+              type: array
+              items:
+                type: string
+                enum: [HELD, QUEUE_PAUSED, DISK_PAUSED, BACKUP_BLOCKED, WRITER_UNKNOWN, DRAFT_REQUIRED]
+
+    EncodingQueuePage:
+      type: object
+      required: [items, page, paused, diskPaused, backupBlocked, revision, counts, writerUnknown]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EncodingQueueItem"
+        page:
+          $ref: "#/components/schemas/PageMeta"
+        paused: {type: boolean}
+        diskPaused: {type: boolean}
+        backupBlocked: {type: boolean}
+        writerUnknown: {type: boolean}
+        revision: {type: integer, format: int64}
+        counts:
+          type: object
+          additionalProperties: {type: integer, format: int64, minimum: 0}
+
     VideoAssetAdmin:
       type: object
       required: [id, titleId, titleName, episodeId, episodeLabel, status, retryEligible, superseded, createdAt, updatedAt]
@@ -5760,7 +5954,7 @@ components:
         titleName:
           type: string
         status:
-          $ref: "#/components/schemas/VideoAssetStatus"
+          $ref: "#/components/schemas/AdminAssetStatus"
         durationSeconds:
           type: integer
           nullable: true

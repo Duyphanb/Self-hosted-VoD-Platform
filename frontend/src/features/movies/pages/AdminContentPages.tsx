@@ -1,4 +1,7 @@
 import { workspace as t } from '../../../strings/adminWorkspace';
+import { studio } from '../../../strings/encodingStudio';
+import { queue } from '../../../strings/encoding';
+import { queueLink } from '../encodingQueue';
 import { OrderControls } from '../../../components/OrderControls';
 import { AdminPoster } from '../components/AdminPoster';
 import { AdminTitleHeader } from '../components/AdminTitleHeader';
@@ -24,7 +27,7 @@ import {
 } from '../catalogAdminApi';
 import { BulkEpisodes } from '../components/BulkEpisodes';
 import { useAdminMovieDetail } from '../adminMovieQueries';
-import { movieKeys, UNKNOWN_ENUM_VALUE, VIDEO_ASSET_STATUSES, type MovieStatus } from '../moviesApi';
+import { getMovie, movieKeys, UNKNOWN_ENUM_VALUE, VIDEO_ASSET_STATUSES, type MovieStatus } from '../moviesApi';
 
 
 const VietsubPanel = lazy(() => import('../vietsub/VietsubPanel'));
@@ -219,6 +222,14 @@ function Episodes({ titleId }: { titleId: string }) {
   const [reconciling, setReconciling] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const title = useAdminMovieDetail(titleId);
+  // Admin READY includes private and unreviewed assets. Only the viewer projection counts releases.
+  const viewer = useQuery({
+    queryKey: movieKeys.detail(titleId),
+    queryFn: ({ signal }) => getMovie(apiClient, titleId, signal),
+    enabled: title.data?.status === 'PUBLISHED' && title.data.contentType !== 'MOVIE',
+    retry: false,
+    refetchOnMount: 'always'
+  });
   const path = episodesPath(titleId);
   const query = useQuery({
     queryKey: [...episodeKey, titleId],
@@ -290,10 +301,34 @@ function Episodes({ titleId }: { titleId: string }) {
     </Suspense>;
   }
   const last = items[items.length - 1];
+  const consistent = !query.isError && !title.isError && items.length === query.data.page.totalElements
+    && items.every(item => item.titleId === titleId) && new Set(items.map(item => item.id)).size === items.length;
+  const published = consistent ? items.filter(item => item.status === 'PUBLISHED').length : null;
+  const playable = () => {
+    if (!consistent || title.data.episodeCount !== items.length) return null;
+    if (title.data.status === 'DRAFT' || title.data.status === 'ARCHIVED') return 0;
+    if (title.data.status !== 'PUBLISHED' || !viewer.isSuccess || viewer.isFetching
+      || viewer.data.status !== 'PUBLISHED' || viewer.data.contentType !== title.data.contentType
+      || viewer.data.episodeCount !== published) return null;
+    return viewer.data.playableEpisodeCount;
+  };
+  const counts = [
+    [studio.planned, title.data.expectedEpisodeCount], [studio.created, consistent ? items.length : null],
+    [studio.published, published], [studio.playable, playable()]
+  ] as const;
   return <section className="grid min-w-0 grid-cols-1 gap-4">
     <AdminTitleHeader movie={title.data} section="episodes" heading={heading} />
     {requested && <p role="alert" className="text-amber-200">{t.invalid}</p>}
     <h2 className="text-xl font-semibold">{t.video}</h2>
+    {!film && <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
+      {counts.map(([label, count]) => <div key={label} className="rounded-panel border border-line bg-surface p-3">
+        <dt className="text-sm text-text-muted">{label}</dt>
+        <dd className="text-xl font-bold">{count ?? queue.missing}</dd>
+      </div>)}
+    </dl>}
+    {!film && !!items.length && !editing && <div>
+      <LinkButton to={`/admin/titles/${titleId}/batch`} state={origin}>{studio.batch}</LinkButton>
+    </div>}
     {!!title.data.expectedEpisodeCount && query.data.page.totalElements > title.data.expectedEpisodeCount
       && <p role="status" className="text-amber-200">
         {strings.series.warning(query.data.page.totalElements, title.data.expectedEpisodeCount)}
@@ -396,6 +431,8 @@ function Episodes({ titleId }: { titleId: string }) {
                 aria-label={[strings.admin.upload, parentTitle, strings.admin.uploadEpisode(item), parentDetails].join(' · ')}>
                 {strings.admin.upload}
               </LinkButton>
+              <LinkButton variant="ghost" state={origin} to={queueLink(titleId, item.id)}
+                aria-label={[queue.heading, parentTitle, label].join(' · ')}>{queue.heading}</LinkButton>
               {!film && <ArchiveButton text={strings.admin.archiveEpisode}
                 archived={item.status === 'ARCHIVED'} disabled={!!editing || mutation.isPending} successFocus={heading}
                 archive={() => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE', episodePath(item.id)))} />}

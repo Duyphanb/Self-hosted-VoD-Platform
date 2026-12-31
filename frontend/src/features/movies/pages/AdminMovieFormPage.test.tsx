@@ -1,4 +1,5 @@
 import { createTestQueryClient } from '../../../test/queryClient';
+import { studio } from '../../../strings/encodingStudio';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { titleJsonResponse as json } from '../../../test/titleWireFixture';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -36,7 +37,7 @@ describe('AdminMovieFormPage through the data router', () => {
   it('starts a new movie as Draft and suggests a Vietnamese slug until it is manually edited', async () => {
     renderForm();
     await screen.findByLabelText(strings.catalog.title);
-    expect(screen.getByText(strings.catalog.createTitle, { selector: 'button' })).toHaveAccessibleName(strings.catalog.createTitle);
+    expect(screen.getByText(studio.draftBack, { selector: 'button' })).toHaveAccessibleName(studio.draftBack);
     expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('');
     expect(screen.getByLabelText(strings.catalog.description)).toHaveValue('');
     expect(screen.getByLabelText(strings.catalog.optionalYear)).toHaveValue('');
@@ -55,7 +56,7 @@ describe('AdminMovieFormPage through the data router', () => {
 
   it('validates required fields, focuses a linked error summary and makes no mutation', async () => {
     renderForm();
-    fireEvent.click(await screen.findByText(strings.catalog.createTitle, { selector: 'button' }));
+    fireEvent.click(await screen.findByText(studio.draftBack, { selector: 'button' }));
     const summary = errorSummary();
     expect(summary).toHaveFocus();
     expect(summary).toHaveTextContent(strings.catalog.requiredText(strings.catalog.title));
@@ -85,7 +86,7 @@ describe('AdminMovieFormPage through the data router', () => {
     const { queryClient, router } = renderForm();
     queryClient.setQueryData(movieKeys.detail(movieId), movieDetail());
     await fillCreate({ title: '  Đất Rừng Phương Nam  ', description: '  A story.\nThe next line.  ' });
-    fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
+    fireEvent.click(screen.getByText(studio.draftBack, { selector: 'button' }));
 
     expect(await screen.findByText(strings.catalog.created)).toHaveAttribute('role', 'status');
     expect(router.state.location.pathname).toBe('/admin/titles');
@@ -101,6 +102,51 @@ describe('AdminMovieFormPage through the data router', () => {
     });
     expect(queryClient.getQueryState(movieKeys.adminDetail(movieId))?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(movieKeys.detail(movieId))).toBeUndefined();
+  });
+
+  it.each(['MOVIE', 'TV_SEASON'] as const)('continues only to the returned %s ID and creates no episodes', async type => {
+    const series = type === 'TV_SEASON';
+    const created = movieDetail({ status: 'DRAFT', contentType: type });
+    serve((url, init) => {
+      if (url.pathname.endsWith('/episodes')) {
+        return json({ items: [], page: { page: 0, size: 20, totalPages: 0, totalElements: 0 } });
+      }
+      if (init?.method === 'POST' || url.pathname.endsWith(movieId)) return json(series ? {
+        ...created, episodeCount: 0, episode: null, playableEpisodeCount: 0, expectedEpisodeCount: 10,
+        availability: 'UNAVAILABLE', completedPlayableEpisodeCount: 0
+      } : created, init?.method === 'POST' ? 201 : 200);
+    });
+    const { router } = renderForm();
+    await fillCreate();
+    if (series) {
+      change(strings.admin.titleType, type);
+      change(strings.series.expected, '10');
+    }
+    fireEvent.click(screen.getByText(series ? studio.draftSeries : studio.draftMovie, { selector: 'button' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin/titles/' + movieId
+      + (series ? '/episodes' : '/video')));
+    expect(router.state.location.state).toEqual({ returnTo: '/admin/titles' });
+    expect(mutations()).toHaveLength(1);
+    expect(JSON.parse(String(mutations()[0][1]?.body))).toMatchObject({
+      status: 'DRAFT', contentType: type, ...(series ? { expectedEpisodeCount: 10 } : {})
+    });
+  });
+
+  it('locks both create actions after a lost response until the library has been checked', async () => {
+    serve((_url, init) => init?.method === 'POST' ? Promise.reject(new TypeError('offline')) : undefined);
+    const { router } = renderForm();
+    await fillCreate();
+    const action = screen.getByText(studio.draftMovie, { selector: 'button' });
+    fireEvent.click(action);
+    expect(await screen.findByText(studio.createUnknown)).toBeVisible();
+    expect(action).toBeDisabled();
+    expect(screen.getByText(studio.draftBack, { selector: 'button' })).toBeDisabled();
+    expect(router.state.location.pathname).toBe('/admin/titles/new');
+    expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('New movie title');
+    fireEvent.submit(action.closest('form')!);
+    expect(mutations()).toHaveLength(1);
+    fireEvent.click(screen.getByText(studio.checked));
+    expect(action).toBeEnabled();
   });
 
   it('maps indexed server errors to controls and keeps unknown fields in the focused summary', async () => {
@@ -129,7 +175,7 @@ describe('AdminMovieFormPage through the data router', () => {
     serve((_url, init) => init?.method === 'POST' ? apiError(409, 'TITLE_SLUG_CONFLICT') : undefined);
     renderForm();
     await fillCreate();
-    fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
+    fireEvent.click(screen.getByText(studio.draftBack, { selector: 'button' }));
     await waitFor(() => expect(screen.getByLabelText(strings.admin.slug)).toHaveAttribute('aria-invalid', 'true'));
     expect(errorSummary()).toHaveFocus();
     expect(screen.getByLabelText(strings.admin.slug)).toHaveAccessibleDescription(strings.catalog.slugUsed);
@@ -217,7 +263,7 @@ describe('AdminMovieFormPage through the data router', () => {
     serve((_url, init) => init?.method === 'POST' ? held.promise : undefined);
     renderForm();
     await fillCreate();
-    const form = screen.getByText(strings.catalog.createTitle, { selector: 'button' }).closest('form');
+    const form = screen.getByText(studio.draftBack, { selector: 'button' }).closest('form');
     if (!form) throw new Error('Movie form is missing');
     fireEvent.submit(form);
     fireEvent.submit(form);
@@ -235,7 +281,7 @@ describe('AdminMovieFormPage through the data router', () => {
     const { router, queryClient } = renderForm({ entries: ['/account', '/admin/titles/new'] });
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
     await fillCreate();
-    fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
+    fireEvent.click(screen.getByText(studio.draftBack, { selector: 'button' }));
     if (departure === 'header') chooseAccountAction(strings.layout.admin);
     else if (departure === 'sign-out') chooseAccountAction(strings.auth.signOut);
     else await act(async () => {
@@ -261,7 +307,7 @@ describe('AdminMovieFormPage through the data router', () => {
     const view = renderForm();
     const invalidate = vi.spyOn(view.queryClient, 'invalidateQueries');
     await fillCreate();
-    fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
+    fireEvent.click(screen.getByText(studio.draftBack, { selector: 'button' }));
     await waitFor(() => expect(mutations()).toHaveLength(1));
     const signal = mutations()[0][1]?.signal;
     view.unmount();
@@ -283,7 +329,7 @@ describe('AdminMovieFormPage through the data router', () => {
     const person = await within(results).findByRole('option', { name: /Existing actor/ });
     fireEvent.click(person);
     change(strings.credits.roleAt(1), 'DIRECTOR');
-    fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
+    fireEvent.click(screen.getByText(studio.draftBack, { selector: 'button' }));
     expect(await screen.findByText(strings.catalog.created)).toBeInTheDocument();
     expect(JSON.parse(String(mutations()[0][1]?.body)).people).toEqual([{ personId: actorId, role: 'DIRECTOR' }]);
     expect(fetchMock.mock.calls.some(([input]) => {
@@ -305,7 +351,7 @@ describe('AdminMovieFormPage through the data router', () => {
       expect(screen.queryByRole('button', { name: strings.credits.create('New person') })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: strings.credits.creating })).not.toBeInTheDocument();
     });
-    fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
+    fireEvent.click(screen.getByText(studio.draftBack, { selector: 'button' }));
     expect(await screen.findByText(strings.catalog.created)).toBeInTheDocument();
     const requests = mutations();
     expect(requests).toHaveLength(2);
@@ -520,7 +566,7 @@ describe('AdminMovieFormPage through the data router', () => {
     serve((_url, init) => init?.method === 'POST' ? apiError(403, 'FORBIDDEN') : undefined);
     renderForm();
     await fillCreate();
-    fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
+    fireEvent.click(screen.getByText(studio.draftBack, { selector: 'button' }));
     expect(await screen.findByRole('heading', { name: strings.layout.accessForbidden })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -706,7 +752,7 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(await screen.findByText(strings.common.cancel, { selector: 'a' })).toHaveAttribute('href', listPath);
     if (mode === 'new') await fillCreate();
     else change(strings.catalog.title, 'Saved from filtered list');
-    fireEvent.click(screen.getByText(mode === 'new' ? strings.catalog.createTitle : strings.common.saveChanges, { selector: 'button' }));
+    fireEvent.click(screen.getByText(mode === 'new' ? studio.draftBack : strings.common.saveChanges, { selector: 'button' }));
     expect(await screen.findByText(mode === 'new' ? strings.catalog.created : strings.catalog.updated)).toBeInTheDocument();
     expect(`${router.state.location.pathname}${router.state.location.search}`).toBe(listPath);
     expect(screen.getByRole('heading', { level: 1, name: 'Kho phim' })).toHaveFocus();
@@ -722,7 +768,7 @@ describe('AdminMovieFormPage through the data router', () => {
     renderForm();
     await fillCreate();
     change(strings.catalog.addGenre, 'Uncommitted genre');
-    fireEvent.click(screen.getByText(strings.catalog.createTitle, { selector: 'button' }));
+    fireEvent.click(screen.getByText(studio.draftBack, { selector: 'button' }));
     expect(errorSummary()).toHaveTextContent(strings.catalog.unresolvedGenre);
     expect(mutations()).toHaveLength(0);
   });

@@ -1,3 +1,6 @@
+import { batchText as batch } from '../src/strings/batch';
+import { studio } from '../src/strings/encodingStudio';
+import { queue } from '../src/strings/encoding';
 import { editorial } from '../src/strings/editorial';
 import { workspace } from '../src/strings/adminWorkspace';
 import { controls } from '../src/strings/playerControls';
@@ -32,6 +35,322 @@ const adminEpisode = {
   id: episodeId, titleId, ordinal: 1, displayLabel: '1', name: 'Departure', synopsis: null,
   videoStatus: null, status: 'PUBLISHED'
 };
+
+const batchId = (index: number) => '00000000-0000-4000-a000-' + String(index).padStart(12, '0');
+
+async function videoFixture(page: Page, size = 35) {
+  await signIn(page);
+  const series = { ...detail, contentType: 'TV_SEASON', title: 'Chuyến tàu dài xuyên Việt '.repeat(5),
+    episode: null, partLabel: 'Mùa 3 · Phần 2', expectedEpisodeCount: size, episodeCount: size,
+    franchiseRole: null, status: 'DRAFT' };
+  const episodes = Array.from({ length: size }, (_, i) => ({ ...adminEpisode, ordinal: i + 1, id: batchId(i + 1),
+    uploadTargetRevision: String(i + 1).padStart(64, '0'),
+    displayLabel: String(i + 1), status: 'DRAFT', name: null, currentReadyAssetId: null }));
+  const rows = episodes.map((item, index) => ({
+    titleId, titleName: series.title, episodeId: item.id, episodeLabel: item.displayLabel, ordinal: item.ordinal,
+    partLabel: series.partLabel, jobId: batchId(100 + index), id: batchId(200 + index), status: 'QUEUED',
+    reasons: [], phase: 'WAITING', priority: 'NORMAL', effectivePriority: 'NORMAL', revision: 0, attempt: 1,
+    newest: true, current: false, draftRequired: false, rank: index + 1, held: false,
+    eligibleSeconds: 300, createdAt: '2026-01-01T00:00:00Z', retryEligible: false, superseded: false
+  }));
+  await page.route('**/api/v1/admin/**', async route => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.split('/admin/')[1];
+    const number = Number(url.searchParams.get('page') ?? 0);
+    const id = url.searchParams.get('episodeId');
+    if (path === 'encoding-queue') {
+      const all = id ? [] : url.searchParams.get('view') === 'NEXT' ? rows : [...rows].reverse();
+      return route.fulfill({ json: { items: all.slice(number * 20, number * 20 + 20), revision: 0, paused: false,
+        counts: { QUEUED: all.length }, page: { page: number, size: 20, totalElements: all.length,
+          totalPages: Math.ceil(all.length / 20) } } });
+    }
+    if (path === 'titles/' + titleId) return route.fulfill({ json: series });
+    if (path === 'titles/' + titleId + '/episodes') {
+      return route.fulfill({ json: { items: episodes, page: { ...onePage, totalElements: episodes.length } } });
+    }
+    if (path.startsWith('episodes/')) {
+      const item = episodes.find(row => path === 'episodes/' + row.id);
+      if (item) return route.fulfill({ json: item });
+    }
+    return route.fallback();
+  });
+  return { series, episodes, rows };
+}
+
+const batchRoute = '/admin/titles/' + titleId + '/batch';
+const uploadFiles = (count: number) => Array.from({ length: count }, (_, index) => ({
+  name: 'E' + (index + 1) + '.mp4', mimeType: 'video/mp4', buffer: Buffer.from('synthetic')
+}));
+
+test('9B sends 35 ordered files once across SPA navigation and keeps the receipts', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { episodes } = await videoFixture(page);
+  const requests: string[] = [];
+  let active = 0;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/admin/episodes/*/video', async route => {
+    expect(++active).toBe(1);
+    expect(route.request().headers()['x-video-target-revision']).toBe(episodes[requests.length].uploadTargetRevision);
+    requests.push(new URL(route.request().url()).pathname);
+    await gate;
+    active--;
+    return route.fulfill({ status: 202, json: { videoAssetId: batchId(requests.length + 500), status: 'QUEUED' } });
+  });
+  await page.goto(batchRoute);
+  await page.getByLabel(batch.choose).setInputFiles(uploadFiles(35));
+  await page.getByRole('button', { name: batch.selectAll }).click();
+  await page.getByRole('button', { name: batch.review }).first().click();
+  expect(requests).toHaveLength(0);
+  await expect(page.locator('.encoding-row')).toHaveCount(0);
+  await page.getByRole('button', { name: batch.submit(35) }).press('Enter');
+  await expect.poll(() => requests.length).toBe(1);
+  await page.getByRole('main').getByRole('link', { name: queue.heading, exact: true }).click();
+  const tray = page.getByRole('link', { name: new RegExp(batch.tray) });
+  await expect(tray).toBeVisible();
+  release();
+  await expect(page.getByText(batch.tally(35, 35), { exact: true })).toBeVisible({ timeout: 75_000 });
+  await tray.click();
+  await expect(page.getByRole('heading', { name: batch.results })).toBeFocused();
+  expect(requests).toEqual(episodes.map(row => '/api/v1/admin/episodes/' + row.id + '/video'));
+  await page.getByRole('button', { name: batch.finish }).click();
+});
+
+test('9B rechecks the reviewed revision on POST and preserves the library filter through the tray', async ({ page }) => {
+  const { series, episodes } = await videoFixture(page, 2);
+  const library = '/admin/titles?page=2&find=night';
+  await page.route('**/api/v1/admin/titles?*', route => route.fulfill({
+    json: { items: [series], page: { page: 1, size: 20, totalElements: 21, totalPages: 2 } }
+  }));
+  let uploads = 0;
+  await page.route('**/api/v1/admin/episodes/*/video', route => {
+    ++uploads;
+    expect(route.request().headers()['x-video-target-revision']).toBe(episodes[0].uploadTargetRevision);
+    return route.fulfill({ status: 409, json: { code: 'VIDEO_TARGET_CHANGED', status: 409,
+      message: 'fixture', requestId: 'batch-change', timestamp: '2026-01-01T00:00:00Z' } });
+  });
+  await page.goto(library);
+  await page.locator('a.studio-episodes').click();
+  await page.locator('a[href="' + batchRoute + '"]').first().click();
+  await page.getByLabel(batch.choose).setInputFiles(uploadFiles(2));
+  await page.getByRole('button', { name: batch.selectAll }).click();
+  await page.getByRole('button', { name: batch.review }).first().click();
+  await page.getByRole('button', { name: batch.submit(2) }).click();
+  await expect(page.getByText(studio.changed, { exact: false })).toBeVisible();
+  await page.getByRole('main').getByRole('link', { name: queue.heading, exact: true }).click();
+  await page.getByRole('link', { name: new RegExp(batch.tray) }).click();
+  await page.getByRole('link', { name: queue.back, exact: true }).click();
+  await expect(page.locator('main a[href="' + library + '"]')).toBeVisible();
+  expect(uploads).toBe(1);
+});
+
+test('9B stops after the active body, keeps unknown receipts and never replays on reload', async ({ page }) => {
+  await videoFixture(page, 2);
+  let count = 0;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/admin/episodes/*/video', async route => {
+    count++;
+    await gate;
+    return route.fulfill({ status: 502, json: { status: 502, code: 'UPSTREAM_UNAVAILABLE', message: 'test',
+      requestId: 'fixture-unknown', timestamp: '2026-01-01T00:00:00Z' } });
+  });
+  await page.goto(batchRoute);
+  await page.getByLabel(batch.choose).setInputFiles(uploadFiles(2));
+  await page.getByRole('button', { name: batch.selectAll }).click();
+  await page.getByRole('button', { name: batch.review }).first().click();
+  await page.getByRole('button', { name: batch.submit(2) }).click();
+  await expect.poll(() => count).toBe(1);
+  await page.getByRole('button', { name: batch.stop, exact: true }).click();
+  await expect(page.getByText(batch.stopping, { exact: false })).toBeVisible();
+  release();
+  await expect(page.getByText('fixture-unknown', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: batch.retry })).toBeDisabled();
+  page.once('dialog', dialog => dialog.accept());
+  await page.reload();
+  await expect(page.getByLabel(batch.choose)).toBeVisible();
+  expect(count).toBe(1);
+  await expect(page.locator('.encoding-row')).toHaveCount(0);
+});
+
+test('9B queue uses global rank, history and revision conflicts with the same filter', async ({ page }) => {
+  await videoFixture(page);
+  await page.route('**/api/v1/admin/encoding-queue/jobs/*', route => route.fulfill({
+    status: 409, json: { status: 409, code: 'ENCODING_QUEUE_CONFLICT', timestamp: '2026-01-01T00:00:00Z', message: 'test' }
+  }));
+  await page.goto('/admin/queue?titleId=' + titleId);
+  const first = page.locator('.encoding-row').first();
+  await expect(first).toContainText(queue.position(35, '35'));
+  await page.getByRole('button', { name: queue.next, exact: true }).click();
+  await expect(first).toContainText(queue.position(1, '1'));
+  await page.getByRole('button', { name: strings.common.next, exact: true }).click();
+  await expect(first).toContainText(queue.rank(21));
+  await first.getByRole('button', { name: queue.action.HOLD }).press('Enter');
+  await page.getByRole('button', { name: queue.confirm, exact: true }).press('Enter');
+  await expect(page.getByText(queue.result.CONFLICT, { exact: false }).first()).toBeVisible();
+  await expect(first).toContainText(queue.rank(21));
+  await expect(page.getByLabel(queue.title, { exact: true })).toHaveValue(titleId);
+  expect(new URL(page.url()).searchParams.get('page')).toBe('1');
+});
+
+test('9B confirms exact failed assets, preserves partial results and never retries history', async ({ page }) => {
+  const { rows } = await videoFixture(page, 3);
+  rows.forEach((row, i) => Object.assign(row, { status: 'FAILED', phase: 'FAILED', rank: null,
+    retryEligible: i !== 0, newest: i !== 0, superseded: i === 0, failureCode: 'STORAGE_ERROR' }));
+  const calls: string[] = [];
+  await page.route('**/api/v1/admin/video-assets/*/retry', route => {
+    const id = route.request().url().split('/').at(-2)!;
+    calls.push(id);
+    return calls.length === 1 ? route.fulfill({ status: 202, json: { videoAssetId: id, status: 'QUEUED' } })
+      : route.fulfill({ status: 409, json: { status: 409, code: 'VIDEO_NOT_RETRYABLE', message: 'conflict' } });
+  });
+  await page.goto('/admin/queue?status=FAILED');
+  const boxes = page.getByRole('checkbox', { name: queue.select });
+  await expect(boxes).toHaveCount(2);
+  await boxes.first().press('Space');
+  await boxes.last().press('Space');
+  await page.getByRole('button', { name: queue.selected(2), exact: true }).press('Enter');
+  await expect(page.getByText(rows[2].jobId, { exact: false }).filter({ visible: true })).toHaveCount(1);
+  expect(calls).toEqual([]);
+  await page.getByRole('button', { name: queue.confirm, exact: true }).press('Enter');
+  await expect(page.getByText(queue.result.ACCEPTED, { exact: false }).first()).toBeVisible();
+  await expect(page.getByText(queue.result.CONFLICT, { exact: false }).first()).toBeVisible();
+  expect(calls).toEqual([rows[2].id, rows[1].id]);
+});
+
+test('9B holds a stale decision across two tabs and refreshes without replaying a control', async ({ page, context }) => {
+  const { rows } = await videoFixture(page, 1);
+  const other = await context.newPage();
+  await fixtures(other);
+  let revision = 0;
+  const writes: number[] = [];
+  for (const tab of [page, other]) {
+    await tab.route('**/api/v1/admin/encoding-queue**', route => {
+      if (route.request().method() === 'PUT') {
+        const command = route.request().postDataJSON();
+        writes.push(command.revision);
+        if (command.revision !== revision) return route.fulfill({ status: 409, json: {
+          status: 409, code: 'ENCODING_QUEUE_CONFLICT', timestamp: '2026-01-01T00:00:00Z', message: 'conflict'
+        } });
+        revision++;
+        return route.fulfill({ json: { phase: 'WAITING', revision } });
+      }
+      return route.fulfill({ json: { items: [{ ...rows[0], revision, held: revision > 0,
+        reasons: revision ? ['HELD'] : [], rank: revision ? null : 1 }],
+        revision: 0, paused: false, counts: { QUEUED: 1 }, page: onePage } });
+    });
+    await tab.goto('/admin/queue?view=NEXT&titleId=' + titleId);
+    await tab.getByRole('button', { name: queue.action.HOLD }).press('Enter');
+    await expect(tab.getByRole('button', { name: queue.confirm, exact: true })).toBeVisible();
+  }
+  await other.getByRole('button', { name: queue.confirm, exact: true }).click();
+  await expect(other.getByRole('button', { name: queue.action.RELEASE })).toBeVisible();
+  await page.getByRole('button', { name: queue.confirm, exact: true }).click();
+  await expect(page.getByText(queue.result.CONFLICT, { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: queue.action.RELEASE })).toBeVisible();
+  await expect(page.getByLabel(queue.title, { exact: true })).toHaveValue(titleId);
+  expect(writes).toEqual([0, 0]);
+  await other.close();
+});
+
+test('9B discards file handles on sign-out in another tab before sending the next body', async ({ page, context }) => {
+  await videoFixture(page, 2);
+  const other = await context.newPage();
+  await fixtures(other);
+  await other.route('**/api/v1/auth/logout', route => route.fulfill({ status: 204 }));
+  await other.goto('/admin/titles');
+  let count = 0;
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/admin/episodes/*/video', async route => {
+    count++;
+    await hold;
+    return route.fulfill({ status: 202, json: { videoAssetId: batchId(500), status: 'QUEUED' } });
+  });
+  await page.goto(batchRoute);
+  await page.getByLabel(batch.choose).setInputFiles(uploadFiles(2));
+  await page.getByRole('button', { name: batch.selectAll }).click();
+  await page.getByRole('button', { name: batch.review }).first().click();
+  await page.getByRole('button', { name: batch.submit(2) }).click();
+  try {
+    await expect.poll(() => count).toBe(1);
+    await page.getByRole('main').getByRole('link', { name: queue.heading, exact: true }).click();
+    const tray = page.getByRole('link', { name: new RegExp(batch.tray) });
+    await expect(tray).toBeVisible();
+    await other.getByRole('button', { name: strings.layout.accountMenu }).click();
+    await other.getByRole('menuitem', { name: strings.auth.signOut }).click();
+    await expect(tray).toHaveCount(0);
+    await expect(page.getByLabel(strings.auth.email)).toBeVisible();
+  } finally {
+    release();
+  }
+  await other.close();
+  expect(count).toBe(1);
+});
+
+test('9B rejects a reordered target after review and keeps unrelated files unsent', async ({ page }) => {
+  const { episodes } = await videoFixture(page, 2);
+  const writes: string[] = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/video')) writes.push(request.url());
+  });
+  await page.goto(batchRoute);
+  await page.getByLabel(batch.choose).setInputFiles(uploadFiles(2));
+  await page.getByRole('button', { name: batch.selectAll }).click();
+  await page.getByRole('button', { name: batch.review }).first().click();
+  episodes[0].ordinal = 3;
+  await page.getByRole('button', { name: batch.submit(2) }).click();
+  await expect(page.getByText(studio.changed, { exact: false })).toBeVisible();
+  await expect(page.getByText(batch.phase.queued, { exact: true })).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test('9B Studio Vietnamese controls, queue, matching and review reflow through 200% text', async ({ page }) => {
+  test.setTimeout(120_000);
+  await videoFixture(page, 2);
+  for (const [path, selector] of [
+    ['/admin/titles/new', '#movie-title'], ['/admin/titles/' + titleId + '/episodes', 'dl'],
+    ['/admin/titles/' + titleId + '/episodes/' + batchId(1) + '/video', '#movie-video-file'],
+    ['/admin/queue?view=NEXT', '.encoding-row'], [batchRoute, '.encoding-row']
+  ]) {
+    await page.goto(path);
+    if (path === batchRoute) {
+      const inputs = uploadFiles(2);
+      inputs.push({ ...inputs[0], name: 'Tên tập rất dài '.repeat(10) + '1080p.mp4' });
+      await page.getByLabel(batch.choose).setInputFiles(inputs);
+    }
+    if (path.endsWith('episodes')) await expect(page.getByText(studio.created, { exact: true })).toBeVisible();
+    else await expect(page.locator(selector).first()).toBeVisible();
+    for (const width of [320, 390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const size of ['100%', '200%']) {
+        await page.evaluate(value => {
+          document.documentElement.style.fontSize = value;
+        }, size);
+        await assertReflow(page);
+        if (size === '100%' && [390, 1440].includes(width) && test.info().project.name === 'chromium') {
+          const screen = path.split('?')[0].split('/').at(-1);
+          await page.screenshot({ path: test.info().outputPath('studio-' + screen + '-' + width + '.png') });
+        }
+      }
+    }
+    if (path === batchRoute) {
+      await page.getByRole('button', { name: batch.selectAll }).click();
+      await page.getByRole('button', { name: batch.review }).first().click();
+      await expect(page.getByRole('heading', { name: batch.review })).toBeFocused();
+      await page.setViewportSize({ width: 320, height: 860 });
+      await assertReflow(page);
+      await page.getByRole('button', { name: batch.back }).click();
+      await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(2);
+    }
+  }
+});
 
 async function fixtures(page: Page) {
   await page.route('**/api/v1/**', async route => {
@@ -1040,6 +1359,8 @@ for (const phase of ['checking', 'sending', 'saving'] as const) {
       });
     }
     const path = `/admin/titles/${titleId}/video`;
+    await page.route(`**/api/v1/admin/titles/${titleId}`, route =>
+      route.fulfill({ json: { ...detail, status: 'DRAFT', franchiseRole: null } }));
     await page.goto(path);
     const file = page.getByLabel(strings.upload.file);
     await expect(file).toBeEnabled();
@@ -1165,18 +1486,19 @@ async function assertReflow(page: Page) {
   const toggle = nav.getByRole('button', { name: workspace.sectionsLabel });
   if (await toggle.isVisible()) await toggle.click();
   const adminLinks = nav.getByRole('link');
-  await expect(adminLinks).toHaveCount(3);
+  await expect(adminLinks).toHaveCount(4);
+  await expect(nav.getByRole('link', { name: queue.heading })).toHaveAttribute('href', '/admin/queue');
   await expect(adminLinks.first()).toBeVisible();
   const controls = page.locator('header a, header button, main a, main button, main input, main select, main textarea')
     .or(adminLinks).or(toggle).filter({ visible: true });
-  for (const control of await controls.all()) {
-    // Firefox can lose subpixel precision when Playwright reconstructs a box from viewport coordinates.
-    const size = await control.evaluate(element => {
-      const { width, height } = element.getBoundingClientRect();
-      return { width, height };
-    });
-    expect(size.width).toBeGreaterThanOrEqual(24);
-    expect(size.height).toBeGreaterThanOrEqual(24);
+  // Collect a single layout snapshot per viewport so all controls use the same font and geometry.
+  const sizes = await controls.evaluateAll(elements => elements.map(element => {
+    const { width, height } = element.getBoundingClientRect();
+    return { width, height, description: element.outerHTML.split('>')[0].slice(0, 100) };
+  }));
+  for (const { width, height, description } of sizes) {
+    expect(width, description).toBeGreaterThanOrEqual(24);
+    expect(height, description).toBeGreaterThanOrEqual(24);
   }
   if (await toggle.isVisible()) {
     await adminLinks.first().press('Escape');

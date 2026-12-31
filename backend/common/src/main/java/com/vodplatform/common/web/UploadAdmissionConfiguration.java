@@ -57,8 +57,9 @@ class UploadAdmissionConfiguration {
 
     @Bean
     UploadReservations uploadReservations(JdbcTemplate jdbc, PlatformTransactionManager manager,
+            com.vodplatform.catalog.service.EpisodeAdminService episodes,
             UploadReservations.Space space, @Value("${disk.headroom-mb}") long headroomMb, Ticker ticker) {
-        return new UploadReservations(new UploadLedger(jdbc, manager), space, headroomMb, ticker);
+        return new UploadReservations(new UploadLedger(jdbc, manager, episodes), space, headroomMb, ticker);
     }
 
     record ArtworkRegistration(ArtworkServlet servlet, MultipartConfigElement config)

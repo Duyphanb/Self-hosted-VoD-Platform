@@ -159,7 +159,7 @@ class WorkerOrchestrationIntegrationTests {
                 faults.block();
                 publish(first);
                 await("worker retried the unavailable claim", () -> faults.refusedConnections() >= 2);
-                publish(rejected);
+                publish(first); // A duplicate v1 delivery must stay behind the unacknowledged claim.
                 await("prefetch holds the second delivery behind a DB outage", () -> ready(QUEUE) == 1);
                 assertThat(state(first).job()).isEqualTo("QUEUED");
                 assertThat(calls()).isZero();
@@ -174,6 +174,8 @@ class WorkerOrchestrationIntegrationTests {
                 assertThat(ready(QUEUE)).isEqualTo(1);
                 assertThat(calls()).isZero();
                 faults.resume();
+                await("claim finished before selecting the next job", () -> state(first).ready());
+                publish(rejected);
                 await("owned claim continues to READY and wrong-family bytes become FAILED",
                         () -> state(first).ready() && state(rejected).failed("PROBE_FAILED") && ready(QUEUE) == 0);
                 assertThat(state(first).started()).isEqualTo(originalClaim);
@@ -186,7 +188,7 @@ class WorkerOrchestrationIntegrationTests {
                 publish(finish);
                 await("finish transaction loses its connection before COMMIT", () -> faults.droppedCommits() == 2);
                 int refused = faults.refusedConnections();
-                publish(waiting);
+                publish(finish); // Duplicate while the finish is unresolved.
                 await("finish DB retries keep the delivery and prefetch slot",
                         () -> faults.refusedConnections() > refused && ready(QUEUE) == 1);
                 assertThat(state(finish).processing()).isTrue();
@@ -195,6 +197,8 @@ class WorkerOrchestrationIntegrationTests {
                 assertThat(readHls(finish.prefix() + "master.m3u8")).isNotEmpty();
                 assertThat(ready(QUEUE + ".dlq")).isEqualTo(initialDlq);
                 faults.resume();
+                await("finish releases the slot", () -> state(finish).ready());
+                publish(waiting);
                 await("finish commits before the next delivery can complete",
                         () -> state(finish).ready() && state(waiting).failed("UNSUPPORTED_MEDIA") && ready(QUEUE) == 0);
                 assertThat(calls()).isEqualTo(2);
@@ -215,12 +219,14 @@ class WorkerOrchestrationIntegrationTests {
                 faults.cutCommit(OrchestrationPostgresFaults.Cut.AFTER_COMMIT, 1);
                 publish(committed);
                 await("READY committed before reply lost", () -> faults.droppedCommits() == 3);
-                Timestamp launch = launchTime(committed);
-                assertThat(launch).isNotNull();
+                Timestamp finished = state(committed).finished();
+                assertThat(finished).isNotNull();
+                assertThat(launchTime(committed)).isNull();
                 faults.resume();
                 await("readback confirms READY and releases storage tail", () -> !reservationExists(committed));
                 assertThat(faults.readyCalls()).isEqualTo(before + 1);
-                assertThat(launchTime(committed)).isEqualTo(launch);
+                assertThat(state(committed).finished()).isEqualTo(finished);
+                assertThat(launchTime(committed)).isNull();
                 assertStoredHls(committed);
                 assertStoredFrames(committed);
                 assertNoJobDirectories();
@@ -365,6 +371,38 @@ class WorkerOrchestrationIntegrationTests {
     }
 
     @Test
+    void stopBeforeReadyRollsBackPublicationAndReconcilesRealWritesBeforeAcknowledging() throws Exception {
+        Job job = seed(media.path(H264_AAC_MP4), 1);
+        try (var faults = new OrchestrationPostgresFaults();
+                var worker = startWorker(settings("ffprobe", reserve()), faults)) {
+            faults.holdFirstReady();
+            try {
+                publish(job);
+                await("all HLS uploaded before READY", () -> faults.readyCalls() == 1);
+                try (var db = database.getConnection()) {
+                    update(db, """
+                            UPDATE encoding_jobs SET stop_requested_at=clock_timestamp(), revision=revision+1
+                            WHERE id=? AND status='PROCESSING' AND stop_requested_at IS NULL
+                            """, job.job());
+                }
+                assertThat(state(job).processing()).isTrue();
+            } finally {
+                faults.releaseReady();
+            }
+            // The PUT tail precedes cancellation. The separate cleanup tail starts after the last DELETE.
+            await("writer stopped and paired cancellation committed", () -> state(job).job().equals("CANCELLED"));
+            await("cleanup requests drained and reservation released", () -> !reservationExists(job));
+            assertThat(state(job).asset()).isEqualTo("CANCELLED");
+            assertThat(state(job).master()).isNull();
+            assertThat(launchTime(job)).isNull();
+            assertRawRetained(job);
+            assertMissingHls(job.prefix() + "master.m3u8");
+            assertNoJobDirectories();
+        }
+        assertNothingRequeuedAfterClosingWorker();
+    }
+
+    @Test
     void rejectsInsufficientDiskBeforeMediaWorkAndRetainsRaw() throws Exception {
         Job job = seed(media.path(H264_AAC_MP4), 1);
         long impossibleReserve = Files.getFileStore(scratch).getTotalSpace() / MIB + 1;
@@ -391,6 +429,7 @@ class WorkerOrchestrationIntegrationTests {
         int initialDlq = ready(QUEUE + ".dlq");
         try (var worker = startWorker(settings("ffprobe", reserve()), null)) {
             publish(truncated);
+            await("first job terminal", () -> state(truncated).failed("ENCODE_FAILED"));
             publish(cover);
             await("output validation and stream selection reject generated negatives",
                     () -> state(truncated).failed("ENCODE_FAILED") && state(cover).failed("UNSUPPORTED_MEDIA")
@@ -411,6 +450,7 @@ class WorkerOrchestrationIntegrationTests {
                 sandbox.resolve("bad.mkv")), 1);
         try (var worker = startWorker(settings("ffprobe", reserve()), null)) {
             publish(rich);
+            await("first job ready", () -> state(rich).ready());
             publish(bad);
             await("both reports persisted", () -> state(rich).ready() && state(bad).failed("UNSUPPORTED_MEDIA"));
             assertThat(calls()).isEqualTo(2); // one split, one HLS encode
@@ -454,7 +494,7 @@ class WorkerOrchestrationIntegrationTests {
             faults.holdFirstReady();
             publish(stuck);
             await("upload complete, before first READY lock", () -> faults.readyCalls() == 1);
-            publish(waiting);
+            publish(stuck);
             blocker.setAutoCommit(false);
             lockJob(blocker, stuck);
             faults.cutCommit(OrchestrationPostgresFaults.Cut.BEFORE_COMMIT, 0);
@@ -477,7 +517,25 @@ class WorkerOrchestrationIntegrationTests {
             blocker.rollback();
 
             // Longer than both the storage tail and a ledger reconciliation period.
-            Thread.sleep(21_000);
+            Thread.sleep(8_000);
+            try (var db = database.getConnection()) {
+                update(db, """
+                        UPDATE encoding_jobs SET heartbeat_at=clock_timestamp()-interval '46 seconds'
+                        WHERE id=? AND status='PROCESSING'
+                        """, stuck.job());
+            }
+            // Wait past another pulse. Operator recovery must not keep reporting a healthy writer.
+            Thread.sleep(13_000);
+            try (var db = database.getConnection(); var check = db.prepareStatement("""
+                    SELECT heartbeat_at < clock_timestamp()-interval '45 seconds'
+                    FROM encoding_jobs WHERE id=? AND status='PROCESSING'
+                    """)) {
+                check.setObject(1, stuck.job());
+                try (var row = check.executeQuery()) {
+                    assertThat(row.next()).isTrue();
+                    assertThat(row.getBoolean(1)).isTrue();
+                }
+            }
             assertThat(faults.readyCalls()).isEqualTo(4);
             assertThat(state(stuck).processing()).isTrue();
             assertThat(launchTime(stuck)).isNull();
@@ -497,6 +555,11 @@ class WorkerOrchestrationIntegrationTests {
         assertReservation(stuck, true, false);
         assertThat(state(stuck).processing()).isTrue();
         assertThat(readHls(stuck.prefix() + "master.m3u8")).isNotEmpty();
+        try (var recovered = startWorker(config, null)) {
+            await("startup resolves stopped writer", () -> state(stuck).failed("WORKER_INTERRUPTED"));
+            publish(waiting);
+            await("next claim after recovery", () -> state(waiting).failed("UNSUPPORTED_MEDIA"));
+        }
     }
 
     private static void lockJob(java.sql.Connection blocker, Job job) throws Exception {
@@ -514,8 +577,11 @@ class WorkerOrchestrationIntegrationTests {
         try (var query = blocker.createStatement()) {
             await("READY blocked at job", () -> {
                 try (var rows = query.executeQuery("""
-                        SELECT EXISTS (SELECT FROM pg_locks
-                            WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))
+                        -- A heartbeat can also be waiting for the job. Only READY already holds the title.
+                        SELECT EXISTS (SELECT FROM pg_locks waiter
+                            WHERE NOT waiter.granted AND pg_backend_pid() = ANY(pg_blocking_pids(waiter.pid))
+                              AND EXISTS (SELECT FROM pg_locks held WHERE held.pid=waiter.pid AND held.granted
+                                  AND held.relation='public.titles'::regclass AND held.mode='RowShareLock'))
                         """)) {
                     rows.next();
                     return rows.getBoolean(1);
@@ -563,6 +629,10 @@ class WorkerOrchestrationIntegrationTests {
     }
 
     private void publish(Job job) throws Exception {
+        // This fixture has no API relay. Nominate just the head and also exercise old/duplicate payloads.
+        try (var db = database.getConnection(); var dispatch = db.createStatement()) {
+            dispatch.execute("SELECT * FROM encoding_dispatch(10000,1800)");
+        }
         var message = new EncodingJobMessage(job.job(), job.asset(), job.attempt());
         var properties = new AMQP.BasicProperties.Builder().contentType("application/json")
                 .messageId(job.job().toString()).deliveryMode(2).build();
@@ -597,11 +667,11 @@ class WorkerOrchestrationIntegrationTests {
             connection.setAutoCommit(false);
             update(connection, """
                     INSERT INTO titles(id, title, slug, description, status, created_at, updated_at, content_type)
-                    VALUES (?, 'Fixture', ?, 'Fixture', 'PUBLISHED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'MOVIE')
+                    VALUES (?, 'Fixture', ?, 'Fixture', 'DRAFT', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'MOVIE')
                     """, movie, "s5w7-" + movie);
             update(connection, """
                     INSERT INTO episodes(id, title_id, ordinal, display_label, status, created_at, updated_at)
-                    VALUES (?, ?, 1, '1', 'PUBLISHED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    VALUES (?, ?, 1, '1', 'DRAFT', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                     """, episode, movie);
             update(connection, """
                     INSERT INTO video_assets(id, episode_id, raw_bucket, raw_object_key, status, created_at, updated_at)
@@ -624,7 +694,7 @@ class WorkerOrchestrationIntegrationTests {
     private static void insert(java.sql.Connection connection, Job job, String status) throws Exception {
         update(connection, """
                 INSERT INTO encoding_jobs(id, video_asset_id, status, attempt, queued_at, published_at)
-                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, NULL)
                 """, job.job(), job.asset(), status, job.attempt());
     }
 
@@ -698,6 +768,33 @@ class WorkerOrchestrationIntegrationTests {
     }
 
     private void assertStoredFrames(Job job) throws Exception {
+        // V26 hides every draft frame. Keep the real viewer check and release this synthetic fixture first.
+        assertThat(launchTime(job)).isNull();
+        try (var db = database.getConnection()) {
+            db.setAutoCommit(false);
+            UUID reviewer = UUID.randomUUID();
+            update(db, """
+                    INSERT INTO users(id,email,password_hash,display_name,status,created_at,updated_at)
+                    VALUES (?,?,'disabled-fixture','Fixture','ACTIVE',now(),now())
+                    """, reviewer, reviewer + "@example.test");
+            update(db, "INSERT INTO subtitle_sets VALUES (?,0)", job.asset());
+            update(db, """
+                    INSERT INTO vietsub_history(asset_id,revision,episode_id,attempt,set_revision,status,mode,
+                            digests,reviewer,evidence)
+                    SELECT id,1,episode_id,?,0,'APPROVED','HARD','{}',?,'{"decision":"APPROVE","mode":"HARD"}'
+                    FROM video_assets WHERE id=? AND status='READY'
+                    """, String.valueOf(job.attempt()), reviewer, job.asset());
+            update(db, """
+                    UPDATE episodes SET status='PUBLISHED'
+                    WHERE id=(SELECT episode_id FROM video_assets WHERE id=?)
+                    """, job.asset());
+            update(db, """
+                    UPDATE titles SET status='PUBLISHED'
+                    WHERE id=(SELECT e.title_id FROM episodes e JOIN video_assets a ON a.episode_id=e.id WHERE a.id=?)
+                    """, job.asset());
+            db.commit();
+        }
+        assertThat(launchTime(job)).isNotNull();
         try (var connection = database.getConnection();
                 var statement = connection.prepareStatement("""
                     SELECT v.variant, v.object_key, v.byte_length, v.sha256

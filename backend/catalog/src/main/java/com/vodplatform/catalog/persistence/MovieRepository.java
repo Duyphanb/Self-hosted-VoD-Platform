@@ -34,6 +34,10 @@ public interface MovieRepository extends JpaRepository<Movie, UUID>, JpaSpecific
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Movie> findForUpdateById(UUID id);
 
+    /** Freeze visibility during admission without serializing writes to unrelated episodes. */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    Optional<Movie> findForMediaById(UUID id);
+
     /**
      * Slug pre-check on create. The {@code ux_titles_slug} constraint remains the final guard.
      */
