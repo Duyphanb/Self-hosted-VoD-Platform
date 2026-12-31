@@ -89,9 +89,12 @@ public class QueueControls {
                         WHERE id=? AND status='QUEUED'
                         """, asset));
                 requireOne(jdbc.update("""
-                        UPDATE encoding_jobs SET status='CANCELLED',finished_at=clock_timestamp(),
-                            reconciled_at=clock_timestamp(),held=false,eligible_since=NULL
-                        WHERE id=? AND status='QUEUED' AND revision=?
+                        UPDATE encoding_jobs j SET status='CANCELLED',finished_at=clock_timestamp(),
+                            reconciled_at=clock_timestamp(),held=false,eligible_since=NULL,
+                            eligible_ms=j.eligible_ms+CASE WHEN j.held THEN 0 ELSE
+                                greatest(0,encoding_elapsed(c,clock_timestamp())-j.eligible_since) END
+                        FROM encoding_queue_control c
+                        WHERE c.singleton AND j.id=? AND j.status='QUEUED' AND j.revision=?
                         """, jobId, command.revision()));
             }
         }

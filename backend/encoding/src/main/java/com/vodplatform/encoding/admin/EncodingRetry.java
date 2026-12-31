@@ -54,6 +54,8 @@ public class EncodingRetry {
         if (!target.failed()) throw conflict();
 
         locks.lockForMediaWrite(target.episodeId());
+        // The enqueue trigger reads this gate. Match QueueControls' lock order even for stale commands.
+        jdbc.queryForObject("SELECT singleton FROM encoding_queue_control WHERE singleton FOR SHARE", Boolean.class);
         int claimed = jdbc.update("""
                 UPDATE video_assets SET status = 'QUEUED', failure_reason = NULL, updated_at = clock_timestamp()
                 WHERE id = ? AND episode_id = ? AND status = 'FAILED'

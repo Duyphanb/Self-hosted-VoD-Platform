@@ -295,6 +295,37 @@ class VideoAssetAdminIntegrationTests implements PostgresTestDatabase {
     }
 
     @Test
+    void staleCancelCanLockTheAssetWhileRetryWaitsForQueueControl() throws Exception {
+        asset(OLDER, episode, "FAILED");
+        UUID job = jdbc.queryForObject("SELECT id FROM encoding_jobs WHERE video_asset_id=?", UUID.class, OLDER);
+        when(publisher.publish(any(), any())).thenReturn(new PublishOutcome.Confirmed());
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var result = new TransactionTemplate(manager).execute(tx -> {
+                // Reproduce the stale tab's first lock, then let the retry run up to the same gate.
+                jdbc.queryForList("SELECT singleton FROM encoding_queue_control WHERE singleton FOR UPDATE");
+                var request = pool.submit(() -> retry(OLDER).andReturn().getResponse().getStatus());
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (!Boolean.TRUE.equals(jdbc.queryForObject("""
+                        SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted
+                                      AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))
+                        """, Boolean.class))) {
+                    assertThat(System.nanoTime()).isLessThan(deadline);
+                    jdbc.execute("SELECT pg_sleep(0.02)");
+                }
+                // The old asset-first order would fail NOWAIT and deadlock a real CANCEL.
+                assertThat(jdbc.queryForObject("SELECT status FROM video_assets WHERE id=? FOR UPDATE NOWAIT",
+                        String.class, OLDER)).isEqualTo("FAILED");
+                return request;
+            });
+            assertThat(result.get(10, TimeUnit.SECONDS)).isEqualTo(202);
+        }
+        command(job, "CANCEL", 0).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ENCODING_QUEUE_CONFLICT"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM encoding_jobs WHERE video_asset_id=? AND status='QUEUED'",
+                Integer.class, OLDER)).isOne();
+    }
+
+    @Test
     void independentEpisodeProceedsWhileUploadCommitOwnsTheFirstEpisode() throws Exception {
         asset(OLDER, episode, "FAILED");
         asset(NEWER, second, "FAILED");
@@ -374,6 +405,24 @@ class VideoAssetAdminIntegrationTests implements PostgresTestDatabase {
             queue("NEXT").andExpect(jsonPath("$.backupBlocked").value(true))
                     .andExpect(jsonPath("$.items[0].effectivePriority").value("NORMAL"));
             assertThat(jdbc.queryForList("SELECT * FROM encoding_dispatch(10000,1800)")).isEmpty();
+        } finally {
+            jdbc.update("UPDATE encoding_queue_control SET paused=false,backup_blocked=false");
+        }
+    }
+
+    @Test
+    void cancellingAWaitingJobKeepsTheEligibleTimeAcrossOverlappingPauses() throws Exception {
+        UUID job = waiting(episode, OLDER);
+        try {
+            jdbc.update("UPDATE encoding_queue_control SET open_ms=open_ms+1800000");
+            jdbc.update("UPDATE encoding_queue_control SET paused=true,backup_blocked=true");
+            jdbc.update("UPDATE encoding_queue_control SET paused=false,changed_at=now()-interval '2 hours'");
+            long before = seconds(job);
+            assertThat(before).isGreaterThanOrEqualTo(1800L);
+            queue("NEXT").andExpect(jsonPath("$.items[0].eligibleSeconds").value(before));
+            command(job, "CANCEL", 0).andExpect(status().isOk());
+            queue("HISTORY").andExpect(jsonPath("$.items[0].status").value("CANCELLED"))
+                    .andExpect(jsonPath("$.items[0].eligibleSeconds").value(before));
         } finally {
             jdbc.update("UPDATE encoding_queue_control SET paused=false,backup_blocked=false");
         }
