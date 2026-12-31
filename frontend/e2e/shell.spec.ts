@@ -1787,6 +1787,7 @@ async function seriesFixture(page: Page) {
   } }));
   await page.route('**/api/v1/episodes/' + episodeId + '/playback', route => route.fulfill({ json: {
     episodeId, titleId, videoAssetId: episodeId, hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
+    vietsubMode: 'HARD', vietsubRevision: '1', subtitles: [],
     progressGeneration: 0, nextEpisodeUnavailable: false, nextEpisode: { episodeId: items[1].id, displayLabel: '2' }
   } }));
   // Keep the first segment pending as in server.mjs. A terminal HLS error would
@@ -2094,7 +2095,7 @@ test('M4 keeps adjacent actions still when list membership arrives and empty col
     await expect(more).toBeFocused();
   });
 
-test('M7 panel fits the player with long lists and stacks on narrow screens or in theater', async ({ page }) => {
+test('M7 panel fits the player with long lists and stacks on narrow screens or in theater', async ({ page }, info) => {
   const items = await seriesFixture(page);
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.goto('/watch/' + episodeId);
@@ -2154,9 +2155,16 @@ test('M7 panel fits the player with long lists and stacks on narrow screens or i
     await expect.poll(below).toBe(true);
     await page.getByRole('button', { name: controls.theater, exact: true }).press('Enter');
   }
-  await page.setViewportSize({ width: 320, height: 720 });
-  await expect.poll(below).toBe(true);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const header = page.getByRole('banner');
+  await expect(header.getByRole('link', { name: editorial.discover })).toHaveAttribute('href', '/titles');
+  await expect(header.getByRole('button', { name: strings.layout.accountMenu })).toHaveText('F');
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : width === 390 ? 844 : 720 });
+    await expect.poll(below).toBe(width < 1440);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath('watch-' + width + '.png') });
+  }
 });
 
 test('P31 Home separates progress and tracking and opens card actions without shifting the row', async ({ page }) => {

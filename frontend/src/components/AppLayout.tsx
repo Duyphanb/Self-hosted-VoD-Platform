@@ -43,7 +43,7 @@ export function AppLayout() {
 
   const { pathname } = useLocation();
   const home = /^\/home\/?$/i.test(pathname);
-  const viewer = /^\/(home|titles|search|collections|franchises|library|continue-watching|account)(\/|$)/i.test(pathname)
+  const viewer = /^\/(home|titles|search|collections|franchises|library|continue-watching|account|watch)(\/|$)/i.test(pathname)
     && (isAuthenticated || isInitializing);
   const main = useRef<HTMLElement>(null);
   useRoutePresentation(main);
