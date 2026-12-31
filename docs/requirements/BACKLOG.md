@@ -2160,6 +2160,7 @@ Implement `POST /api/v1/admin/video-assets/{videoAssetId}/retry` per API-CONTRAC
 - Endpoint requires `ROLE_ADMIN`
 - Calls retry service for specified video asset
 - Returns 202 Accepted with QUEUED DTO, including pending publication
+- Before S5, test 409 VIDEO_DRAFT_REQUIRED when the movie title or the affected series episode has not been withdrawn to DRAFT as required by 9.2 and ADR-019
 - Returns 409 VIDEO_ASSET_NOT_RETRYABLE when not newest FAILED or another retry won; 401 anonymous, 403 non-admin, 404 missing
 - Integration tests cover admin authorization and retry flow
 
@@ -2199,7 +2200,7 @@ Add retry button to encoding dashboard for failed assets. Clicking retry calls r
 - Clicking retry calls admin retry API
 - Loading state during retry
 - Success message updates asset status to `QUEUED`
-- Error message on retry failure
+- Explain retry failures. Before S5 distinguish the DRAFT requirement from a stale or ineligible retry. Refresh the row on 409 without automatically retrying
 - Dashboard refreshes after successful retry
 
 **Dependencies:** Issue 9.3, Issue 9.4
