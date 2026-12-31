@@ -2,7 +2,7 @@ import { slugify } from '../../lib/slug';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { rememberResult, resultPosition } from './resultPosition';
+import { rememberResult, resultPosition, type Position } from './resultPosition';
 import { viewerEntryKey } from './searchState';
 import { CardVisit } from '../movies/components/CardVisit';
 import { HomeVisibility } from '../movies/homeVisibility';
@@ -66,19 +66,20 @@ function Results({ search }: { search: boolean }) {
   const last = data?.page.totalPages ?? 0;
   const past = last > 0 && page > last;
   const entryKey = viewerEntryKey(location);
-  const go = useCallback((next: URLSearchParams, number = 1, replace = false) => {
+  const go = useCallback((next: URLSearchParams, number = 1, correction?: { returnTo?: Position }) => {
     const updated = new URLSearchParams(next);
     if (updated.has('section') && !updated.has('type')) updated.set('type', 'all');
     updated.set('page', String(number));
-    void navigate(search ? { hash: '#' + updated } : { search: '?' + updated },
-      { replace, state: { viewer: true, correctedFrom: replace ? entryKey : undefined } });
+    const state = correction ? { viewer: true, correctedFrom: entryKey, returnTo: correction.returnTo }
+      : { viewer: true };
+    void navigate(search ? { hash: '#' + updated } : { search: '?' + updated }, { replace: !!correction, state });
   }, [navigate, search, entryKey]);
   const restored = useRef<string>();
   useEffect(() => {
-    if (past) return go(params, last, true);
-    if (restored.current === location.key) return;
     const saved = resultPosition(window.history.state?.yuumeResult, user?.id, generation);
     const target = saved?.key === location.key ? saved : resultPosition(location.state?.returnTo, user?.id, generation);
+    if (past) return go(params, last, { returnTo: target });
+    if (restored.current === location.key) return;
     if (target && !data) return;
     restored.current = location.key;
     // A slow response must not interrupt a new search or a filter interaction.

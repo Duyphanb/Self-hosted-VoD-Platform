@@ -1711,6 +1711,48 @@ test('9A corrects a stale search page without discarding an in-progress query', 
   await input.dispatchEvent('compositionend');
 });
 
+test('9A restores a surviving result after its page disappears', async ({ page }) => {
+  await fixtures(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  let shrunk = false;
+  const items = Array.from({ length: 24 }, (_, i) => ({
+    title: { ...title, id: i === 12 ? titleId : titleId.slice(0, -3) + String(i).padStart(3, '0') },
+    matchedName: null
+  }));
+  await page.route('**/api/v1/search?*', route => {
+    const index = Number(new URL(route.request().url()).searchParams.get('page'));
+    return route.fulfill({ json: {
+      query: 'film', approximate: false, items: shrunk && index ? [] : items,
+      page: { page: index, size: 24, totalElements: shrunk ? 24 : 48, totalPages: shrunk ? 1 : 2 }
+    } });
+  });
+  await page.goto('/search#q=film&page=2');
+  const card = page.locator('[data-result="' + titleId + '"]');
+  await card.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  const top = (await card.boundingBox())!.y;
+  await card.press('Enter');
+  await expect(page.locator('article h1')).toHaveText(title.title);
+  shrunk = true;
+  await page.goBack();
+  await expect(card).toBeFocused();
+  expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('page')).toBe('1');
+  expect(Math.abs((await card.boundingBox())!.y - top)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain('film');
+});
+
+test('S4 uses a newly playable episode even when Detail still reports zero', async ({ page }) => {
+  await fixtures(page);
+  await page.route('**/api/v1/titles/' + titleId, route => route.fulfill({ json: {
+    ...detail, contentType: 'TV_SEASON', episode: undefined, playableEpisodeCount: 0
+  } }));
+  await page.route('**/api/v1/titles/*/episodes?*', route => route.fulfill({ json: {
+    items: [{ ...episode, videoStatus: 'READY', synopsis: null }], page: onePage
+  } }));
+  await page.goto('/titles/' + titleId);
+  await expect(page.locator('#danh-sach-tap a.episode-link')).toHaveAttribute('href', '/watch/' + episodeId);
+  await expect(page.locator('a.episode-action')).toHaveAttribute('href', '/watch/' + episodeId);
+});
+
 test('S4 loads parts and episodes independently, retries and keeps hidden gaps out of the CTA', async ({ page }) => {
   await signIn(page);
   const t = strings.series;

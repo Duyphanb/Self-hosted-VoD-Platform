@@ -47,7 +47,7 @@ export function SeriesAction({ movie, controls }: {
   const info = check && read.isSuccess && !read.isFetching && read.data.titleId === movie.id ? read.data : null;
   const target = items.find(item => item.id === info?.nextEpisode?.episodeId
     && item.videoStatus === 'READY' && !item.progress?.finished);
-  const replayAll = done === playable && info?.nextEpisodeUnavailable === false;
+  const replayAll = playable > 0 && done === playable && info?.nextEpisodeUnavailable === false;
   const action = target ?? (anchor?.videoStatus === 'READY' && !replayAll ? anchor : first);
   const label = target ? t.next + ' · ' + strings.library.episode(target.displayLabel)
     : action && (action.progress?.finished ? t.replay : resumePosition(action) ? t.resume : t.watch)
@@ -62,9 +62,10 @@ export function SeriesAction({ movie, controls }: {
       <p className="text-sm text-text-muted">{t.zeroAnchor(anchor.displayLabel)}</p>
     )}
     <div className="relative flex flex-wrap items-center gap-2">
-      {playable > 0 && movie.status === 'PUBLISHED' && (action
+      {/* A new episode can become playable between the Detail and Episodes reads. */}
+      {movie.status === 'PUBLISHED' && (action
         ? <Link className={primaryButtonClass + ' episode-action'} to={`/watch/${action.id}`}>{label}</Link>
-        : episodes.isPending && <span aria-hidden="true" className="episode-action rounded-control bg-raised" />)}
+        : playable > 0 && episodes.isPending && <span aria-hidden="true" className="episode-action rounded-control bg-raised" />)}
       {controls(!!anchor)}
     </div>
     <div className="flex flex-wrap items-center gap-2 empty:hidden">
