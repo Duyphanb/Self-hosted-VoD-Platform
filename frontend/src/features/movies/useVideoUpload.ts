@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiRequestError, AuthenticationSupersededError } from '../../lib/api/client';
 import { useApiClient } from '../auth/AuthContext';
+import { studio } from '../../strings/encodingStudio';
 import { episodeKey, getAdminEpisode } from './catalogAdminApi';
 import { getAdminMovie, uploadMovieVideo } from './adminMoviesApi';
 import { movieKeys } from './moviesApi';
@@ -32,7 +33,7 @@ function reducer(state: UploadState, action: Action): UploadState {
 }
 
 /** One explicit click owns one fresh GET and at most one upload; no mutation retries. */
-export function useVideoUpload(movieId: string, requestedEpisodeId?: string) {
+export function useVideoUpload(movieId: string, requestedEpisodeId?: string, pinnedId?: string, film = false) {
   const [state, dispatch] = useReducer(reducer, {
     phase: 'idle', file: null, validation: null, percent: null, outcome: null, revision: 0
   });
@@ -71,7 +72,7 @@ export function useVideoUpload(movieId: string, requestedEpisodeId?: string) {
   };
 
   const submit = async () => {
-    if (inFlight.current || !state.file) return;
+    if (inFlight.current || !state.file || state.outcome?.kind === 'tooLarge') return;
     const checked = checkVideoFile(state.file);
     if (!checked.valid) {
       dispatch({ type: 'select', file: state.file, validation: checked.message });
@@ -89,9 +90,19 @@ export function useVideoUpload(movieId: string, requestedEpisodeId?: string) {
       let episodeId: string;
       try {
         // Every click checks current admin access before constructing the multipart body.
-        const checkedEpisode = requestedEpisodeId
-          ? await getAdminEpisode(apiClient, requestedEpisodeId, controller.signal)
-          : (await getAdminMovie(apiClient, movieId, controller.signal)).episode;
+        const movie = !requestedEpisodeId || film ? await getAdminMovie(apiClient, movieId, controller.signal) : null;
+        const episode = requestedEpisodeId
+          ? await getAdminEpisode(apiClient, requestedEpisodeId, controller.signal) : null;
+        const checkedEpisode = episode ?? movie?.episode;
+        if ((movie && (movie.id !== movieId || movie.contentType !== 'MOVIE' || movie.status !== 'DRAFT'))
+          || (!film && episode && episode.status !== 'DRAFT')) {
+          finish({ kind: 'notSent', message: studio.mustWithdraw, requestId: null });
+          return;
+        }
+        if ((pinnedId && pinnedId !== checkedEpisode?.id) || (movie && episode && movie.episode?.id !== episode.id)) {
+          finish({ kind: 'notSent', message: studio.changed, requestId: null });
+          return;
+        }
         if (!checkedEpisode || checkedEpisode.titleId !== movieId
           || (requestedEpisodeId && checkedEpisode.id !== requestedEpisodeId)) {
           const message = requestedEpisodeId
@@ -132,6 +143,7 @@ export function useVideoUpload(movieId: string, requestedEpisodeId?: string) {
         });
         // An accepted write still invalidates queries if this page was unmounted.
         void queryClient.invalidateQueries({ queryKey: movieKeys.all }).catch(() => undefined);
+        void queryClient.invalidateQueries({ queryKey: ['encoding-queue'] });
         if (requestedEpisodeId) void queryClient.invalidateQueries({ queryKey: episodeKey }).catch(() => undefined);
         if (!mounted.current) return;
         if (fileInputRef.current) fileInputRef.current.value = '';
@@ -155,6 +167,7 @@ export function useVideoUpload(movieId: string, requestedEpisodeId?: string) {
   };
 
   return { ...state, pending: ['checking', 'sending', 'saving'].includes(state.phase),
-    canUpload: state.file !== null && state.validation === null && !['checking', 'sending', 'saving'].includes(state.phase),
+    canUpload: state.file !== null && state.validation === null && state.outcome?.kind !== 'tooLarge'
+      && !['checking', 'sending', 'saving'].includes(state.phase),
     selectFile, submit, cancel, statusRef, outcomeRef, fileInputRef };
 }

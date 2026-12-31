@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../features/auth/AuthContext';
 import { FormExitGuardContext, type FormExitGuard } from './FormExitGuardContext';
 import { AdminShell, GuestShell, HomeFooter, ShellHeader, ViewerShell } from './Shells';
+import { UploadCoordinator } from '../features/movies/components/UploadCoordinator';
 import { HomeHover } from './HomeHover';
 import './homeShell.css';
 import './studio.css';
@@ -65,7 +66,9 @@ export function AppLayout() {
             searchEnabled={Shell === ViewerShell}
             signOut={() => void signOut()}
           />
-          <Shell mainRef={main}><Outlet /></Shell>
+          <UploadCoordinator>
+            <Shell mainRef={main}><Outlet /></Shell>
+          </UploadCoordinator>
           {viewer && isAuthenticated && <HomeFooter />}
         </div>
       </HomeHover.Provider>

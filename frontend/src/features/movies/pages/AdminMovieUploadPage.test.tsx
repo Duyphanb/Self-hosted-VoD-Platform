@@ -1,5 +1,6 @@
 import { jsonResponse } from '../../../test/http';
 import { createTestQueryClient } from '../../../test/queryClient';
+import { studio } from '../../../strings/encodingStudio';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { filmEpisodeId, titleJsonResponse as json } from '../../../test/titleWireFixture';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -190,7 +191,7 @@ describe('AdminMovieUploadPage through the data router', () => {
 
   it('handles a missing episode on submit with a link to its own episode list', async () => {
     const list = `/admin/titles/${movieId}/episodes`;
-    fetchMock.mockResolvedValueOnce(json({ id: assetId, titleId: movieId, ordinal: 7, name: null, videoStatus: null }))
+    fetchMock.mockResolvedValueOnce(json({ id: assetId, titleId: movieId, ordinal: 7, name: null, status: 'DRAFT', videoStatus: null }))
       .mockResolvedValueOnce(json(series[0]))
       .mockResolvedValueOnce(apiError(404, 'EPISODE_NOT_FOUND'));
     renderUpload({ path: list + '/' + assetId + '/video' });
@@ -203,7 +204,7 @@ describe('AdminMovieUploadPage through the data router', () => {
   });
 
   it.each(['parent', 'episode'])('keeps the accepted receipt through a slow or failed %s refresh', async resource => {
-    const episode = { id: assetId, titleId: movieId, ordinal: 1, name: 'Gặp lại', videoStatus: null };
+    const episode = { id: assetId, titleId: movieId, ordinal: 1, name: 'Gặp lại', status: 'DRAFT', videoStatus: null };
     const reload = deferred<Response>();
     const list = `/admin/titles/${movieId}/episodes`;
     let episodeReads = 0;
@@ -281,11 +282,23 @@ describe('AdminMovieUploadPage through the data router', () => {
     expect(FakeXhr.instances).toHaveLength(0);
   });
 
-  it.each(['DRAFT', 'PUBLISHED', 'ARCHIVED'] as const)('allows upload to a %s movie', async (status) => {
+  it.each(['PUBLISHED', 'ARCHIVED'] as const)('requires withdrawal of a %s movie before upload', async status => {
     serve(() => json(detail({ status })));
     renderUpload();
-    await start();
-    expect(FakeXhr.instances.length).toBe(1);
+    expect(await screen.findByLabelText(strings.upload.file)).toBeDisabled();
+    expect(uploadButton()).toBeDisabled();
+    expect(FakeXhr.instances).toHaveLength(0);
+  });
+
+  it('rechecks movie draft status after the click before sending any multipart data', async () => {
+    let requests = 0;
+    serve(() => json(detail({ status: ++requests === 1 ? 'DRAFT' : 'PUBLISHED' })));
+    renderUpload();
+    await screen.findByLabelText(strings.upload.file);
+    choose();
+    fireEvent.click(uploadButton());
+    await outcome(studio.mustWithdraw);
+    expect(FakeXhr.instances).toHaveLength(0);
   });
 
   it.each(['QUEUED', 'PROCESSING', 'READY', 'FAILED', null] as const)('never gates upload on videoStatus %s', async (videoStatus) => {
@@ -433,7 +446,7 @@ describe('AdminMovieUploadPage through the data router', () => {
     act(() => FakeXhr.instances[0].fail('error'));
     const panel = await outcome(sent ? strings.upload.unknownOutcome : strings.upload.tooLargeOrOffline);
     expect(panel).not.toHaveTextContent(strings.common.requestId);
-    expect(uploadButton()).toBeEnabled();
+    expect(uploadButton().hasAttribute('disabled')).toBe(sent);
     expect(FakeXhr.instances.length).toBe(1);
   });
 
@@ -446,6 +459,8 @@ describe('AdminMovieUploadPage through the data router', () => {
       const panel = await outcome(strings.upload.unknownOutcome);
       expect(panel).toHaveTextContent(strings.common.requestIdText("upload-test-request"));
       guidance(panel);
+      expect(uploadButton()).toBeDisabled();
+      fireEvent.click(screen.getByLabelText(studio.replace));
       expect(uploadButton()).toBeEnabled();
       expect(FakeXhr.instances.length).toBe(1);
     });
@@ -475,7 +490,8 @@ describe('AdminMovieUploadPage through the data router', () => {
       await start();
       respondError(status, code);
       await outcome(message);
-      expect(uploadButton()).toBeEnabled();
+      if (status === 413) expect(uploadButton()).toBeDisabled();
+      else expect(uploadButton()).toBeEnabled();
     });
 
   it('a non-ApiError 400 and non-JSON 500 do not invent Request ID details', async () => {
@@ -506,7 +522,7 @@ describe('AdminMovieUploadPage through the data router', () => {
     await start();
     act(() => FakeXhr.instances[0].respond(200, JSON.stringify({ videoAssetId: assetId, status: 'QUEUED' })));
     await outcome(strings.upload.unknownOutcome);
-    expect(uploadButton()).toBeEnabled();
+    expect(uploadButton()).toBeDisabled();
   });
 
   it('lost replacement response stays unknown even when a later detail refresh still says READY', async () => {
@@ -532,7 +548,7 @@ describe('AdminMovieUploadPage through the data router', () => {
     if (sent) act(() => FakeXhr.instances[0].finishBody(100));
     act(() => FakeXhr.instances[0].respond(202, JSON.stringify({ videoAssetId: assetId, status: 'QUEUED' })));
     await outcome(sent ? strings.upload.unknownOutcome : strings.upload.sessionChanged);
-    expect(uploadButton()).toBeEnabled();
+    expect(uploadButton().hasAttribute('disabled')).toBe(sent);
   });
 
   it('a superseded checking GET terminates without sending a body', async () => {
@@ -823,7 +839,7 @@ function logoutRequests() {
 }
 function detail(overrides: Partial<MovieDetail> = {}): MovieDetail {
   return { id: movieId, title: 'Upload movie', slug: 'upload-movie', description: 'Movie description', releaseYear: 2026,
-    maturityRating: null, genres: [], people: [], posterUrl: null, status: 'PUBLISHED', contentType: 'MOVIE', partLabel: null, videoStatus: null,
+    maturityRating: null, genres: [], people: [], posterUrl: null, status: 'DRAFT', contentType: 'MOVIE', partLabel: null, videoStatus: null,
     userRating: null, libraryStatus: null, playbackProgress: null, episode: null, ...overrides };
 }
 function video() {
@@ -855,7 +871,8 @@ function guidance(panel: HTMLElement) {
   expect(panel).toHaveTextContent(strings.upload.busyNotice);
   expect(panel).toHaveTextContent('409');
   expect(panel).toHaveTextContent(strings.upload.newAssetNotice);
-  expect(within(panel).queryByRole('link')).not.toBeInTheDocument();
+  expect(within(panel).getByRole('link')).toHaveAttribute('href',
+    '/admin/queue?titleId=' + movieId + '&episodeId=' + filmEpisodeId(movieId));
 }
 function apiError(status: number, code: string) {
   return jsonResponse({

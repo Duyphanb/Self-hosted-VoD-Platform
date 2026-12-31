@@ -1,4 +1,7 @@
 import { workspace as t } from '../../../strings/adminWorkspace';
+import { studio } from '../../../strings/encodingStudio';
+import { queue } from '../../../strings/encoding';
+import { queueLink } from '../encodingQueue';
 import { OrderControls } from '../../../components/OrderControls';
 import { AdminPoster } from '../components/AdminPoster';
 import { AdminTitleHeader } from '../components/AdminTitleHeader';
@@ -290,10 +293,26 @@ function Episodes({ titleId }: { titleId: string }) {
     </Suspense>;
   }
   const last = items[items.length - 1];
+  const consistent = !query.isError && !title.isError && items.length === query.data.page.totalElements
+    && items.every(item => item.titleId === titleId) && new Set(items.map(item => item.id)).size === items.length;
+  const counts = [
+    [studio.planned, title.data.expectedEpisodeCount], [studio.created, consistent ? items.length : null],
+    [studio.published, consistent ? items.filter(item => item.status === 'PUBLISHED').length : null],
+    [studio.playable, consistent && title.data.episodeCount === items.length ? title.data.playableEpisodeCount : null]
+  ] as const;
   return <section className="grid min-w-0 grid-cols-1 gap-4">
     <AdminTitleHeader movie={title.data} section="episodes" heading={heading} />
     {requested && <p role="alert" className="text-amber-200">{t.invalid}</p>}
     <h2 className="text-xl font-semibold">{t.video}</h2>
+    {!film && <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
+      {counts.map(([label, count]) => <div key={label} className="rounded-panel border border-line bg-surface p-3">
+        <dt className="text-sm text-text-muted">{label}</dt>
+        <dd className="text-xl font-bold">{count ?? queue.missing}</dd>
+      </div>)}
+    </dl>}
+    {!film && !!items.length && !editing && <div>
+      <LinkButton to={`/admin/titles/${titleId}/batch`} state={origin}>{studio.batch}</LinkButton>
+    </div>}
     {!!title.data.expectedEpisodeCount && query.data.page.totalElements > title.data.expectedEpisodeCount
       && <p role="status" className="text-amber-200">
         {strings.series.warning(query.data.page.totalElements, title.data.expectedEpisodeCount)}
@@ -396,6 +415,8 @@ function Episodes({ titleId }: { titleId: string }) {
                 aria-label={[strings.admin.upload, parentTitle, strings.admin.uploadEpisode(item), parentDetails].join(' · ')}>
                 {strings.admin.upload}
               </LinkButton>
+              <LinkButton variant="ghost" state={origin} to={queueLink(titleId, item.id)}
+                aria-label={[queue.heading, parentTitle, label].join(' · ')}>{queue.heading}</LinkButton>
               {!film && <ArchiveButton text={strings.admin.archiveEpisode}
                 archived={item.status === 'ARCHIVED'} disabled={!!editing || mutation.isPending} successFocus={heading}
                 archive={() => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE', episodePath(item.id)))} />}

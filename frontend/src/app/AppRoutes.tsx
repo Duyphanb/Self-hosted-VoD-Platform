@@ -25,6 +25,7 @@ import { ViewerHome } from '../pages/ViewerHome';
 import { HomePage } from '../pages/HomePage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 
+const AdminBatchPage = lazy(() => import('../features/movies/pages/AdminBatchPage'));
 const AdminQueuePage = lazy(() => import('../features/movies/pages/AdminQueuePage'));
 const AdminEditorialPage = lazy(() => import('../features/admin/AdminEditorialPage')
   .then(module => ({ default: module.AdminEditorialPage })));
@@ -60,6 +61,9 @@ export function AppRoutes() {
             <Suspense fallback={<LoadingState label={editorial.loading} />}><AdminEditorialPage /></Suspense>
           } />
           <Route path="admin" element={<Navigate replace to="/admin/titles" />} />
+          <Route path="admin/titles/:movieId/batch" element={
+            <Suspense fallback={<LoadingState label={editorial.loading} />}><AdminBatchPage /></Suspense>
+          } />
           <Route path="admin/queue" element={
             <Suspense fallback={<LoadingState label={editorial.loading} />}><AdminQueuePage /></Suspense>
           } />
