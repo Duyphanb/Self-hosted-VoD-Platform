@@ -90,7 +90,14 @@ function Results({ search }: { search: boolean }) {
       const link = results.current?.parentElement?.querySelector<HTMLElement>(`[data-result="${target.id}"]`);
       if (link) {
         link.focus({ preventScroll: true });
-        window.scrollBy(0, link.getBoundingClientRect().top - target.top);
+        // After rotation the saved offset may be outside the usable viewport.
+        const inset = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+        const rect = link.getBoundingClientRect();
+        if (target.top >= inset && target.top + Math.min(rect.height, 44) <= window.innerHeight) {
+          window.scrollBy(0, rect.top - target.top);
+        } else {
+          link.scrollIntoView({ block: 'center' });
+        }
       } else results.current?.focus();
     } else if (location.state?.viewer) results.current?.focus();
   }, [location.key, location.state, past, last, go, params, user?.id, generation, data]);

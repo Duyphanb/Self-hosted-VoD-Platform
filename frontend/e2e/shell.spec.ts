@@ -1639,6 +1639,14 @@ test('9A keeps the Search fragment private and returns to the selected result', 
   expect(new URL(page.url()).hash).toBe(fragment);
   expect(Math.abs((await card.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
   expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(term);
+  // A card that was near the bottom of a tall viewport must still be visible after rotation.
+  await card.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top - 540));
+  await card.press('Enter');
+  await expect(page.locator('article h1')).toHaveText(title.title);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goBack();
+  await expect(card).toBeFocused();
+  await expect(card).toBeInViewport();
   // A fresh marker can reuse generation zero. Never restore another account's selection.
   await card.press('Enter');
   await expect(page.locator('article h1')).toHaveText(title.title);
