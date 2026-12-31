@@ -141,6 +141,25 @@ describe('MovieListPage', () => {
     expect(currentLocation()).toBe('/elsewhere');
   });
 
+  it('preserves filter input when a delayed response corrects the current page', async () => {
+    const held = holdResponses(query => query.page === '1');
+    serveMovies(query => held.respond(query, moviePage(query.page === '1' ? [] : [movieSummary(1)],
+      { page: Number(query.page), totalPages: 1, totalElements: 1 })));
+    renderMovieList(['/titles?page=2']);
+    await waitFor(() => expect(held.count()).toBe(1));
+    const year = screen.getByLabelText('Năm cụ thể', { selector: 'input' });
+    year.focus();
+    fireEvent.change(year, { target: { value: '2020' } });
+    held.release();
+    await screen.findByText('Movie 1');
+    expect(currentLocation()).toContain('page=1');
+    expect(currentLocation()).not.toContain('2020');
+    expect(year).toHaveFocus();
+    expect(year).toHaveDisplayValue('2020');
+    fireEvent.click(screen.getByText('Áp dụng'));
+    await waitFor(() => expect(lastApiQuery()?.year).toBe('2020'));
+  });
+
   it('retains rejected filters, retries and distinguishes zero results', async () => {
     fetchMock.mockResolvedValueOnce(validationError(['year'])).mockResolvedValueOnce(moviePage([]));
     renderMovieList(['/titles?year=2019']);

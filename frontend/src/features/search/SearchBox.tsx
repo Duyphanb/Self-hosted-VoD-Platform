@@ -6,17 +6,18 @@ import { AuthenticationSupersededError } from '../../lib/api/client';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { useApiClient, useAuth } from '../auth/AuthContext';
 import { findSuggestions } from './searchApi';
-import { searchLocation } from './searchState';
+import { searchLocation, viewerEntryKey } from './searchState';
 import { withList } from '../library/listApi';
 
 const DEBOUNCE_MS = 300;
 type Suggestions = Awaited<ReturnType<typeof findSuggestions>>;
 
 export function SearchBox() {
-  const { user } = useAuth();
-  const { pathname, hash, key } = useLocation();
+  const { user, generation } = useAuth();
+  const location = useLocation();
+  const { pathname, hash } = location;
   const search = pathname.toLowerCase().replace(/\/$/, '') === '/search';
-  return <SearchInput key={`${user?.id}:${key}`} search={search}
+  return <SearchInput key={`${user?.id}:${generation}:${viewerEntryKey(location)}`} search={search}
     initial={search ? new URLSearchParams(hash.slice(1)).get('q') ?? '' : ''} />;
 }
 

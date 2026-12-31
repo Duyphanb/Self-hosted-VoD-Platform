@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { rememberResult, resultPosition } from './resultPosition';
+import { viewerEntryKey } from './searchState';
 import { CardVisit } from '../movies/components/CardVisit';
 import { HomeVisibility } from '../movies/homeVisibility';
 import './catalog.css';
@@ -22,7 +23,7 @@ export function SearchPage() {
 
 export function Viewer({ search = false }: { search?: boolean }) {
   const { user, generation } = useAuth();
-  const { key } = useLocation();
+  const key = viewerEntryKey(useLocation());
   return <CardVisit key={user?.id + ':' + generation + ':' + key}>
     <Results search={search} />
   </CardVisit>;
@@ -64,34 +65,33 @@ function Results({ search }: { search: boolean }) {
   });
   const last = data?.page.totalPages ?? 0;
   const past = last > 0 && page > last;
+  const entryKey = viewerEntryKey(location);
   const go = useCallback((next: URLSearchParams, number = 1, replace = false) => {
     const updated = new URLSearchParams(next);
     if (updated.has('section') && !updated.has('type')) updated.set('type', 'all');
     updated.set('page', String(number));
     void navigate(search ? { hash: '#' + updated } : { search: '?' + updated },
-      { replace, state: { viewer: true, corrected: replace } });
-  }, [navigate, search]);
-  const restored = useRef(false);
+      { replace, state: { viewer: true, correctedFrom: replace ? entryKey : undefined } });
+  }, [navigate, search, entryKey]);
+  const restored = useRef<string>();
   useEffect(() => {
     if (past) return go(params, last, true);
-    if (restored.current) return;
+    if (restored.current === location.key) return;
     const saved = resultPosition(window.history.state?.yuumeResult, user?.id, generation);
     const target = saved?.key === location.key ? saved : resultPosition(location.state?.returnTo, user?.id, generation);
+    if (target && !data) return;
+    restored.current = location.key;
+    // A slow response must not interrupt a new search or a filter interaction.
+    const active = document.activeElement;
+    if ((target || location.state?.correctedFrom) && active
+      && !active.matches('body, #main-content, main h1') && active !== results.current) return;
     if (target) {
-      if (!data) return;
-      // A slow response must not interrupt a new search or a filter interaction.
-      const active = document.activeElement;
-      if (active && !active.matches('body, #main-content, main h1') && active !== results.current) {
-        restored.current = true;
-        return;
-      }
       const link = results.current?.parentElement?.querySelector<HTMLElement>(`[data-result="${target.id}"]`);
       if (link) {
         link.focus({ preventScroll: true });
         window.scrollBy(0, link.getBoundingClientRect().top - target.top);
       } else results.current?.focus();
     } else if (location.state?.viewer) results.current?.focus();
-    restored.current = true;
   }, [location.key, location.state, past, last, go, params, user?.id, generation, data]);
   const back = <ListReturn context={params} />;
   if (!ready) return <>{back}<EmptyState title={strings.search.start} /></>;
@@ -134,13 +134,13 @@ function Results({ search }: { search: boolean }) {
         }}>{strings.viewer[group]}</button>)}
     </div>}
     {back}
-    <ViewerFilters key={user?.id + location.key} params={params} search={search}
+    <ViewerFilters params={params} search={search}
       genres={options.data ?? []} onGenres={() => setOpened(true)} apply={go} />
     {options.isLoading && <p role="status">{strings.viewer.loading}</p>}
     {options.isError && !(options.error instanceof AuthenticationSupersededError) &&
       <ErrorState title={strings.viewer.failed} error={options.error} onRetry={() => void options.refetch()} />}
     <h2 ref={results} tabIndex={-1} className="text-lg font-semibold" aria-live="polite">
-      {location.state?.corrected && strings.viewer.corrected}
+      {location.state?.correctedFrom && strings.viewer.corrected}
       {data && !past ? strings.catalog.resultCount(data.page.totalElements) : strings.viewer.results}
       {!!data?.items.length && !past && ` · ${from}–${from + data.items.length - 1}`}
     </h2>

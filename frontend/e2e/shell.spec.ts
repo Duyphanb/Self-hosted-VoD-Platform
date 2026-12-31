@@ -1682,6 +1682,35 @@ test('9A leaves focus in the search field when results return during composition
   await input.dispatchEvent('compositionend');
 });
 
+test('9A corrects a stale search page without discarding an in-progress query', async ({ page }) => {
+  await fixtures(page);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/search?*', async route => {
+    const index = Number(new URL(route.request().url()).searchParams.get('page'));
+    if (index === 1) await pending;
+    await route.fulfill({ json: {
+      query: 'film', approximate: false, items: index ? [] : [{ title, matchedName: null }],
+      page: { ...onePage, size: 24, page: index }
+    } });
+  });
+  const request = page.waitForRequest('**/api/v1/search?*');
+  await page.goto('/search#q=film&page=2');
+  await request;
+  const input = page.getByRole('combobox', { name: strings.search.query });
+  await input.focus();
+  await input.dispatchEvent('compositionstart');
+  await input.fill('Mùa hạ');
+  release();
+  await expect(page.locator('[data-result="' + titleId + '"]')).toBeVisible();
+  expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('page')).toBe('1');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('Mùa hạ');
+  await input.dispatchEvent('compositionend');
+});
+
 test('S4 loads parts and episodes independently, retries and keeps hidden gaps out of the CTA', async ({ page }) => {
   await signIn(page);
   const t = strings.series;
