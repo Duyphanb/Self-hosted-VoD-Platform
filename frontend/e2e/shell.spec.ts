@@ -984,7 +984,7 @@ test('viewer routes and admin form and upload shells render through fixture APIs
     [`/titles/${titleId}`, strings.catalog.details, title.title],
     [`/watch/${episodeId}`, strings.layout.watch, title.title],
     ['/continue-watching', strings.progress.continueWatching, strings.progress.continueWatching],
-    ['/account', strings.common.account, strings.common.account],
+    ['/account', strings.settings.heading, strings.settings.heading],
     ['/admin/titles/new', strings.catalog.newTitle, strings.catalog.newTitle],
     [`/admin/titles/${titleId}/edit`, strings.catalog.editTitle, title.title],
     [`/admin/titles/${titleId}/video`, strings.upload.heading, title.title]
@@ -2391,7 +2391,11 @@ test('M11 profile mutation, keyboard, reset, axe and narrow layout', async ({ pa
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   const name = page.getByRole('textbox', { name: strings.auth.displayName });
-  for (const section of [t.profile, t.player]) {
+  await expect(page.getByText(t.admin, { exact: true })).toBeVisible();
+  await expect(page.getByText(t.soon)).toBeVisible();
+  await expect(page.getByRole('link', { name: new RegExp(t.appearance) })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: new RegExp(t.appearance) })).toHaveCount(0);
+  for (const section of [t.profile, t.player, t.shortcuts]) {
     await page.keyboard.press('Tab');
     await expect(page.getByRole('link', { name: section, exact: true })).toBeFocused();
   }
@@ -2413,9 +2417,14 @@ test('M11 profile mutation, keyboard, reset, axe and narrow layout', async ({ pa
   await name.fill(' Minh An ');
   await name.press('Enter');
   await expect(page.getByText(t.failed)).toBeVisible();
+  await expect(name).toHaveValue(' Minh An ');
+  await expect(trigger).toHaveText('F');
+  await expect(page.locator('#profile .account-initial')).toHaveText('F');
   await name.press('Enter');
   await expect(page.getByText(t.saved)).toBeVisible();
-  await expect(trigger).toHaveText('Minh An');
+  await expect(trigger).toHaveText('M');
+  await expect(page.locator('#profile .account-initial')).toHaveText('M');
+  await expect(page.getByText('Minh An', { exact: true })).toBeVisible();
   await expect(trigger).toHaveAccessibleName(strings.layout.accountMenu + ' Minh An');
   await expect(name).toHaveValue('Minh An');
   expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(before);
@@ -2443,14 +2452,20 @@ test('M11 profile mutation, keyboard, reset, axe and narrow layout', async ({ pa
   expect(records.other).toEqual({ autoNext: false, playbackRate: 2 });
   await expect(page.getByText(t.on, { exact: true })).toBeVisible();
   const sections = page.getByRole('navigation', { name: t.sections });
-  for (const width of [1280, 1024, 1023, 768, 320]) {
+  const keys = page.locator('.account-keys');
+  await expect(keys.locator('kbd')).toHaveCount(t.keys.length);
+  await page.locator('#shortcuts').press('Enter');
+  await expect(keys).toBeHidden();
+  await page.locator('#shortcuts').press('Space');
+  await expect(keys).toBeVisible();
+  for (const width of [1280, 1024, 1023, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 700 });
     await expect(sections).toHaveCSS('position', width >= 1024 ? 'sticky' : 'static');
     await expect(sections).toHaveCSS('flex-direction', width >= 1024 ? 'column' : 'row');
-    for (const [id, label] of [['player', t.player], ['profile', t.profile]]) {
+    for (const [id, label] of [['player', t.player], ['shortcuts', t.shortcuts], ['profile', t.profile]]) {
       await sections.getByRole('link', { name: label }).click();
       await expect(page).toHaveURL(new RegExp('#' + id + '$'));
-      const heading = page.getByRole('heading', { name: label });
+      const heading = page.getByRole('heading', { name: label, exact: true });
       await expect(heading).toBeInViewport({ ratio: 1 });
       await expect.poll(() => heading.evaluate(element => {
         const bottom = document.querySelector('header')!.getBoundingClientRect().bottom;
@@ -2463,6 +2478,51 @@ test('M11 profile mutation, keyboard, reset, axe and narrow layout', async ({ pa
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath('settings-' + width + '.png'), fullPage: true });
   }
+});
+
+test('M11 keeps valid preferences independent of the profile draft and usable at 200% text', async ({ page }) => {
+  const t = strings.settings;
+  await fixtures(page);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/account#player');
+  const speed = page.getByRole('combobox', { name: t.speed });
+  await expect(speed).toHaveValue('1');
+  await expect(page.getByRole('link', { name: t.player, exact: true })).toHaveAttribute('aria-current', 'location');
+  const name = page.getByRole('textbox', { name: strings.auth.displayName });
+  const save = page.getByRole('button', { name: t.save });
+  await expect(save).toBeDisabled();
+  await name.fill('  Fixture Admin  ');
+  await expect(save).toBeDisabled();
+  await name.fill('Đỗ Thu Hà');
+  await expect(save).toBeEnabled();
+  await expect(speed.locator('option')).toHaveText(['0,5×', '0,75×', '1×', '1,25×', '1,5×', '1,75×', '2×']);
+  for (const rate of [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]) {
+    await speed.selectOption(String(rate));
+    expect(await page.evaluate(id =>
+      JSON.parse(localStorage.getItem('vod.player.preferences.v1')!).users[id].playbackRate, titleId)).toBe(rate);
+  }
+  await page.getByRole('button', { name: t.reset }).click();
+  await expect(name).toHaveValue('Đỗ Thu Hà');
+  await expect(page.locator('#profile .account-initial')).toHaveText('F');
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 800 });
+    const help = (await page.locator('#speed-help').boundingBox())!;
+    const field = (await speed.boundingBox())!;
+    expect(help.width).toBeGreaterThan(230);
+    expect(field.y).toBeGreaterThanOrEqual(help.y + help.height - 1);
+    expect(Math.abs(field.width - help.width)).toBeLessThan(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+  await speed.press('Shift+Tab');
+  await expect(page.getByRole('switch')).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('switch')).not.toBeChecked();
+  await expect(page.getByRole('switch')).toHaveCSS('outline-style', 'solid');
+  await page.reload();
+  await expect(page.getByRole('switch')).not.toBeChecked();
+  await expect(speed).toHaveValue('1');
 });
 
 test('M11 disables the running countdown from another tab', async ({ page }) => {
@@ -2511,7 +2571,8 @@ test('M11 serializes saves across visits to Settings', async ({ page }) => {
   await expect(name).toHaveJSProperty('readOnly', true);
   expect(names).toEqual(['First']);
   release();
-  await expect(menu).toHaveText('Second');
+  await expect(menu).toHaveText('S');
+  await expect(menu).toHaveAccessibleName(strings.layout.accountMenu + ' Second');
   await expect(name).toHaveValue('Second');
   expect(names).toEqual(['First', 'Second']);
 });

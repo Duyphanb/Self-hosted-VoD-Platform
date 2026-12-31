@@ -683,7 +683,7 @@ describe('AdminMovieFormPage through the data router', () => {
       await router.navigate(-1);
     });
     fireEvent.click(await screen.findByText(strings.catalog.discard, { selector: 'button' }));
-    expect(await screen.findByRole('heading', { name: strings.common.account })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: strings.settings.heading })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/account');
   });
 

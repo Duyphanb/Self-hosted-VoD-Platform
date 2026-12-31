@@ -22,18 +22,6 @@
 .library-tabs a:hover { color: rgb(var(--text)); }
 .library-tabs a[aria-current] { color: rgb(var(--accent)); border-color: currentColor; }
 
-/* Keep the denser palette on All Titles. Shared controls elsewhere retain their own tokens. */
-.viewer-library[data-section=library] {
-  --text: 242 239 247;
-  --text-muted: 167 164 180;
-  --surface: 25 25 34;
-  --line: 41 40 51;
-  --accent: 250 142 185;
-  --accent-hover: 234 161 195;
-  --progress-track: 52 50 63;
-  color: rgb(var(--text));
-}
-
 .library-hint { font-size: .8125rem; }
 .library-hint > span { margin-right: .25rem; }
 .library-hint a { margin-left: .25rem; }

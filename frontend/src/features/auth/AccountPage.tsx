@@ -1,21 +1,24 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { Button } from '../../components/Button';
+import { Select, TextInput } from '../../components/Primitives';
+import { AccountInitial } from '../../components/AccountInitial';
 import type { UserProfile } from '../../lib/api/types';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { defaults, preferenceKey, rates, readSettings, writePreference } from '../player/preferences';
 import { useApiClient, useAuth } from './AuthContext';
 import { decodeUserProfile } from './authApi';
 import { trimDisplayName, validateDisplayName } from './authForm';
+import './account.css';
 
 const t = strings.settings;
-const panel = 'space-y-4 rounded-panel border border-line bg-surface p-4 sm:p-6';
-const field = 'rounded-control border border-control-boundary bg-raised px-3 py-2';
 
 function Profile({ user }: { user: UserProfile }) {
   const client = useApiClient();
   const { updateUser, generation } = useAuth();
   const [draft, setDraft] = useState<string | null>(null);
+  const role = user.roles.includes('ROLE_ADMIN') ? t.admin : user.roles.includes('ROLE_USER') ? t.viewer : null;
   const name = draft ?? user.displayName;
   const invalid = validateDisplayName(name);
   const save = useMutation({
@@ -36,109 +39,145 @@ function Profile({ user }: { user: UserProfile }) {
     save.mutate(trimDisplayName(name), { onSuccess: () => setDraft(null) });
   }
   return (
-    <form id="profile" aria-labelledby="profile-title" className={panel} onSubmit={submit}>
-      <h2 id="profile-title" className="text-xl font-semibold">{t.profile}</h2>
-      <label className="block">{strings.auth.displayName}
-        <input className={field + ' mt-2 block w-full'} value={name} readOnly={save.isPending}
-          autoComplete="nickname" aria-invalid={!!invalid} aria-describedby={invalid ? 'name-error' : 'name-help'}
-          onChange={event => {
-            save.reset();
-            setDraft(event.target.value);
-          }} />
-      </label>
-      <p id="name-help" className="text-sm text-text-muted">{t.length}</p>
-      {invalid && <p role="alert" id="name-error">{invalid}</p>}
-      <label className="block">{strings.auth.email}
-        <input className={field + ' mt-2 block w-full text-text-muted'} value={user.email} aria-describedby="email-help" readOnly />
-      </label>
-      <p id="email-help" className="text-sm text-text-muted">{t.emailHelp}</p>
-      <Button type="submit" loading={save.isPending} disabled={!!invalid || trimDisplayName(name) === user.displayName}>
-        {save.isPending ? t.saving : t.save}
-      </Button>
-      {save.isError && <p role="alert">{t.failed}</p>}
-      <p role="status">{save.isSuccess && t.saved}</p>
+    <form id="profile" tabIndex={-1} aria-labelledby="profile-title" className="account-panel" onSubmit={submit}>
+      <h2 id="profile-title">{t.profile}</h2>
+      <p>{t.identity}</p>
+      <div className="account-identity">
+        <AccountInitial name={user.displayName} />
+        <div>
+          <strong>{user.displayName}</strong>
+          {role && <p>{role}</p>}
+        </div>
+      </div>
+      <div className="account-fields">
+        <div>
+          <label htmlFor="profile-name">{strings.auth.displayName}</label>
+          <TextInput id="profile-name" value={name} readOnly={save.isPending}
+            autoComplete="nickname" aria-invalid={!!invalid} aria-describedby={invalid ? 'name-error' : 'name-help'}
+            onChange={event => {
+              save.reset();
+              setDraft(event.target.value);
+            }} />
+          {invalid ? <p role="alert" id="name-error">{invalid}</p> : <p id="name-help">{t.length}</p>}
+        </div>
+        <div>
+          <label htmlFor="profile-email">{strings.auth.email}</label>
+          <TextInput id="profile-email" value={user.email} aria-describedby="email-help" readOnly />
+          <p id="email-help">{t.emailHelp}</p>
+        </div>
+      </div>
+      <div className="account-actions">
+        <Button type="submit" loading={save.isPending} disabled={!!invalid || trimDisplayName(name) === user.displayName}>
+          {save.isPending ? t.saving : t.save}
+        </Button>
+        {save.isError && <p role="alert">{t.failed}</p>}
+        <p role="status">{save.isSuccess && t.saved}</p>
+      </div>
     </form>
   );
 }
 
 function PlayerSettings({ id }: { id: string }) {
   const [{ prefs, temporary }, setPrefs] = useState(() => readSettings(id));
-  const [restored, setRestored] = useState(false);
+  const [feedback, setFeedback] = useState('');
   useEffect(() => {
     function sync(event: StorageEvent) {
       if (event.key !== null && event.key !== preferenceKey) return;
       setPrefs(readSettings(id));
-      setRestored(false);
+      setFeedback('');
     }
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
   }, [id]);
   function refresh(reset = false) {
-    setPrefs(readSettings(id));
-    setRestored(reset);
+    const next = readSettings(id);
+    setPrefs(next);
+    setFeedback(reset ? t.restored : next.temporary ? t.applied : t.preferenceSaved);
   }
   return (
-    <section id="player" aria-labelledby="player-title" className={panel}>
-      <h2 id="player-title" className="text-xl font-semibold">{t.player}</h2>
-      <p role="status" className="text-accent">{temporary ? t.temporary : t.device}</p>
-      <p className="text-sm text-text-muted">{t.local}</p>
-      <div className="flex items-center justify-between gap-3">
-        <div><p id="auto-label">{t.auto}</p><p className="text-sm text-text-muted" id="delay">{t.delay}</p></div>
-        <span aria-hidden="true" className="ml-auto">{prefs.autoNext ? t.on : t.off}</span>
-        <button type="button" role="switch" aria-labelledby="auto-label" aria-describedby="delay" aria-checked={prefs.autoNext}
-          className="w-12 shrink-0 rounded-full border border-control-boundary p-1 aria-checked:bg-accent"
-          onClick={() => {
+    <section id="player" tabIndex={-1} aria-labelledby="player-title" className="account-panel">
+      <h2 id="player-title">{t.player}</h2>
+      <p>{t.local}</p>
+      <p role="status" className="account-storage">{temporary ? t.temporary : t.device}</p>
+      <div className="account-row">
+        <div>
+          <h3 id="auto-label">{t.auto}</h3>
+          <p id="delay">{t.delay}</p>
+        </div>
+        <button type="button" role="switch" aria-labelledby="auto-label" aria-describedby="delay"
+          aria-checked={prefs.autoNext} onClick={() => {
             writePreference(id, 'autoNext', !prefs.autoNext);
             refresh();
           }}>
-          <span className={'block size-5 rounded-full ' + (prefs.autoNext ? 'ml-auto bg-black' : 'bg-white')} />
+          <span aria-hidden="true">{prefs.autoNext ? t.on : t.off}</span>
+          <span className="account-track" aria-hidden="true" />
         </button>
       </div>
-      <div className="flex items-center justify-between gap-3">
+      <div className="account-row account-speed">
         <div>
           <label htmlFor="speed">{t.speed}</label>
-          <p id="speed-help" className="text-sm text-text-muted">{t.speedHelp}</p>
+          <p id="speed-help">{t.speedHelp}</p>
         </div>
-        <select id="speed" aria-describedby="speed-help" className={field} value={prefs.playbackRate} onChange={event => {
+        <Select id="speed" aria-describedby="speed-help" value={prefs.playbackRate} onChange={event => {
           writePreference(id, 'playbackRate', Number(event.target.value));
           refresh();
         }}>
-          {rates.map(rate => <option value={rate} key={rate}>{rate.toLocaleString('vi-VN')}x</option>)}
-        </select>
+          {rates.map(rate => <option value={rate} key={rate}>{rate.toLocaleString('vi-VN')}×</option>)}
+        </Select>
       </div>
-      <Button variant="secondary" disabled={prefs.autoNext && prefs.playbackRate === defaults.playbackRate}
-        onClick={() => {
-          writePreference(id, 'autoNext', defaults.autoNext);
-          writePreference(id, 'playbackRate', defaults.playbackRate);
-          refresh(true);
-        }}>{t.reset}</Button>
-      <p role="status">{restored && t.restored}</p>
-      <h3 className="border-t border-line pt-4 font-semibold">{t.shortcuts}</h3>
-      <p>{t.native}</p>
-      <p>{t.scope}</p>
-      <dl className="grid grid-cols-[2fr_3fr] gap-3 text-sm">
-        {t.keys.map(([keys, action]) => <div className="contents" key={keys}>
-          <dt><kbd>{keys}</kbd></dt><dd>{action}</dd>
-        </div>)}
-      </dl>
+      <div className="account-actions">
+        <Button variant="secondary" disabled={prefs.autoNext && prefs.playbackRate === defaults.playbackRate}
+          onClick={() => {
+            writePreference(id, 'autoNext', defaults.autoNext);
+            writePreference(id, 'playbackRate', defaults.playbackRate);
+            refresh(true);
+          }}>{t.reset}</Button>
+        <p role="status">{feedback}</p>
+      </div>
+      <p className="account-help">{t.resetHelp}</p>
     </section>
   );
 }
 
+function Shortcuts() {
+  return <details className="account-panel" open>
+    <summary id="shortcuts"><h2>{t.shortcuts}</h2></summary>
+    <p>{t.native}</p>
+    <p>{t.scope}</p>
+    <dl className="account-keys">
+      {t.keys.map(([keys, action]) => <div key={keys}>
+        <dt><kbd>{keys}</kbd></dt><dd>{action}</dd>
+      </div>)}
+    </dl>
+  </details>;
+}
+
 export function AccountPage() {
   const { user, generation } = useAuth();
+  const { hash } = useLocation();
+  const active = hash === '#player' || hash === '#shortcuts' ? hash : '#profile';
+  useEffect(() => {
+    if (hash !== active) return;
+    const target = document.getElementById(active.slice(1));
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'start' });
+  }, [active, hash]);
   if (!user) return null;
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <h1 className="text-page font-semibold">{strings.common.account}</h1>
-      <div className="grid gap-6 lg:grid-cols-[12rem_minmax(0,1fr)]">
-        <nav aria-label={t.sections} className="flex gap-4 self-start lg:sticky lg:top-[calc(var(--shell-header-height,0px)+0.5rem)] lg:flex-col">
-          <a className="hover:underline" href="#profile">{t.profile}</a>
-          <a className="hover:underline" href="#player">{t.player}</a>
+    <div className="account-page">
+      <h1>{t.heading}</h1>
+      <p>{t.intro}</p>
+      <div className="account-layout">
+        <nav aria-label={t.sections}>
+          <a aria-current={active === '#profile' ? 'location' : undefined} href="#profile">{t.profile}</a>
+          <a aria-current={active === '#player' ? 'location' : undefined} href="#player">{t.player}</a>
+          <span>{t.appearance} <small>{t.soon}</small></span>
+          <a aria-current={active === '#shortcuts' ? 'location' : undefined} href="#shortcuts">{t.shortcuts}</a>
         </nav>
-        <div className="min-w-0 space-y-6" key={user.id + ':' + generation}>
+        <div className="account-panels" key={user.id + ':' + generation}>
           <Profile user={user} />
           <PlayerSettings id={user.id} />
+          <Shortcuts />
         </div>
       </div>
     </div>

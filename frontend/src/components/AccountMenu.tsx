@@ -1,4 +1,5 @@
 import { vietnameseStrings as strings } from '../strings/vi';
+import { AccountInitial } from './AccountInitial';
 import { HomeHover } from './HomeHover';
 import { editorial } from '../strings/editorial';
 import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
@@ -97,7 +98,7 @@ export function AccountMenu({ avatar, studio, isAdmin, pending, signOut }: Accou
         type="button"
       >
         <span className="block max-w-[min(60vw,15rem)] whitespace-normal text-left [overflow-wrap:anywhere]">
-          {avatar || studio ? pending ? '…' : Array.from(user?.displayName.trim() ?? '')[0] ?? '●'
+          {avatar || studio ? pending ? '…' : <AccountInitial name={user?.displayName} />
             : pending ? strings.auth.signingOut : user?.displayName ?? strings.layout.accountMenu}
         </span>
       </button>

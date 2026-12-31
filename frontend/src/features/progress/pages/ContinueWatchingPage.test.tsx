@@ -277,7 +277,7 @@ describe('ContinueWatchingPage through AppRoutes', () => {
       answerList = () => jsonResponse([item(FIRST_MOVIE_ID, 'The Long Night', { currentSeconds: 1800 })]);
 
       fireEvent.click(screen.getByRole('button', { name: 'Leave the page' }));
-      await screen.findByRole('heading', { level: 1, name: strings.common.account }, LOAD_TIMEOUT);
+      await screen.findByRole('heading', { level: 1, name: strings.settings.heading }, LOAD_TIMEOUT);
       fireEvent.click(screen.getByRole('button', { name: 'Come back' }));
 
       await waitFor(() => expect(listRequests()).toBe(2));

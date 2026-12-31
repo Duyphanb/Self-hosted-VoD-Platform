@@ -185,7 +185,7 @@ describe('AppRoutes guard wiring', () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
     renderProductionRoutes('/account');
 
-    expect(await screen.findByRole('heading', { name: strings.common.account })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: strings.settings.heading })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: new RegExp(strings.layout.accountMenu) }));
     fireEvent.click(screen.getByRole('menuitem', { name: strings.auth.signOut }));
 
@@ -211,7 +211,7 @@ describe('AppRoutes guard wiring', () => {
 
     await waitFor(() => expect(screen.getByTestId('current-location'))
       .toHaveTextContent('/account?tab=security#sessions'));
-    expect(screen.getByRole('heading', { name: strings.common.account })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: strings.settings.heading })).toBeInTheDocument();
   });
 });
 

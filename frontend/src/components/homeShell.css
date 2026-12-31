@@ -22,6 +22,18 @@
   padding-block: 10px;
 }
 
+/* Soft Dark surfaces shared by All Titles and Account. */
+.viewer-library[data-section=library], .account-page {
+  --text: 242 239 247;
+  --text-muted: 167 164 180;
+  --surface: 25 25 34;
+  --line: 41 40 51;
+  --accent: 250 142 185;
+  --accent-hover: 234 161 195;
+  --progress-track: 52 50 63;
+  color: rgb(var(--text));
+}
+
 .home-brand {
   font: bold 1.875rem/1 Georgia, serif;
   letter-spacing: -0.05em;

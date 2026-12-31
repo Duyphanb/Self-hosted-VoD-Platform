@@ -305,23 +305,28 @@ export const vietnameseStrings = {
     homeDescription: "Đăng nhập để xem thư viện phim. Nếu chưa có tài khoản, hãy đăng ký trước."
   },
   settings: {
+    heading: 'Hồ sơ và thiết lập', intro: 'Quản lý thông tin tài khoản và tùy chọn xem phim.',
+    identity: 'Thông tin tài khoản Yuumé.', admin: 'Quản trị viên', viewer: 'Người xem',
+    appearance: 'Giao diện', soon: 'Sắp có',
+    preferenceSaved: 'Đã lưu trên trình duyệt này.', applied: 'Đã áp dụng trong tab này.',
+    resetHelp: 'Chỉ khôi phục tự động chuyển tập và tốc độ phát. Hồ sơ, lịch sử, âm lượng và chế độ rạp được giữ nguyên.',
     sections: 'Các phần cài đặt', profile: 'Hồ sơ', player: 'Trình phát',
     save: 'Lưu thay đổi', saving: 'Đang lưu…', saved: 'Đã lưu tên hiển thị.',
     failed: 'Không lưu được tên hiển thị. Vui lòng thử lại.',
     length: '2–100 ký tự.', emailHelp: 'Email dùng để đăng nhập. Bạn không thể đổi email ở đây.',
-    local: 'Mỗi tài khoản có cài đặt riêng. Cài đặt không đồng bộ sang trình duyệt hay thiết bị khác.',
+    local: 'Tùy chọn phát riêng cho tài khoản trên trình duyệt này.',
     on: 'Bật', off: 'Tắt',
     speedHelp: 'Áp dụng từ lần mở trình phát tiếp theo. Đổi tốc độ trong trình phát cũng lưu vào đây.',
     temporary: 'Không thể lưu trên trình duyệt này. Thay đổi chỉ áp dụng trong tab này đến khi tải lại.',
-    device: 'Lưu trên trình duyệt này', speed: 'Tốc độ phát mặc định',
-    auto: 'Tự động phát tập tiếp theo', delay: 'Áp dụng ngay. Khi hết tập, tập tiếp theo sẽ phát sau 3 giây. Bạn có thể hủy trong lúc đếm ngược.',
+    device: 'Lưu trên trình duyệt này · Không đồng bộ giữa thiết bị', speed: 'Tốc độ phát mặc định',
+    auto: 'Tự động chuyển tập', delay: 'Phát tập kế tiếp sau 3 giây khi đủ điều kiện. Bạn có thể hủy trên trình phát.',
     reset: 'Khôi phục mặc định', restored: 'Đã khôi phục mặc định.',
     shortcuts: 'Phím tắt', scope: 'Khi dùng bộ điều khiển tùy chỉnh, hãy đặt tiêu điểm trong trình phát.',
     native: 'Bộ điều khiển mặc định dùng phím tắt của trình duyệt. Esc hủy đếm ngược trong trình phát.',
     keys: [
       ['Space / K', 'Phát hoặc tạm dừng'], ['J / L / ← / →', 'Tua lùi hoặc tới 10 giây'],
       ['↑ / ↓', 'Âm lượng ±5 %'], ['M', 'Tắt hoặc bật tiếng'], ['F', 'Toàn màn hình'],
-      ['T', 'Chế độ rạp'], ['0', 'Về đầu tập'], ['Esc', 'Đóng menu hoặc hủy đếm ngược']
+      ['T', 'Chế độ rạp khi không toàn màn hình'], ['0', 'Về đầu tập'], ['Esc', 'Đóng menu hoặc hủy chuyển tập tự động']
     ]
   },
   auth: {
