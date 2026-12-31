@@ -10,7 +10,7 @@ import { archiveMovie } from '../adminMoviesApi';
 import { movieKeys, type MovieSummary } from '../moviesApi';
 
 interface ArchiveMovieDialogProps {
-  movie: Pick<MovieSummary, 'id' | 'title'>;
+  movie: Pick<MovieSummary, 'id' | 'title' | 'slug' | 'releaseYear'>;
   returnFocusTo: HTMLElement;
   onClose(): void;
   onArchived(message: string): void;
@@ -74,11 +74,14 @@ export function ArchiveMovieDialog({
       onEscape={() => { if (!inFlight.current) onClose(); }}
       returnFocus={restoreFocus}
     >
-      <div className="grid gap-4">
+      <div className="grid min-w-0 gap-4 [overflow-wrap:anywhere]">
         <h2 className="break-words text-xl font-semibold text-text" id="archive-movie-title">
           {strings.catalog.archiveTitle(movie.title)}
         </h2>
         <p className="text-sm text-text-muted" id="archive-movie-description">
+          <span className="mb-2 block font-medium text-text">
+            {movie.slug}{movie.releaseYear !== null && ' · ' + strings.common.formatYear(movie.releaseYear)}
+          </span>
           {strings.catalog.archiveHelp}
         </p>
         {error !== null ? <ErrorState error={error} title={strings.catalog.archiveFailed} /> : null}

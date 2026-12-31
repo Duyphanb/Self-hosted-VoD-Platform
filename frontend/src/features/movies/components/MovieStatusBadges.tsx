@@ -11,13 +11,20 @@ const movieStatusLabels: Record<MovieSummary['status'], string> = {
 };
 
 /** Availability is always written as text; colour is supplementary. */
-export function VideoStatusBadge({ status }: { status: MovieSummary['videoStatus'] }) {
+export function VideoStatusBadge({ status, compact }: { compact?: boolean; status: MovieSummary['videoStatus'] }) {
   const availability = videoAvailability(status);
   const tone = availability.canWatch ? 'success' : isVideoProcessing(status) ? 'warning' : 'neutral';
+  if (compact) return <span className="studio-status" data-tone={status === 'FAILED' ? 'failure' : tone}>
+    {availability.label}
+  </span>;
   return <StatusBadge tone={tone}>{availability.label}</StatusBadge>;
 }
 
 /** Render only inside an admin-only view; catalogue status is not viewer-facing metadata. */
-export function MovieStatusBadge({ status }: { status: MovieSummary['status'] }) {
+export function MovieStatusBadge({ status, compact }: { compact?: boolean; status: MovieSummary['status'] }) {
+  if (compact) {
+    const tone = status === 'PUBLISHED' ? 'success' : status === 'DRAFT' ? 'warning' : 'neutral';
+    return <span className="studio-status" data-tone={tone}>{movieStatusLabels[status]}</span>;
+  }
   return <StatusBadge>{movieStatusLabels[status]}</StatusBadge>;
 }

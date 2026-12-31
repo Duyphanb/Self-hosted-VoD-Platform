@@ -1,4 +1,5 @@
 import { editorial } from '../src/strings/editorial';
+import { workspace } from '../src/strings/adminWorkspace';
 import { controls } from '../src/strings/playerControls';
 import { vietnameseStrings as strings } from '../src/strings/vi';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
@@ -568,16 +569,26 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   await expect(page.getByRole('heading', { name: 'Kho phim', level: 1 })).not.toHaveCSS('outline-style', 'none');
   await expect(page.getByRole('link', { name: 'Kho phim', exact: true })).toHaveAttribute('aria-current', 'page');
   await scan(page);
-  const archive = page.getByRole('button', { name: strings.catalog.archiveAction(title.title), exact: true });
-  await archive.focus();
+  const more = page.getByRole('button', { name: workspace.actions(title.title, title.slug) });
+  await more.focus();
+  await page.keyboard.press('ArrowUp');
+  const archive = page.getByRole('menuitem', { name: strings.catalog.archiveAction(title.title), exact: true });
+  await expect(archive).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: strings.catalog.viewAction(title.title) })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(archive).toBeFocused();
+  await scan(page);
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: strings.catalog.archiveTitle(title.title) });
+  await expect(dialog).toHaveAccessibleDescription(/night-train · 2025/);
   await expect(dialog.getByRole('button', { name: strings.common.cancel })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(dialog.getByRole('button', { name: strings.catalog.archive })).toBeFocused();
   await scan(page);
   await page.keyboard.press('Escape');
-  await expect(archive).toBeFocused();
+  await expect(more).toBeFocused();
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
 
   let logoutRequests = 0;
   page.on('request', request => {
@@ -603,6 +614,108 @@ test('the open account menu passes the accessibility scan', async ({ page }) => 
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: strings.common.account })).toBeFocused();
   await scan(page);
+});
+
+test('9A Studio keeps page-local IME and history separate from server paging, filters and sort', async ({ page }) => {
+  await fixtures(page);
+  const queries: URLSearchParams[] = [];
+  await page.route('**/api/v1/admin/titles?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    queries.push(params);
+    const index = Number(params.get('page'));
+    const items = Array.from({ length: index ? 4 : 20 }, (_, i) => ({
+      ...title, id: titleId.slice(0, -3) + String(index * 20 + i).padStart(3, '0'),
+      slug: 'ga-' + index + '-' + i, title: index && !i ? 'Đường về' : 'Chuyến tàu',
+      status: params.get('status') ?? title.status
+    }));
+    return route.fulfill({ json: { items, page: { page: index, size: 20, totalElements: 24, totalPages: 2 } } });
+  });
+  await page.goto('/admin');
+  await expect(page).toHaveURL('/admin/titles');
+  const search = page.getByRole('searchbox', { name: workspace.find });
+  await expect(page.getByText(workspace.matches(20, 20))).toBeVisible();
+  await search.focus();
+  await search.evaluate((element: HTMLInputElement) => {
+    element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(element, 'duow');
+    element.dispatchEvent(new InputEvent('input', { data: 'duow', bubbles: true, isComposing: true }));
+  });
+  await expect(search).toHaveValue('duow');
+  await expect(page).toHaveURL('/admin/titles');
+  await expect(page.locator('tbody tr')).toHaveCount(20);
+  await search.evaluate((element: HTMLInputElement) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(element, 'duong');
+    element.dispatchEvent(new CompositionEvent('compositionend', { data: 'duong', bubbles: true }));
+    element.dispatchEvent(new InputEvent('input', { data: 'duong', bubbles: true }));
+  });
+  await expect(page.getByText(workspace.noMatches)).toBeVisible();
+  await expect(page.getByText(workspace.matches(0, 20))).toBeVisible();
+  expect(queries).toHaveLength(1);
+  await page.getByRole('button', { name: strings.common.page(2), exact: true }).click();
+  await expect(page).toHaveURL('/admin/titles?page=2&find=duong');
+  await expect(page.getByText(workspace.matches(1, 4))).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText(workspace.noMatches)).toBeVisible();
+  await page.goForward();
+  await expect(page.getByText('ga-1-0')).toBeVisible();
+  await page.getByLabel(strings.catalog.sort).selectOption('title');
+  await expect(page).toHaveURL('/admin/titles?sort=title&find=duong');
+  await page.getByRole('button', { name: strings.common.next }).click();
+  await page.getByRole('button', { name: strings.catalog.draft, exact: true }).click();
+  await expect(page).toHaveURL('/admin/titles?status=DRAFT&sort=title&find=duong');
+  await expect(page.getByText(workspace.noMatches)).toBeVisible();
+  await page.getByRole('button', { name: workspace.clear }).click();
+  await expect(search).toBeFocused();
+  await expect(page).toHaveURL('/admin/titles?status=DRAFT&sort=title');
+  await page.getByRole('button', { name: workspace.reset }).click();
+  await expect(page).toHaveURL('/admin/titles');
+  expect(queries.every(q => !q.has('find') && q.get('size') === '20')).toBe(true);
+});
+
+test.describe('9A Studio at touch widths', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test('admin navigation, duplicate identity and archive focus survive reflow', async ({ page }) => {
+    await fixtures(page);
+    const other = { ...title, id: franchiseId, slug: 'night-train-other', status: 'DRAFT', availability: 'PLAYABLE' };
+    await page.route('**/api/v1/admin/titles?*', route => route.fulfill({ json: {
+      items: [title, other], page: { ...listing.page, totalElements: 2 }
+    } }));
+    await page.goto('/admin/titles/new');
+    const toggle = page.getByRole('button', { name: workspace.sectionsLabel });
+    await toggle.tap();
+    await page.getByRole('link', { name: workspace.library, exact: true }).tap();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByRole('heading', { name: workspace.library })).toBeFocused();
+    const trigger = page.getByRole('button', { name: workspace.actions(other.title, other.slug), exact: true });
+    const row = page.getByRole('row').filter({ has: trigger });
+    await expect(row.getByRole('link', { name: strings.catalog.editAction(other.title) }))
+      .toHaveAccessibleDescription(other.slug);
+    await trigger.tap();
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitem', { name: workspace.edit })).toBeFocused();
+    await expect(menu.getByRole('menuitem', { name: workspace.video })).toHaveAttribute('href',
+      `/admin/titles/${other.id}/episodes`);
+    await expect(menu.getByRole('menuitem', { name: strings.catalog.viewAction(other.title) })).toHaveCount(0);
+    await menu.getByRole('menuitem', { name: strings.catalog.archiveAction(other.title) }).tap();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toHaveAccessibleDescription(/night-train-other · 2025/);
+    await expect(dialog.getByRole('button', { name: strings.common.cancel })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    await trigger.press('ArrowUp');
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: strings.catalog.archiveAction(other.title) })).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveCSS('min-width', '44px');
+    await toggle.tap();
+    await page.getByRole('link', { name: workspace.library, exact: true }).press('Enter');
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
 });
 
 test('P31 Admin keeps duplicate titles and episodes distinct from the account menu to reload', async ({ page }) => {
@@ -708,7 +821,8 @@ test('archive confirmation scans clean while pending and after a recoverable err
     } });
   });
   await page.goto('/admin/titles');
-  await page.getByRole('button', { name: strings.catalog.archiveAction(title.title), exact: true }).click();
+  await page.getByRole('button', { name: workspace.actions(title.title, title.slug) }).click();
+  await page.getByRole('menuitem', { name: strings.catalog.archiveAction(title.title), exact: true }).click();
   const dialog = page.getByRole('dialog', { name: strings.catalog.archiveTitle(title.title) });
   await dialog.getByRole('button', { name: strings.catalog.archive, exact: true }).click();
   await expect(dialog.getByRole('button', { name: strings.catalog.archivingShort })).toBeVisible();
@@ -892,7 +1006,7 @@ test('admin status filter exposes its visible selection in normal and forced col
   await draft.focus();
   await page.keyboard.press('Enter');
   await expect(draft).toHaveAttribute('aria-pressed', 'true');
-  await expect(draft).toHaveCSS('background-color', 'rgb(58, 20, 40)');
+  await expect(draft).toHaveCSS('background-color', 'rgb(57, 38, 56)');
   await expect(all).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByRole('table', { name: strings.catalog.adminCaption })).toBeVisible();
   const heading = page.getByRole('heading', { level: 1, name: 'Kho phim' });
@@ -960,12 +1074,20 @@ test('shell reflows, keeps focus and selected indicators, and captures desktop f
   await expect(page.getByText(title.title)).toBeVisible();
   const row = page.getByRole('row').filter({ hasText: title.title });
   const titleLink = row.getByRole('link', { name: title.title, exact: true });
-  await expect(titleLink).toHaveCSS('color', 'rgb(236, 72, 153)');
+  await expect(titleLink).toHaveCSS('color', 'rgb(242, 239, 246)');
+  await titleLink.hover();
+  await expect(titleLink).toHaveCSS('color', 'rgb(243, 142, 182)');
   await expect(titleLink).toHaveCSS('text-align', 'left');
   await expect(titleLink).toHaveCSS('word-break', 'normal');
   const actions = row.getByRole('cell').last();
   const controls = actions.getByRole('link').or(actions.getByRole('button'));
-  await expect(controls).toHaveCount(4);
+  await expect(controls).toHaveCount(2);
+  const statuses = row.locator('.studio-status');
+  await expect(statuses).toHaveCount(2);
+  for (const status of await statuses.all()) {
+    await expect(status).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    expect(await status.evaluate(node => getComputedStyle(node, '::before').height)).toBe('6px');
+  }
   for (const action of await controls.all()) {
     await expect(action).toHaveCSS('padding-left', '8px');
     await expect(action).toHaveCSS('padding-right', '8px');
@@ -1036,10 +1158,14 @@ test('admin form and upload keep actions visible when text grows and the viewpor
 
 async function assertReflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  const adminLinks = page.getByRole('navigation', { name: strings.layout.administration }).getByRole('link');
+  const nav = page.getByRole('navigation', { name: strings.layout.administration });
+  const toggle = nav.getByRole('button', { name: workspace.sectionsLabel });
+  if (await toggle.isVisible()) await toggle.click();
+  const adminLinks = nav.getByRole('link');
+  await expect(adminLinks).toHaveCount(3);
   await expect(adminLinks.first()).toBeVisible();
   const controls = page.locator('header a, header button, main a, main button, main input, main select, main textarea')
-    .or(adminLinks).filter({ visible: true });
+    .or(adminLinks).or(toggle).filter({ visible: true });
   for (const control of await controls.all()) {
     // Firefox can lose subpixel precision when Playwright reconstructs a box from viewport coordinates.
     const size = await control.evaluate(element => {
@@ -1048,6 +1174,11 @@ async function assertReflow(page: Page) {
     });
     expect(size.width).toBeGreaterThanOrEqual(24);
     expect(size.height).toBeGreaterThanOrEqual(24);
+  }
+  if (await toggle.isVisible()) {
+    await adminLinks.first().press('Escape');
+    await expect(toggle).toBeFocused();
+    await expect(adminLinks.first()).toBeHidden();
   }
 }
 

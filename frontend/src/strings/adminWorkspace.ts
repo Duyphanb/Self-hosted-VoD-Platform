@@ -1,6 +1,12 @@
 export const workspace = {
   home: 'Về trang xem phim',
-  area: 'Không gian quản trị',
+  studio: 'Studio',
+  sectionsLabel: 'Các mục Studio',
+  manage: 'Quản lý',
+  actions: (title: string, slug: string) => `Thao tác cho ${title} · ${slug}`,
+  clear: 'Xóa từ khóa',
+  reset: 'Đặt lại bộ lọc',
+  alphabetical: 'Tên phim (A–Z)',
   library: 'Kho phim',
   find: 'Tìm trong trang này',
   placeholder: 'Tên phim, năm hoặc mã phim',

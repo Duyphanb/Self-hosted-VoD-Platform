@@ -3,6 +3,7 @@ import { useEffect, useRef, type PropsWithChildren, type RefObject } from 'react
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { editorial } from '../strings/editorial';
 import { workspace } from '../strings/adminWorkspace';
+import { StudioNavigation } from './StudioNavigation';
 import { AccountMenu } from './AccountMenu';
 import { SearchBox } from '../features/search/SearchBox';
 
@@ -76,12 +77,14 @@ export function ShellHeader({ viewer, initializing, authenticated, isAdmin, pend
           className="inline-flex min-h-9 items-center text-2xl font-extrabold tracking-[-0.03em]"
           to={managing ? '/admin/titles' : authenticated ? '/home' : '/'}
         >
-          {viewer ? <HomeBrand /> : 'Yuumé'}
+          {viewer || managing ? <HomeBrand /> : 'Yuumé'}
+          {managing && <span className="studio-name">{workspace.studio}</span>}
         </Link>
-        {managing ? <>
-          <span className="border-l border-line pl-4 font-semibold text-pink-300">{strings.layout.admin}</span>
-          <Link className={link} to="/home"><span aria-hidden="true" className="mr-2">←</span>{workspace.home}</Link>
-        </> : <nav aria-busy={initializing} aria-label={strings.layout.mainNav} className="flex flex-wrap gap-1 text-metadata">
+        {managing ? (
+          <Link className="studio-back" to="/home">
+            <span aria-hidden="true">←</span> {workspace.home}
+          </Link>
+        ) : <nav aria-busy={initializing} aria-label={strings.layout.mainNav} className="flex flex-wrap gap-1 text-metadata">
           {reserving && (viewer ? [strings.layout.home, editorial.discover, strings.library.nav]
             : [strings.layout.home, strings.viewer.movies, strings.viewer.series, strings.viewer.anime,
               editorial.collections]).map(text => (
@@ -111,7 +114,7 @@ export function ShellHeader({ viewer, initializing, authenticated, isAdmin, pend
         {!initializing && authenticated && !managing && !viewer && <NavLink className={link} to="/library">{strings.library.nav}</NavLink>}
         {!initializing && (authenticated || pending) && (
           <div className={showSearch ? 'ml-auto text-metadata lg:ml-0' : 'ml-auto text-metadata'}>
-            <AccountMenu avatar={viewer} isAdmin={isAdmin} pending={pending} signOut={signOut} />
+            <AccountMenu avatar={viewer} studio={managing} isAdmin={isAdmin} pending={pending} signOut={signOut} />
           </div>
         )}
       </div>
@@ -142,31 +145,8 @@ export function GuestShell({ mainRef, children }: ShellProps) {
 
 export function AdminShell({ mainRef, children }: ShellProps) {
   return (
-    <div className="shell-frame admin-shell grid min-w-0 grid-cols-1 gap-5 py-5 xl:grid-cols-[200px_minmax(0,1fr)] xl:gap-7">
-      <nav
-        aria-label={strings.layout.administration}
-        className="admin-nav flex flex-wrap gap-1 self-start rounded-panel border border-line bg-surface p-2 xl:grid"
-      >
-        <span className="hidden px-3 py-2 text-sm font-semibold text-text-muted xl:block">{workspace.area}</span>
-        <NavLink
-          className="yuume-nav-link min-h-9 rounded-control px-3 py-2 text-metadata aria-[current=page]:bg-selected-bg"
-          to="/admin/titles"
-        >
-          {workspace.library}
-        </NavLink>
-        <NavLink
-          className="yuume-nav-link min-h-9 rounded-control px-3 py-2 text-metadata aria-[current=page]:bg-selected-bg"
-          to="/admin/franchises"
-        >
-          {strings.admin.franchises}
-        </NavLink>
-        <NavLink
-          className="yuume-nav-link min-h-9 rounded-control px-3 py-2 text-metadata aria-[current=page]:bg-selected-bg"
-          to="/admin/collections"
-        >
-          {editorial.admin}
-        </NavLink>
-      </nav>
+    <div className="shell-frame admin-shell">
+      <StudioNavigation />
       <MainRegion className="min-w-0" mainRef={mainRef}>{children}</MainRegion>
     </div>
   );

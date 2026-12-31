@@ -7,12 +7,13 @@ import { useAuth } from '../features/auth/AuthContext';
 
 interface AccountMenuProps {
   avatar?: boolean;
+  studio?: boolean;
   isAdmin: boolean;
   pending: boolean;
   signOut: () => void;
 }
 
-export function AccountMenu({ avatar, isAdmin, pending, signOut }: AccountMenuProps) {
+export function AccountMenu({ avatar, studio, isAdmin, pending, signOut }: AccountMenuProps) {
   const { user } = useAuth();
   const hover = useContext(HomeHover);
   const id = useId();
@@ -96,7 +97,7 @@ export function AccountMenu({ avatar, isAdmin, pending, signOut }: AccountMenuPr
         type="button"
       >
         <span className="block max-w-[min(60vw,15rem)] whitespace-normal text-left [overflow-wrap:anywhere]">
-          {avatar ? pending ? '…' : Array.from(user?.displayName.trim() ?? '')[0] ?? '●'
+          {avatar || studio ? pending ? '…' : Array.from(user?.displayName.trim() ?? '')[0] ?? '●'
             : pending ? strings.auth.signingOut : user?.displayName ?? strings.layout.accountMenu}
         </span>
       </button>

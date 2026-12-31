@@ -6,6 +6,7 @@ import { AdminShell, GuestShell, HomeFooter, ShellHeader, ViewerShell } from './
 import { HomeHover } from './HomeHover';
 import { ResultPosition, type Position } from '../features/search/resultPosition';
 import './homeShell.css';
+import './studio.css';
 import { useRoutePresentation } from './RoutePresentation';
 
 export function AppLayout() {
@@ -54,7 +55,9 @@ export function AppLayout() {
   return (
     <FormExitGuardContext.Provider value={registerFormExitGuard}>
       <HomeHover.Provider value={{ enabled: hover, toggle: () => setHover(value => !value) }}>
-        <div className="min-h-screen bg-bg text-text" data-viewer={viewer || undefined} data-home={home || undefined}>
+        <div className="min-h-screen bg-bg text-text"
+          data-studio={Shell === AdminShell || undefined}
+          data-viewer={viewer || undefined} data-home={home || undefined}>
           <ShellHeader
             viewer={viewer}
             authenticated={isAuthenticated}

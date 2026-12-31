@@ -17,11 +17,12 @@ export function parseAdminMovieListParams(search: URLSearchParams): AdminMovieLi
   };
 }
 
-export function adminMovieListSearchParams(params: AdminMovieListParams): URLSearchParams {
+export function adminMovieListSearchParams(params: AdminMovieListParams, find = ''): URLSearchParams {
   const search = new URLSearchParams();
   if (params.status !== null) search.set('status', params.status);
   if (params.page !== 1) search.set('page', String(params.page));
   if (params.sort !== 'latest') search.set('sort', params.sort);
+  if (find) search.set('find', find);
   return search;
 }
 
