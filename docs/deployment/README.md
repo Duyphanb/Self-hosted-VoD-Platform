@@ -893,7 +893,7 @@ For **disposable local 3.13 data**, the approved default is a fresh 4.4 node. Re
 
 For **future 4.4 patch and series upgrades**, verify official support, digests, SBOM/provenance and feature flags, back up the volume with the old broker stopped, then start the supported target image on the same `hostname: rabbitmq`; wait for `rabbitmqctl await_startup`, enable stable feature flags and check queue counts, message persistence, health and the broker/Erlang versions before restoring the relay and worker. Roll back only by restoring the previous volume backup together with its previous image digest: RabbitMQ does not support in-place downgrades, and 4.4 `.sqs` store data is not compatible with 4.3 or earlier. Follow the [broker image update procedure](../architecture/INFRASTRUCTURE.md#broker-runtime-image).
 
-## Encoding queue cutover (V31, ADR-010 D29–D36)
+## Encoding queue cutover (V31 and V32, ADR-010 D29–D36)
 
 Allow a maintenance window. Use the same database and storage recovery point. Identify and authorize the
 environment and operators before changes. Test these steps in an isolated project first.
@@ -910,7 +910,8 @@ environment and operators before changes. Test these steps in an isolated projec
    sorted row digests including job and attempt history, approval and frame revisions. Compare object
    manifests with bucket, object, size and checksum for RAW, HLS and frames. Protect the manifests.
 4. Migrate as the schema owner. V31 refuses outstanding media admissions, upload or encoding reservations
-   and queued or processing pairs. This guard cannot see RabbitMQ or Silo. Verify successful Flyway
+   and queued or processing pairs. This guard cannot see RabbitMQ or Silo. Apply V32 in the same
+   maintenance window to reject incomplete FAILED pairs at commit. Verify successful Flyway
    history, schema snapshot, service grants and a single control row. Start the matching backend and
    worker together. Never mix eager and selected publishers. Before reopening, check health, queue,
    history, private playback and all gate states.

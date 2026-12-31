@@ -81,8 +81,9 @@ class WorkerJdbcPostgresTest {
     @Test
     void bothTerminalOutcomesStoreTheirReportAndALostFinishCannotOverwriteIt() throws SQLException {
         for (boolean success : List.of(true, false)) {
-            try (var fixture = fixture("PROCESSING", "PROCESSING")) {
+            try (var fixture = fixture("QUEUED", "QUEUED")) {
                 var service = fixture.service();
+                assertEquals(ClaimOutcome.ACQUIRED, service.claim(fixture.attempt()).outcome());
                 var report = List.of(new SourceStream(0, "AUDIO", "mp2", null, "DROPPED", "UNSUPPORTED_CODEC"));
                 var ready = new Ready(fixture.ready().hls(), fixture.ready().metadata(), report);
                 var failed = new WorkerJobStatus.Failed(WorkerFailureCode.UNSUPPORTED_MEDIA, report);

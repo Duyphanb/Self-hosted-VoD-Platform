@@ -309,8 +309,30 @@ class Smoke:
                 IF encoding_acquire(j.id,j.video_asset_id,1,holder,token,false) <> 'ACQUIRED' THEN
                     RAISE EXCEPTION 'worker could not claim';
                 END IF;
+                -- A stale process must never commit one FAILED half. Force the deferred check in
+                -- each subtransaction so that the real pair is still usable for the READY proof below.
+                FOR mode IN 0..2 LOOP
+                    BEGIN
+                        IF mode > 0 THEN
+                            PERFORM set_config('vod.encoding_worker',holder::text,true);
+                            PERFORM set_config('vod.encoding_claim',
+                                CASE WHEN mode=1 THEN gen_random_uuid() ELSE token END::text,true);
+                        END IF;
+                        UPDATE video_assets SET status='FAILED',failure_reason='ENCODE_FAILED'
+                            WHERE id=j.video_asset_id;
+                        SET CONSTRAINTS encoding_failed_asset IMMEDIATE;
+                        RAISE EXCEPTION 'isolated FAILED asset accepted';
+                    EXCEPTION WHEN SQLSTATE 'P0394' THEN NULL;
+                    END;
+                END LOOP;
                 PERFORM set_config('vod.encoding_worker',holder::text,true);
                 PERFORM set_config('vod.encoding_claim',token::text,true);
+                BEGIN
+                    UPDATE encoding_jobs SET status='FAILED',error_message='ENCODE_FAILED' WHERE id=j.id;
+                    SET CONSTRAINTS encoding_failed_job IMMEDIATE;
+                    RAISE EXCEPTION 'isolated FAILED job accepted';
+                EXCEPTION WHEN SQLSTATE 'P0394' THEN NULL;
+                END;
             END $$;
             DO $$ BEGIN
                 BEGIN

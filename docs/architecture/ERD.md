@@ -329,6 +329,9 @@ Indexes:
 
 ### `encoding_queue_control` and `encoding_waiting`
 
+V32 adds deferred constraint triggers on both tables. A PROCESSING to FAILED transition requires
+the matching failed pair, latest attempt, claim, worker incarnation and a consistent failure code at commit.
+
 V31 adds exactly one control row keyed by `singleton=true`. The three independent flags are `paused`,
 `disk_paused` (mirrors the media domain) and `backup_blocked`. Gate transitions update `revision`, `open_ms`
 and `changed_at`. The selector stores `aging_seconds`, `dispatch_job_id` (nullable FK, ON DELETE SET NULL),

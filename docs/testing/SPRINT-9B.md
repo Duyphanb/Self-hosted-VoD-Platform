@@ -51,7 +51,8 @@ These are simulated wait times. Encoding duration and deployment capacity requir
 2. Close ingress. Check admissions, reservations, multipart work, broker ready and unacknowledged counts
    and dead letters before changing binaries. Stop the old services. Compare a separate database restore
    and SHA-256 manifests of the original, saved and restored RAW, HLS and thumbnail objects.
-3. Apply V31 with writers stopped. Compare the asset, attempt, QA and frame data and object manifests.
+3. Apply V31 and V32 with writers stopped. Compare the asset, attempt, QA and frame data and object manifests.
+   Exercise rejected standalone FAILED writes as the worker and recheck authorization on a retried PUT.
    Separately test refusal with queued work, rollback inside the DDL transaction and isolated database
    restore on each side of the change. After new writes, keep a compatible reader if old code cannot
    represent the new state. Never roll a running system back over accepted work.

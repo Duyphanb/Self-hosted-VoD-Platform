@@ -572,6 +572,33 @@ CREATE FUNCTION public.encoding_elapsed(q public.encoding_queue_control, at_time
         ELSE greatest(0, floor(extract(epoch FROM (at_time - q.changed_at)) * 1000)::bigint) END
 $$;
 
+CREATE FUNCTION public.encoding_failed_pair() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+    aid uuid;
+    latest public.encoding_jobs;
+BEGIN
+    IF TG_TABLE_NAME='video_assets' THEN
+        aid := NEW.id;
+    ELSE
+        aid := NEW.video_asset_id;
+    END IF;
+
+    SELECT * INTO latest FROM public.encoding_jobs WHERE video_asset_id=aid ORDER BY attempt DESC LIMIT 1;
+    IF NOT FOUND OR latest.status<>'FAILED' OR latest.stop_requested_at IS NOT NULL
+       OR latest.claim_id IS NULL OR latest.worker_incarnation IS NULL
+       OR latest.claim_id::text IS DISTINCT FROM current_setting('vod.encoding_claim',true)
+       OR latest.worker_incarnation::text IS DISTINCT FROM current_setting('vod.encoding_worker',true)
+       OR NOT EXISTS (SELECT FROM public.disk_ledger_holders WHERE role='WORKER' AND domain='media'
+                       AND incarnation=latest.worker_incarnation)
+       OR NOT EXISTS (SELECT FROM public.video_assets WHERE id=aid AND status='FAILED'
+                       AND failure_reason IS NOT DISTINCT FROM latest.error_message)
+    THEN RAISE EXCEPTION 'Unpaired or stale encoding failure' USING ERRCODE='P0394'; END IF;
+    RETURN NULL;
+END $$;
+
 CREATE FUNCTION public.encoding_finish_guard() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -1963,6 +1990,10 @@ CREATE CONSTRAINT TRIGGER check_track_loss AFTER DELETE ON public.subtitle_track
 CREATE TRIGGER encoding_disk AFTER UPDATE OF mode ON public.disk_domains FOR EACH ROW WHEN ((((new.name)::text = 'media'::text) AND ((new.mode)::text <> (old.mode)::text))) EXECUTE FUNCTION public.encoding_disk_gate();
 
 CREATE TRIGGER encoding_end BEFORE UPDATE OF status ON public.encoding_jobs FOR EACH ROW EXECUTE FUNCTION public.encoding_finish_guard();
+
+CREATE CONSTRAINT TRIGGER encoding_failed_asset AFTER UPDATE OF status ON public.video_assets DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((((old.status)::text = 'PROCESSING'::text) AND ((new.status)::text = 'FAILED'::text))) EXECUTE FUNCTION public.encoding_failed_pair();
+
+CREATE CONSTRAINT TRIGGER encoding_failed_job AFTER UPDATE OF status ON public.encoding_jobs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((((old.status)::text = 'PROCESSING'::text) AND ((new.status)::text = 'FAILED'::text))) EXECUTE FUNCTION public.encoding_failed_pair();
 
 CREATE TRIGGER encoding_gate BEFORE UPDATE OF paused, disk_paused, backup_blocked ON public.encoding_queue_control FOR EACH ROW EXECUTE FUNCTION public.encoding_gate_changed();
 

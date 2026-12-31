@@ -171,7 +171,10 @@ Use the V18 title-first lock order for READY. The V31 trigger validates ownershi
 The backend can read the rank view and control row and update the queue pause and dispatch columns. It
 cannot change the backup or disk flags. The worker may read only the dispatch ID on that row. It calls
 `encoding_acquire`, `encoding_heartbeat` and `encoding_cancel_stopped` with typed arguments. No direct worker
-claim or READY transition is permitted. The owner transfers the exact V31 signatures during identity rotation.
+claim or READY transition is permitted. V32 checks both halves of a PROCESSING to FAILED transition
+at commit, including the current holder, claim, stop state and failure code. A single failed row cannot commit.
+The owner transfers the exact V31 and V32 signatures during identity rotation. The network interceptor
+checks every SDK attempt to write HLS or frames, including a retry after a storage error.
 The privileged functions use static qualified SQL and a fixed search path. Claim IDs fence concurrent work and are not account credentials. Continue to enforce a single non-overlapping worker.
 
 ### First-availability PostgreSQL privileges (ADR-015 R4)
