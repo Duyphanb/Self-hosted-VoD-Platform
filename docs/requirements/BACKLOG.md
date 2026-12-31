@@ -33,10 +33,10 @@ Sprint 7 (Content Model and Search)
   ↓
 Sprint 8 (Library, Player Core and Viewer UI)
   ↓
-Sprint 9 (Admin Operations and Media)
+Sprint 9 (9A-9K, including conditional Metadata and Upload work)
   ├─→ A1 qualification setup and early measurements (about the end of Sprint 9; Pre-production gate)
   ↓
-Metadata and Upload + Sprint 10 (Polish) [may overlap]
+Sprint 10 (Polish)
 
 Pre-production gate (local work never waits for it); each switch has its own gate:
   1080p default ← G1-G6     source-file release ← R2 drill     image lane ← #233 lane test
@@ -2092,14 +2092,19 @@ Under #379 the planned ADR-017 is withdrawn. Keep the [ADR-016](../architecture/
 
 ## Sprint 9 - Admin Operations and Media
 
-**Goal:** Implement the admin encoding dashboard and retry per episode, activation of encoded assets with Admin Preview, the Marker Editor with skip and chapters, multi-audio packages, backup receipts and source-file tracking, the frame crop tool and smart collections; write the metadata design.
+**Goal:** Refresh the Viewer and Studio interface, then connect per-episode upload and retry, versioned Preview and activation, markers, chapters, V1 playback with Vietnamese subtitles and seek thumbnails. Cover discovery, private library rules, backup receipts, source tracking and artwork. Plan metadata by source and keep experiments separate from production.
+
+**Owner schedule of 2026-12-31.** The [Sprint 9 sequence and gates](SPRINT-9.md) map 9A-9K to the original work IDs.
+Issues 10.10 and 10.11 move to 9D. Metadata and Upload work is conditional within Sprint 9.
+Defer multi-audio (9.9 and the audio part of 9.10). Keep 9.11 and the subtitle part of 9.10.
+Deferred and blocked items remain open in the plan. This schedule grants no runtime or provider access.
 
 **Related Stories:** US-008, US-010, US-016
 **Related NFRs:** NFR-004, NFR-007, NFR-009, NFR-011, NFR-016
 
-**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (merged: assets per episode, `active`/`candidate`, activation) and [ADR-016](../architecture/adr/ADR-016.md) (merged in #316, amended in #320), [ADR-020](../architecture/adr/ADR-020.md) (approved), and accepted ADR-019 and ADR-021. Issues 9.1-9.5 work per episode as ADR-013 amends ADR-010; their paths follow the amended contract. GitHub issues for Issues 9.6-9.18 are created at the sprint start except 9.16, opened early with owner approval; the metadata design (ADR-014, [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245)/[#246](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/246)) is written in this sprint.
+**Design authority:** [ADR-013](../architecture/adr/ADR-013.md) (merged: assets per episode, `active`/`candidate`, activation) and [ADR-016](../architecture/adr/ADR-016.md) (merged in #316, amended in #320), [ADR-020](../architecture/adr/ADR-020.md) (approved), and accepted ADR-019 and ADR-021. Issues 9.1-9.5 work per episode as ADR-013 amends ADR-010; their paths follow the amended contract. Keep the original issue IDs across schedule changes. The metadata design (ADR-014, [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245)/[#246](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/246)) is written in this sprint.
 
-**ADR-016 amendment at the sprint start (2026-12-08, #299):** Sprint 8 writes only the part of ADR-016 its own items need (the disk ledger, the sandbox interface, the probe and stream selection, the post-encode stage). An amendment at the start of this sprint, before Issues 9.9 and 9.12-9.14, adds multi-audio packaging, backups, source-file tracking and remux.
+**Early ADR-016 amendment (PR29).** Cover media exchange, chapters, thumbnails and artwork, backup drain and capture, source management and remux before dependent work. Design V2 packaging separately before 9.9. Prepare bounded telemetry (9.18, PR30) early. Rehearse recovery on the current format before any risky migration and repeat after format changes.
 
 The criteria of Issues 9.6-9.18 summarize the approved plan; exact acceptance wording and sequencing are settled by the owning ADR: ADR-013 (merged) for Issue 9.6, ADR-020 for Issue 9.16, and ADR-019 for Issues 9.7-9.8 and 9.11, ADR-016 and its amendment for Issues 9.9, 9.12-9.14 and 9.18, ADR-018 for Issue 9.10, ADR-021 for Issue 9.17. Issue 9.15 moved to Sprint 8.
 
@@ -2138,7 +2143,7 @@ Retry only the newest `(created_at,id)` asset of its movie when FAILED. Serializ
 - After commit publish the same version-1 envelope with confirms/returns; publish failure remains accepted QUEUED for relay, never deletes raw
 - PostgreSQL tests: double retry yields one 202/one 409, retry versus new upload preserves one-in-flight, rollback publishes nothing, late worker/status writes cannot regress state
 - At the episode level (ADR-013): a retry on one episode neither blocks nor is blocked by an upload or retry on another episode of the same title
-- Before Issue 9.6 ships, a retried asset that reaches READY becomes current by the ADR-010 rule; after it, the asset becomes a candidate and is not live until activated
+- Before S5 (9.6), require the movie title or the series episode in DRAFT for replacement or retry. Check at admission and again at job creation, returning 409 VIDEO_DRAFT_REQUIRED if the required withdrawal is missing. Block publication while an upload, retry or job could change the newest READY winner. Recheck the winner and approval once settled ([ADR-019](../architecture/adr/ADR-019.md)). After S5 a successful retry produces a candidate for activation.
 
 **Dependencies:** Issue 9.1
 
@@ -2203,7 +2208,7 @@ Add retry button to encoding dashboard for failed assets. Clicking retry calls r
 
 ### Issue 9.6: Activation and Admin Preview Route
 
-> **[ADR-019](../architecture/adr/ADR-019.md) acceptance criteria.** 9.6 extends current-only Preview from Sprint 8. Retest auth, audit and zero viewer effects with activation and candidate versions.
+> **[ADR-019](../architecture/adr/ADR-019.md) acceptance criteria.** 9.6 extends current-only Preview from Sprint 8. Retest auth, audit and zero viewer effects with activation and candidate versions. Verify the reviewed target after carry. A change to reviewed data requires private activation under DRAFT, fresh review and explicit republication.
 
 > **Preview scheduling.** [ADR-019](../architecture/adr/ADR-019.md#preview-permission-and-release-sequencing) requires audited read-only preview of the current READY encode in P17/P18. S5 extends it to retained versions and keeps activation, recovery and advanced asset management together.
 
@@ -2255,6 +2260,8 @@ Skip buttons for confirmed intro and ending markers and a chapter menu; no autom
 
 ### Issue 9.9: Multi-Audio Packages
 
+**Deferred beyond Sprint 9 (D05-D07, PR13-14).** Keep V1. Resume only with the ADR-016 packaging amendment and the reader, player and activation gates below. No production V2 switch is approved.
+
 **Description:**  
 Every usable audio track (up to four) packaged with the video in a second layout, the master playlist rendered from database rows, typed HLS routes and an admin track API. Readers and validation ship first and on their own, tested with isolated V2 fixtures; end-to-end Preview parity belongs to the later of that stage and Issue 9.6. Production encodes stay V1 until Issues 9.6 and 9.10 have both shipped: before activation a newer READY asset becomes current automatically, and before Issue 9.10 a first upload in V2 would have no playable asset. Output dimensions are recorded at READY.
 
@@ -2268,13 +2275,16 @@ Every usable audio track (up to four) packaged with the video in a second layout
 
 ### Issue 9.10: Audio Menu and Optional-Track Errors
 
+**Split schedule.** Keep recovery from optional subtitle failures in 9D under ADR-018 and ADR-019 D4. Defer the audio menu, language preference and multi-audio recovery with 9.9.
+
 **Description:**  
 Audio menu on the Issue 8.8 bar; a missing or disabled optional audio or subtitle track no longer ends playback.
 
 **Acceptance Criteria:**
-- Switching keeps the position; a track disabled mid-play falls back once; single-audio assets show no menu
+- In 9D, verify that an optional subtitle failure alone does not end playback. Retain the required Vietsub warning, recovery and release checks.
+- On resuming multi-audio, switching keeps the position and a disabled track falls back once. Single-audio assets show no menu.
 
-**Dependencies:** Issue 8.8, Issue 9.9 (readers)
+**Dependencies:** Issue 8.8, Issue 8.9 for subtitles. The audio work also requires Issue 9.9 readers.
 
 ---
 
@@ -2351,7 +2361,7 @@ This issue is now Issue 8.31, by owner decision of 2026-12-07 (#299), with its d
 ### Issue 9.17: Smart Collections
 
 **Description:**  
-Collections defined by a closed, versioned rule over the admin's own data (audio or subtitle language, type and genre, year), with preview and sort modes.
+PR24 starts with a closed, versioned rule over the admin's type, genre and year data, with preview and sort modes. Keep audio and subtitle language rules pending both 9.9 and 8.9. V1 track selection and provider data cannot satisfy that dependency.
 
 **Acceptance Criteria:**
 - Rule validation; query plans recorded before any caching; no provider-imported values used
@@ -2392,9 +2402,13 @@ Bounded internal metrics, including the encode real-time factor and image-job du
 - [ ] Manual test: fail a job, view in dashboard, retry successfully
 - [ ] Encoding dashboard and retry work per episode with `active` and `candidate` asset states
 - [ ] Activation with Admin Preview, the Marker Editor, skip and chapters; preview writes no viewer state
-- [ ] Multi-audio packages with the audio menu; embedded text subtitles as candidates
+- [ ] Verify V1 stream selection and QA on the target asset, including a video-only source
+- [ ] Verify optional subtitle failure recovery (9.10) and embedded text candidates (9.11) independently of deferred audio work
+- [ ] Seek thumbnails (10.10) verified, including failure and backup coverage. Record separate ASS and PGS findings (10.11)
 - [ ] Backup receipts and coverage; source-file tracking with release still disabled
-- [ ] The crop tool through the Sprint 8 image pipeline (admin image upload moved to Sprint 8, Issue 8.31); smart collections; ADR-014 and the ADR-016 amendment merged
+- [ ] Crop uses the Sprint 8 image pipeline (8.31). Verify non-language smart rules (9.17) and keep language rules deferred
+- [ ] ADR-014 and the in-scope ADR-016 amendment merged before dependent work
+- [ ] Verify 9A-9K against [the schedule](SPRINT-9.md) with actual SHA, tests, review and unresolved gates for each ID. Document conditional MU results by source and record blocked, deferred and lab work separately
 
 ---
 
@@ -2405,7 +2419,7 @@ Bounded internal metrics, including the encode real-time factor and image-job du
 **Related Stories:** US-005, US-007, US-008
 **Related NFRs:** NFR-003, NFR-007, NFR-008
 
-**Design authority:** ADR-014 (metadata, planned under [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245)/[#246](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/246)). The milestone name and metadata issue IDs are retained for traceability. The display title and slug stay the admin's own; the admin's own description always wins, provider text is used only when the admin has none and never overwrites admin-edited content; provider names are stored as aliases with their provenance, indexed only under the search rules of Issue 7.4. This milestone runs after Sprint 9; Sprint 10 can overlap it. GitHub issues are created at its start. The criteria below summarize the approved plan; exact acceptance wording and sequencing are settled by ADR-014 (Issues MU.1-MU.5 and the provider side of MU.8) and the ADR-015 rules for Home rows (Issue MU.8); ADR-014 also settles the provider side of Issues MU.9 and MU.10, and the ADR-015 rules for Home rows apply to Issue MU.10.
+**Design authority:** ADR-014 (metadata, planned under [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245)/[#246](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/246)). The milestone name and metadata issue IDs are retained for traceability. The display title and slug stay the admin's own; the admin's own description always wins, provider text is used only when the admin has none and never overwrites admin-edited content; provider names are stored as aliases with their provenance, indexed only under the search rules of Issue 7.4. Schedule MU.1-MU.5 and MU.8-MU.10 conditionally within 9E-9G, subject to a separate accepted ADR-014 and rights for each source and use. MU.6 and MU.7 remain withdrawn. The criteria below summarize the approved plan; exact acceptance wording and sequencing are settled by ADR-014 (Issues MU.1-MU.5 and the provider side of MU.8) and the ADR-015 rules for Home rows (Issue MU.8); ADR-014 also settles the provider side of Issues MU.9 and MU.10, and the ADR-015 rules for Home rows apply to Issue MU.10.
 
 ### Issue MU.1: Metadata Catalog Foundation
 
@@ -2420,6 +2434,8 @@ External IDs per title, episode and person; provider texts and field provenance 
 ---
 
 ### Issue MU.2: TMDB Movie Import
+
+PR20 includes a shared comparison and review pipeline. Isolate that foundation from gated TMDB movie access if necessary. Prioritize MU.4 (PR22) before MU.3 (PR21) once the common pipeline is available. Neither provider grants rights for the other.
 
 **GitHub:** [#245](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/245)
 
@@ -2455,7 +2471,7 @@ One title at a time: names, description, year and season, genres, a type suggest
 **Acceptance Criteria:**
 - Per #246; rate budget with `Retry-After`; partial data never clears a field; no viewer call
 
-**Dependencies:** Issue MU.2 (shared pipeline)
+**Dependencies:** Issue MU.2 shared pipeline, ADR-014 and AniList rights. No MU.3 or TMDB access required for AniList.
 
 ---
 
@@ -2546,6 +2562,8 @@ A Home row "Đánh giá cao" of visible, playable titles ranked by the external 
 
 ### Metadata and Upload Definition of Done
 
+Apply these checks per enabled scope in Sprint 9. Missing rights or evidence keep the affected work blocked and hidden. Record the reason and reopening conditions without ticking an unverified import.
+
 - [ ] If provider images are in scope, document terms, licensing and provenance before reuse under [ADR-020 D1](../architecture/adr/ADR-020.md#d1-ownership-and-delivery-order). Test outbound secret protection and SSRF rejection, and prove images failing sandbox validation cannot publish.
 - [ ] TMDB movies and TV and AniList titles import with review before apply, provenance and withdrawal
 - [ ] The admin's own text is never overwritten automatically
@@ -2557,12 +2575,12 @@ A Home row "Đánh giá cao" of visible, playable titles ranked by the external 
 
 ## Sprint 10 - Polish
 
-**Goal:** Finalize error handling, documentation, OpenAPI/Swagger, Postman collection, and VPS deployment preparation; polish the player (Media Session, seek thumbnails) and answer the subtitle-rendering spike.
+**Goal:** Finalize error handling, documentation, OpenAPI/Swagger, Postman collection, VPS deployment preparation and Media Session.
 
 **Related Stories:** US-017, US-018  
 **Related NFRs:** NFR-011, NFR-012, NFR-015
 
-The criteria of Issues 10.9-10.11 summarize the approved plan; ADR-018 (Issue 10.9), ADR-016 and ADR-019 (Issue 10.10) and ADR-019 (Issue 10.11) govern the acceptance criteria. Implementation of these follow-up items remains planned.
+ADR-018 governs Issue 10.9. Issues 10.10 and 10.11 retain their IDs here for traceability and are scheduled in Sprint 9D under ADR-016 and ADR-019 for 10.10 and 10.11.
 
 ### Issue 10.1: Backend Centralized Exception Handling
 
@@ -2718,6 +2736,8 @@ Media Session actions. Shortcut help belongs to the Issue 8.8 bar ([owner decisi
 
 ### Issue 10.10: Seek Thumbnails
 
+**Scheduled in 9D (PR16).** Verify version ownership and backup coverage after S5 and the ADR-016 amendment.
+
 **Description:**  
 Keyframe-based thumbnail sprites produced in the post-encode stage and shown on the seek bar.
 
@@ -2729,6 +2749,8 @@ Keyframe-based thumbnail sprites produced in the post-encode stage and shown on 
 ---
 
 ### Issue 10.11: Styled Subtitle and PGS Rendering Spike
+
+**Scheduled in 9D (PR17).** Measure each format independently. Production adoption needs a separate decision.
 
 **GitHub:** [#248](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/248)
 
@@ -2756,7 +2778,7 @@ Spikes for styled ASS (JASSUB) and PGS (libpgs-js), including their behaviour in
 - [ ] No secrets committed; all secrets via environment variables
 - [ ] Known limitations documented
 - [ ] Project is ready for the local demo; the VPS demo follows the Pre-production gate and does not hold this sprint
-- [ ] Player polish, seek thumbnails and the subtitle-rendering spike delivered or answered
+- [ ] Player polish (Media Session) verified. See the Sprint 9 DoD for 10.10 and 10.11
 
 ---
 
@@ -2905,6 +2927,7 @@ After Sprint 10 and the Metadata and Upload milestone, and as the Pre-production
 | 2026-12-14 | 1.14 | Owner decisions of 2026-12-14 (ADR-022 decimal ratings amendment, [#336](https://github.com/Duyphanb/Self-hosted-VoD-Platform/issues/336)): the personal rating becomes a decimal from 1.0 to 10.0 in steps of 0.1 in the Sprint 8 goal, Issues 8.3, 8.7, 8.14 and 8.37 and the Sprint 8 Definition of Done; the viewer's own rating figures of Issue 8.36 are confirmed, in ten ranges; Issues 8.1 and 8.24 gain the "Chưa đặt trạng thái" view and the sort by the viewer's own rating |
 | 2026-12-14 | 1.15 | Batch A ([owner decision of 2026-12-14](../design/mockups/phase-2/APPROVALS.md), #341) covers watch-page focus, controls and shortcut help, the library link and Settings. Follow and in-app notifications are deferred until after the MVP. Home retains the first-playable event. |
 | 2026-12-15 | 1.16 | R4 (#305) records the final recommendation and Home availability rules for Issues 8.13, 8.14 and 8.26, including P-B1 and Batch B dependencies and the PostgreSQL evidence due at implementation. |
+| 2026-12-31 | 1.17 | Owner schedule for [9A-9K](SPRINT-9.md), single-audio first, conditional MU, 10.10 and 10.11 in 9D, early recovery and telemetry, separate rollout gates |
 
 ---
 
