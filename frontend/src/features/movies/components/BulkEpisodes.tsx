@@ -78,6 +78,7 @@ export function BulkEpisodes({ titleId, title, items, orderVersion, refresh, clo
     slot: 'bulk/' + titleId,
     value: { base, draft, preset, review: failure?.needsRefresh ? failure.unknown ? 'unknown' : 'conflict' : undefined },
     dirty: started,
+    keepLocal: () => session.keep({ base, draft, preset, failure }),
     restore: saved => {
       setBase(saved.base);
       setDraft(saved.draft);

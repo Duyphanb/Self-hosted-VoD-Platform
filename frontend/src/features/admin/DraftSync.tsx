@@ -5,6 +5,7 @@ import { ApiRequestError, AuthenticationSupersededError } from '../../lib/api/cl
 import { revisionText as t } from '../../strings/revision';
 import { useApiClient } from '../auth/AuthContext';
 import { DraftAccess, DraftContext } from './drafts';
+import { DraftGuard } from './DraftGuard';
 import { revision, uncertain } from './revisions';
 import { Discard } from './RevisionReview';
 
@@ -15,6 +16,7 @@ type Options<T> = {
   value: T;
   dirty: boolean;
   restore: (value: T) => void;
+  keepLocal?: () => void;
   reset: () => void;
 };
 
@@ -35,7 +37,7 @@ function encode(value: unknown) {
 }
 
 // Only the last acknowledged version may be written or cleared. Never place private drafts in the query cache.
-export function useDraftSync<T>({ slot, value, dirty, restore, reset }: Options<T>) {
+export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal }: Options<T>) {
   const api = useApiClient();
   const drafts = useContext(DraftContext);
   const denied = useContext(DraftAccess);
@@ -116,6 +118,32 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset }: Options<
     };
   }, [enabled, read]);
 
+  const put = useCallback(async (text: string, seen: RecordOf<T>, signal: AbortSignal) => {
+    transition('saving');
+    try {
+      const saved = checked(await api.request<RecordOf<T>>(url, {
+        authenticated: true, method: 'PUT', signal, singleAttempt: true, expectedStatus: 200, cache: 'no-store',
+        json: { expectedVersion: seen.version, payload: JSON.parse(text) }
+      }));
+      if (signal.aborted) return;
+      if (!saved.payload) throw new Error('Missing draft payload');
+      last.current = saved;
+      setRemote(saved);
+      setAck(text);
+      setForce(false);
+      transition('ready');
+      return true;
+    } catch (error) {
+      if (signal.aborted || error instanceof AuthenticationSupersededError) return;
+      if (error instanceof ApiRequestError && error.status === 413) transition('large');
+      else if (error instanceof ApiRequestError && [401, 403, 503].includes(error.status)) transition('locked');
+      else if (error instanceof ApiRequestError && error.status === 409) await read('conflict');
+      else if (uncertain(error)) await read('unknown');
+      else transition('offline');
+    }
+    return false;
+  }, [api, read, transition, url]);
+
   const pending = enabled && !!value && (dirty || force || (!!remote?.payload && !!ack)) && encoded !== ack;
   useEffect(() => {
     if (!pending || paused || phase !== 'ready' || notice) return;
@@ -123,38 +151,15 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset }: Options<
       const signal = session.current?.signal;
       const seen = last.current;
       if (!signal || signal.aborted || !seen || stopped.current || running.current || current.current !== 'ready') return;
-      const put = async () => {
-        transition('saving');
-        try {
-          const saved = checked(await api.request<RecordOf<T>>(url, {
-            authenticated: true, method: 'PUT', signal, singleAttempt: true, expectedStatus: 200, cache: 'no-store',
-            json: { expectedVersion: seen.version, payload: JSON.parse(encoded) }
-          }));
-          if (signal.aborted) return;
-          if (!saved.payload) throw new Error('Missing draft payload');
-          last.current = saved;
-          setRemote(saved);
-          setAck(encoded);
-          setForce(false);
-          transition('ready');
-        } catch (error) {
-          if (signal.aborted || error instanceof AuthenticationSupersededError) return;
-          if (error instanceof ApiRequestError && error.status === 413) transition('large');
-          else if (error instanceof ApiRequestError && [401, 403, 503].includes(error.status)) transition('locked');
-          else if (error instanceof ApiRequestError && error.status === 409) await read('conflict');
-          else if (uncertain(error)) await read('unknown');
-          else transition('offline');
-        }
-      };
-      running.current = put().finally(() => {
+      running.current = put(encoded, seen, signal).then(() => undefined).finally(() => {
         running.current = undefined;
       });
     }, 800);
     return () => clearTimeout(timer.current);
-  }, [api, encoded, notice, paused, pending, phase, read, transition, url]);
+  }, [encoded, notice, paused, pending, phase, put]);
 
   // Freeze scheduling before the official mutation or discard. Drain the one in-flight PUT first.
-  async function prepare() {
+  async function prepare(creating = false) {
     if (!enabled) return true;
     if (stopped.current) return false;
     stopped.current = true;
@@ -164,6 +169,15 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset }: Options<
     if (session.current?.signal.aborted || !last.current || !['ready', 'large'].includes(current.current)) {
       resume();
       return false;
+    }
+    // A create can commit just before closing the tab. Its recovery marker must precede the POST.
+    if (creating) {
+      const signal = session.current?.signal;
+      const intent = encode({ ...value, review: 'unknown' });
+      if (!signal || !await put(intent, last.current, signal) || signal.aborted) {
+        resume();
+        return false;
+      }
     }
     return true;
   }
@@ -206,9 +220,15 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset }: Options<
   const hidden = denied || phase === 'locked' || phase === 'checking';
   const choice = phase === 'restore' || phase === 'conflict' || phase === 'unknown';
   const locked = hidden || choice || paused || !!notice;
+  const showPanelOnly = hidden || choice || !!notice;
   const status = phase === 'saving' ? t.saving : phase === 'large' ? t.draftLimit
     : phase === 'offline' || pending ? t.unsynced : remote?.savedAt ? t.saved(remote.savedAt) : '';
   const panel = denied ? <ForbiddenPage /> : !enabled ? null : <div className="grid min-w-0 gap-2 [overflow-wrap:anywhere]">
+    {showPanelOnly && dirty && <DraftGuard dirty pending={paused} keep={keepLocal ?? (() => drafts?.set(slot, value))}
+      discard={() => {
+        // Leaving a conflicted editor discards local input only. Never delete the competing draft.
+        drafts?.delete(slot);
+      }} />}
     {notice && <p role="alert">{notice}</p>}
     {hidden ? <p role="status">{phase === 'checking' ? t.loading : t.locked}</p>
       : choice && remote ? <>
@@ -253,5 +273,5 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset }: Options<
     {['locked', 'offline', 'large'].includes(phase) &&
       <div><Button variant="secondary" onClick={() => void read()}>{t.reload}</Button></div>}
   </div>;
-  return { panel, prepare, resume, remove, hidden: hidden || choice || !!notice, locked, pending };
+  return { panel, prepare, resume, remove, hidden: showPanelOnly, locked, pending };
 }

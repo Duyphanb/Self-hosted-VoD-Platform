@@ -12,6 +12,7 @@ export const revisionText = {
   available: 'Có nháp đã lưu cho mục này',
   emptyRemote: 'Bản trên máy chủ đã được bỏ.',
   locked: 'Chưa xác minh được quyền truy cập nháp.',
+  createdCollection: 'Đã tạo bộ sưu tập',
   cleanup: 'Dữ liệu chính thức đã được lưu. Chưa xác nhận dọn nháp. Bản mới hơn trên máy chủ được giữ nguyên.',
   discardUnknown: 'Chưa xác nhận bỏ nháp. Hãy đối chiếu lại trước khi tiếp tục.',
   draftLimit: 'Nháp quá lớn để tự lưu. Hãy rút gọn nội dung.',

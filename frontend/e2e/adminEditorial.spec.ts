@@ -208,6 +208,85 @@ test('two tabs and a new browser session never overwrite a personal draft implic
   }
 });
 
+for (const lost of ['POST', 'DELETE']) {
+  test('reconciles an interrupted collection creation after reload when losing ' + lost, async ({ page }) => {
+    await adminFixtures(page);
+    const name = 'Mùa xuân trên biển';
+    const item = { id: uuid(70), name, description: '', titleIds: [], status: 'DRAFT', revision: '0', homeRevision: '7' };
+    const failure = { status: 504, json: { status: 504, code: 'UPSTREAM_TIMEOUT', message: 'Timeout',
+      requestId: 'unknown', timestamp: '2027-01-01T00:00:00Z' } };
+    let creates = 0;
+    const attempts: string[] = [];
+    let draft = { version: '0', savedAt: null as string | null, payload: null as unknown };
+    await page.route('**/api/v1/admin/editor-drafts?*', route => {
+      const request = route.request();
+      if (request.method() === 'PUT') {
+        const { payload, expectedVersion } = request.postDataJSON();
+        expect(expectedVersion).toBe(draft.version);
+        draft = { version: String(Number(draft.version) + 1), savedAt: '2027-01-01T00:00:00Z', payload };
+      }
+      if (request.method() === 'DELETE') {
+        attempts.push('DELETE');
+        return route.fulfill(failure);
+      }
+      return route.fulfill({ json: draft });
+    });
+    await page.route('**/api/v1/admin/collections*', route => {
+      if (route.request().method() === 'POST') {
+        expect(draft.payload).toMatchObject({ review: 'unknown', name });
+        creates++;
+        return route.fulfill(lost === 'POST' ? failure : { status: 201, json: item });
+      }
+      return route.fulfill({ json: { items: [item], page: 0, totalElements: 1, size: 20 } });
+    });
+    await page.goto('/admin/collections/new');
+    await page.getByLabel(t.name, { exact: true }).fill(name);
+    await expect(page.getByText(r.saved('2027-01-01T00:00:00Z'))).toBeVisible();
+    await page.getByRole('button', { name: t.saveDraft }).click();
+    if (lost === 'DELETE') {
+      await expect(page.getByText(r.cleanup)).toBeVisible();
+      await expect(page.getByText(r.createdCollection, { exact: false })).toContainText(item.id);
+    } else await expect(page.getByRole('heading', { name: r.unknown })).toBeVisible();
+    await page.reload();
+    await page.getByRole('button', { name: r.resume }).click();
+    await expect(page.getByRole('heading', { name: r.unknown })).toBeFocused();
+    await expect(page.getByText(r.checkList)).toBeVisible();
+    await expect(page.getByText(name + ' · ' + item.id, { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: r.apply })).toBeDisabled();
+    expect(creates).toBe(1);
+    expect(attempts).toEqual(lost === 'DELETE' ? ['DELETE'] : []);
+  });
+}
+
+test('a draft conflict keeps unsent typing guarded across Studio navigation', async ({ page }) => {
+  await adminFixtures(page);
+  let changed = false;
+  const path = '/admin/collections/' + uuid(10);
+  const mine = 'Bản chưa đồng bộ của mình';
+  await page.route('**/api/v1/admin/editor-drafts?*', route => {
+    if (route.request().method() === 'PUT') {
+      changed = true;
+      return route.fulfill({ status: 409, json: { code: 'EDITOR_DRAFT_CONFLICT', status: 409,
+        message: 'Review', requestId: 'conflict', timestamp: '2027-01-01T00:00:00Z' } });
+    }
+    return route.fulfill({ json: { version: changed ? '1' : '0', savedAt: changed ? '2027-01-01T00:00:00Z' : null,
+      payload: changed ? { name: 'Bản mới hơn', titleIds: [], description: '', item: {
+        id: uuid(10), name: 'Phim mùa hè', description: '', titleIds: [], status: 'DRAFT',
+        revision: '1', homeRevision: '7'
+      } } : null } });
+  });
+  await page.goto(path);
+  await page.getByLabel(t.name, { exact: true }).fill(mine);
+  await expect(page.getByText(r.draftConflict)).toBeVisible();
+  await page.getByRole('link', { name: t.back }).click();
+  await page.getByRole('button', { name: r.keep }).click();
+  await expect(page).toHaveURL(/\/admin\/collections$/);
+  await page.locator('main a[href="' + path + '"]').click();
+  await expect(page).toHaveURL(path);
+  await page.getByRole('button', { name: r.chooseHere }).click();
+  await expect(page.getByLabel(t.name, { exact: true })).toHaveValue(mine);
+});
+
 async function checkLayout(page: Page) {
   await page.addScriptTag({ content: axe.source });
   for (const width of [1280, 390, 320]) {

@@ -30,7 +30,7 @@ function order(ids: string[], orderVersion: string) {
   return { orderVersion, items: ids.map(id => ({ id, label: '' })) };
 }
 
-function useSave<T>(write: (action: Transition | undefined) => Promise<T>) {
+function useSave<T>(write: (action: Transition | undefined) => Promise<T>, creating = false) {
   const cache = useQueryClient();
   const inFlight = useRef(false);
   const mutation = useMutation({
@@ -43,11 +43,12 @@ function useSave<T>(write: (action: Transition | undefined) => Promise<T>) {
     }
   });
   async function submit(action: Transition | undefined, onSuccess: (result: T) => void,
-    sync: { prepare(): Promise<boolean>; remove(official: boolean): Promise<boolean>; resume(): void }) {
+    sync: { prepare(creating: boolean): Promise<boolean>; remove(official: boolean): Promise<boolean>;
+      resume(): void }) {
     if (inFlight.current) return;
     inFlight.current = true;
     try {
-      if (!await sync.prepare()) return;
+      if (!await sync.prepare(creating)) return;
       const result = await mutation.mutateAsync(action);
       if (await sync.remove(true)) onSuccess(result);
     } catch {
@@ -58,7 +59,8 @@ function useSave<T>(write: (action: Transition | undefined) => Promise<T>) {
     }
   }
   return {
-    submit, reset: mutation.reset, error: mutation.error, isPending: mutation.isPending, isSuccess: mutation.isSuccess
+    submit, reset: mutation.reset, error: mutation.error, data: mutation.data,
+    isPending: mutation.isPending, isSuccess: mutation.isSuccess
   };
 }
 
@@ -204,7 +206,8 @@ function CollectionEditor({ initial }: { initial: Collection | null }) {
   const badDescription = [...description].length > 500 || /[\p{Cc}\p{Cs}]/u.test(description.replace(/[\r\n\t]/g, ''));
   const dirty = name !== (item?.name ?? '') || description !== (item?.description ?? '')
     || changed(titleIds, item?.titleIds ?? []);
-  const save = useSave(action => writeCollection(apiClient, item, { name: trimmed, description, titleIds }, action));
+  const save = useSave(action =>
+    writeCollection(apiClient, item, { name: trimmed, description, titleIds }, action), !item);
   const review = reviewFor(save.error) ?? session.draft.review;
   const blocked = save.isPending || !!review;
   const read = async () => {
@@ -249,7 +252,12 @@ function CollectionEditor({ initial }: { initial: Collection | null }) {
     }
   });
   if (status(save.error) === 403) return <ForbiddenPage />;
-  if (sync.hidden) return <>{sync.panel}</>;
+  if (sync.hidden) return <>
+    {sync.panel}
+    {save.data && !item && <p className="[overflow-wrap:anywhere]">
+      {r.createdCollection} · {save.data.name} · {save.data.id}
+    </p>}
+  </>;
   const invalid = badName || badDescription || (published && !titleIds.length);
   const submit = (action?: Transition) => {
     if (blocked || (action ? dirty : invalid || !dirty || archived)) return;

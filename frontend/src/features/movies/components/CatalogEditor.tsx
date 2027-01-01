@@ -83,7 +83,7 @@ export function CatalogEditor({ titleId, current, orderVersion, film, mutate, ca
       name: values.name.trim(), slug: values.slug, description: values.description.trim() || null, status: values.status
     };
     try {
-      if (!await sync.prepare()) return;
+      if (!await sync.prepare(!current)) return;
       const response = await mutate(() => writeCatalog(api, current ? 'PUT' : 'POST', path, {
         ...input, ...(current ? { expectedVersion: revision(draft.version) }
           : episode ? { expectedOrderVersion: revision(draft.orderVersion) } : {})

@@ -145,7 +145,11 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
       const drift = formSnapshot(saved.base) !== formSnapshot(initialValues)
         || saved.values.genres.some(item => !catalog.data?.some(row => row.id === item.id && row.name === item.name))
         || (saved.values.franchiseId && saved.values.franchiseId !== initialValues.franchiseId);
-      setDraft({ ...saved, review: saved.review ?? (drift ? 'conflict' : undefined) });
+      const people = saved.values.people;
+      const values = new Set(people.map(row => row.key)).size === people.length ? saved.values : {
+        ...saved.values, people: people.map((row, index) => ({ ...row, key: 'restored-' + index }))
+      };
+      setDraft({ ...saved, values, review: saved.review ?? (drift ? 'conflict' : undefined) });
       setEditorKey(value => value + 1);
       setLoadFranchises(!!saved.values.franchiseId);
     },
@@ -241,7 +245,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
     }
     inFlight.current = true;
     try {
-      if (!await sync.prepare()) return;
+      if (!await sync.prepare(!movieId)) return;
       const saved = await mutation.mutateAsync(toMoviePayload(values, base));
       if (!mounted.current) return;
       if (next && (saved.status !== 'DRAFT' || saved.contentType !== (values.contentType ?? 'MOVIE'))) {
