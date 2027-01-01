@@ -3932,3 +3932,30 @@ test('9C Studio keeps an explicit MAIN choice after a concurrent description edi
   await expect.poll(() => writes.length).toBe(2);
   expect(writes[1]).toMatchObject({ expectedVersion: '6', franchiseRole: 'MAIN', description: 'Bản mô tả vừa cập nhật' });
 });
+
+test('9C Studio defers a competing order draft until the open episode editor closes', async ({ page }) => {
+  await fixtures(page);
+  let remote = false;
+  let checked = false;
+  await page.route('**/api/v1/admin/editor-drafts?*', async route => {
+    const path = new URL(route.request().url());
+    if (path.searchParams.get('slot') !== 'order/episodes/' + titleId || !remote) return route.fallback();
+    checked = true;
+    return route.fulfill({ json: { version: '1', savedAt: '2027-01-01T00:00:00Z', payload: {
+      base: { items: [{ id: episodeId, label: 'Tập 1' }], orderVersion: '8' }, ids: [episodeId], review: 'unknown'
+    } } });
+  });
+  await page.goto('/admin/titles/' + titleId + '/episodes');
+  await page.getByRole('button', { name: strings.admin.edit, exact: true }).click();
+  const name = page.locator('#episode-name');
+  await name.fill('Đang sửa cùng lúc');
+  remote = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => checked).toBe(true);
+  await expect(name).toHaveValue('Đang sửa cùng lúc');
+  await expect(page.getByText(r.draftConflict)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: r.chooseRemote })).toHaveCount(0);
+  await page.getByRole('button', { name: strings.common.cancel, exact: true }).click();
+  await expect(page.getByText(r.draftConflict)).toBeVisible();
+  await expect(page.getByRole('button', { name: r.chooseRemote })).toBeVisible();
+});

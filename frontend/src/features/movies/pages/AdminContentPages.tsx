@@ -126,7 +126,7 @@ function FranchiseDetails({ id }: { id: string }) {
     {franchise.description && !editing && <p className="whitespace-pre-line">{franchise.description}</p>}
     {query.isError && <ErrorState error={query.error} title={strings.admin.loadError}
       onRetry={() => void query.refetch()} />}
-    {order.panel}
+    {!editing && order.panel}
     <h2 className="text-xl font-semibold">{strings.admin.parts}</h2>
     {items.length === 0 && <p>{strings.admin.empty}</p>}
     <ul className="divide-y divide-line">
@@ -299,7 +299,7 @@ function Episodes({ titleId }: { titleId: string }) {
         {strings.vietsubAdmin.batch}
       </Button>
     </div>}
-    {order.panel}
+    {!editing && order.panel}
     {created && <p role="status" className="[overflow-wrap:anywhere]">{created}</p>}
     {reconciling && <p role="status">{strings.bulk.reconciling}</p>}
     {(title.isError || query.isError) && <ErrorState error={title.error ?? query.error} title={strings.admin.loadError}
