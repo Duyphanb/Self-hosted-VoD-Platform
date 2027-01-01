@@ -3959,3 +3959,65 @@ test('9C Studio defers a competing order draft until the open episode editor clo
   await expect(page.getByText(r.draftConflict)).toBeVisible();
   await expect(page.getByRole('button', { name: r.chooseRemote })).toBeVisible();
 });
+
+for (const interrupt of ['focus', 'reload', 'lost']) {
+  test('9C Studio preserves the pending person intent across ' + interrupt, async ({ page }) => {
+    await fixtures(page);
+    const person = { id: batchId(18), name: 'Người trùng tên', slug: 'nguoi-trung-ten' };
+    const saved: unknown[] = [];
+    await page.route('**/api/v1/admin/titles/' + titleId, route => {
+      if (route.request().method() === 'GET') return route.fallback();
+      saved.push(route.request().postDataJSON().people);
+      return route.fulfill({ status: 409, json: {
+        status: 409, code: 'CATALOG_VERSION_CONFLICT', message: 'Conflict', timestamp: '2027-01-01T00:00:00Z'
+      } });
+    });
+    let posts = 0;
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await page.route('**/api/v1/admin/people**', async route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: {
+        items: posts ? [person, { ...person, id: batchId(19), slug: person.slug + '-2' }] : [],
+        page: { page: 0, size: 20, totalElements: posts ? 2 : 0, totalPages: posts ? 1 : 0 }
+      } });
+      posts++;
+      await wait;
+      if (interrupt === 'lost') return route.abort();
+      return route.fulfill({ status: 201, json: person });
+    });
+    await page.goto('/admin/titles/' + titleId + '/edit');
+    await page.getByRole('button', { name: strings.credits.add }).click();
+    const input = page.locator('#movie-people-0-personId');
+    await input.fill(person.name);
+    const create = page.getByRole('button', { name: strings.credits.create(person.name) });
+    await expect(page.getByText(r.saved('2027-01-01T00:00:00Z'))).toBeVisible();
+    await create.click();
+    await expect.poll(() => posts).toBe(1);
+    try {
+      if (interrupt === 'focus') {
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await expect(input).toBeVisible();
+      }
+      if (interrupt === 'reload') await page.reload();
+    } finally {
+      release();
+    }
+    if (interrupt === 'reload') await page.getByRole('button', { name: r.resume }).click();
+    if (interrupt !== 'focus') {
+      await expect(page.getByText(r.personUnknown)).toBeVisible();
+      await expect(create).toHaveCount(0);
+      await page.getByRole('button', { name: r.checkPeople }).click();
+      const match = page.getByRole('button').filter({ hasText: person.id });
+      await expect(match).toBeVisible();
+      await expect(page.getByRole('button').filter({ hasText: batchId(19) })).toBeVisible();
+      await match.click();
+    }
+    await expect(input).toHaveValue(person.name);
+    await expect(create).toHaveCount(0);
+    await page.getByRole('button', { name: strings.common.saveChanges }).click();
+    await expect.poll(() => saved).toEqual([[{ personId: person.id, role: 'ACTOR' }]]);
+    expect(posts).toBe(1);
+  });
+}

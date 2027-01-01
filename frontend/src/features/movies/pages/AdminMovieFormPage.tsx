@@ -109,7 +109,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   const { draft: formState, setDraft, discard, keep } = session;
   const { values, base, genreDraft, review } = formState;
   const initialStatus = base.status;
-  const [genrePending, setGenrePending] = useState(false);
+  const [referencePending, setReferencePending] = useState(false);
   const [applied, setApplied] = useState(false);
   const catalog = useAdminGenres();
   const [clientErrors, setClientErrors] = useState<MovieFormErrors>({});
@@ -184,8 +184,12 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
       return saved;
     }
   });
-  const pending = mutation.isPending || genrePending;
+  const pending = mutation.isPending || referencePending;
   const blocked = pending || !!review || sync.locked;
+  const referenceBusy = (busy: boolean) => {
+    setReferencePending(busy);
+    if (!busy) sync.resume();
+  };
 
   useEffect(() => {
     mounted.current = true;
@@ -381,8 +385,9 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
                 identity: row => row.genres.map(genre => [genre.id, genre.name]),
                 render: row => row.genres.map(genre => genre.name + ' · ' + genre.id).join('\n') },
               { label: strings.catalog.formCredits, keys: ['people'],
-                identity: row => row.people.map(p => [p.personId, p.name, p.role]),
-                render: row => row.people.map(p => [p.name, p.role, p.personId].join(' · ')).join('\n') }
+                identity: row => row.people.map(p => [p.personId, p.name, p.role, p.createUnknown]),
+                render: row => row.people.map(p => [p.name, p.role, p.personId,
+                  p.createUnknown && r.personUnknown].filter(Boolean).join(' · ')).join('\n') }
             ]} />
         </>}
       </RevisionReview>}
@@ -505,17 +510,22 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
           <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('genres'); }}><GenreEditor key={editorKey} disabled={blocked} errors={errors} onChange={(genres) => update({ genres })} initialDraft={genreDraft}
               initialUnknown={formState.genreUnknown}
               beforeCreate={() => sync.preserve({ ...formState, genreUnknown: true })}
-              onPending={busy => {
-                setGenrePending(busy);
-                if (!busy) sync.resume();
-              }}
+              onPending={referenceBusy}
               onDraftChange={(genreDraft, genreUnknown) => setDraft(current => ({
                 ...current, genreDraft, genreUnknown
               }))} onForbidden={() => setForbidden(true)} value={values.genres} /></div>
         </fieldset>
         <fieldset className="admin-block grid grid-cols-1 gap-5" id="credits" tabIndex={-1} disabled={blocked}>
           <legend className="mb-4 text-xl font-semibold">{strings.catalog.formCredits}</legend>
-          <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('people'); }}><CreditsEditor disabled={blocked} errors={errors} onChange={(people) => update({ people })} onForbidden={() => setForbidden(true)} value={values.people} /></div>
+          <div onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) validateField('people');
+          }}>
+            <CreditsEditor disabled={blocked} errors={errors} onChange={people => update({ people })}
+              onForbidden={() => setForbidden(true)} value={values.people} onPending={referenceBusy}
+              beforeCreate={key => sync.preserve({ ...formState, values: {
+                ...values, people: values.people.map(row => row.key === key ? { ...row, createUnknown: true } : row)
+              } })} />
+          </div>
         </fieldset>
         <fieldset className="grid gap-4" disabled={blocked}>
           <legend className="mb-4 text-xl font-semibold">{strings.catalog.formPublishing}</legend>

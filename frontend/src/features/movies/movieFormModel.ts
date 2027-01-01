@@ -12,7 +12,7 @@ import {
   type CreditRole, type MaturityRating, type MovieStatus
 } from './moviesApi';
 
-export interface MovieFormCredit { key: string; personId: string; name: string; role: string }
+export interface MovieFormCredit { key: string; personId: string; name: string; role: string; createUnknown?: boolean }
 export interface MovieFormValues {
   title: string;
   slug: string;
@@ -132,7 +132,8 @@ export function validateMovieForm(values: MovieFormValues): MovieFormErrors {
   const credits = new Set<string>();
   values.people.forEach((credit, index) => {
     const field = `people[${index}]`;
-    if (!isCanonicalUuid(credit.personId.toLowerCase())) errors[`${field}.personId`] = strings.credits.choosePerson;
+    if (credit.createUnknown) errors[field + '.personId'] = r.personUnknown;
+    else if (!isCanonicalUuid(credit.personId.toLowerCase())) errors[`${field}.personId`] = strings.credits.choosePerson;
     if (!CREDIT_ROLES.some((role) => role === credit.role)) errors[`${field}.role`] = strings.credits.validRole;
     const identity = `${credit.personId.toLowerCase()}-${credit.role}`;
     if (credit.personId && credits.has(identity)) errors[field] = strings.credits.duplicate;

@@ -4597,6 +4597,9 @@ components:
             properties:
               key: { type: string }
               personId: { $ref: "#/components/schemas/DraftSelection" }
+              createUnknown:
+                type: boolean
+                description: A person creation for this credit needs reconciliation before another attempt.
               name: { type: string }
               role: { type: string }
         status: { type: string }

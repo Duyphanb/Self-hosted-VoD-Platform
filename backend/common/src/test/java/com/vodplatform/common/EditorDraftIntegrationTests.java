@@ -155,7 +155,8 @@ class EditorDraftIntegrationTests implements PostgresTestDatabase {
                 """.formatted(fields, fields);
         String values = """
                 {"title":"A","slug":"","description":"","releaseYear":"","maturityRating":"","status":"DRAFT",
-                 "partLabel":null,"genres":[],"people":[],"version":"0","contentType":"TV_SEASON"}
+                 "partLabel":null,"genres":[],"version":"0","contentType":"TV_SEASON",
+                 "people":[{"key":"row-1","personId":"","name":"Unresolved","role":"ACTOR","createUnknown":true}]}
                 """;
         String movie = """
                 {"base":%s,"values":%s,"slugEdited":false,"genreDraft":"Chưa xong","genreUnknown":false}
