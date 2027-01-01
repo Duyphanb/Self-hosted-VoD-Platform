@@ -21,6 +21,7 @@ import { useSupersededQueryRecovery } from './supersededQueryRecovery';
 export interface AuthContextValue {
   user: UserProfile | null;
   generation: number | undefined;
+  adminAccessRevision: number;
   accessToken: string | null;
   isAuthenticated: boolean;
   isInitializing: boolean;
@@ -50,10 +51,11 @@ export function AuthProvider({ children, storage, redirectToLogin = defaultRedir
   const [store] = useState(() => createMarkerStore(storage));
   const [session, setSession] = useState<AuthSession | null>(null);
   const [denied, setDenied] = useState(false);
+  const [adminAccessRevision, setAdminAccessRevision] = useState(0);
   const admin = session?.user.roles.includes('ROLE_ADMIN');
   const drafts = useMemo(() => admin && !denied ? new Map<string, unknown>() : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Never transfer drafts across a session boundary.
-    [admin, denied, session?.user.id, session?.authGeneration]);
+    [admin, denied, adminAccessRevision, session?.user.id, session?.authGeneration]);
   const sessionRef = useRef<AuthSession | null>(null);
   const [isInitializing, setInitializing] = useState(true);
   const [isLoading, setLoading] = useState(false);
@@ -84,7 +86,11 @@ export function AuthProvider({ children, storage, redirectToLogin = defaultRedir
       return { userId: current.user.id, accessToken: current.accessToken, generation: current.authGeneration };
     },
     refreshAccessToken: () => actions.current.refresh(),
-    onAdminDenied: () => setDenied(true),
+    onAdminDenied: () => {
+      setDenied(true);
+      // A refresh may restore the same account and generation in the same render batch.
+      setAdminAccessRevision(previous => previous + 1);
+    },
     onAuthenticationFailure: (failure) => actions.current.fail(failure)
   }));
   useEffect(() => queryClient.getMutationCache().subscribe(event => {
@@ -392,6 +398,7 @@ export function AuthProvider({ children, storage, redirectToLogin = defaultRedir
   return <AuthContext.Provider value={{
     user: session?.user ?? null,
     generation: session?.authGeneration,
+    adminAccessRevision,
     accessToken: session?.accessToken ?? null,
     isAuthenticated: session !== null,
     isInitializing,
