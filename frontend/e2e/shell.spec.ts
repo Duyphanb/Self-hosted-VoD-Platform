@@ -3900,3 +3900,35 @@ test('9C Studio reconciles a pending genre independently of the title on F5', as
   await expect(genre).toBeEnabled();
   expect(posts).toBe(1);
 });
+
+test('9C Studio keeps an explicit MAIN choice after a concurrent description edit', async ({ page }) => {
+  await fixtures(page);
+  const writes: { expectedVersion: string; franchiseRole?: string }[] = [];
+  await page.route('**/api/v1/admin/titles/' + titleId, route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: {
+      ...detail, genres: adminGenres, version: writes.length ? '6' : '5',
+      description: writes.length ? 'Bản mô tả vừa cập nhật' : detail.description,
+      franchise: { id: franchiseId, name: franchise.name, order: 1, orderVersion: '8' }, franchiseRole: 'MAIN'
+    } });
+    writes.push(route.request().postDataJSON());
+    return route.fulfill({ status: 409, json: {
+      status: 409, code: 'CATALOG_VERSION_CONFLICT', message: 'Conflict', timestamp: '2027-01-01T00:00:00Z'
+    } });
+  });
+  await page.goto('/admin/titles/' + titleId + '/edit');
+  const role = page.locator('#movie-franchiseRole');
+  await role.selectOption('SPECIAL');
+  await role.selectOption('MAIN');
+  const save = page.getByRole('button', { name: strings.common.saveChanges });
+  await save.click();
+  const choose = (field: string, which: string) => page.getByRole('radio', { name: field + ' · ' + which });
+  await choose(strings.catalog.description, r.latest).check();
+  const mine = choose(strings.admin.franchises, r.mine);
+  await expect(mine).toBeVisible();
+  await mine.check();
+  await page.getByRole('button', { name: r.apply }).click();
+  expect(writes).toHaveLength(1);
+  await save.click();
+  await expect.poll(() => writes.length).toBe(2);
+  expect(writes[1]).toMatchObject({ expectedVersion: '6', franchiseRole: 'MAIN', description: 'Bản mô tả vừa cập nhật' });
+});

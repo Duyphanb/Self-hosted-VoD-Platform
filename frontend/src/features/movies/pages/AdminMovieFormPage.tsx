@@ -370,14 +370,18 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
               { label: strings.catalog.maturity, keys: ['maturityRating'] },
               { label: strings.catalog.status, keys: ['status'] },
               { label: strings.admin.titleType, keys: ['contentType', 'expectedEpisodeCount', 'expectationChanged'],
-                render: row => [row.contentType ?? 'MOVIE', row.expectedEpisodeCount].filter(Boolean).join(' · ') },
+                render: row => [row.contentType ?? 'MOVIE', row.expectedEpisodeCount,
+                  row.expectationChanged && r.explicitCount].filter(Boolean).join(' · ') },
               { label: strings.admin.franchises,
                 keys: ['franchiseId', 'franchiseOrder', 'franchiseOrderVersion', 'franchiseRole', 'roleChanged', 'partLabel'],
-                render: row => [row.franchiseId, row.franchiseOrder, row.franchiseRole, row.partLabel,
-                  row.franchiseOrderVersion].filter(Boolean).join(' · ') },
+                render: row => [row.franchiseId, row.franchiseOrder, row.franchiseRole,
+                  row.roleChanged && (row.franchiseRole ? r.explicitRole : strings.admin.resetRole),
+                  row.partLabel, row.franchiseOrderVersion].filter(Boolean).join(' · ') },
               { label: strings.catalog.formClassification, keys: ['genres'], blocked: invalid,
+                identity: row => row.genres.map(genre => [genre.id, genre.name]),
                 render: row => row.genres.map(genre => genre.name + ' · ' + genre.id).join('\n') },
               { label: strings.catalog.formCredits, keys: ['people'],
+                identity: row => row.people.map(p => [p.personId, p.name, p.role]),
                 render: row => row.people.map(p => [p.name, p.role, p.personId].join(' · ')).join('\n') }
             ]} />
         </>}

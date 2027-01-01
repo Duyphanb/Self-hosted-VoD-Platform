@@ -55,6 +55,7 @@ type Field<T> = {
   label: string;
   keys: (keyof T)[];
   render?: (value: T) => string;
+  identity?: (value: T) => unknown;
   blocked?: boolean;
 };
 
@@ -66,9 +67,12 @@ export function Compare<T extends object>({ base, mine, latest, fields, confirme
   const [choices, setChoices] = useState<Record<string, string>>({});
   const value = (field: Field<T>, input: T) => field.render?.(input)
     ?? field.keys.map(key => input[key] ?? '').join(' · ');
-  const changes = fields.filter(field => value(field, base) !== value(field, latest)
-    || value(field, mine) !== value(field, latest));
-  const choose = changes.filter(field => value(field, mine) !== value(field, latest));
+  // Display text may hide intent (e.g. an explicit MAIN vs the same effective default).
+  const identity = (field: Field<T>, input: T) =>
+    JSON.stringify(field.identity ? field.identity(input) : field.keys.map(key => input[key]));
+  const changes = fields.filter(field => identity(field, base) !== identity(field, latest)
+    || identity(field, mine) !== identity(field, latest));
+  const choose = changes.filter(field => identity(field, mine) !== identity(field, latest));
   const rebase = () => {
     const draft = { ...latest };
     for (const field of choose) {

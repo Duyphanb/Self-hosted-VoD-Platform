@@ -25,6 +25,8 @@ export const revisionText = {
   confirm: 'Mình đã đối chiếu và muốn bắt đầu một lần chỉnh sửa mới.',
   checkList: 'Đối chiếu danh sách trước khi tạo mới. Kiểm tra cả mục cùng tên, mã hoặc nhãn.',
   compare: 'Đối chiếu thay đổi',
+  explicitRole: 'Đã chọn vai trò này',
+  explicitCount: 'Đã chỉnh số tập dự kiến',
   choices: 'Chọn theo từng trường. Áp dụng chỉ tạo nháp mới. Kiểm tra lại rồi bấm Lưu.',
   applied: 'Đã áp dụng vào nháp mới. Kiểm tra rồi lưu nếu cần.',
   base: 'Bản gốc',
