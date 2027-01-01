@@ -57,10 +57,13 @@ export function useOrder(key: string, snapshot: () => Order | undefined, read: (
     setFailure(undefined);
     let sent = false;
     try {
-      if (!await sync.prepare()) return;
       const latest = await read();
       if (!matchesSnapshot(intent, latest)) {
         setDraft({ ...intent, review: 'conflict' });
+        return;
+      }
+      if (!await sync.prepare(intent)) {
+        setDraft(intent);
         return;
       }
       sent = true;
@@ -89,7 +92,7 @@ export function useOrder(key: string, snapshot: () => Order | undefined, read: (
     <DraftGuard dirty={!!draft} pending={busy} keep={keep} discard={() => sync.remove()} />
     {draft?.review && <RevisionReview mode={draft.review} read={read}>
       {(latest, confirmed) => <>
-        <p>{workspace.positionChanged}</p>
+        {draft.review === 'conflict' && <p>{workspace.positionChanged}</p>}
         <OrderDiff base={draft.base} mine={draft.ids} latest={latest} />
         <p>{t.manualOrder}</p>
         <div className="flex flex-wrap gap-2">

@@ -30,7 +30,7 @@ function order(ids: string[], orderVersion: string) {
   return { orderVersion, items: ids.map(id => ({ id, label: '' })) };
 }
 
-function useSave<T>(write: (action: Transition | undefined) => Promise<T>, creating = false) {
+function useSave<T>(write: (action: Transition | undefined) => Promise<T>) {
   const cache = useQueryClient();
   const inFlight = useRef(false);
   const mutation = useMutation({
@@ -43,12 +43,12 @@ function useSave<T>(write: (action: Transition | undefined) => Promise<T>, creat
     }
   });
   async function submit(action: Transition | undefined, onSuccess: (result: T) => void,
-    sync: { prepare(creating: boolean): Promise<boolean>; remove(official: boolean): Promise<boolean>;
+    sync: { prepare(): Promise<boolean>; remove(official: boolean): Promise<boolean>;
       resume(): void }) {
     if (inFlight.current) return;
     inFlight.current = true;
     try {
-      if (!await sync.prepare(creating)) return;
+      if (!await sync.prepare()) return;
       const result = await mutation.mutateAsync(action);
       if (await sync.remove(true)) onSuccess(result);
     } catch {
@@ -207,7 +207,7 @@ function CollectionEditor({ initial }: { initial: Collection | null }) {
   const dirty = name !== (item?.name ?? '') || description !== (item?.description ?? '')
     || changed(titleIds, item?.titleIds ?? []);
   const save = useSave(action =>
-    writeCollection(apiClient, item, { name: trimmed, description, titleIds }, action), !item);
+    writeCollection(apiClient, item, { name: trimmed, description, titleIds }, action));
   const review = reviewFor(save.error) ?? session.draft.review;
   const blocked = save.isPending || !!review;
   const read = async () => {

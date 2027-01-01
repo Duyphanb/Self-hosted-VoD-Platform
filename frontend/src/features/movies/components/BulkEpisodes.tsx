@@ -140,7 +140,7 @@ export function BulkEpisodes({ titleId, title, items, orderVersion, refresh, clo
     sending.current = true;
     setBusy(true);
     try {
-      if (!await sync.prepare(true)) {
+      if (!await sync.prepare()) {
         setConfirm(false);
         setBusy(false);
         sending.current = false;

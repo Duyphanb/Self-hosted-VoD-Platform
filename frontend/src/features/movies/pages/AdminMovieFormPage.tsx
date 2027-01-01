@@ -245,7 +245,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
     }
     inFlight.current = true;
     try {
-      if (!await sync.prepare(!movieId)) return;
+      if (!await sync.prepare()) return;
       const saved = await mutation.mutateAsync(toMoviePayload(values, base));
       if (!mounted.current) return;
       if (next && (saved.status !== 'DRAFT' || saved.contentType !== (values.contentType ?? 'MOVIE'))) {

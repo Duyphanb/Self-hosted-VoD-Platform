@@ -3818,3 +3818,49 @@ test('9C Studio reconciles bulk creation on reload before the 201 response', asy
   await expect(page.getByRole('button', { name: r.confirm })).toBeVisible();
   expect(posts).toBe(1);
 });
+
+for (const committed of [false, true]) {
+  test('9C Studio preserves the immediate order intent across a lost 204, committed=' + committed, async ({ page }) => {
+    await fixtures(page);
+    const path = '/admin/franchises/' + franchiseId;
+    const items = ['A', 'B'].map((label, index) => ({
+      ...title, id: batchId(index), title: label, franchiseRole: 'MAIN'
+    }));
+    let writes = 0;
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await page.route('**/api/v1' + path + '**', async route => {
+      if (route.request().method() === 'PUT') {
+        writes++;
+        expect(route.request().postDataJSON()).toEqual({ expectedVersion: '8', ids: [items[1].id, items[0].id] });
+        await wait;
+        return route.abort();
+      }
+      const changed = committed && writes > 0;
+      const members = (changed ? [...items].reverse() : items).map((item, i) => ({
+        ...item, franchise: { id: franchiseId, name: franchise.name, order: i + 1 }
+      }));
+      return route.fulfill({ json: { franchise, orderVersion: changed ? '9' : '8',
+        items: members, page: { ...onePage, totalElements: 2 } } });
+    });
+    await page.goto(path);
+    await page.getByRole('button', { name: /^Xuống · A · night-train,/ }).click();
+    await expect.poll(() => writes).toBe(1);
+    try {
+      await page.reload();
+    } finally {
+      release();
+    }
+    await page.getByRole('button', { name: r.resume }).click({ timeout: 5000 });
+    await expect(page.getByRole('heading', { name: r.unknown })).toBeVisible();
+    const mine = page.locator('div').filter({ hasText: new RegExp('^' + r.mine) }).getByRole('listitem');
+    await expect(mine.first()).toContainText(items[1].id);
+    await expect(mine.last()).toContainText(items[0].id);
+    await expect(mine.first()).toContainText(r.savedPosition(2, 'B'));
+    await expect(page.getByText(workspace.positionChanged)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: r.resetOrder })).toBeDisabled();
+    expect(writes).toBe(1);
+  });
+}

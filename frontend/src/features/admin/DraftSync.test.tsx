@@ -117,8 +117,8 @@ describe('Private Studio draft synchronization', () => {
 
   it('does not overwrite another device on a 409 or clear its newer revision after commit', async () => {
     api.request.mockResolvedValueOnce(empty).mockRejectedValueOnce(new ApiRequestError(409, null))
-      .mockResolvedValueOnce(row('1', 'Other')).mockRejectedValueOnce(new ApiRequestError(409, null))
-      .mockResolvedValueOnce(row('2', 'Newer'));
+      .mockResolvedValueOnce(row('1', 'Other')).mockResolvedValueOnce(row('2', 'Other'))
+      .mockRejectedValueOnce(new ApiRequestError(409, null)).mockResolvedValueOnce(row('3', 'Newer'));
     mount();
     await advance();
     type('Mine');
@@ -129,8 +129,11 @@ describe('Private Studio draft synchronization', () => {
     fireEvent.click(screen.getByText('Commit'));
     await advance(2000);
     expect(screen.getByText(t.cleanup)).toBeVisible();
-    expect(api.request.mock.calls[3][0]).toEqual(url + '&expectedVersion=1');
-    expect(api.request).toHaveBeenCalledTimes(5);
+    expect(api.request.mock.calls[3][1]).toMatchObject({
+      method: 'PUT', json: { expectedVersion: '1', payload: { name: 'Other', review: 'unknown' } }
+    });
+    expect(api.request.mock.calls[4][0]).toEqual(url + '&expectedVersion=2');
+    expect(api.request).toHaveBeenCalledTimes(6);
     fireEvent.click(screen.getByText(t.chooseRemote));
     expect(screen.getByLabelText('Name')).toHaveValue('Newer');
   });
@@ -152,8 +155,8 @@ describe('Private Studio draft synchronization', () => {
   });
 
   it('checks an unconfirmed cleanup without resending it or accepting a newer copy implicitly', async () => {
-    api.request.mockResolvedValueOnce(row('1', 'Mine')).mockRejectedValueOnce(new TypeError('lost reply'))
-      .mockResolvedValueOnce(row('3', 'Other'));
+    api.request.mockResolvedValueOnce(row('1', 'Mine')).mockResolvedValueOnce(row('2', 'Mine'))
+      .mockRejectedValueOnce(new TypeError('lost reply')).mockResolvedValueOnce(row('3', 'Other'));
     mount();
     await advance();
     fireEvent.click(screen.getByText(t.resume));
@@ -163,7 +166,7 @@ describe('Private Studio draft synchronization', () => {
     fireEvent.click(screen.getByText(t.leave));
     await advance(2000);
     expect(screen.queryByLabelText('Name')).toBeNull();
-    expect(api.request).toHaveBeenCalledTimes(3);
+    expect(api.request).toHaveBeenCalledTimes(4);
     fireEvent.click(screen.getByText(t.resume));
     expect(screen.getByLabelText('Name')).toHaveValue('Other');
   });

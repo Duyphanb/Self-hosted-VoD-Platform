@@ -159,7 +159,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
   }, [encoded, notice, paused, pending, phase, put]);
 
   // Freeze scheduling before the official mutation or discard. Drain the one in-flight PUT first.
-  async function prepare(creating = false) {
+  async function freeze() {
     if (!enabled) return true;
     if (stopped.current) return false;
     stopped.current = true;
@@ -170,14 +170,19 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
       resume();
       return false;
     }
-    // A create can commit just before closing the tab. Its recovery marker must precede the POST.
-    if (creating) {
-      const signal = session.current?.signal;
-      const intent = encode({ ...value, review: 'unknown' });
-      if (!signal || !await put(intent, last.current, signal) || signal.aborted) {
-        resume();
-        return false;
-      }
+    return true;
+  }
+  // Persist the exact intent before a write can commit. A reload can interrupt even the first move,
+  // before React renders a draft or the debounce expires.
+  async function prepare(intent = value) {
+    if (!enabled) return true;
+    if (!await freeze()) return false;
+    const signal = session.current?.signal;
+    const seen = last.current;
+    if (!signal || !seen || signal.aborted || !intent
+      || !await put(encode({ ...intent, review: 'unknown' }), seen, signal) || signal.aborted) {
+      resume();
+      return false;
     }
     return true;
   }
@@ -187,7 +192,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
   }
   async function remove(official = false, selected?: RecordOf<T>) {
     if (!enabled) return true;
-    if (!official && !selected && !await prepare()) return false;
+    if (!official && !selected && !await freeze()) return false;
     const signal = session.current?.signal;
     const seen = selected ?? last.current;
     if (!signal || signal.aborted || !seen) return false;
