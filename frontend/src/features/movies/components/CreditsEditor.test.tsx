@@ -25,6 +25,17 @@ describe('CreditsEditor', () => {
     vi.restoreAllMocks();
   });
 
+  it('edits and removes an appended credit independently of keys restored from another page', async () => {
+    const restored = { ...credit(firstId, 'First Person'), key: 'new-credit-1' };
+    renderEditor({ initial: [restored] });
+    fireEvent.click(await screen.findByRole('button', { name: strings.credits.add }));
+    fireEvent.change(screen.getByLabelText(strings.credits.roleAt(2)), { target: { value: 'DIRECTOR' } });
+    expect(credits()[0]).toEqual(restored);
+    expect(credits()[1].role).toBe('DIRECTOR');
+    fireEvent.click(screen.getByRole('button', { name: strings.credits.removeCredit(2) }));
+    expect(credits()).toEqual([restored]);
+  });
+
   it('adds distinct credit rows when randomUUID is unavailable on an HTTP origin', async () => {
     vi.stubGlobal('crypto', { randomUUID: undefined });
     renderEditor();

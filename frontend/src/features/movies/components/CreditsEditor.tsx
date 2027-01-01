@@ -19,10 +19,9 @@ interface CreditsEditorProps {
   onForbidden?: () => void;
 }
 
-let nextCreditKey = 0;
-
 export function CreditsEditor({ value, onChange, errors = {}, disabled = false, onForbidden }: CreditsEditorProps) {
   const latest = useRef(value);
+  const nextCreditKey = useRef(0);
   useLayoutEffect(() => {
     latest.current = value;
   }, [value]);
@@ -87,7 +86,13 @@ export function CreditsEditor({ value, onChange, errors = {}, disabled = false, 
         id="movie-people"
         onClick={() => {
           if (disabled || latest.current.length >= 50) return;
-          change([...latest.current, { key: `new-credit-${++nextCreditKey}`, personId: '', name: '', role: 'ACTOR' }]);
+          // A restored row can already have a key from another tab's counter.
+          const used = new Set(latest.current.map(row => row.key));
+          let key: string;
+          do {
+            key = 'new-credit-' + ++nextCreditKey.current;
+          } while (used.has(key));
+          change([...latest.current, { key, personId: '', name: '', role: 'ACTOR' }]);
         }}
         type="button"
       >{strings.credits.add}</Button>
