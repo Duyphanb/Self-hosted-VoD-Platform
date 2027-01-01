@@ -98,6 +98,46 @@ describe('Private Studio draft synchronization', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('');
   });
 
+  it('resumes autosave only for edited input after 413, using the last acknowledged version', async () => {
+    api.request.mockResolvedValueOnce(empty).mockResolvedValueOnce(row('1', 'First'))
+      .mockRejectedValueOnce(new ApiRequestError(413, null)).mockResolvedValueOnce(row('2', 'Short'));
+    mount();
+    await advance();
+    type('First');
+    await advance(800);
+    type('Too large');
+    await advance(800);
+    expect(screen.getByText(t.draftLimit)).toBeVisible();
+    await advance(2000);
+    expect(api.request).toHaveBeenCalledTimes(3);
+    type('Short');
+    await advance(799);
+    expect(api.request).toHaveBeenCalledTimes(3);
+    await advance(1);
+    expect(api.request).toHaveBeenLastCalledWith(url, expect.objectContaining({
+      method: 'PUT', json: { expectedVersion: '1', payload: { name: 'Short' } }
+    }));
+    expect(screen.getByText(t.saved(when))).toBeVisible();
+  });
+
+  it('keeps input typed while the rejected request was in flight', async () => {
+    let reject!: (reason: Error) => void;
+    const sent = new Promise<never>((_, fail) => {
+      reject = fail;
+    });
+    api.request.mockResolvedValueOnce(empty).mockReturnValueOnce(sent).mockResolvedValueOnce(row('1', 'Short'));
+    mount();
+    await advance();
+    type('Too large');
+    await advance(800);
+    type('Short');
+    reject(new ApiRequestError(413, null));
+    await advance();
+    await advance(800);
+    expect(api.request).toHaveBeenCalledTimes(3);
+    expect(screen.getByText(t.saved(when))).toBeVisible();
+  });
+
   it('keeps unsynced text through a network failure and requires reconciliation on reconnect', async () => {
     api.request.mockResolvedValueOnce(empty).mockRejectedValueOnce(new TypeError('offline'))
       .mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce(empty);

@@ -10,7 +10,7 @@ import { revision, uncertain } from './revisions';
 import { Discard } from './RevisionReview';
 
 type RecordOf<T> = { version: string; payload: T | null; savedAt: string | null };
-type Phase = 'checking' | 'ready' | 'saving' | 'offline' | 'restore' | 'conflict' | 'unknown' | 'locked' | 'large';
+type Phase = 'checking' | 'ready' | 'saving' | 'offline' | 'restore' | 'conflict' | 'unknown' | 'locked';
 type Options<T> = {
   slot: string;
   value: T;
@@ -49,6 +49,9 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
   const [notice, setNotice] = useState('');
   const [paused, pause] = useState(false);
   const [ack, setAck] = useState('');
+  // A 413 rejects one snapshot. The user may already have shortened it while the PUT was in flight.
+  const [rejected, setRejected] = useState<string>();
+  const tooLarge = rejected === encoded;
   const [force, setForce] = useState(false);
   const dirtyNow = useRef(dirty);
   const last = useRef<RecordOf<T>>();
@@ -121,7 +124,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
     };
   }, [enabled, read]);
 
-  const put = useCallback(async (text: string, seen: RecordOf<T>, signal: AbortSignal) => {
+  const put = useCallback(async (text: string, seen: RecordOf<T>, signal: AbortSignal, source = text) => {
     transition('saving');
     try {
       const saved = checked(await api.request<RecordOf<T>>(url, {
@@ -132,14 +135,17 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
       if (!saved.payload) throw new Error('Missing draft payload');
       last.current = saved;
       setRemote(saved);
+      setRejected(undefined);
       setAck(text);
       setForce(false);
       transition('ready');
       return true;
     } catch (error) {
       if (signal.aborted || error instanceof AuthenticationSupersededError) return;
-      if (error instanceof ApiRequestError && error.status === 413) transition('large');
-      else if (error instanceof ApiRequestError && [401, 403, 503].includes(error.status)) transition('locked');
+      if (error instanceof ApiRequestError && error.status === 413) {
+        setRejected(source);
+        transition('ready');
+      } else if (error instanceof ApiRequestError && [401, 403, 503].includes(error.status)) transition('locked');
       else if (error instanceof ApiRequestError && error.status === 409) await read('conflict');
       else if (uncertain(error)) await read('unknown');
       else transition('offline');
@@ -149,7 +155,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
 
   const pending = enabled && !!value && (dirty || force || (!!remote?.payload && !!ack)) && encoded !== ack;
   useEffect(() => {
-    if (!pending || paused || phase !== 'ready' || notice) return;
+    if (!pending || paused || phase !== 'ready' || notice || tooLarge) return;
     timer.current = setTimeout(() => {
       const signal = session.current?.signal;
       const seen = last.current;
@@ -159,7 +165,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
       });
     }, 800);
     return () => clearTimeout(timer.current);
-  }, [encoded, notice, paused, pending, phase, put]);
+  }, [encoded, notice, paused, pending, phase, put, tooLarge]);
 
   // Freeze scheduling before the official mutation or discard. Drain the one in-flight PUT first.
   async function freeze() {
@@ -169,7 +175,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
     pause(true);
     clearTimeout(timer.current);
     await running.current;
-    if (session.current?.signal.aborted || !last.current || !['ready', 'large'].includes(current.current)) {
+    if (session.current?.signal.aborted || !last.current || current.current !== 'ready') {
       resume();
       return false;
     }
@@ -186,7 +192,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
     const signal = session.current?.signal;
     const seen = last.current;
     if (!signal || !seen || signal.aborted || !intent
-      || !await put(encode(intent), seen, signal) || signal.aborted) {
+      || !await put(encode(intent), seen, signal, encoded) || signal.aborted) {
       resume();
       return false;
     }
@@ -213,6 +219,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
       reconcile.current = undefined;
       last.current = deleted;
       setRemote(deleted);
+      setRejected(undefined);
       setAck('');
       setForce(false);
       setNotice('');
@@ -232,7 +239,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
   const choice = phase === 'restore' || phase === 'conflict' || phase === 'unknown';
   const locked = hidden || choice || paused || !!notice;
   const showPanelOnly = hidden || choice || !!notice;
-  const status = phase === 'saving' ? t.saving : phase === 'large' ? t.draftLimit
+  const status = phase === 'saving' ? t.saving : tooLarge ? t.draftLimit
     : phase === 'offline' || pending ? t.unsynced : remote?.savedAt ? t.saved(remote.savedAt) : '';
   const panel = denied ? <ForbiddenPage /> : !enabled ? null : <div className="grid min-w-0 gap-2 [overflow-wrap:anywhere]">
     {showPanelOnly && dirty && <DraftGuard dirty pending={paused} keep={keepLocal ?? (() => drafts?.set(slot, value))}
@@ -251,6 +258,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
           {remote.payload && <Button disabled={paused} onClick={() => {
             reconcile.current = undefined;
             last.current = remote;
+            setRejected(undefined);
             setAck(encode(remote.payload));
             setForce(false);
             setNotice('');
@@ -260,6 +268,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
           {phase !== 'restore' && !notice && <Button disabled={paused} onClick={() => {
             reconcile.current = undefined;
             last.current = remote;
+            setRejected(undefined);
             setAck('');
             setForce(true);
             transition('ready');
@@ -267,6 +276,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
           {notice || !remote.payload ? <Button disabled={paused} onClick={() => {
             reconcile.current = undefined;
             last.current = remote;
+            setRejected(undefined);
             setAck('');
             setForce(false);
             setNotice('');
@@ -281,7 +291,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
           }} />}
         </div>
       </> : status && <p role="status">{status}</p>}
-    {['locked', 'offline', 'large'].includes(phase) &&
+    {['locked', 'offline'].includes(phase) &&
       <div><Button variant="secondary" onClick={() => void read()}>{t.reload}</Button></div>}
   </div>;
   return { panel, prepare, preserve, resume, remove, hidden: showPanelOnly, locked, pending };
