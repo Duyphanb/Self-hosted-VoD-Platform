@@ -17,7 +17,14 @@ type Row = { id: string; label: string };
 export type Order = { items: Row[]; orderVersion: string };
 type Intent = { base: Order; ids: string[]; review?: Review; old?: string[] };
 
-export function useOrder(key: string, read: () => Promise<Order>,
+function matchesSnapshot({ base, ids }: Intent, current: Order) {
+  const intended = new Set(ids);
+  return base.orderVersion === current.orderVersion && base.items.length === current.items.length
+    && ids.length === current.items.length && intended.size === ids.length
+    && current.items.every(({ id }, index) => id === base.items[index].id && intended.has(id));
+}
+
+export function useOrder(key: string, snapshot: () => Order | undefined, read: () => Promise<Order>,
   write: (ids: string[], expectedVersion: string) => Promise<unknown>) {
   const slot = key.endsWith('/episodes') ? 'order/episodes/' + key.split('/')[3]
     : 'order/titles/' + key.split('/')[3];
@@ -33,7 +40,11 @@ export function useOrder(key: string, read: () => Promise<Order>,
   const sync = useDraftSync({
     slot, value: draft, dirty: !!draft, reset: clear,
     restore: intent => {
-      if (intent) setDraft({ ...intent, review: intent.review ?? 'conflict' });
+      if (!intent) return;
+      const current = snapshot();
+      if (!intent.review && current && matchesSnapshot(intent, current)) {
+        setDraft({ ...intent, base: current });
+      } else setDraft({ ...intent, review: intent.review ?? 'conflict' });
     }
   });
   async function abandon() {
@@ -48,8 +59,7 @@ export function useOrder(key: string, read: () => Promise<Order>,
     try {
       if (!await sync.prepare()) return;
       const latest = await read();
-      if (intent.base.orderVersion !== latest.orderVersion || latest.items.length !== intent.base.items.length
-        || latest.items.some((item, index) => item.id !== intent.base.items[index].id)) {
+      if (!matchesSnapshot(intent, latest)) {
         setDraft({ ...intent, review: 'conflict' });
         return;
       }

@@ -96,8 +96,9 @@ function FranchiseDetails({ id }: { id: string }) {
     queryFn: ({ signal }) => getFranchise(apiClient, id, signal)
   });
   const mutation = useCatalogMutation();
-  const order = useOrder(path, async () => partOrder(await getFranchise(apiClient, id)), (ids, expectedVersion) =>
-    mutation.mutateAsync(() => writeCatalog(apiClient, 'PUT', path + '/titles/order', { ids, expectedVersion })));
+  const order = useOrder(path, () => query.data && partOrder(query.data),
+    async () => partOrder(await getFranchise(apiClient, id)), (ids, expectedVersion) =>
+      mutation.mutateAsync(() => writeCatalog(apiClient, 'PUT', path + '/titles/order', { ids, expectedVersion })));
   if (query.isPending) return <LoadingState label={strings.admin.loading} />;
   if (!query.data) {
     return <ErrorState error={query.error} title={strings.admin.loadError} onRetry={() => void query.refetch()} />;
@@ -199,7 +200,8 @@ function Episodes({ titleId }: { titleId: string }) {
     queryFn: ({ signal }) => loadAll<AdminEpisode>(apiClient, episodesPath(titleId), signal)
   });
   const mutation = useCatalogMutation();
-  const order = useOrder(path, async () => episodeOrder(await loadAll<AdminEpisode>(apiClient, path)),
+  const order = useOrder(path, () => query.data && episodeOrder(query.data),
+    async () => episodeOrder(await loadAll<AdminEpisode>(apiClient, path)),
     (ids, expectedVersion) => mutation.mutateAsync(() =>
       writeCatalog(apiClient, 'PUT', path + '/order', { ids, expectedVersion })));
   const match = query.data?.items.find(item => item.id === requested && item.titleId === titleId);

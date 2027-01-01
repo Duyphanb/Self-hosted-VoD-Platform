@@ -84,10 +84,11 @@ export function BulkEpisodes({ titleId, title, items, orderVersion, refresh, clo
       setDraft(saved.draft);
       setPreset(saved.preset);
       setStarted(true);
-      if (saved.review || saved.base !== orderVersion) setFailure({
+      setRefreshed(false);
+      setFailure(saved.review || saved.base !== orderVersion ? {
         unknown: saved.review === 'unknown', needsRefresh: true, errors: [],
         message: saved.review === 'unknown' ? text.unknown : text.changed
-      });
+      } : null);
     },
     reset: () => {
       setDraft({ from: suggestion, to: '', paste: false, names: '', pattern: '{n}' });
@@ -139,7 +140,8 @@ export function BulkEpisodes({ titleId, title, items, orderVersion, refresh, clo
     sending.current = true;
     setBusy(true);
     try {
-      if (!await sync.prepare()) {
+      if (!await sync.prepare(true)) {
+        setConfirm(false);
         setBusy(false);
         sending.current = false;
         return;

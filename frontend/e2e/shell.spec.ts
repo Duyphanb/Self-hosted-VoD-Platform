@@ -3739,3 +3739,82 @@ test('9C Studio recovers a draft after F5, compares two edits and never replays 
   await expect(page.getByText('Bản mới 7', { exact: true })).toBeVisible();
   expect(attempts).toEqual(['5', '6']);
 });
+
+test('9C Studio resumes a reordered draft only against its original membership and version', async ({ page }) => {
+  await fixtures(page);
+  const path = '/admin/franchises/' + franchiseId;
+  const items = ['A', 'B'].map((label, index) => ({
+    ...title, id: batchId(index), title: label, franchiseRole: 'MAIN'
+  }));
+  const base = { orderVersion: '8', items: items.map(item => ({ id: item.id, label: item.title })) };
+  const ids = [items[1].id, items[0].id];
+  let orderVersion = '8';
+  const writes: unknown[] = [];
+  await page.route('**/api/v1' + path + '**', route => {
+    if (route.request().method() !== 'GET') {
+      writes.push(route.request().postDataJSON());
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ json: { franchise, orderVersion, items, page: { ...onePage, totalElements: 2 } } });
+  });
+  await page.route('**/api/v1/admin/editor-drafts?*', route => route.fulfill({ json: {
+    version: '3', savedAt: '2027-01-01T00:00:00Z', payload: { base, ids }
+  } }));
+  await page.goto(path);
+  const resume = page.getByRole('button', { name: r.resume });
+  await resume.click();
+  await expect(page.getByRole('button', { name: /^Xuống · B, vị trí 1$/ })).toBeEnabled();
+  await expect(page.getByRole('button', { name: strings.admin.save, exact: true })).toBeEnabled();
+  expect(writes).toEqual([]);
+  orderVersion = '9';
+  await page.reload();
+  await resume.click();
+  await expect(page.getByRole('button', { name: r.resetOrder })).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test('9C Studio reconciles bulk creation on reload before the 201 response', async ({ page }) => {
+  await fixtures(page);
+  const text = strings.bulk;
+  const path = '/admin/titles/' + titleId;
+  let posts = 0;
+  const items = [adminEpisode];
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1' + path + '**', async route => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname.endsWith('/bulk')) {
+      posts++;
+      items.push({ ...adminEpisode, id: batchId(2), ordinal: 2, displayLabel: '2', status: 'DRAFT' });
+      await wait;
+      return route.abort();
+    }
+    if (pathname.endsWith('/episodes')) return route.fulfill({ json: {
+      orderVersion: posts ? '9' : '8', items, page: { ...onePage, totalElements: items.length }
+    } });
+    return route.fulfill({ json: { ...detail, genres: adminGenres, episode: undefined, contentType: 'TV_SEASON' } });
+  });
+  await page.goto(path + '/episodes');
+  const open = page.getByRole('button', { name: text.open });
+  await open.click();
+  await page.getByLabel(text.to, { exact: true }).fill('2');
+  await expect(page.getByText(r.saved('2027-01-01T00:00:00Z'))).toBeVisible();
+  const create = page.getByRole('button', { name: text.create(1) + '…' });
+  await create.click();
+  await page.getByRole('dialog').getByRole('button', { name: text.create(1) }).click();
+  await expect.poll(() => posts).toBe(1);
+  try {
+    await page.reload();
+  } finally {
+    release();
+  }
+  await open.click();
+  await page.getByRole('button', { name: r.resume }).click();
+  await expect(page.getByText(text.unknown)).toBeVisible();
+  await expect(create).toBeDisabled();
+  await page.getByRole('button', { name: text.refresh }).click();
+  await expect(page.getByRole('button', { name: r.confirm })).toBeVisible();
+  expect(posts).toBe(1);
+});
