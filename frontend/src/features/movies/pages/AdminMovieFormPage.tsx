@@ -499,7 +499,12 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
               ? <option value="UNKNOWN">{strings.catalog.unknownMaturity}</option> : null}
           </Select>)}
           <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('genres'); }}><GenreEditor key={editorKey} disabled={blocked} errors={errors} onChange={(genres) => update({ genres })} initialDraft={genreDraft}
-              initialUnknown={formState.genreUnknown} onPending={setGenrePending}
+              initialUnknown={formState.genreUnknown}
+              beforeCreate={() => sync.preserve({ ...formState, genreUnknown: true })}
+              onPending={busy => {
+                setGenrePending(busy);
+                if (!busy) sync.resume();
+              }}
               onDraftChange={(genreDraft, genreUnknown) => setDraft(current => ({
                 ...current, genreDraft, genreUnknown
               }))} onForbidden={() => setForbidden(true)} value={values.genres} /></div>

@@ -3864,3 +3864,39 @@ for (const committed of [false, true]) {
     expect(writes).toBe(1);
   });
 }
+
+test('9C Studio reconciles a pending genre independently of the title on F5', async ({ page }) => {
+  await fixtures(page);
+  const name = 'Thể loại mới';
+  let posts = 0;
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/admin/genres', async route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: adminGenres });
+    posts++;
+    await wait;
+    return route.abort();
+  });
+  await page.goto('/admin/titles/' + titleId + '/edit');
+  const genre = page.locator('#movie-genres');
+  await genre.fill(name);
+  await expect(page.getByText(r.saved('2027-01-01T00:00:00Z'))).toBeVisible();
+  const create = page.getByRole('button', { name: r.create, exact: true });
+  await create.click();
+  await expect.poll(() => posts).toBe(1);
+  try {
+    await page.reload();
+  } finally {
+    release();
+  }
+  await page.getByRole('button', { name: r.resume }).click();
+  await expect(genre).toHaveValue(name);
+  await expect(create).toBeDisabled();
+  await expect(page.getByRole('heading', { name: r.unknown })).toHaveCount(0);
+  await page.getByRole('button', { name: r.checkGenre }).click();
+  await page.getByRole('button', { name: r.reselect }).click();
+  await expect(genre).toBeEnabled();
+  expect(posts).toBe(1);
+});

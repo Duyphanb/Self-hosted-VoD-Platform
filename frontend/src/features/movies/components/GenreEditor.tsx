@@ -16,6 +16,7 @@ interface GenreEditorProps {
   initialDraft?: string;
   initialUnknown?: boolean;
   onPending?: (value: boolean) => void;
+  beforeCreate?: () => Promise<boolean>;
   onChange: (genres: Genre[]) => void;
   errors?: MovieFormErrors;
   disabled?: boolean;
@@ -24,7 +25,8 @@ interface GenreEditorProps {
 }
 
 export function GenreEditor({
-  value, onChange, errors = {}, disabled = false, onForbidden, onDraftChange, initialDraft = '', initialUnknown = false, onPending
+  value, onChange, errors = {}, disabled = false, onForbidden, onDraftChange, initialDraft = '', initialUnknown = false,
+  onPending, beforeCreate
 }: GenreEditorProps) {
   const api = useApiClient();
   const [draft, setDraft] = useState(initialDraft);
@@ -85,6 +87,7 @@ export function GenreEditor({
     setBusy(true);
     onPending?.(true);
     try {
+      if (beforeCreate && !await beforeCreate()) return;
       const created = await createGenre(api, normalized);
       onChange([...value, created]);
       changeDraft('');

@@ -174,13 +174,16 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
   }
   // Persist the exact intent before a write can commit. A reload can interrupt even the first move,
   // before React renders a draft or the debounce expires.
-  async function prepare(intent = value) {
+  function prepare(intent = value) {
+    return preserve({ ...intent, review: 'unknown' });
+  }
+  async function preserve(intent: T) {
     if (!enabled) return true;
     if (!await freeze()) return false;
     const signal = session.current?.signal;
     const seen = last.current;
     if (!signal || !seen || signal.aborted || !intent
-      || !await put(encode({ ...intent, review: 'unknown' }), seen, signal) || signal.aborted) {
+      || !await put(encode(intent), seen, signal) || signal.aborted) {
       resume();
       return false;
     }
@@ -278,5 +281,5 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
     {['locked', 'offline', 'large'].includes(phase) &&
       <div><Button variant="secondary" onClick={() => void read()}>{t.reload}</Button></div>}
   </div>;
-  return { panel, prepare, resume, remove, hidden: showPanelOnly, locked, pending };
+  return { panel, prepare, preserve, resume, remove, hidden: showPanelOnly, locked, pending };
 }
