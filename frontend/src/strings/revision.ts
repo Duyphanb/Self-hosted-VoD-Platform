@@ -1,4 +1,6 @@
 export const revisionText = {
+  signOutPrompt: 'Đăng xuất khi đang chỉnh sửa?',
+  signOutHelp: 'Bản nháp đã đồng bộ vẫn còn trong tài khoản của bạn. Phần chưa đồng bộ có thể mất khi đăng xuất.',
   keep: 'Giữ nháp và rời trang',
   keepHelp: 'Ký tự chưa đồng bộ có thể mất khi tải lại, đóng thẻ hoặc đăng xuất.',
   loading: 'Đang kiểm tra nháp…',

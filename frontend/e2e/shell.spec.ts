@@ -938,7 +938,7 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   await page.keyboard.press('ArrowUp');
   await expect(page.getByRole('menuitem', { name: strings.auth.signOut })).toBeFocused();
   await page.keyboard.press('Enter');
-  const guard = page.getByRole('dialog', { name: strings.catalog.discardPrompt });
+  const guard = page.getByRole('dialog', { name: r.signOutPrompt });
   await expect(guard.getByRole('button', { name: strings.catalog.keepEditing })).toBeFocused();
   await scan(page);
   await page.keyboard.press('Escape');
@@ -4070,4 +4070,44 @@ test('9C Studio refreshes a renamed credit by ID on resume and comparison', asyn
   await page.getByRole('radio', { name: strings.catalog.formCredits + ' · ' + r.mine }).check();
   await page.getByRole('button', { name: r.apply }).click();
   await expect(input).toHaveValue(person.name);
+});
+
+test('9C Studio sign-out retains only the acknowledged draft for the same account', async ({ page }) => {
+  await signIn(page);
+  const edit = '/admin/titles/' + titleId + '/edit';
+  const name = page.locator('#movie-title');
+  const saved = 'Bản đã đồng bộ';
+  const unsynced = 'Phần chưa lên máy chủ';
+  let deletes = 0;
+  await page.route('**/api/v1/auth/logout', route => route.fulfill({ status: 204 }));
+  await page.route('**/api/v1/admin/editor-drafts?*', route => {
+    const request = route.request();
+    if (request.method() === 'DELETE') deletes++;
+    if (request.method() === 'PUT' && request.postDataJSON().payload.values.title === unsynced) {
+      return route.fulfill({ status: 413, json: {
+        status: 413, code: 'PAYLOAD_TOO_LARGE', message: 'Limit', timestamp: '2027-01-01T00:00:00Z'
+      } });
+    }
+    return route.fallback();
+  });
+  await page.goto(edit);
+  await name.fill(saved);
+  await expect(page.getByText(r.saved('2027-01-01T00:00:00Z'))).toBeVisible();
+  await name.fill(unsynced);
+  await expect(page.getByText(r.draftLimit)).toBeVisible();
+  await page.getByRole('button', { name: strings.layout.accountMenu }).click();
+  await page.getByRole('menuitem', { name: strings.auth.signOut }).click();
+  const dialog = page.getByRole('dialog', { name: r.signOutPrompt });
+  await expect(dialog).toHaveAccessibleDescription(r.signOutHelp);
+  await expect(dialog.getByRole('button', { name: strings.catalog.discard })).toHaveCount(0);
+  await dialog.getByRole('button', { name: strings.auth.signOut }).click();
+  await expect(page.getByRole('heading', { name: strings.auth.signIn })).toBeVisible();
+  await page.getByLabel(strings.auth.email).fill('admin@example.test');
+  await page.getByLabel(strings.auth.password).fill('Fixture-password!');
+  await page.getByRole('button', { name: strings.auth.signIn, exact: true }).click();
+  await expect(page.getByRole('button', { name: strings.layout.accountMenu })).toBeVisible();
+  await page.goto(edit);
+  await page.getByRole('button', { name: r.resume }).click();
+  await expect(name).toHaveValue(saved);
+  expect(deletes).toBe(0);
 });

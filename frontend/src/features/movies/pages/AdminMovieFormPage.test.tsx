@@ -698,13 +698,15 @@ describe('AdminMovieFormPage through the data router', () => {
     await waitFor(() => expect(screen.queryByLabelText(strings.catalog.title)).not.toBeInTheDocument());
   });
 
-  it('asks before a deliberate sign-out discards a draft and does not log out when editing continues', async () => {
+  it('distinguishes signing out from discarding a draft and allows continued editing', async () => {
     serve((url) => url.pathname === '/api/v1/auth/logout' ? new Response(null, { status: 204 }) : undefined);
     renderForm();
     await screen.findByLabelText(strings.catalog.title);
     change(strings.catalog.title, 'Keep this draft until sign-out is confirmed');
     chooseAccountAction(strings.auth.signOut);
-    const dialog = await screen.findByRole('dialog', { name: strings.catalog.discardPrompt });
+    const dialog = await screen.findByRole('dialog', { name: r.signOutPrompt });
+    expect(dialog).toHaveAccessibleDescription(r.signOutHelp);
+    expect(within(dialog).queryByRole('button', { name: strings.catalog.discard })).not.toBeInTheDocument();
     const logoutRequests = () => fetchMock.mock.calls.filter(([input]) => new URL(String(input), 'http://localhost').pathname === '/api/v1/auth/logout');
     expect(logoutRequests()).toHaveLength(0);
     await act(async () => {
@@ -713,7 +715,7 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('Keep this draft until sign-out is confirmed');
     expect(logoutRequests()).toHaveLength(0);
     chooseAccountAction(strings.auth.signOut);
-    fireEvent.click(await screen.findByText(strings.catalog.discard, { selector: 'button' }));
+    fireEvent.click(await screen.findByText(strings.auth.signOut, { selector: 'button' }));
     expect(await screen.findByRole('heading', { level: 1, name: strings.auth.signIn })).toBeInTheDocument();
     expect(logoutRequests()).toHaveLength(1);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
