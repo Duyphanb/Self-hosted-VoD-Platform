@@ -119,6 +119,31 @@ class CatalogRevisionIntegrationTests implements PostgresTestDatabase {
     }
 
     @Test
+    void titlePositionAndOrderVersionComeFromTheSameSnapshotDuringReorder() throws Exception {
+        UUID group = franchise("gaps");
+        UUID first = create("first", group, 2);
+        UUID last = create("last", group, 4);
+        var stale = inputs.bind(input("last", "revised", group, 4), last);
+
+        // Hold just the parent read. The GET sees the committed title at position 4, then waits for the
+        // franchise lookup while this writer closes both gaps without changing either title edit version.
+        afterWriter(() -> {
+            db.execute("LOCK TABLE franchises IN ACCESS EXCLUSIVE MODE");
+            franchises.reorder(group, List.of(first, last), "2");
+        }, () -> mvc.perform(get(TITLE, last).header("Authorization", admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value("0"))
+                .andExpect(jsonPath("$.franchise.order").value(4))
+                .andExpect(jsonPath("$.franchise.orderVersion").value("2"));
+
+        save(last, stale).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("FRANCHISE_ORDER_CONFLICT"));
+        mvc.perform(get(TITLE, last).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value("0"))
+                .andExpect(jsonPath("$.franchise.order").value(2))
+                .andExpect(jsonPath("$.franchise.orderVersion").value("3"));
+    }
+
+    @Test
     void movingAPartChecksBothListsAndOnlyTheMovedTitleChangesRevision() throws Exception {
         UUID source = franchise("source");
         UUID destination = franchise("destination");
