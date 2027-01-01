@@ -157,54 +157,66 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   const { back: returnTo } = adminTitleNavigation(useLocation().state, initialValues.franchiseId);
   const dirty = formSnapshot(values) !== formSnapshot(base) || !!genreDraft || !!review;
   const [editorKey, setEditorKey] = useState(0);
-  const [checkCredits, setCheckCredits] = useState<Credits | undefined>(
-    () => session.restored && !review && values.people.some(row => row.personId) ? values.people : undefined);
-  const [creditFailure, setCreditFailure] = useState<{ error: unknown }>();
+  const [checkReferences, setCheckReferences] = useState<TitleDraft | undefined>(
+    () => session.restored && !review ? formState : undefined);
+  const [referenceFailure, setReferenceFailure] = useState<{ error: unknown }>();
   const sync = useDraftSync({
     slot: 'title/' + (movieId ?? 'new'), value: formState, dirty,
     restore: saved => {
-      const drift = formSnapshot(saved.base) !== formSnapshot(initialValues)
-        || saved.values.genres.some(item => !catalog.data?.some(row => row.id === item.id && row.name === item.name))
-        || (saved.values.franchiseId && saved.values.franchiseId !== initialValues.franchiseId);
       const people = saved.values.people;
       const values = new Set(people.map(row => row.key)).size === people.length ? saved.values : {
         ...saved.values, people: people.map((row, index) => ({ ...row, key: 'restored-' + index }))
       };
-      setCreditFailure(undefined);
-      setCheckCredits(!saved.review && !drift && people.some(row => row.personId) ? values.people : undefined);
-      setDraft({ ...saved, values, review: saved.review ?? (drift ? 'conflict' : undefined) });
+      const restored = { ...saved, values };
+      setReferenceFailure(undefined);
+      setCheckReferences(saved.review ? undefined : restored);
+      setDraft(restored);
       setEditorKey(value => value + 1);
       setLoadFranchises(!!saved.values.franchiseId);
     },
     reset: () => {
-      setCheckCredits(undefined);
-      setCreditFailure(undefined);
+      setCheckReferences(undefined);
+      setReferenceFailure(undefined);
       discard();
       setDraft({ values: initialValues, base: initialValues, slugEdited: !!movieId, genreDraft: '', genreUnknown: false });
       setEditorKey(value => value + 1);
     }
   });
   useEffect(() => {
-    if (!checkCredits || creditFailure || sync.hidden) return;
+    if (!checkReferences || referenceFailure || sync.hidden) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void refreshCredits(apiClient, checkCredits, [], signal).then(people => {
+    const { base, values } = checkReferences;
+    // A transfer is local intent. Compare the source against its saved base, and the
+    // destination against the order version pinned when the user selected it.
+    const target = values.franchiseId;
+    const transfer = target && target !== base.franchiseId;
+    void Promise.all([
+      refreshCredits(apiClient, values.people, [], signal),
+      transfer ? getFranchise(apiClient, target, signal) : undefined,
+      values.genres.length ? listAdminGenres(apiClient, signal) : []
+    ]).then(([people, destination, genres]) => {
       if (signal.aborted) return;
-      setDraft(current => ({ ...current, values: { ...current.values, people } }));
-      setCheckCredits(undefined);
+      const stale = formSnapshot(base) !== formSnapshot(initialValues)
+        || (destination && destination.orderVersion !== values.franchiseOrderVersion)
+        || values.genres.some(item => !genres.some(row => row.id === item.id && row.name === item.name));
+      setDraft(current => ({
+        ...current, values: { ...current.values, people }, review: stale ? 'conflict' : undefined
+      }));
+      setCheckReferences(undefined);
     }, error => {
-      if (!signal.aborted) setCreditFailure({ error });
+      if (!signal.aborted) setReferenceFailure({ error });
     });
     return () => controller.abort();
-  }, [apiClient, checkCredits, creditFailure, setDraft, sync.hidden]);
+  }, [apiClient, checkReferences, initialValues, referenceFailure, setDraft, sync.hidden]);
 
   const destination = useQuery({
     queryKey: [...franchiseKey, values.franchiseId],
     queryFn: ({ signal }) => getFranchise(apiClient, values.franchiseId!, signal),
-    enabled: !!values.franchiseId && !values.franchiseOrderVersion && !review,
+    enabled: !!values.franchiseId && !values.franchiseOrderVersion && !review && !checkReferences,
     refetchOnMount: 'always'
   });
-  if (values.franchiseId && !values.franchiseOrderVersion && !review && destination.isSuccess
+  if (values.franchiseId && !values.franchiseOrderVersion && !review && !checkReferences && destination.isSuccess
     && !destination.isFetching && destination.data.franchise.id === values.franchiseId) {
     setDraft({ ...formState, values: { ...values, franchiseOrderVersion: destination.data.orderVersion } });
   }
@@ -341,11 +353,11 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
 
   const guard = <UnsavedMovieChanges allowNavigation={allowNavigation} dirty={dirty} pending={pending}
     onKeep={keep} onDiscard={() => sync.remove()} />;
-  if (checkCredits) return <>
+  if (checkReferences) return <>
     {sync.panel}
     {guard}
-    {creditFailure ? <ErrorState error={creditFailure.error} title={r.loadFailed}
-      onRetry={() => setCreditFailure(undefined)} /> : <LoadingState label={strings.admin.loading} />}
+    {referenceFailure ? <ErrorState error={referenceFailure.error} title={r.loadFailed}
+      onRetry={() => setReferenceFailure(undefined)} /> : <LoadingState label={strings.admin.loading} />}
   </>;
 
   async function readLatest() {

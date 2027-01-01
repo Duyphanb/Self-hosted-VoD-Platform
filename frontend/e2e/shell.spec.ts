@@ -4111,3 +4111,91 @@ test('9C Studio sign-out retains only the acknowledged draft for the same accoun
   await expect(name).toHaveValue(saved);
   expect(deletes).toBe(0);
 });
+
+test('9C Studio verifies the destination order before resuming a transfer', async ({ page }) => {
+  await fixtures(page);
+  const source = batchId(70);
+  let version = '8';
+  const writes: unknown[] = [];
+  await page.route('**/api/v1/admin/titles/' + titleId, route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: {
+      ...detail, genres: adminGenres, franchiseRole: 'MAIN',
+      franchise: { id: source, name: 'Loạt cũ', order: 1, orderVersion: '7' }
+    } });
+    writes.push(route.request().postDataJSON());
+    return route.abort();
+  });
+  await page.route('**/api/v1/admin/franchises/' + franchiseId + '**', route => route.fulfill({ json: {
+    franchise, orderVersion: version, items: [], page: { ...onePage, totalElements: 0, totalPages: 0 }
+  } }));
+  await page.goto('/admin/titles/' + titleId + '/edit');
+  const picker = page.locator('#movie-franchiseId');
+  await picker.focus();
+  await picker.selectOption(franchiseId);
+  const order = page.locator('#movie-franchiseOrder');
+  await order.fill('3');
+  const name = page.locator('#movie-title');
+  await name.fill('Chuyển loạt');
+  await expect(page.getByText(r.saved('2027-01-01T00:00:00Z'))).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: r.resume }).click();
+  await expect(order).toBeEnabled();
+  await expect(order).toHaveValue('3');
+  await expect(picker).toHaveValue(franchiseId);
+  await expect(name).toHaveValue('Chuyển loạt');
+  await expect(page.getByText(r.compare)).toHaveCount(0);
+  version = '9';
+  await page.reload();
+  await page.getByRole('button', { name: r.resume }).click();
+  await expect(page.getByText(r.compare)).toBeVisible();
+  await expect(order).toBeDisabled();
+  expect(writes).toHaveLength(0);
+});
+
+test('9C Studio resumes a reconciled episode against its own version after F5', async ({ page }) => {
+  await fixtures(page);
+  const item = { ...adminEpisode };
+  const writes: string[] = [];
+  let orderVersion = '8';
+  await page.route('**/api/v1/admin/titles/' + titleId + '/episodes?*', route => route.fulfill({
+    json: { orderVersion, items: [item], page: onePage }
+  }));
+  await page.route('**/api/v1/admin/episodes/' + episodeId, route => {
+    writes.push(route.request().postDataJSON().expectedVersion);
+    item.version = '10';
+    item.name = 'Người khác đổi tên';
+    return route.fulfill({ status: 409, json: {
+      status: 409, code: 'CATALOG_VERSION_CONFLICT', message: 'Conflict', timestamp: '2027-01-01T00:00:00Z'
+    } });
+  });
+  await page.goto('/admin/titles/' + titleId + '/episodes');
+  const edit = page.getByRole('button', { name: strings.admin.edit, exact: true });
+  await edit.click();
+  const name = page.locator('#episode-name');
+  await name.fill('Tên tập cần giữ');
+  await page.getByRole('button', { name: strings.admin.save, exact: true }).click();
+  await page.getByRole('radio', { name: strings.admin.name + ' · ' + r.mine }).check();
+  const saved = page.waitForResponse(response => {
+    const request = response.request();
+    if (!response.url().includes('/editor-drafts?') || request.method() !== 'PUT') return false;
+    const { payload } = request.postDataJSON();
+    return payload.version === '10' && !payload.review && payload.values.name === 'Tên tập cần giữ';
+  });
+  await page.getByRole('button', { name: r.apply }).click();
+  await saved;
+  orderVersion = '11';
+  await page.reload();
+  await edit.click();
+  await page.getByRole('button', { name: r.resume }).click();
+  await expect(name).toBeEnabled();
+  await expect(name).toHaveValue('Tên tập cần giữ');
+  await expect(page.getByText(r.compare)).toHaveCount(0);
+  item.version = '11';
+  item.name = 'Đổi lần nữa';
+  await page.reload();
+  await edit.click();
+  await page.getByRole('button', { name: r.resume }).click();
+  await expect(page.getByText(r.compare)).toBeVisible();
+  await expect(name).toBeDisabled();
+  expect(writes).toEqual(['9']);
+});

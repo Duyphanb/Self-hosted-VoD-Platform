@@ -35,7 +35,8 @@ function snapshot(row?: Franchise | AdminEpisode, orderVersion?: string): Draft 
     displayLabel: row && 'displayLabel' in row ? row.displayLabel ?? '' : '',
     synopsis: row && 'synopsis' in row ? row.synopsis ?? '' : ''
   };
-  return { base, values: base, version: row?.version, orderVersion, slugEdited: !!row };
+  // An append depends on membership. Editing an existing row depends on that row alone.
+  return { base, values: base, version: row?.version, orderVersion: row ? undefined : orderVersion, slugEdited: !!row };
 }
 
 export function CatalogEditor({ titleId, current, orderVersion, film, mutate, cancel }: Props) {
@@ -56,8 +57,10 @@ export function CatalogEditor({ titleId, current, orderVersion, film, mutate, ca
   const dirty = !!review || JSON.stringify(values) !== JSON.stringify(base);
   const sync = useDraftSync({
     slot: key, value: draft, dirty, reset: () => setDraft(snapshot(current, orderVersion)),
-    restore: saved => setDraft({ ...saved, review: saved.review
-      ?? (saved.version !== current?.version || saved.orderVersion !== orderVersion ? 'conflict' : undefined) })
+    restore: saved => {
+      const stale = current ? saved.version !== current.version : episode && saved.orderVersion !== orderVersion;
+      setDraft({ ...saved, review: saved.review ?? (stale ? 'conflict' : undefined) });
+    }
   });
   const abandon = async () => {
     if (await sync.remove()) close();
