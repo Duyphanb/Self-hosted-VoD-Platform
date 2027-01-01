@@ -85,7 +85,10 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
       verified.current = true;
       if (reconcile.current) transition(reconcile.current);
       else if (previous && previous.version !== row.version) transition('conflict');
-      else if (!previous && row.payload) transition(dirtyNow.current ? 'conflict' : 'restore');
+      // A kept SPA draft has no proof it was edited after a remote deletion. Never adopt
+      // a tombstone as its write version until the user explicitly keeps the local copy.
+      else if (!previous && dirtyNow.current && (row.version !== '0' || row.payload)) transition('conflict');
+      else if (!previous && row.payload) transition('restore');
       else {
         last.current = row;
         transition('ready');

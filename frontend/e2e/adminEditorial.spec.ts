@@ -287,6 +287,43 @@ test('a draft conflict keeps unsent typing guarded across Studio navigation', as
   await expect(page.getByLabel(t.name, { exact: true })).toHaveValue(mine);
 });
 
+test('9C Studio asks before reviving a kept SPA draft discarded on another device', async ({ page }) => {
+  await adminFixtures(page);
+  const path = '/admin/collections/' + uuid(10);
+  const mine = 'Nháp ở máy này';
+  const writes: string[] = [];
+  let version = '0';
+  let payload: unknown = null;
+  await page.route('**/api/v1/admin/editor-drafts?*', route => {
+    if (route.request().method() === 'PUT') {
+      const data = route.request().postDataJSON();
+      writes.push(data.expectedVersion);
+      payload = data.payload;
+      version = String(Number(version) + 1);
+    }
+    return route.fulfill({ json: { version, payload, savedAt: payload ? '2027-01-01T00:00:00Z' : null } });
+  });
+  await page.goto(path);
+  const name = page.getByLabel(t.name, { exact: true });
+  await name.fill(mine);
+  await expect(page.getByText(r.saved('2027-01-01T00:00:00Z'))).toBeVisible();
+  await page.getByRole('link', { name: t.back }).click();
+  await page.getByRole('button', { name: r.keep }).click();
+  await expect(page).toHaveURL(/\/admin\/collections$/);
+  version = '2';
+  payload = null;
+  await page.locator('main a[href="' + path + '"]').click();
+  await expect(page.getByText(r.emptyRemote)).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText(r.draftConflict)).toBeVisible();
+  await page.clock.install();
+  await page.clock.fastForward(1500);
+  expect(writes).toEqual(['0']);
+  await page.getByRole('button', { name: r.chooseHere }).click();
+  await expect(name).toHaveValue(mine);
+  await expect.poll(() => writes).toEqual(['0', '2']);
+});
+
 async function checkLayout(page: Page) {
   await page.addScriptTag({ content: axe.source });
   for (const width of [1280, 390, 320]) {
