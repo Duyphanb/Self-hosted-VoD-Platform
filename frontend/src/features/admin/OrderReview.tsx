@@ -33,7 +33,7 @@ function matchesSnapshot({ base, ids }: Intent, current: Order) {
     && current.items.every(({ id }, index) => id === base.items[index].id && intended.has(id));
 }
 
-export function useOrder(key: string, snapshot: () => Order | undefined, read: () => Promise<Order>,
+export function useOrder(key: string, read: (signal?: AbortSignal) => Promise<Order>,
   write: (ids: string[], expectedVersion: string) => Promise<unknown>) {
   const slot = key.endsWith('/episodes') ? 'order/episodes/' + key.split('/')[3]
     : 'order/titles/' + key.split('/')[3];
@@ -49,13 +49,13 @@ export function useOrder(key: string, snapshot: () => Order | undefined, read: (
   const stored = useMemo(() => draft && draftForStorage(draft), [draft]);
   const sync = useDraftSync({
     slot, value: stored, dirty: !!draft, reset: clear,
-    restore: intent => {
-      if (!intent) return;
-      const current = snapshot();
-      if (!intent.review && current && matchesSnapshot(intent, current)) {
-        setDraft({ ...intent, base: current });
-      } else setDraft({ ...intent, review: intent.review ?? 'conflict' });
-    }
+    checkRestore: async (intent, signal) => {
+      if (!intent || intent.review) return intent;
+      const current = await read(signal);
+      return matchesSnapshot(intent, current)
+        ? { ...intent, base: current } : { ...intent, review: 'conflict' as const };
+    },
+    restore: intent => setDraft(intent)
   });
   async function abandon() {
     if (await sync.remove()) clear();

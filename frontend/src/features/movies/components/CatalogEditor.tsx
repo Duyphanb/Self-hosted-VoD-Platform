@@ -12,8 +12,8 @@ import { useSessionDraft } from '../../admin/drafts';
 import { Compare, RevisionReview, type Review } from '../../admin/RevisionReview';
 import { conflict, revision, uncertain } from '../../admin/revisions';
 import { useApiClient } from '../../auth/AuthContext';
-import { episodePath, episodesPath, franchisesPath, getFranchise, listFranchises, loadAll, writeCatalog,
-  type AdminEpisode, type Franchise } from '../catalogAdminApi';
+import { episodePath, episodesPath, franchisesPath, getAdminEpisode, getFranchise, listFranchises,
+  loadAll, writeCatalog, type AdminEpisode, type Franchise } from '../catalogAdminApi';
 import type { MovieStatus } from '../moviesApi';
 
 type Values = {
@@ -57,10 +57,20 @@ export function CatalogEditor({ titleId, current, orderVersion, film, mutate, ca
   const dirty = !!review || JSON.stringify(values) !== JSON.stringify(base);
   const sync = useDraftSync({
     slot: key, value: draft, dirty, reset: () => setDraft(snapshot(current, orderVersion)),
-    restore: saved => {
-      const stale = current ? saved.version !== current.version : episode && saved.orderVersion !== orderVersion;
-      setDraft({ ...saved, review: saved.review ?? (stale ? 'conflict' : undefined) });
-    }
+    checkRestore: async (saved, signal) => {
+      if (saved.review || (!current && !titleId)) return saved;
+      if (current) {
+        const latest = titleId ? await getAdminEpisode(api, current.id, signal)
+          : (await getFranchise(api, current.id, signal)).franchise;
+        if (latest.id !== current.id || (titleId && (!('titleId' in latest) || latest.titleId !== titleId))) {
+          throw new Error('Unexpected catalog resource');
+        }
+        return saved.version === revision(latest.version) ? saved : { ...saved, review: 'conflict' as const };
+      }
+      const latest = await loadAll<AdminEpisode>(api, episodesPath(titleId!), signal);
+      return saved.orderVersion === latest.orderVersion ? saved : { ...saved, review: 'conflict' as const };
+    },
+    restore: saved => setDraft(saved)
   });
   const abandon = async () => {
     if (await sync.remove()) close();

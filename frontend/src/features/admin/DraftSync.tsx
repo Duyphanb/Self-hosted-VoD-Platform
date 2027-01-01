@@ -16,6 +16,7 @@ type Options<T> = {
   value: T;
   dirty: boolean;
   restore: (value: T) => void;
+  checkRestore?: (value: T, signal: AbortSignal) => Promise<T>;
   keepLocal?: () => void;
   reset: () => void;
 };
@@ -37,7 +38,7 @@ function encode(value: unknown) {
 }
 
 // Only the last acknowledged version may be written or cleared. Never place private drafts in the query cache.
-export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal }: Options<T>) {
+export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal, checkRestore }: Options<T>) {
   const api = useApiClient();
   const drafts = useContext(DraftContext);
   const denied = useContext(DraftAccess);
@@ -47,6 +48,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
   const [phase, setPhase] = useState<Phase>(enabled ? 'checking' : 'ready');
   const [remote, setRemote] = useState<RecordOf<T>>();
   const [notice, setNotice] = useState('');
+  const [resumeFailed, setResumeFailed] = useState(false);
   const [paused, pause] = useState(false);
   const [ack, setAck] = useState('');
   // A 413 rejects one snapshot. The user may already have shortened it while the PUT was in flight.
@@ -77,6 +79,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
     const signal = session.current?.signal;
     if (!enabled || !signal || signal.aborted) return;
     if (after) reconcile.current = after;
+    setResumeFailed(false);
     const check = ++cycle.current;
     clearTimeout(timer.current);
     transition('checking');
@@ -235,6 +238,36 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
       resume();
     }
   }
+  // The page can predate the draft or a competing edit. Verify live preconditions on
+  // selection, before exposing the input. A later access check supersedes this result.
+  async function selectRemote(row: RecordOf<T>) {
+    const signal = session.current?.signal;
+    if (!row.payload || !signal || signal.aborted || paused || current.current !== phase) return;
+    const check = ++cycle.current;
+    const original = row.payload;
+    setResumeFailed(false);
+    if (checkRestore) transition('checking');
+    try {
+      const next = checkRestore ? await checkRestore(original, signal) : original;
+      if (signal.aborted || cycle.current !== check) return;
+      reconcile.current = undefined;
+      last.current = row;
+      setRejected(undefined);
+      setAck(encode(original));
+      setForce(false);
+      setNotice('');
+      restore(next);
+      transition('ready');
+    } catch (error) {
+      if (signal.aborted || cycle.current !== check) return;
+      if (error instanceof AuthenticationSupersededError
+        || (error instanceof ApiRequestError && [401, 403, 503].includes(error.status))) transition('locked');
+      else {
+        setResumeFailed(true);
+        transition(phase);
+      }
+    }
+  }
   const hidden = denied || phase === 'locked' || phase === 'checking';
   const choice = phase === 'restore' || phase === 'conflict' || phase === 'unknown';
   const locked = hidden || choice || paused || !!notice;
@@ -256,16 +289,10 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
         </h2>
         <p>{remote.savedAt ? t.saved(remote.savedAt) : t.emptyRemote}</p>
         <div className="flex flex-wrap gap-2">
-          {remote.payload && <Button disabled={paused} onClick={() => {
-            reconcile.current = undefined;
-            last.current = remote;
-            setRejected(undefined);
-            setAck(encode(remote.payload));
-            setForce(false);
-            setNotice('');
-            restore(remote.payload!);
-            transition('ready');
-          }}>{phase === 'restore' ? t.resume : t.chooseRemote}</Button>}
+          {resumeFailed && <p role="alert">{t.loadFailed}</p>}
+          {remote.payload && <Button disabled={paused} onClick={() => void selectRemote(remote)}>
+            {phase === 'restore' ? t.resume : t.chooseRemote}
+          </Button>}
           {phase !== 'restore' && !notice && <Button disabled={paused} onClick={() => {
             reconcile.current = undefined;
             last.current = remote;

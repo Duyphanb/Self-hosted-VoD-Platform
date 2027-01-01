@@ -13,7 +13,7 @@ import { ApiRequestError } from '../../../lib/api/client';
 import { errorDetails, errorSummary } from '../../../lib/api/errorDetails';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import { useApiClient } from '../../auth/AuthContext';
-import { episodeKey, episodesPath, franchiseKey, type AdminEpisode } from '../catalogAdminApi';
+import { episodeKey, episodesPath, franchiseKey, loadAll, type AdminEpisode } from '../catalogAdminApi';
 import { movieKeys } from '../moviesApi';
 import { previewEpisodes, suggestedStart, type BulkDraft, type PreviewError } from '../bulkEpisodePreview';
 
@@ -79,13 +79,20 @@ export function BulkEpisodes({ titleId, title, items, orderVersion, refresh, clo
     value: { base, draft, preset, review: failure?.needsRefresh ? failure.unknown ? 'unknown' : 'conflict' : undefined },
     dirty: started,
     keepLocal: () => session.keep({ base, draft, preset, failure }),
+    checkRestore: async (saved, signal) => {
+      if (saved.review) return saved;
+      const latest = await loadAll<AdminEpisode>(api, episodesPath(titleId), signal);
+      return latest.orderVersion === saved.base && saved.base === orderVersion ? saved : {
+        ...saved, review: 'conflict'
+      };
+    },
     restore: saved => {
       setBase(saved.base);
       setDraft(saved.draft);
       setPreset(saved.preset);
       setStarted(true);
       setRefreshed(false);
-      setFailure(saved.review || saved.base !== orderVersion ? {
+      setFailure(saved.review ? {
         unknown: saved.review === 'unknown', needsRefresh: true, errors: [],
         message: saved.review === 'unknown' ? text.unknown : text.changed
       } : null);

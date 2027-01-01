@@ -115,7 +115,7 @@ describe('Private Studio draft synchronization', () => {
       return { version: '1', savedAt: when, payload: options.json.payload };
     }).mockResolvedValueOnce({ ...empty, version: '2' });
     const { result } = renderHook(() => useOrder('/admin/titles/' + ids[0] + '/episodes',
-      () => base, async () => base, write), {
+      async () => base, write), {
       wrapper: ({ children }) => <DraftContext.Provider value={new Map()}>{children}</DraftContext.Provider>
     });
     await advance();

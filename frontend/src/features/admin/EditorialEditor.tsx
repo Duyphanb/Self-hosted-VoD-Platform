@@ -117,14 +117,18 @@ function HomeEditor({ initial }: { initial: Home }) {
   const sync = useDraftSync({
     slot: 'editorial/home', value: { home, pinIds, heroTitleIds, optOut, review, old }, dirty: dirty || !!review,
     reset: () => reset(initial),
+    checkRestore: async (saved, signal) => {
+      if (saved.review) return saved;
+      const latest = await openEditor(apiClient, 'home', signal) as Home;
+      return saved.home.revision === latest.revision ? saved : { ...saved, review: 'conflict' as const };
+    },
     restore: saved => {
       setHome(saved.home);
       setPins(saved.pinIds);
       setHero(saved.heroTitleIds);
       setOptOut(saved.optOut);
       setOld(saved.old);
-      session.setDraft({ ...saved, review: saved.review
-        ?? (saved.home.revision !== initial.revision ? 'conflict' : undefined) });
+      session.setDraft(saved);
     }
   });
   if (status(save.error) === 403) return <ForbiddenPage />;
@@ -241,14 +245,19 @@ function CollectionEditor({ initial }: { initial: Collection | null }) {
     slot: 'editorial/' + (initial?.id ?? 'new'),
     value: { item, name, description, titleIds, review, old }, dirty: dirty || !!review,
     reset: () => apply(initial),
+    checkRestore: async (saved, signal) => {
+      if (saved.review || !initial) return saved;
+      const latest = await openEditor(apiClient, initial.id, signal) as Collection;
+      return saved.item?.revision === latest.revision && saved.item?.homeRevision === latest.homeRevision
+        ? saved : { ...saved, review: 'conflict' as const };
+    },
     restore: saved => {
       setItem(saved.item);
       setName(saved.name);
       setDescription(saved.description);
       setIds(saved.titleIds);
       setOld(saved.old);
-      session.setDraft({ ...saved, review: saved.review ?? (saved.item?.revision !== initial?.revision
-        || saved.item?.homeRevision !== initial?.homeRevision ? 'conflict' : undefined) });
+      session.setDraft(saved);
     }
   });
   if (status(save.error) === 403) return <ForbiddenPage />;

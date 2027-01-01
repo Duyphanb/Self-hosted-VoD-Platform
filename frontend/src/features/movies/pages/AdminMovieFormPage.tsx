@@ -192,12 +192,14 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
     const target = values.franchiseId;
     const transfer = target && target !== base.franchiseId;
     void Promise.all([
+      movieId ? getAdminMovie(apiClient, movieId, signal) : undefined,
       refreshCredits(apiClient, values.people, [], signal),
       transfer ? getFranchise(apiClient, target, signal) : undefined,
       values.genres.length ? listAdminGenres(apiClient, signal) : []
-    ]).then(([people, destination, genres]) => {
+    ]).then(([movie, people, destination, genres]) => {
       if (signal.aborted) return;
-      const stale = formSnapshot(base) !== formSnapshot(initialValues)
+      const latest = movie ? movieDetailToForm(movie) : createEmptyMovieForm();
+      const stale = formSnapshot(base) !== formSnapshot(latest)
         || (destination && destination.orderVersion !== values.franchiseOrderVersion)
         || values.genres.some(item => !genres.some(row => row.id === item.id && row.name === item.name));
       setDraft(current => ({
@@ -208,7 +210,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
       if (!signal.aborted) setReferenceFailure({ error });
     });
     return () => controller.abort();
-  }, [apiClient, checkReferences, initialValues, referenceFailure, setDraft, sync.hidden]);
+  }, [apiClient, checkReferences, movieId, referenceFailure, setDraft, sync.hidden]);
 
   const destination = useQuery({
     queryKey: [...franchiseKey, values.franchiseId],

@@ -3766,8 +3766,9 @@ test('9C Studio resumes a reordered draft only against its original membership a
   await expect(page.getByRole('button', { name: /^Xuống · B, vị trí 1$/ })).toBeEnabled();
   await expect(page.getByRole('button', { name: strings.admin.save, exact: true })).toBeEnabled();
   expect(writes).toEqual([]);
-  orderVersion = '9';
   await page.reload();
+  await expect(resume).toBeVisible();
+  orderVersion = '9';
   await resume.click();
   await expect(page.getByRole('button', { name: r.resetOrder })).toBeVisible();
   expect(writes).toEqual([]);
@@ -4161,6 +4162,7 @@ test('9C Studio resumes a reconciled episode against its own version after F5', 
     json: { orderVersion, items: [item], page: onePage }
   }));
   await page.route('**/api/v1/admin/episodes/' + episodeId, route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: item });
     writes.push(route.request().postDataJSON().expectedVersion);
     item.version = '10';
     item.name = 'Người khác đổi tên';
@@ -4199,3 +4201,46 @@ test('9C Studio resumes a reconciled episode against its own version after F5', 
   await expect(name).toBeDisabled();
   expect(writes).toEqual(['9']);
 });
+
+test('9C Studio checks a previously opened episode list again on resume and keeps a failed read retryable',
+  async ({ page }) => {
+    await fixtures(page);
+    const latest = { ...adminEpisode };
+    const mine = 'Tên đã lưu nháp';
+    let reads = 0;
+    const writes: string[] = [];
+    await page.route('**/api/v1/admin/titles/' + titleId + '/episodes?*', route => route.fulfill({
+      json: { orderVersion: '8', items: [latest], page: onePage }
+    }));
+    await page.route('**/api/v1/admin/episodes/' + episodeId, route => {
+      if (route.request().method() !== 'GET') writes.push(route.request().method());
+      if (++reads === 1) return route.abort();
+      return route.fulfill({ json: latest });
+    });
+    await page.route('**/api/v1/admin/editor-drafts?*', route => {
+      const request = route.request();
+      if (!new URL(request.url()).searchParams.get('slot')?.startsWith('episode/')) return route.fallback();
+      const base = { name: adminEpisode.name, displayLabel: '1', synopsis: '', slug: '', description: '',
+        status: 'PUBLISHED' };
+      const saved = { base, values: { ...base, name: mine }, version: '9', slugEdited: true };
+      return route.fulfill({ json: { version: '4', savedAt: '2027-01-01T00:00:00Z',
+        payload: request.method() === 'GET' ? saved : request.postDataJSON().payload } });
+    });
+    await page.goto('/admin/titles/' + titleId + '/episodes');
+    const edit = page.getByRole('button', { name: strings.admin.edit, exact: true });
+    await expect(edit).toBeEnabled();
+    latest.version = '10';
+    latest.name = 'Tên thay đổi sau khi tải danh sách';
+    await edit.click();
+    const resume = page.getByRole('button', { name: r.resume });
+    await resume.click();
+    await expect(page.getByText(r.loadFailed)).toBeVisible();
+    await expect(page.locator('#episode-name')).toHaveCount(0);
+    await resume.click();
+    await expect(page.getByText(r.compare)).toBeVisible();
+    await expect(page.getByText(latest.name, { exact: true })).toBeVisible();
+    await expect(page.locator('#episode-name')).toHaveValue(mine);
+    await expect(page.locator('#episode-name')).toBeDisabled();
+    expect(writes).toEqual([]);
+    expect(reads).toBe(2);
+  });
