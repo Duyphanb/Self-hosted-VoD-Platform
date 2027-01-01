@@ -1,6 +1,6 @@
 import { OrderDiff, OrderList } from './OrderDiff';
 import { useDraftSync } from './DraftSync';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { OrderControls } from '../../components/OrderControls';
 import { ErrorState } from '../../components/StateViews';
@@ -16,6 +16,15 @@ import { Discard, RevisionReview, type Review } from './RevisionReview';
 type Row = { id: string; label: string };
 export type Order = { items: Row[]; orderVersion: string };
 type Intent = { base: Order; ids: string[]; review?: Review; old?: string[] };
+
+// Budget the complete UTF-8 request, including the widest possible draft version and the
+// pre-write review marker. Display names are optional context. Never shorten either sequence of IDs.
+function draftForStorage(intent: Intent): Intent {
+  const body = JSON.stringify({ expectedVersion: '9223372036854775807', payload: { ...intent, review: 'conflict' } });
+  if (new TextEncoder().encode(body).length <= 1024 * 1024) return intent;
+  const items = intent.base.items.map(({ id, label }) => ({ id, label: t.shortPosition(label) }));
+  return { ...intent, base: { ...intent.base, items } };
+}
 
 function matchesSnapshot({ base, ids }: Intent, current: Order) {
   const intended = new Set(ids);
@@ -37,8 +46,9 @@ export function useOrder(key: string, snapshot: () => Order | undefined, read: (
     setDraft(null);
     setFailure(undefined);
   };
+  const stored = useMemo(() => draft && draftForStorage(draft), [draft]);
   const sync = useDraftSync({
-    slot, value: draft, dirty: !!draft, reset: clear,
+    slot, value: stored, dirty: !!draft, reset: clear,
     restore: intent => {
       if (!intent) return;
       const current = snapshot();
@@ -62,7 +72,7 @@ export function useOrder(key: string, snapshot: () => Order | undefined, read: (
         setDraft({ ...intent, review: 'conflict' });
         return;
       }
-      if (!await sync.prepare(intent)) {
+      if (!await sync.prepare(draftForStorage(intent))) {
         setDraft(intent);
         return;
       }

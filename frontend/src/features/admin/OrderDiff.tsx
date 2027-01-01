@@ -27,7 +27,9 @@ export function OrderDiff({ base, mine, latest }: { base: Order; mine: string[];
     const old = before.get(id);
     if (old === undefined) return [];
     const original = base.items[old].label;
-    if (original && label && original !== label) return [{ id, detail: original + ' → ' + label, labeled: true }];
+    if (original && label && original !== label && original !== t.shortPosition(label)) {
+      return [{ id, detail: original + ' → ' + label, labeled: true }];
+    }
     if (old === index) return [];
     return [{ id, detail: (label ? label + ' · ' : '') + (old + 1) + ' → ' + (index + 1), labeled: false }];
   });

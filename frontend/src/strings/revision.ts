@@ -60,6 +60,8 @@ export const revisionText = {
   removed: 'Đã bị bỏ',
   moved: 'Đổi vị trí',
   changedRows: 'Vị trí hoặc nhãn đã thay đổi',
+  shortPosition: (label: string) => label.split(' · ', 1)[0] + ' · …',
+  orderLimit: 'Danh sách vượt giới hạn 1 MiB của bản nháp. Chưa gửi thay đổi thứ tự.',
   savedPosition: (position: number, label: string) => 'Thứ tự đã lưu ' + position + ' · ' + label,
   archiveHelp: 'Kiểm tra lại bản mới nhất. Đóng hộp thoại rồi chọn lưu trữ lại nếu cần.',
   version: (value: string) => 'Phiên bản ' + value

@@ -239,7 +239,8 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal 
   const choice = phase === 'restore' || phase === 'conflict' || phase === 'unknown';
   const locked = hidden || choice || paused || !!notice;
   const showPanelOnly = hidden || choice || !!notice;
-  const status = phase === 'saving' ? t.saving : tooLarge ? t.draftLimit
+  const limit = slot.startsWith('order/') ? t.orderLimit : t.draftLimit;
+  const status = phase === 'saving' ? t.saving : tooLarge ? limit
     : phase === 'offline' || pending ? t.unsynced : remote?.savedAt ? t.saved(remote.savedAt) : '';
   const panel = denied ? <ForbiddenPage /> : !enabled ? null : <div className="grid min-w-0 gap-2 [overflow-wrap:anywhere]">
     {showPanelOnly && dirty && <DraftGuard dirty pending={paused} keep={keepLocal ?? (() => drafts?.set(slot, value))}
