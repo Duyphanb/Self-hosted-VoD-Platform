@@ -132,8 +132,9 @@ export async function listAdminGenres(client: ApiClient, signal?: AbortSignal): 
   return response.map(requireCatalogEntry);
 }
 
-export async function searchPeople(client: ApiClient, q: string, page = 0, signal?: AbortSignal): Promise<PersonPage> {
-  const search = new URLSearchParams({ page: String(page), size: '20' });
+export async function searchPeople(client: ApiClient, q: string, page = 0, signal?: AbortSignal,
+  size = 20): Promise<PersonPage> {
+  const search = new URLSearchParams({ page: String(page), size: String(size) });
   if (q !== '') search.set('q', q);
   const response = await client.request<unknown>(`/admin/people?${search}`, { authenticated: true, signal });
   if (!isRecord(response) || !Array.isArray(response.items)) throw new InvalidMovieResponseError('Server returned invalid people');

@@ -13,13 +13,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button, LinkButton } from '../../../components/Button';
 import { ErrorState, LoadingState } from '../../../components/StateViews';
-import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
+import { type ApiClient, ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
 import { isCanonicalUuid } from '../../../lib/uuid';
 import { slugify } from '../../../lib/slug';
 import { ForbiddenPage } from '../../../pages/AccessPages';
 import { NotFoundPage } from '../../../pages/NotFoundPage';
 import { useApiClient } from '../../auth/AuthContext';
-import { createMovie, updateMovie, getAdminMovie, listAdminMovies, listAdminGenres,
+import { createMovie, updateMovie, getAdminMovie, listAdminMovies, listAdminGenres, searchPeople,
   type AdminTitleDetail, type UpsertMovieRequest } from '../adminMoviesApi';
 import { adminTitleNavigation } from '../adminMovieNavigation';
 import { TitleArtwork } from '../components/TitleArtwork';
@@ -98,6 +98,24 @@ function formReducer(state: FormState, patch: Partial<MovieFormValues>): FormSta
   return { values, slugEdited };
 }
 
+type Credits = MovieFormValues['people'];
+
+// A person can be renamed without changing the title version. Search by the old name would
+// miss them or match a namesake. Resolve all selected IDs in one pass over the directory.
+async function refreshCredits(client: ApiClient, credits: Credits, latest: Credits, signal?: AbortSignal) {
+  const names = new Map(latest.map(row => [row.personId, row.name]));
+  const missing = new Set(credits.map(row => row.personId).filter(id => id && !names.has(id)));
+  for (let page = 0; missing.size; page++) {
+    const result = await searchPeople(client, '', page, signal, 100);
+    for (const person of result.items) {
+      if (missing.delete(person.id)) names.set(person.id, person.name);
+    }
+    if (page + 1 >= result.page.totalPages) break;
+  }
+  if (missing.size) throw new Error('Could not verify all selected credits');
+  return credits.map(row => row.personId ? { ...row, name: names.get(row.personId)! } : row);
+}
+
 function MovieForm({ initialValues, movieId, initialFranchise }: {
   initialValues: MovieFormValues;
   movieId?: string;
@@ -139,6 +157,9 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   const { back: returnTo } = adminTitleNavigation(useLocation().state, initialValues.franchiseId);
   const dirty = formSnapshot(values) !== formSnapshot(base) || !!genreDraft || !!review;
   const [editorKey, setEditorKey] = useState(0);
+  const [checkCredits, setCheckCredits] = useState<Credits | undefined>(
+    () => session.restored && !review && values.people.some(row => row.personId) ? values.people : undefined);
+  const [creditFailure, setCreditFailure] = useState<{ error: unknown }>();
   const sync = useDraftSync({
     slot: 'title/' + (movieId ?? 'new'), value: formState, dirty,
     restore: saved => {
@@ -149,16 +170,34 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
       const values = new Set(people.map(row => row.key)).size === people.length ? saved.values : {
         ...saved.values, people: people.map((row, index) => ({ ...row, key: 'restored-' + index }))
       };
+      setCreditFailure(undefined);
+      setCheckCredits(!saved.review && !drift && people.some(row => row.personId) ? values.people : undefined);
       setDraft({ ...saved, values, review: saved.review ?? (drift ? 'conflict' : undefined) });
       setEditorKey(value => value + 1);
       setLoadFranchises(!!saved.values.franchiseId);
     },
     reset: () => {
+      setCheckCredits(undefined);
+      setCreditFailure(undefined);
       discard();
       setDraft({ values: initialValues, base: initialValues, slugEdited: !!movieId, genreDraft: '', genreUnknown: false });
       setEditorKey(value => value + 1);
     }
   });
+  useEffect(() => {
+    if (!checkCredits || creditFailure || sync.hidden) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void refreshCredits(apiClient, checkCredits, [], signal).then(people => {
+      if (signal.aborted) return;
+      setDraft(current => ({ ...current, values: { ...current.values, people } }));
+      setCheckCredits(undefined);
+    }, error => {
+      if (!signal.aborted) setCreditFailure({ error });
+    });
+    return () => controller.abort();
+  }, [apiClient, checkCredits, creditFailure, setDraft, sync.hidden]);
+
   const destination = useQuery({
     queryKey: [...franchiseKey, values.franchiseId],
     queryFn: ({ signal }) => getFranchise(apiClient, values.franchiseId!, signal),
@@ -300,10 +339,22 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
     description={strings.catalog.titleMissingDescription}
     link={{ to: '/admin/titles', label: strings.catalog.backToTitles }} />;
 
+  const guard = <UnsavedMovieChanges allowNavigation={allowNavigation} dirty={dirty} pending={pending}
+    onKeep={keep} onDiscard={() => sync.remove()} />;
+  if (checkCredits) return <>
+    {sync.panel}
+    {guard}
+    {creditFailure ? <ErrorState error={creditFailure.error} title={r.loadFailed}
+      onRetry={() => setCreditFailure(undefined)} /> : <LoadingState label={strings.admin.loading} />}
+  </>;
+
   async function readLatest() {
     const latest = movieId ? movieDetailToForm(await getAdminMovie(apiClient, movieId)) : createEmptyMovieForm();
     const genres = await listAdminGenres(apiClient);
-    const candidate = { ...values, genres: values.genres.map(item => genres.find(g => g.id === item.id) ?? item) };
+    const people = await refreshCredits(apiClient, values.people, latest.people);
+    const candidate = {
+      ...values, people, genres: values.genres.map(item => genres.find(g => g.id === item.id) ?? item)
+    };
     const invalid = candidate.genres.some(item => !genres.some(g => g.id === item.id));
     if (candidate.franchiseId) {
       candidate.franchiseOrderVersion = candidate.franchiseId === latest.franchiseId
@@ -347,8 +398,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   return (
     <section className="min-w-0 max-w-5xl">
       {sync.panel}
-      <UnsavedMovieChanges allowNavigation={allowNavigation} dirty={dirty} pending={pending}
-        onKeep={keep} onDiscard={() => sync.remove()} />
+      {guard}
       {session.restored && !applied && <p role="status">{r.restored}</p>}
       {applied && !review && <p role="status">{r.applied}</p>}
       {review && <RevisionReview mode={review} read={readLatest}>

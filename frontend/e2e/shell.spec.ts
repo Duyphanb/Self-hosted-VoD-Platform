@@ -4021,3 +4021,53 @@ for (const interrupt of ['focus', 'reload', 'lost']) {
     expect(posts).toBe(1);
   });
 }
+
+test('9C Studio refreshes a renamed credit by ID on resume and comparison', async ({ page }) => {
+  await fixtures(page);
+  const person = { id: batchId(18), name: 'Tên lúc chọn', slug: 'ten-luc-chon' };
+  const other = { ...person, id: batchId(19), slug: 'ten-luc-chon-2' };
+  const saved: unknown[] = [];
+  await page.route('**/api/v1/admin/titles/' + titleId, route => {
+    if (route.request().method() === 'GET') return route.fallback();
+    saved.push(route.request().postDataJSON().people);
+    person.name = 'Tên lúc so sánh';
+    return route.fulfill({ status: 409, json: {
+      status: 409, code: 'CATALOG_VERSION_CONFLICT', message: 'Conflict', timestamp: '2027-01-01T00:00:00Z'
+    } });
+  });
+  let missing = true;
+  await page.route('**/api/v1/admin/people**', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const size = Number(params.get('size'));
+    const index = Number(params.get('page'));
+    const first = [other, ...Array.from({ length: size - 1 }, (_, i) => ({
+      id: batchId(100 + i), name: 'An ' + i, slug: 'an-' + i
+    }))];
+    const all = params.has('q') ? [other, person] : missing ? first : [...first, person];
+    return route.fulfill({ json: {
+      items: all.slice(index * size, (index + 1) * size),
+      page: { page: index, size, totalElements: all.length, totalPages: Math.ceil(all.length / size) }
+    } });
+  });
+  await page.goto('/admin/titles/' + titleId + '/edit');
+  await page.getByRole('button', { name: strings.credits.add }).click();
+  const input = page.locator('#movie-people-0-personId');
+  await input.fill(person.name);
+  await page.getByRole('option').filter({ hasText: person.id }).click();
+  await expect(page.getByText(r.saved('2027-01-01T00:00:00Z'))).toBeVisible();
+  person.name = 'Tên khi mở lại';
+  await page.reload();
+  await page.getByRole('button', { name: r.resume }).click();
+  await expect(page.getByRole('heading', { name: r.loadFailed })).toBeVisible();
+  await expect(page.getByRole('button', { name: strings.common.saveChanges })).toHaveCount(0);
+  expect(saved).toHaveLength(0);
+  missing = false;
+  await page.getByRole('button', { name: strings.common.retry, exact: true }).click();
+  await expect(input).toHaveValue(person.name);
+  await page.getByRole('button', { name: strings.common.saveChanges }).click();
+  await expect.poll(() => saved).toEqual([[{ personId: person.id, role: 'ACTOR' }]]);
+  await expect(page.getByText(person.name + ' · ACTOR · ' + person.id)).toBeVisible();
+  await page.getByRole('radio', { name: strings.catalog.formCredits + ' · ' + r.mine }).check();
+  await page.getByRole('button', { name: r.apply }).click();
+  await expect(input).toHaveValue(person.name);
+});
