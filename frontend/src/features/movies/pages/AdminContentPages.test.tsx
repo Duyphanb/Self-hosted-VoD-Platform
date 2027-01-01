@@ -251,6 +251,26 @@ describe('Franchise and episode administration', () => {
     expect(request.mock.calls.some(([, options]) => options.method === 'PUT')).toBe(false);
   });
 
+  it.each(['franchise', 'episodes'])('shows actual %s positions when a reorder only closes gaps', async target => {
+    const series = target === 'franchise';
+    const path = series ? '/admin/franchises/' + franchiseId : '/admin/titles/' + titleId + '/episodes';
+    const franchise = { version: '1', id: franchiseId, name: 'Loạt mẫu', status: 'PUBLISHED' };
+    const list = (step: number) => ({
+      ...(series ? { franchise } : {}), page, orderVersion: step === 2 ? '8' : '9',
+      items: [episodeId, secondTitleId].map((id, i) => ({
+        id, version: '2', status: 'DRAFT',
+        ...(series ? { title: 'Phần ' + i, franchise: { id: franchiseId, order: step * (i + 1) } } :
+          { titleId, displayLabel: 'SP' + i, ordinal: step * (i + 1), name: null, videoStatus: null })
+      }))
+    });
+    request.mockResolvedValueOnce(list(2)).mockResolvedValue(list(1));
+    renderPage(path);
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Xuống ·/ }))[0]);
+    expect(await screen.findByText(/Thứ tự đã lưu 4.*→.*Thứ tự đã lưu 2/)).toHaveTextContent(secondTitleId);
+    expect(screen.getByText(/Thứ tự đã lưu 2.*→.*Thứ tự đã lưu 1/)).toHaveTextContent(episodeId);
+    expect(request.mock.calls.some(([, options]) => options.method === 'PUT')).toBe(false);
+  });
+
   it('distinguishes an episode name containing the order of another upload link', async () => {
     const first = { id: episodeId, titleId, version: '2', ordinal: 1, displayLabel: null, name: 'Gặp lại · Thứ tự 2',
       status: 'DRAFT', videoStatus: null };

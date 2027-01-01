@@ -148,12 +148,15 @@ function FranchiseDetails({ id }: { id: string }) {
 }
 
 function partOrder(page: { items: FranchisePart[]; orderVersion: string }) {
-  return { orderVersion: page.orderVersion, items: page.items.map(row => ({ id: row.id, label: row.title })) };
+  return { orderVersion: page.orderVersion, items: page.items.map(row => ({
+    id: row.id, label: row.franchise ? r.savedPosition(row.franchise.order, row.title) : row.title
+  })) };
 }
 
 function episodeOrder(page: { items: AdminEpisode[]; orderVersion: string }) {
-  return { orderVersion: page.orderVersion,
-    items: page.items.map(row => ({ id: row.id, label: strings.admin.uploadEpisode(row) })) };
+  return { orderVersion: page.orderVersion, items: page.items.map(row => ({
+    id: row.id, label: r.savedPosition(row.ordinal, strings.admin.orderEpisodeLabel(row))
+  })) };
 }
 
 export function AdminEpisodesPage() {

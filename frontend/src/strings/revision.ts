@@ -52,6 +52,8 @@ export const revisionText = {
   added: 'Mục mới',
   removed: 'Đã bị bỏ',
   moved: 'Đổi vị trí',
+  changedRows: 'Vị trí hoặc nhãn đã thay đổi',
+  savedPosition: (position: number, label: string) => 'Thứ tự đã lưu ' + position + ' · ' + label,
   archiveHelp: 'Kiểm tra lại bản mới nhất. Đóng hộp thoại rồi chọn lưu trữ lại nếu cần.',
   version: (value: string) => 'Phiên bản ' + value
 };

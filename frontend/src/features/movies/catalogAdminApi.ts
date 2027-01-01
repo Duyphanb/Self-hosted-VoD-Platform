@@ -42,6 +42,7 @@ export type PartRole = typeof partRoles[number];
 export type FranchisePart = {
   version: string;
   id: string; title: string; status: MovieStatus; franchiseRole: PartRole;
+  franchise?: { id: string; order: number };
   slug?: string; releaseYear?: number | null; posterImage?: Artwork | null;
 };
 type Page<T> = { items: T[]; page: PageMeta };
