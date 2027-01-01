@@ -30,12 +30,33 @@ describe('Admin full-order reads', () => {
       path + '?page=' + i + '&size=100&expectedOrderVersion=' + version, expect.objectContaining({ authenticated: true }));
   });
 
-  it.each(['version', 'parent', 'ordinal', 'duplicate', 'offset', 'total', 'size', 'missing'])(
+  it('keeps positive, ascending ordinals with gaps across pages', async () => {
+    const first = snapshot(0, 101);
+    first.items.forEach((item, index) => {
+      item.ordinal = 1 + 2 * index;
+    });
+    const second = snapshot(1, 101);
+    second.items[0].ordinal = 204;
+    const request = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+    const result = await loadAll<AdminEpisode>({ request } as unknown as ApiClient, path);
+    expect(result.items.map(item => item.ordinal)).toEqual([...first.items.map(item => item.ordinal), 204]);
+  });
+
+  it.each([0, -1, 1.5, Number.NaN, 2 ** 31])('rejects invalid episode ordinal %s', async ordinal => {
+    const first = snapshot(0, 1);
+    first.items[0].ordinal = ordinal;
+    const request = vi.fn().mockResolvedValue(first);
+    await expect(loadAll<AdminEpisode>({ request } as unknown as ApiClient, path))
+      .rejects.toBeInstanceOf(InconsistentOrder);
+  });
+
+  it.each(['version', 'parent', 'ordinal', 'repeated', 'duplicate', 'offset', 'total', 'size', 'missing'])(
     'rejects mixed pages on %s drift', async kind => {
       const second = snapshot(1, 101);
       if (kind === 'version') second.orderVersion = '6';
       if (kind === 'parent') second.items[0].titleId = id(600);
       if (kind === 'ordinal') second.items[0].ordinal = 99;
+      if (kind === 'repeated') second.items[0].ordinal = 100;
       if (kind === 'duplicate') second.items[0].id = id(42);
       if (kind === 'offset') second.page.page = 0;
       if (kind === 'total') second.page.totalElements = 102;

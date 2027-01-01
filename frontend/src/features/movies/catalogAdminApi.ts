@@ -77,6 +77,7 @@ export async function loadAll<T extends AdminEpisode | FranchisePart, P extends 
   const { totalPages, totalElements } = first.page;
   const items: T[] = [];
   const ids = new Set<string>();
+  let previousOrdinal = 0;
   for (let page = 0; page === 0 || page < totalPages; page += 1) {
     const current = page === 0 ? first : await load(page, version);
     const meta = current.page;
@@ -90,9 +91,13 @@ export async function loadAll<T extends AdminEpisode | FranchisePart, P extends 
       revision(franchise.version);
     }
     for (const row of current.items) {
-      if (!isCanonicalUuid(row.id) || ids.has(row.id)
-        || ('titleId' in row ? episodesPath(row.titleId) !== path || row.ordinal !== items.length + 1
-          : !('franchise' in current))) throw new InconsistentOrder();
+      if (!isCanonicalUuid(row.id) || ids.has(row.id)) throw new InconsistentOrder();
+      if ('titleId' in row) {
+        // Existing episodes can have gaps. Ordinals must still increase across page boundaries.
+        if (episodesPath(row.titleId) !== path || !Number.isInteger(row.ordinal)
+          || row.ordinal <= previousOrdinal || row.ordinal > 2_147_483_647) throw new InconsistentOrder();
+        previousOrdinal = row.ordinal;
+      } else if (!('franchise' in current)) throw new InconsistentOrder();
       revision(row.version);
       ids.add(row.id);
       items.push(row);
