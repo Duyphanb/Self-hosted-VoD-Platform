@@ -348,7 +348,9 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   };
 
   if (forbidden) return <ForbiddenPage />;
-  if (sync.hidden) return <>{sync.panel}</>;
+  // Keep a pending reference POST mounted while the editor is concealed for revalidation.
+  const conceal = referencePending && sync.checkingWrite;
+  if (sync.hidden && !conceal) return <>{sync.panel}</>;
   if (missing) return <NotFoundPage title={strings.catalog.titleMissing}
     description={strings.catalog.titleMissingDescription}
     link={{ to: '/admin/titles', label: strings.catalog.backToTitles }} />;
@@ -412,7 +414,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   return (
     <section className="min-w-0 max-w-5xl">
       {sync.panel}
-      {guard}
+      {!conceal && guard}
       {session.restored && !applied && <p role="status">{r.restored}</p>}
       {applied && !review && <p role="status">{r.applied}</p>}
       {review && <RevisionReview mode={review} read={readLatest}>
@@ -456,7 +458,8 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
         </>}
       </RevisionReview>}
       {!movieId && <h1 className="text-page font-semibold text-text">{strings.catalog.newTitle}</h1>}
-      <form className="mt-2 grid grid-cols-1 gap-6" noValidate onSubmit={(event) => void submit(event)}>
+      <form className={conceal ? 'hidden' : 'mt-2 grid grid-cols-1 gap-6'} noValidate
+        onSubmit={(event) => void submit(event)}>
         {hasSubmitted && (Object.keys(errors).length || generalErrors.length) ? (
           <div className="rounded-panel border border-danger bg-raised p-4" ref={summaryRef} role="alert" tabIndex={-1}>
             <h2 className="font-semibold">{strings.catalog.titleSaveFailed}</h2>

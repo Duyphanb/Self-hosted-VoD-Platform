@@ -63,6 +63,10 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal,
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const session = useRef<AbortController>();
   const verified = useRef(false);
+  // A response to an older mutation must never satisfy a newer access check.
+  const [access, setAccess] = useState<'checking' | 'locked'>();
+  const accessCycle = useRef(0);
+  const writeAccess = useRef<Promise<void>>();
   const cycle = useRef(0);
   // A failed read after an uncertain mutation must not turn a later reconnect into a silent retry.
   const reconcile = useRef<'unknown' | 'conflict'>();
@@ -111,10 +115,39 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal,
     if (!enabled) return;
     const controller = new AbortController();
     session.current = controller;
-    const verify = () => {
-      if (stopped.current || running.current || controller.signal.aborted) return;
+    const checkAccess = async () => {
+      const { signal } = controller;
+      if (signal.aborted) return;
+      const check = ++accessCycle.current;
+      if (running.current || stopped.current) {
+        verified.current = false;
+        setAccess('checking');
+        // Coalesce events while waiting for autosave, so the GET observes its committed version.
+        await running.current;
+        if (signal.aborted || check !== accessCycle.current) return;
+      }
+      if (stopped.current) {
+        // Preserve the version pinned by an explicit save or discard. Check authority only.
+        try {
+          checked(await api.request<RecordOf<T>>(url, { authenticated: true, signal, cache: 'no-store' }));
+          if (!signal.aborted && check === accessCycle.current) {
+            verified.current = true;
+            setAccess(undefined);
+          }
+        } catch {
+          if (!signal.aborted && check === accessCycle.current) {
+            verified.current = false;
+            setAccess('locked');
+          }
+        }
+        return;
+      }
+      setAccess(undefined);
       const previous = current.current;
-      void read(previous === 'unknown' || previous === 'conflict' ? previous : undefined);
+      await read(previous === 'unknown' || previous === 'conflict' ? previous : undefined);
+    };
+    const verify = () => {
+      writeAccess.current = checkAccess();
     };
     verify();
     window.addEventListener('focus', verify);
@@ -125,7 +158,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal,
       window.removeEventListener('focus', verify);
       window.removeEventListener('online', verify);
     };
-  }, [enabled, read]);
+  }, [api, enabled, read, url]);
 
   const put = useCallback(async (text: string, seen: RecordOf<T>, signal: AbortSignal, source = text) => {
     transition('saving');
@@ -158,7 +191,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal,
 
   const pending = enabled && !!value && (dirty || force || (!!remote?.payload && !!ack)) && encoded !== ack;
   useEffect(() => {
-    if (!pending || paused || phase !== 'ready' || notice || tooLarge) return;
+    if (!pending || paused || access || phase !== 'ready' || notice || tooLarge) return;
     timer.current = setTimeout(() => {
       const signal = session.current?.signal;
       const seen = last.current;
@@ -168,7 +201,17 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal,
       });
     }, 800);
     return () => clearTimeout(timer.current);
-  }, [encoded, notice, paused, pending, phase, put, tooLarge]);
+  }, [access, encoded, notice, paused, pending, phase, put, tooLarge]);
+
+  async function canWrite() {
+    // Focus may change more than once before a pending Save can proceed.
+    let latest;
+    do {
+      latest = writeAccess.current;
+      await latest;
+    } while (latest !== writeAccess.current);
+    return verified.current && !session.current?.signal.aborted && current.current === 'ready';
+  }
 
   // Freeze scheduling before the official mutation or discard. Drain the one in-flight PUT first.
   async function freeze() {
@@ -178,7 +221,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal,
     pause(true);
     clearTimeout(timer.current);
     await running.current;
-    if (session.current?.signal.aborted || !last.current || current.current !== 'ready') {
+    if (!last.current || !await canWrite()) {
       resume();
       return false;
     }
@@ -195,7 +238,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal,
     const signal = session.current?.signal;
     const seen = last.current;
     if (!signal || !seen || signal.aborted || !intent
-      || !await put(encode(intent), seen, signal, encoded) || signal.aborted) {
+      || !await put(encode(intent), seen, signal, encoded) || !await canWrite() || signal.aborted) {
       resume();
       return false;
     }
@@ -268,7 +311,8 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal,
       }
     }
   }
-  const hidden = denied || phase === 'locked' || phase === 'checking';
+  const visiblePhase = access ?? phase;
+  const hidden = denied || visiblePhase === 'locked' || visiblePhase === 'checking';
   const choice = phase === 'restore' || phase === 'conflict' || phase === 'unknown';
   const locked = hidden || choice || paused || !!notice;
   const showPanelOnly = hidden || choice || !!notice;
@@ -282,7 +326,7 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal,
         drafts?.delete(slot);
       }} />}
     {notice && <p role="alert">{notice}</p>}
-    {hidden ? <p role="status">{phase === 'checking' ? t.loading : t.locked}</p>
+    {hidden ? <p role="status">{visiblePhase === 'checking' ? t.loading : t.locked}</p>
       : choice && remote ? <>
         <h2 className="text-lg font-semibold" role="alert">
           {phase === 'restore' ? t.available : phase === 'unknown' ? t.unknown : t.draftConflict}
@@ -319,8 +363,12 @@ export function useDraftSync<T>({ slot, value, dirty, restore, reset, keepLocal,
           }} />}
         </div>
       </> : status && <p role="status">{status}</p>}
-    {['locked', 'offline'].includes(phase) &&
-      <div><Button variant="secondary" onClick={() => void read()}>{t.reload}</Button></div>}
+    {['locked', 'offline'].includes(visiblePhase) &&
+      <div><Button variant="secondary" disabled={paused} onClick={() => {
+        setAccess(undefined);
+        void read();
+      }}>{t.reload}</Button></div>}
   </div>;
-  return { panel, prepare, preserve, resume, remove, hidden: showPanelOnly, locked, pending };
+  return { panel, prepare, preserve, resume, remove, hidden: showPanelOnly, locked, pending,
+    checkingWrite: !denied && access === 'checking' && paused };
 }

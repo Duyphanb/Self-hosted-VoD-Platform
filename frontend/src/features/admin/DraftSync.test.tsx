@@ -212,6 +212,81 @@ describe('Private Studio draft synchronization', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('Newer');
   });
 
+  it.each([403, 503])('does not expose a late acknowledgement when access recheck returns %i', async status => {
+    let finish!: (value: ReturnType<typeof row>) => void;
+    let deny!: (reason: Error) => void;
+    const response = new Promise<ReturnType<typeof row>>(resolve => {
+      finish = resolve;
+    });
+    const check = new Promise<never>((_, reject) => {
+      deny = reject;
+    });
+    api.request.mockResolvedValueOnce(empty).mockReturnValueOnce(response).mockReturnValueOnce(check);
+    mount();
+    await advance();
+    type('Private');
+    await advance(800);
+    type('Later edit');
+    fireEvent(window, new Event('focus'));
+    fireEvent(window, new Event('online'));
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    finish(row('1', 'Private'));
+    await advance();
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect(api.request).toHaveBeenCalledTimes(3);
+    expect(api.request.mock.calls[2][0]).toEqual(url);
+    expect(api.request.mock.calls[2][1].method).toBeUndefined();
+    deny(new ApiRequestError(status, null));
+    await advance(2000);
+    expect(screen.getByText(t.locked)).toBeVisible();
+    expect(screen.queryByText(t.saved(when))).toBeNull();
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect(api.request).toHaveBeenCalledTimes(3);
+  });
+
+  it('syncs newer typing only after a successful recheck following an in-flight PUT', async () => {
+    let finish!: (value: ReturnType<typeof row>) => void;
+    const response = new Promise<ReturnType<typeof row>>(resolve => {
+      finish = resolve;
+    });
+    api.request.mockResolvedValueOnce(empty).mockReturnValueOnce(response)
+      .mockResolvedValueOnce(row('1', 'Private')).mockResolvedValueOnce(row('2', 'Later edit'));
+    mount();
+    await advance();
+    type('Private');
+    await advance(800);
+    type('Later edit');
+    fireEvent(window, new Event('online'));
+    finish(row('1', 'Private'));
+    await advance();
+    expect(screen.getByLabelText('Name')).toHaveValue('Later edit');
+    await advance(800);
+    expect(api.request).toHaveBeenCalledTimes(4);
+    expect(api.request.mock.calls[3][1].json).toEqual({ expectedVersion: '1', payload: { name: 'Later edit' } });
+  });
+
+  it('cannot start an official commit if the access check fails during preparation', async () => {
+    let finish!: (value: ReturnType<typeof row>) => void;
+    const response = new Promise<ReturnType<typeof row>>(resolve => {
+      finish = resolve;
+    });
+    api.request.mockResolvedValueOnce(empty).mockReturnValueOnce(response)
+      .mockRejectedValueOnce(new ApiRequestError(503, null)).mockResolvedValueOnce({ ...empty, version: '2' });
+    mount();
+    await advance();
+    type('Private');
+    fireEvent.click(screen.getByText('Commit'));
+    await advance();
+    fireEvent(window, new Event('focus'));
+    await advance();
+    expect(screen.getByText(t.locked)).toBeVisible();
+    finish(row('1', 'Private'));
+    await advance(1600);
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect(api.request).toHaveBeenCalledTimes(3);
+    expect(api.request.mock.calls[2][1].method).toBeUndefined();
+  });
+
   it('hides private content when access cannot be verified again', async () => {
     api.request.mockResolvedValueOnce(row('1', 'Private')).mockRejectedValueOnce(new ApiRequestError(503, null));
     mount();
