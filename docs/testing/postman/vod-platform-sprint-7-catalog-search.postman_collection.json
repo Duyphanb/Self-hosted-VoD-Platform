@@ -214,6 +214,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "pm.variables.set('franchiseVersion', pm.response.json().version);",
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));",
                   "pm.test('New franchise is DRAFT', () => pm.expect(pm.response.json().status).to.equal('DRAFT'));",
                   "pm.variables.set('franchiseId', pm.response.json().id);"
@@ -329,6 +330,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "pm.variables.set('franchiseVersion', pm.response.json().version);",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('Franchise is PUBLISHED', () => pm.expect(pm.response.json().status).to.equal('PUBLISHED'));"
                 ]
@@ -368,7 +370,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Newman S7 {{sprint7Suffix}}\",\n  \"slug\": \"newman-s7-{{sprint7Suffix}}\",\n  \"status\": \"PUBLISHED\"\n}",
+              "raw": "{\n  \"expectedVersion\": \"{{franchiseVersion}}\",\n  \"name\": \"Newman S7 {{sprint7Suffix}}\",\n  \"slug\": \"newman-s7-{{sprint7Suffix}}\",\n  \"status\": \"PUBLISHED\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -388,6 +390,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "pm.variables.set('catalogGenreId', pm.response.json().id);",
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));"
                 ]
               }
@@ -438,6 +441,38 @@
           }
         },
         {
+          "name": "Read the initial franchise order",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{adminToken}}", "type": "string" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/admin/franchises/{{franchiseId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Empty franchise has a versioned order', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().orderVersion).to.equal('0');",
+                  "  pm.expect(pm.response.json().items).to.be.empty;",
+                  "});",
+                  "pm.variables.set('partOrderVersion', pm.response.json().orderVersion);"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
           "name": "Create the visible movie as draft",
           "event": [
             {
@@ -445,11 +480,13 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "pm.variables.set('partOrderVersion', pm.response.json().franchise.orderVersion);",
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));",
                   "pm.variables.set('visibleTitleId', pm.response.json().id);",
                   "pm.test('Admin title includes role', () => pm.expect(pm.response.json().franchiseRole).to.equal('SPIN_OFF'));",
                   "pm.test('Draft is private', () => pm.expect(pm.response.json().status).to.equal('DRAFT'));",
                   "pm.variables.set('fixtureTitleId', pm.response.json().id);",
+                  "pm.variables.set('fixtureVersion', pm.response.json().version);",
                   "pm.variables.set('fixtureEpisodeId', pm.response.json().episode.id);"
                 ]
               }
@@ -487,7 +524,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"S7 visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genres\": [\n    \"Newman S7 {{sprint7Suffix}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\",\n  \"contentType\": \"MOVIE\",\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 1,\n  \"franchiseRole\": \"SPIN_OFF\"\n}",
+              "raw": "{\n  \"title\": \"S7 visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genreIds\": [\n    \"{{catalogGenreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\",\n  \"contentType\": \"MOVIE\",\n  \"expectedFranchiseOrders\": [\n    {\n      \"franchiseId\": \"{{franchiseId}}\",\n      \"expectedVersion\": \"{{partOrderVersion}}\"\n    }\n  ],\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 1,\n  \"franchiseRole\": \"SPIN_OFF\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -561,7 +598,7 @@
             "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"S7 visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genres\": [\n    \"Newman S7 {{sprint7Suffix}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\",\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 1,\n  \"franchiseRole\": \"SPIN_OFF\"\n}",
+              "raw": "{\n  \"expectedVersion\": \"{{fixtureVersion}}\",\n  \"title\": \"S7 visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genreIds\": [\n    \"{{catalogGenreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\",\n  \"expectedFranchiseOrders\": [\n    {\n      \"franchiseId\": \"{{franchiseId}}\",\n      \"expectedVersion\": \"{{partOrderVersion}}\"\n    }\n  ],\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 1,\n  \"franchiseRole\": \"SPIN_OFF\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -575,6 +612,9 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "pm.test('Publishing preserves part order', () => {",
+                  "  pm.expect(pm.response.json().franchise.orderVersion).to.equal(pm.variables.get('partOrderVersion'));",
+                  "});",
                   "pm.test('Publish succeeds', () => pm.response.to.have.status(200));",
                   "pm.test('Publisher kept title ID', () => pm.expect(pm.response.json().id).to.equal(pm.variables.get('fixtureTitleId')));",
                   "pm.test('Title is PUBLISHED', () => pm.expect(pm.response.json().status).to.equal('PUBLISHED'));"
@@ -591,6 +631,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "pm.variables.set('partOrderVersion', pm.response.json().franchise.orderVersion);",
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));",
                   "pm.test('Title is DRAFT', () => pm.expect(pm.response.json().status).to.equal('DRAFT'));",
                   "pm.variables.set('draftTitleId', pm.response.json().id);"
@@ -630,7 +671,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"S7 draft movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-draft-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genres\": [\n    \"Newman S7 {{sprint7Suffix}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\",\n  \"contentType\": \"MOVIE\",\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 2\n}",
+              "raw": "{\n  \"title\": \"S7 draft movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-draft-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genreIds\": [\n    \"{{catalogGenreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\",\n  \"contentType\": \"MOVIE\",\n  \"expectedFranchiseOrders\": [\n    {\n      \"franchiseId\": \"{{franchiseId}}\",\n      \"expectedVersion\": \"{{partOrderVersion}}\"\n    }\n  ],\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 2\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -650,6 +691,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "pm.variables.set('seriesVersion', pm.response.json().version);",
+                  "pm.variables.set('partOrderVersion', pm.response.json().franchise.orderVersion);",
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));",
                   "pm.test('Title is DRAFT', () => pm.expect(pm.response.json().status).to.equal('DRAFT'));",
                   "pm.variables.set('seriesId', pm.response.json().id);"
@@ -689,7 +732,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"S7 series {{sprint7Suffix}}\",\n  \"slug\": \"s7-series-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genres\": [\n    \"Newman S7 {{sprint7Suffix}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\",\n  \"contentType\": \"TV_SEASON\",\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 3\n}",
+              "raw": "{\n  \"title\": \"S7 series {{sprint7Suffix}}\",\n  \"slug\": \"s7-series-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genreIds\": [\n    \"{{catalogGenreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\",\n  \"contentType\": \"TV_SEASON\",\n  \"expectedFranchiseOrders\": [\n    {\n      \"franchiseId\": \"{{franchiseId}}\",\n      \"expectedVersion\": \"{{partOrderVersion}}\"\n    }\n  ],\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 3\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -709,10 +752,12 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "pm.variables.set('partOrderVersion', pm.response.json().franchise.orderVersion);",
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));",
                   "pm.variables.set('otherVisibleTitleId', pm.response.json().id);",
                   "pm.test('Draft is private', () => pm.expect(pm.response.json().status).to.equal('DRAFT'));",
                   "pm.variables.set('fixtureTitleId', pm.response.json().id);",
+                  "pm.variables.set('fixtureVersion', pm.response.json().version);",
                   "pm.variables.set('fixtureEpisodeId', pm.response.json().episode.id);"
                 ]
               }
@@ -750,7 +795,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"S7 second visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-second-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genres\": [\n    \"Newman S7 {{sprint7Suffix}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\",\n  \"contentType\": \"MOVIE\",\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 4\n}",
+              "raw": "{\n  \"title\": \"S7 second visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-second-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genreIds\": [\n    \"{{catalogGenreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\",\n  \"contentType\": \"MOVIE\",\n  \"expectedFranchiseOrders\": [\n    {\n      \"franchiseId\": \"{{franchiseId}}\",\n      \"expectedVersion\": \"{{partOrderVersion}}\"\n    }\n  ],\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 4\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -824,7 +869,7 @@
             "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"S7 second visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-second-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genres\": [\n    \"Newman S7 {{sprint7Suffix}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\",\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 4\n}",
+              "raw": "{\n  \"expectedVersion\": \"{{fixtureVersion}}\",\n  \"title\": \"S7 second visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-second-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genreIds\": [\n    \"{{catalogGenreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\",\n  \"expectedFranchiseOrders\": [\n    {\n      \"franchiseId\": \"{{franchiseId}}\",\n      \"expectedVersion\": \"{{partOrderVersion}}\"\n    }\n  ],\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 4\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -838,6 +883,9 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "pm.test('Publishing preserves part order', () => {",
+                  "  pm.expect(pm.response.json().franchise.orderVersion).to.equal(pm.variables.get('partOrderVersion'));",
+                  "});",
                   "pm.test('Publish succeeds', () => pm.response.to.have.status(200));",
                   "pm.test('Publisher kept title ID', () => pm.expect(pm.response.json().id).to.equal(pm.variables.get('fixtureTitleId')));",
                   "pm.test('Title is PUBLISHED', () => pm.expect(pm.response.json().status).to.equal('PUBLISHED'));"
@@ -1106,6 +1154,38 @@
       "name": "Create, reorder, read and archive admin episodes",
       "item": [
         {
+          "name": "Read the initial series order",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{adminToken}}", "type": "string" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/admin/titles/{{seriesId}}/episodes"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Empty series has a versioned order', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().orderVersion).to.equal('0');",
+                  "  pm.expect(pm.response.json().items).to.be.empty;",
+                  "});",
+                  "pm.variables.set('episodeOrderVersion', pm.response.json().orderVersion);"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
           "name": "Create the first series episode",
           "event": [
             {
@@ -1113,6 +1193,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "pm.variables.set('episodeVersion', pm.response.json().version);",
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));",
                   "pm.variables.set('firstEpisodeId', pm.response.json().id);"
                 ]
@@ -1153,7 +1234,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"First fixture episode\",\n  \"status\": \"DRAFT\"\n}",
+              "raw": "{\n  \"expectedOrderVersion\": \"{{episodeOrderVersion}}\",\n  \"name\": \"First fixture episode\",\n  \"status\": \"DRAFT\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1161,6 +1242,38 @@
               }
             }
           },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Read the order after the first append",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{adminToken}}", "type": "string" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/admin/titles/{{seriesId}}/episodes"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('First append changes the order once', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().orderVersion).to.equal('1');",
+                  "  pm.expect(pm.response.json().items[0].id).to.equal(pm.variables.get('firstEpisodeId'));",
+                  "});",
+                  "pm.variables.set('episodeOrderVersion', pm.response.json().orderVersion);"
+                ]
+              }
+            }
+          ],
           "protocolProfileBehavior": {
             "disableCookies": true
           }
@@ -1213,7 +1326,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Second fixture episode\",\n  \"status\": \"PUBLISHED\"\n}",
+              "raw": "{\n  \"expectedOrderVersion\": \"{{episodeOrderVersion}}\",\n  \"name\": \"Second fixture episode\",\n  \"status\": \"PUBLISHED\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1233,6 +1346,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "pm.variables.set('episodeVersion', pm.response.json().version);",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('Episode update returns the edited name', () => {",
                   "  pm.expect(pm.response.json().name).to.equal('Edited fixture episode');",
@@ -1274,7 +1388,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Edited fixture episode\",\n  \"displayLabel\": \"Special\",\n  \"status\": \"DRAFT\"\n}",
+              "raw": "{\n  \"expectedVersion\": \"{{episodeVersion}}\",\n  \"name\": \"Edited fixture episode\",\n  \"displayLabel\": \"Special\",\n  \"status\": \"DRAFT\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1282,6 +1396,40 @@
               }
             }
           },
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "Read both episodes before reordering",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{adminToken}}", "type": "string" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/admin/titles/{{seriesId}}/episodes"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Episode metadata edit preserves the appended order', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().orderVersion).to.equal('2');",
+                  "  pm.expect(pm.response.json().items.map(item => item.id)).to.deep.equal([",
+                  "    pm.variables.get('firstEpisodeId'), pm.variables.get('secondEpisodeId')",
+                  "  ]);",
+                  "});",
+                  "pm.variables.set('episodeOrderVersion', pm.response.json().orderVersion);"
+                ]
+              }
+            }
+          ],
           "protocolProfileBehavior": {
             "disableCookies": true
           }
@@ -1334,7 +1482,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"ids\": [\n    \"{{secondEpisodeId}}\",\n    \"{{firstEpisodeId}}\"\n  ]\n}",
+              "raw": "{\n  \"expectedVersion\": \"{{episodeOrderVersion}}\",\n  \"ids\": [\n    \"{{secondEpisodeId}}\",\n    \"{{firstEpisodeId}}\"\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1354,6 +1502,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "pm.test('Reorder advanced once', () => pm.expect(pm.response.json().orderVersion).to.equal('3'));",
+                  "pm.variables.set('episodeOrderVersion', pm.response.json().orderVersion);",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "const items = pm.response.json().items;",
                   "pm.test('Admin episode list includes both statuses in the new order', () => {",
@@ -1472,7 +1622,7 @@
             "method": "DELETE",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/admin/episodes/{{firstEpisodeId}}",
+              "raw": "{{baseUrl}}/api/v1/admin/episodes/{{firstEpisodeId}}?expectedVersion={{episodeVersion}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -1482,6 +1632,9 @@
                 "admin",
                 "episodes",
                 "{{firstEpisodeId}}"
+              ],
+              "query": [
+                { "key": "expectedVersion", "value": "{{episodeVersion}}" }
               ]
             }
           },
@@ -1582,7 +1735,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"episodes\": [\n    {\n      \"displayLabel\": \"3\"\n    }\n  ]\n}",
+              "raw": "{\n  \"expectedOrderVersion\": \"{{episodeOrderVersion}}\",\n  \"episodes\": [\n    {\n      \"displayLabel\": \"3\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1643,7 +1796,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"episodes\": [\n    {\n      \"displayLabel\": \"3\"\n    }\n  ]\n}",
+              "raw": "{\n  \"expectedOrderVersion\": \"0\",\n  \"episodes\": [\n    {\n      \"displayLabel\": \"3\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1707,7 +1860,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"episodes\": [\n    {\n      \"displayLabel\": \"3\"\n    },\n    {\n      \"displayLabel\": \" Special \"\n    }\n  ]\n}",
+              "raw": "{\n  \"expectedOrderVersion\": \"{{episodeOrderVersion}}\",\n  \"episodes\": [\n    {\n      \"displayLabel\": \"3\"\n    },\n    {\n      \"displayLabel\": \" Special \"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1772,7 +1925,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"episodes\": [\n    {\n      \"displayLabel\": \"3\"\n    },\n    {\n      \"displayLabel\": \"4\"\n    }\n  ]\n}",
+              "raw": "{\n  \"expectedOrderVersion\": \"{{episodeOrderVersion}}\",\n  \"episodes\": [\n    {\n      \"displayLabel\": \"3\"\n    },\n    {\n      \"displayLabel\": \"4\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1833,7 +1986,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"episodes\": [\n    {\n      \"displayLabel\": \"3\"\n    },\n    {\n      \"displayLabel\": \"4\"\n    }\n  ]\n}",
+              "raw": "{\n  \"expectedOrderVersion\": \"{{episodeOrderVersion}}\",\n  \"episodes\": [\n    {\n      \"displayLabel\": \"3\"\n    },\n    {\n      \"displayLabel\": \"4\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1872,7 +2025,7 @@
             "method": "DELETE",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/admin/titles/{{seriesId}}",
+              "raw": "{{baseUrl}}/api/v1/admin/titles/{{seriesId}}?expectedVersion={{seriesVersion}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -1882,6 +2035,9 @@
                 "admin",
                 "titles",
                 "{{seriesId}}"
+              ],
+              "query": [
+                { "key": "expectedVersion", "value": "{{seriesVersion}}" }
               ]
             }
           },
@@ -1942,7 +2098,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"ids\": [\n    \"{{seriesId}}\",\n    \"{{otherVisibleTitleId}}\",\n    \"{{visibleTitleId}}\",\n    \"{{draftTitleId}}\"\n  ]\n}",
+              "raw": "{\n  \"expectedVersion\": \"{{partOrderVersion}}\",\n  \"ids\": [\n    \"{{seriesId}}\",\n    \"{{otherVisibleTitleId}}\",\n    \"{{visibleTitleId}}\",\n    \"{{draftTitleId}}\"\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4219,7 +4375,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Newman S7 {{sprint7Suffix}}\",\n  \"slug\": \"newman-s7-{{sprint7Suffix}}\",\n  \"status\": \"PUBLISHED\"\n}",
+              "raw": "{\n  \"expectedVersion\": \"{{franchiseVersion}}\",\n  \"name\": \"Newman S7 {{sprint7Suffix}}\",\n  \"slug\": \"newman-s7-{{sprint7Suffix}}\",\n  \"status\": \"PUBLISHED\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4259,7 +4415,7 @@
             "method": "DELETE",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/admin/franchises/{{franchiseId}}",
+              "raw": "{{baseUrl}}/api/v1/admin/franchises/{{franchiseId}}?expectedVersion={{franchiseVersion}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -4269,6 +4425,9 @@
                 "admin",
                 "franchises",
                 "{{franchiseId}}"
+              ],
+              "query": [
+                { "key": "expectedVersion", "value": "{{franchiseVersion}}" }
               ]
             }
           },
@@ -4325,7 +4484,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"ids\": [\n    \"{{seriesId}}\",\n    \"{{otherVisibleTitleId}}\",\n    \"{{visibleTitleId}}\",\n    \"{{draftTitleId}}\"\n  ]\n}",
+              "raw": "{\n  \"expectedVersion\": \"{{partOrderVersion}}\",\n  \"ids\": [\n    \"{{seriesId}}\",\n    \"{{otherVisibleTitleId}}\",\n    \"{{visibleTitleId}}\",\n    \"{{draftTitleId}}\"\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4431,7 +4590,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"First fixture episode\",\n  \"status\": \"DRAFT\"\n}",
+              "raw": "{\n  \"expectedOrderVersion\": \"{{episodeOrderVersion}}\",\n  \"name\": \"First fixture episode\",\n  \"status\": \"DRAFT\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4492,7 +4651,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"ids\": [\n    \"{{secondEpisodeId}}\",\n    \"{{firstEpisodeId}}\"\n  ]\n}",
+              "raw": "{\n  \"expectedVersion\": \"{{episodeOrderVersion}}\",\n  \"ids\": [\n    \"{{secondEpisodeId}}\",\n    \"{{firstEpisodeId}}\"\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4596,7 +4755,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Edited fixture episode\",\n  \"displayLabel\": \"Special\",\n  \"status\": \"DRAFT\"\n}",
+              "raw": "{\n  \"expectedVersion\": \"{{episodeVersion}}\",\n  \"name\": \"Edited fixture episode\",\n  \"displayLabel\": \"Special\",\n  \"status\": \"DRAFT\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4636,7 +4795,7 @@
             "method": "DELETE",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/admin/episodes/{{firstEpisodeId}}",
+              "raw": "{{baseUrl}}/api/v1/admin/episodes/{{firstEpisodeId}}?expectedVersion={{episodeVersion}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -4646,6 +4805,9 @@
                 "admin",
                 "episodes",
                 "{{firstEpisodeId}}"
+              ],
+              "query": [
+                { "key": "expectedVersion", "value": "{{episodeVersion}}" }
               ]
             }
           },
@@ -4685,7 +4847,7 @@
             "method": "DELETE",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/admin/franchises/{{franchiseId}}",
+              "raw": "{{baseUrl}}/api/v1/admin/franchises/{{franchiseId}}?expectedVersion={{franchiseVersion}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -4695,6 +4857,9 @@
                 "admin",
                 "franchises",
                 "{{franchiseId}}"
+              ],
+              "query": [
+                { "key": "expectedVersion", "value": "{{franchiseVersion}}" }
               ]
             }
           },

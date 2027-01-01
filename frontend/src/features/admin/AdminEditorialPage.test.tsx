@@ -1,3 +1,4 @@
+import { revisionText as r } from '../../strings/revision';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -24,7 +25,7 @@ const item: Collection = {
 const home: Home = { revision: '6', defaultConsumed: false, heroTitleIds: [uuid(1), uuid(2)], pinIds: [] };
 const detail = `${base}/${item.id}`;
 const titles = ['Mùa mưa', 'Trăng lên', 'Gió biển', 'Hoa nở'].map((title, index) => ({
-  id: uuid(index + 1), title, status: index === 2 ? 'DRAFT' : 'PUBLISHED', releaseYear: null,
+  version: '3', id: uuid(index + 1), title, status: index === 2 ? 'DRAFT' : 'PUBLISHED', releaseYear: null,
   description: '', genres: [], partLabel: null, posterUrl: null, slug: 'title-' + index,
   contentType: index === 1 ? 'TV_SEASON' : 'MOVIE', episodeCount: 1, playableEpisodeCount: 1, availability: 'PLAYABLE'
 }));
@@ -65,6 +66,10 @@ beforeEach(() => {
     const { pathname, searchParams } = new URL(String(url), 'http://localhost');
     const path = pathname.replace('/api/v1', '');
     if (!new Headers(init?.headers).has('Authorization')) return fail(401);
+    if (path === '/admin/editor-drafts') {
+      const payload = init?.method === 'PUT' ? JSON.parse(String(init.body)).payload : null;
+      return jsonResponse({ version: payload ? '1' : '0', savedAt: payload ? '2027-01-01T00:00:00Z' : null, payload });
+    }
     if (init?.method && init.method !== 'GET') return writes(path, init.method, JSON.parse(String(init.body)));
     const custom = get(path, searchParams);
     if (custom) return custom;
@@ -267,7 +272,7 @@ describe('Admin editorial workflows', () => {
     const form = input.closest('form')!;
     fireEvent.submit(form);
     fireEvent.submit(form);
-    expect(await screen.findByText(t.unknown)).toBeVisible();
+    expect(await screen.findByText(r.unknown)).toBeVisible();
     expect(screen.getByRole('button', { name: t.saveDraft })).toBeDisabled();
     expect(writes).toHaveBeenCalledTimes(1);
   });
@@ -304,10 +309,12 @@ describe('Admin editorial workflows', () => {
     fireEvent.change(await screen.findByLabelText(t.name), { target: { value: 'Bản đang sửa' } });
     const save = screen.getByRole('button', { name: t.saveDraft });
     fireEvent.click(save);
-    const reload = await screen.findByRole('button', { name: t.reload });
+    const reload = await screen.findByRole('button', { name: r.reload });
     expect(screen.getByLabelText(t.name)).toHaveValue('Bản đang sửa');
     expect(save).toBeDisabled();
     fireEvent.click(reload);
+    fireEvent.click(await screen.findByRole('radio', { name: t.name + ' · ' + r.latest }));
+    fireEvent.click(screen.getByText(r.apply));
     expect(await screen.findByDisplayValue('Bản mới')).toBeVisible();
     expect(writes).toHaveBeenCalledTimes(1);
   });
@@ -349,12 +356,13 @@ describe('Admin editorial workflows', () => {
     expect(writes).not.toHaveBeenCalled();
     const save = screen.getByRole('button', { name: t.saveHome });
     fireEvent.click(save);
-    const reload = await screen.findByRole('button', { name: t.reload });
+    const reload = await screen.findByRole('button', { name: r.reload });
     expect(save).toBeDisabled();
     expect(up).toBeDisabled();
     expect(up).toHaveAccessibleName(t.action(strings.admin.up, next.name, 1));
     expect(screen.getByRole('button', { name: t.action(strings.admin.down, 'Mùa mưa', 1) })).toBeDisabled();
     fireEvent.click(reload);
+    fireEvent.click(await screen.findByText(r.resetOrder));
     expect(await screen.findByRole('button', { name: t.action(strings.admin.up, next.name, 2) })).toBeEnabled();
     expect(writes.mock.calls).toEqual([[homePath, 'PUT', { expectedHomeRevision: '6', pinIds: [next.id, item.id] }]]);
   });

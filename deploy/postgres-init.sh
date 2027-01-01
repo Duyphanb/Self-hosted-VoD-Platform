@@ -157,6 +157,12 @@ SELECT format('ALTER FUNCTION %s OWNER TO %I', p.oid::regprocedure, :'owner_user
         to_regprocedure('public.frame_discardable(uuid,uuid)'))
    AND p.proowner <> (SELECT oid FROM pg_roles WHERE rolname = :'owner_user')
  ORDER BY p.oid \gexec
+-- After a role rotation keep the draft clock inaccessible to workers and undeletable by the API.
+-- The owner callback regrants SELECT, INSERT and UPDATE after migration, including on a fresh install.
+SELECT format('REVOKE ALL ON public.studio_editor_drafts FROM PUBLIC, %I', :'worker_user')
+ WHERE to_regclass('public.studio_editor_drafts') IS NOT NULL \gexec
+SELECT format('REVOKE DELETE ON public.studio_editor_drafts FROM %I', :'backend_user')
+ WHERE to_regclass('public.studio_editor_drafts') IS NOT NULL \gexec
 \i /init/frame-identity.sql
 COMMIT;
 \echo VOD_STEP:complete

@@ -610,8 +610,12 @@ test('Chrome publishes a series and checks the immediate successor before starti
     const header = await (await authorization).headerValue('authorization');
     await readyPaused();
     if (!header) throw new Error('Missing fixture session');
-    const response = await page.request.put('/api/v1/admin/titles/' + title + '/episodes/order', {
-      headers: { authorization: header }, data: { ids: [first, third, second] }
+    const episodesPath = '/api/v1/admin/titles/' + title + '/episodes';
+    const snapshot = await page.request.get(episodesPath, { headers: { authorization: header } });
+    expect(snapshot.status()).toBe(200);
+    const { orderVersion } = await snapshot.json();
+    const response = await page.request.put(episodesPath + '/order', {
+      headers: { authorization: header }, data: { ids: [first, third, second], expectedVersion: orderVersion }
     });
     expect(response.status()).toBe(204);
     await next.press('Enter');

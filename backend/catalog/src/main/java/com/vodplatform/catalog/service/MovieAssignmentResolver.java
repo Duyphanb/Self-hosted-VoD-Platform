@@ -8,7 +8,6 @@ import com.vodplatform.catalog.persistence.GenreRepository;
 import com.vodplatform.catalog.persistence.Person;
 import com.vodplatform.catalog.persistence.PersonRepository;
 import com.vodplatform.catalog.service.ValidatedMovie.CreditInput;
-import com.vodplatform.catalog.service.ValidatedMovie.GenreInput;
 import com.vodplatform.catalog.text.SlugNormalizer;
 import com.vodplatform.shared.error.ApiFieldError;
 import java.util.ArrayList;
@@ -24,40 +23,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
- * Turns the validated genres and credits of a movie upsert into the rows a movie is assigned to,
- * following ADR-009. Runs inside the movie write transaction.
- *
- * <p>Genres follow the {@code UpsertMovieRequest} rule: a genre with the same slug is reused and
- * keeps its stored name; otherwise a genre is created with the normalized name. When a concurrent
- * request creates the same genre first, the insert does nothing
- * ({@link GenreRepository#insertIfAbsent}) and that request's genre is reused, so concurrent
- * creation of the same genre never fails.
- *
- * <p>Credits are resolved in two steps, so that the movie service can write the movie row between
- * them and no person is inserted before a duplicate movie slug is reported:
- * <ol>
- *   <li>{@link #resolveCredits} only reads. A {@code personId} identifies the person (an unknown id
- *       is a 400 on {@code people[i].personId}). A name-only entry is compared case-insensitively,
- *       with diacritics significant, against the stored names of all people: one match reuses that
- *       person, several matches are a 400 on {@code people[i].personId} asking for an id, and no
- *       match means the person will be created. Name-only entries whose normalized names are
- *       equal ignoring case resolve to the same person. A (person, role) pair may appear once; the
- *       check runs on the resolved person, so a name that resolves to a person already credited
- *       in the same role is a duplicate.</li>
- *   <li>{@link #assignCredits} creates each new person once, with a generated slug
- *       ({@link PersonWriter}), and returns the assignments in request order.</li>
- * </ol>
- *
- * <p>New rows are inserted in one fixed order, whatever the request order: the new genres by
- * slug, then (the movie service resolves genres first) the new people by slug base, then name.
- * An insert that conflicts with another transaction's uncommitted row waits for that transaction,
- * so two requests inserting the same new rows in opposite orders would each wait for the other,
- * and PostgreSQL would abort one of them as a deadlock. In the fixed order the later request waits
- * at the first row both insert, before it holds a row the earlier one still needs. The order of
- * the returned genres and assignments, and so the credit {@code sort_order}, still follows the
- * request. The order is by slug base, not by the slug finally written, so people whose suffixes
- * cross can still deadlock, as can a movie write racing with an admin rename; the catalog write
- * services run a write again after such an abort ({@link CatalogWriteRetry}).
+ * Resolve existing genres by immutable identity and credits by ADR-009. Create people in deterministic
+ * slug order after the title flush, preserving input order for the actual credit assignments.
  */
 @Component
 class MovieAssignmentResolver {
@@ -83,30 +50,20 @@ class MovieAssignmentResolver {
         this.personWriter = new PersonWriter(personRepository);
     }
 
-    /**
-     * Returns one genre per input, in input order, creating the genres that do not exist yet in
-     * slug order (see the class comment).
-     */
-    List<Genre> resolveGenres(List<GenreInput> inputs) {
-        Map<String, Genre> genresBySlug = new HashMap<>();
-        genreRepository.findAllBySlugIn(inputs.stream().map(GenreInput::slug).toList())
-                .forEach(genre -> genresBySlug.put(genre.getSlug(), genre));
-        List<GenreInput> missing = inputs.stream()
-                .filter(input -> !genresBySlug.containsKey(input.slug()))
-                .sorted(Comparator.comparing(GenreInput::slug))
-                .toList();
-        missing.forEach(input -> genresBySlug.put(input.slug(), createOrReuse(input)));
-        return inputs.stream().map(input -> genresBySlug.get(input.slug())).toList();
-    }
-
-    /**
-     * Inserts the genre, or does nothing when another transaction has committed a genre with the
-     * same slug since the lookup, then reads the genre by slug, which returns either one.
-     */
-    private Genre createOrReuse(GenreInput input) {
-        genreRepository.insertIfAbsent(UUID.randomUUID(), input.name(), input.slug());
-        return genreRepository.findBySlug(input.slug())
-                .orElseThrow(() -> new IllegalStateException("A genre with the requested name has another slug"));
+    List<Genre> resolveGenres(List<UUID> ids) {
+        var result = genreRepository.lockAssignments(ids);
+        if (result.size() != ids.size()) {
+            var present = result.stream().map(Genre::getId).toList();
+            var missing = new ArrayList<ApiFieldError>();
+            for (int index = 0; index < ids.size(); index++) {
+                if (!present.contains(ids.get(index))) {
+                    missing.add(new ApiFieldError("genreIds[" + index + "]", "genre no longer exists"));
+                }
+            }
+            throw new com.vodplatform.shared.error.ApiException(org.springframework.http.HttpStatus.NOT_FOUND,
+                    "GENRE_NOT_FOUND", "Genre not found", missing);
+        }
+        return result;
     }
 
     /**

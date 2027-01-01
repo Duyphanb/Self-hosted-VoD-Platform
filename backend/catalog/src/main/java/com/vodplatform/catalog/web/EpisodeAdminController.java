@@ -3,11 +3,13 @@ package com.vodplatform.catalog.web;
 import com.vodplatform.catalog.dto.BulkEpisodeCreateRequest;
 import com.vodplatform.catalog.dto.CatalogOrderRequest;
 import com.vodplatform.catalog.service.CatalogPaging;
+import com.vodplatform.catalog.service.CatalogVersions;
 import com.vodplatform.catalog.service.EpisodeAdminService;
 import com.vodplatform.catalog.service.EpisodeAdminService.BulkEpisodeCreateResponse;
 import com.vodplatform.catalog.service.EpisodeAdminService.EpisodeData;
 import com.vodplatform.catalog.service.EpisodeAdminService.EpisodePage;
 import com.vodplatform.catalog.service.EpisodeAdminService.Upsert;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -40,10 +42,11 @@ public class EpisodeAdminController {
 
     @GetMapping(COLLECTION)
     public EpisodePage list(
+            HttpServletRequest request,
             @PathVariable UUID titleId,
             @RequestParam(defaultValue = "0") @Min(0) @Max(CatalogPaging.MAX_PAGE) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(CatalogPaging.MAX_PAGE_SIZE) int size) {
-        return episodes.list(titleId, page, size);
+        return episodes.list(titleId, page, size, CatalogVersions.query(request, "expectedOrderVersion", false));
     }
 
     @PostMapping(COLLECTION)
@@ -71,13 +74,13 @@ public class EpisodeAdminController {
 
     @DeleteMapping(ITEM)
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void archive(@PathVariable UUID episodeId) {
-        episodes.archive(episodeId);
+    public void archive(@PathVariable UUID episodeId, HttpServletRequest request) {
+        episodes.archive(episodeId, CatalogVersions.query(request, "expectedVersion", true));
     }
 
     @PutMapping(COLLECTION + "/order")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void reorder(@PathVariable UUID titleId, @Valid @RequestBody CatalogOrderRequest request) {
-        episodes.reorder(titleId, request.ids());
+        episodes.reorder(titleId, request.ids(), request.expectedVersion());
     }
 }

@@ -77,6 +77,8 @@ class CatalogSchemaMappingTest {
                 "franchises.status enum NOT NULL",
                 "franchises.created_at timestamptz NOT NULL",
                 "franchises.updated_at timestamptz NOT NULL",
+                "franchises.edit_version bigint NOT NULL",
+                "franchises.title_order_version bigint NOT NULL",
                 "titles.id uuid NOT NULL",
                 "titles.title varchar(255) NOT NULL",
                 "titles.slug varchar(255) NOT NULL",
@@ -93,6 +95,8 @@ class CatalogSchemaMappingTest {
                 "titles.franchise_order int NULL",
                 "titles.franchise_role enum NULL",
                 "titles.expected_episode_count int NULL",
+                "titles.edit_version bigint NOT NULL",
+                "titles.episode_order_version bigint NOT NULL",
                 "episodes.id uuid NOT NULL",
                 "episodes.title_id uuid NOT NULL",
                 "episodes.ordinal int NOT NULL",
@@ -102,14 +106,17 @@ class CatalogSchemaMappingTest {
                 "episodes.status enum NOT NULL",
                 "episodes.created_at timestamptz NOT NULL",
                 "episodes.updated_at timestamptz NOT NULL",
+                "episodes.edit_version bigint NOT NULL",
                 "genres.id uuid NOT NULL",
                 "genres.name varchar(100) NOT NULL",
                 "genres.slug varchar(120) NOT NULL",
+                "genres.edit_version bigint NOT NULL",
                 "title_genres.title_id uuid NOT NULL",
                 "title_genres.genre_id uuid NOT NULL",
                 "people.id uuid NOT NULL",
                 "people.name varchar(255) NOT NULL",
                 "people.slug varchar(255) NOT NULL",
+                "people.edit_version bigint NOT NULL",
                 "title_credits.title_id uuid NOT NULL",
                 "title_credits.person_id uuid NOT NULL",
                 "title_credits.credit_role enum NOT NULL",
@@ -267,6 +274,7 @@ class CatalogSchemaMappingTest {
         String type = switch ((String) row[2]) {
             case "UUID" -> "uuid";
             case "INTEGER" -> "int";
+            case "BIGINT" -> "bigint";
             case "TIMESTAMP WITH TIME ZONE" -> "timestamptz";
             case "CHARACTER VARYING" -> "varchar(" + row[3] + ")";
             case "CHARACTER LARGE OBJECT" -> "text";

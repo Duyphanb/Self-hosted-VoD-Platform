@@ -1,4 +1,4 @@
-import { filmEpisodeId, titleJsonResponse as json } from '../../test/titleWireFixture';
+import { filmEpisodeId, adminGenres, adminTitleJsonResponse as json } from '../../test/titleWireFixture';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient, ApiRequestError } from '../../lib/api/client';
 import {
@@ -13,12 +13,12 @@ const entry = { id: personId, name: 'Đất Rừng', slug: 'dat-rung' };
 const page = { page: 0, size: 20, totalElements: 1, totalPages: 1 };
 const payload: UpsertMovieRequest = {
   title: 'Movie', slug: 'movie', description: 'Description', releaseYear: null, maturityRating: null,
-  genres: ['Drama'], people: [{ personId, role: 'DIRECTOR' }], status: 'DRAFT', partLabel: null,
+  genreIds: [adminGenres[0].id], people: [{ personId, role: 'DIRECTOR' }], status: 'DRAFT', partLabel: null,
   contentType: 'MOVIE', franchiseId: null, franchiseOrder: null
 };
-const { franchiseId: _franchiseId, franchiseOrder: _franchiseOrder, ...detailFields } = payload;
+const { genreIds: _genreIds, franchiseId: _franchiseId, franchiseOrder: _franchiseOrder, ...detailFields } = payload;
 const movie: MovieDetail = {
-  ...detailFields,
+  ...detailFields, genres: [adminGenres[0].name],
   contentType: 'MOVIE',
   episode: null,
   id: movieId,
@@ -61,7 +61,7 @@ describe('admin movie API', () => {
       : await updateMovie(client(), movieId.toUpperCase(), payload);
     expect(result).toEqual({
       ...movie,
-      franchiseRole: null,
+      franchiseRole: null, version: '4', genreEntries: [adminGenres[0]],
       expectedEpisodeCount: null, completedPlayableEpisodeCount: 0, episodeCount: 1, playableEpisodeCount: 0,
       episode: {
         id: filmEpisodeId(movieId), titleId: movieId, ordinal: 1, displayLabel: '1', name: null, videoStatus: null,
@@ -77,14 +77,15 @@ describe('admin movie API', () => {
 
   it('archives with DELETE and accepts the empty 204 response', async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
-    await expect(archiveMovie(client(), movieId.toUpperCase())).resolves.toBeUndefined();
+    await expect(archiveMovie(client(), movieId.toUpperCase(), '9007199254740994')).resolves.toBeUndefined();
     expect(path()).toBe(`/api/v1/admin/titles/${movieId}`);
+    expect(url().search).toBe('?expectedVersion=9007199254740994');
     expect(fetchMock.mock.calls[0][1]?.method).toBe('DELETE');
     expect(fetchMock.mock.calls[0][1]?.body).toBeUndefined();
   });
 
   it('rejects invalid mutation IDs without calling the server', async () => {
-    await expect(archiveMovie(client(), '../movies')).rejects.toThrow('valid movie ID');
+    await expect(archiveMovie(client(), '../movies', '7')).rejects.toThrow('valid movie ID');
     await expect(updateMovie(client(), 'not-a-uuid', payload)).rejects.toThrow('valid movie ID');
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -121,7 +122,7 @@ describe('admin movie API', () => {
     ['create with malformed detail', () => createMovie(client(), payload), { ...movie, people: null }],
     ['person create without slug', () => createPerson(client(), 'Name'), { id: personId, name: 'Name' }]
   ] as const)('rejects %s', async (_label, request, response) => {
-    fetchMock.mockResolvedValue(json(response));
+    fetchMock.mockResolvedValue(json(response, _label === 'create with malformed detail' ? 201 : 200));
     await expect(request()).rejects.toBeInstanceOf(InvalidMovieResponseError);
   });
 

@@ -2,12 +2,14 @@ package com.vodplatform.catalog.web;
 
 import com.vodplatform.catalog.dto.CatalogOrderRequest;
 import com.vodplatform.catalog.service.CatalogPaging;
+import com.vodplatform.catalog.service.CatalogVersions;
 import com.vodplatform.catalog.service.FranchiseService;
-import com.vodplatform.catalog.service.FranchiseService.FranchiseData;
+import com.vodplatform.catalog.service.FranchiseService.AdminFranchiseData;
+import com.vodplatform.catalog.service.FranchiseService.AdminFranchiseDetail;
 import com.vodplatform.catalog.service.FranchiseService.FranchiseDetail;
 import com.vodplatform.catalog.service.FranchiseService.FranchisePage;
 import com.vodplatform.catalog.service.FranchiseService.Upsert;
-import com.vodplatform.catalog.service.MovieVisibility;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -43,8 +45,7 @@ public class FranchiseController {
             @RequestParam(required = false) String order,
             @RequestParam(defaultValue = "0") @Min(0) @Max(CatalogPaging.MAX_PAGE) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(CatalogPaging.MAX_PAGE_SIZE) int size) {
-        return franchises.get(franchiseId, page, size, MovieVisibility.PUBLISHED_ONLY,
-                order == null ? "viewing" : order);
+        return franchises.get(franchiseId, page, size, order == null ? "viewing" : order);
     }
 
     @PreAuthorize("hasRole('ADMIN')")
@@ -57,37 +58,39 @@ public class FranchiseController {
 
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping(ADMIN)
-    public ResponseEntity<FranchiseData> create(@RequestBody Upsert request) {
+    public ResponseEntity<AdminFranchiseData> create(@RequestBody Upsert request) {
         var result = franchises.create(request);
-        return ResponseEntity.created(URI.create(ADMIN + "/" + result.id())).body(result);
+        return ResponseEntity.created(URI.create(ADMIN + "/" + result.data().id())).body(result);
     }
 
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping(ADMIN_ITEM)
-    public FranchiseDetail getAdmin(
+    public AdminFranchiseDetail getAdmin(
+            HttpServletRequest request,
             @PathVariable UUID franchiseId,
             @RequestParam(defaultValue = "0") @Min(0) @Max(CatalogPaging.MAX_PAGE) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(CatalogPaging.MAX_PAGE_SIZE) int size) {
-        return franchises.get(franchiseId, page, size, MovieVisibility.ANY_STATUS);
+        return franchises.getAdmin(franchiseId, page, size,
+                CatalogVersions.query(request, "expectedOrderVersion", false));
     }
 
     @PreAuthorize("hasRole('ADMIN')")
     @PutMapping(ADMIN_ITEM)
-    public FranchiseData update(@PathVariable UUID franchiseId, @RequestBody Upsert request) {
+    public AdminFranchiseData update(@PathVariable UUID franchiseId, @RequestBody Upsert request) {
         return franchises.update(franchiseId, request);
     }
 
     @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping(ADMIN_ITEM)
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void archive(@PathVariable UUID franchiseId) {
-        franchises.archive(franchiseId);
+    public void archive(@PathVariable UUID franchiseId, HttpServletRequest request) {
+        franchises.archive(franchiseId, CatalogVersions.query(request, "expectedVersion", true));
     }
 
     @PreAuthorize("hasRole('ADMIN')")
     @PutMapping(ADMIN_ITEM + "/titles/order")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void reorder(@PathVariable UUID franchiseId, @Valid @RequestBody CatalogOrderRequest request) {
-        franchises.reorder(franchiseId, request.ids());
+        franchises.reorder(franchiseId, request.ids(), request.expectedVersion());
     }
 }

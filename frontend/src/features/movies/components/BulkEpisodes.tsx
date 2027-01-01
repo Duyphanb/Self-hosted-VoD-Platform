@@ -1,3 +1,8 @@
+import { useDraftSync } from '../../admin/DraftSync';
+import { DraftGuard } from '../../admin/DraftGuard';
+import { useSessionDraft } from '../../admin/drafts';
+import { revision, uncertain } from '../../admin/revisions';
+import { revisionText as r } from '../../../strings/revision';
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -16,6 +21,7 @@ const text = strings.bulk;
 const presets = [['{n}', text.number], ['SP{n}', text.special], ['OVA{n}', 'OVA']];
 type Props = {
   titleId: string;
+  orderVersion: string;
   title: string;
   items: AdminEpisode[];
   refresh: () => Promise<void>;
@@ -26,7 +32,7 @@ function failureInfo(reason: unknown) {
   const api = reason instanceof ApiRequestError ? reason.apiError : null;
   const duplicate = api?.code === 'EPISODE_LABEL_CONFLICT';
   const changed = api?.code === 'TITLE_CONTENT_TYPE_CONFLICT' || api?.code === 'EPISODE_ORDER_CONFLICT';
-  const unknown = !api || api.status >= 500;
+  const unknown = uncertain(reason);
   const message = duplicate ? text.conflict : changed ? text.changed : unknown ? text.unknown
     : errorDetails(reason).message;
   const errors: PreviewError[] = [];
@@ -35,22 +41,27 @@ function failureInfo(reason: unknown) {
     if (row) errors.push({ target: `bulk-row-${row[1]}`, message: duplicate ? text.taken : text.rejected });
   }
   return { message: errorSummary({ message, requestId: api?.requestId ?? null }), errors,
-    needsRefresh: duplicate || changed || unknown };
+    needsRefresh: duplicate || changed || unknown, unknown };
 }
 
-export function BulkEpisodes({ titleId, title, items, refresh, close }: Props) {
+export function BulkEpisodes({ titleId, title, items, orderVersion, refresh, close }: Props) {
   const api = useApiClient();
   const cache = useQueryClient();
   const [suggestion] = useState(() => suggestedStart(items));
-  const [draft, setDraft] = useState<BulkDraft>({
-    from: suggestion, to: '', paste: false, names: '', pattern: '{n}'
-  });
-  const [started, setStarted] = useState(false);
-  const [preset, setPreset] = useState('{n}');
+  const session = useSessionDraft<{
+    base: string; draft: BulkDraft; preset: string; failure: ReturnType<typeof failureInfo> | null;
+  }>('bulk/' + titleId, () => ({
+    base: orderVersion, draft: { from: suggestion, to: '', paste: false, names: '', pattern: '{n}' },
+    preset: '{n}', failure: null
+  }));
+  const [base, setBase] = useState(session.draft.base);
+  const [draft, setDraft] = useState(session.draft.draft);
+  const [started, setStarted] = useState(session.restored);
+  const [preset, setPreset] = useState(session.draft.preset);
   const [expanded, setExpanded] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<ReturnType<typeof failureInfo> | null>(null);
+  const [failure, setFailure] = useState(session.draft.failure);
   const [refreshed, setRefreshed] = useState(false);
   const [announcement, setAnnouncement] = useState('');
   const dialog = useRef<HTMLDivElement>(null);
@@ -63,9 +74,37 @@ export function BulkEpisodes({ titleId, title, items, refresh, close }: Props) {
   const n = rows.length;
   const labels = n > 1 ? `${rows[0].displayLabel}–${rows[n - 1].displayLabel}` : rows[0]?.displayLabel;
   const caption = started ? text.preview(n, errors.length) : '';
-  const locked = busy || !!failure?.needsRefresh;
+  const sync = useDraftSync({
+    slot: 'bulk/' + titleId,
+    value: { base, draft, preset, review: failure?.needsRefresh ? failure.unknown ? 'unknown' : 'conflict' : undefined },
+    dirty: started,
+    restore: saved => {
+      setBase(saved.base);
+      setDraft(saved.draft);
+      setPreset(saved.preset);
+      setStarted(true);
+      if (saved.review || saved.base !== orderVersion) setFailure({
+        unknown: saved.review === 'unknown', needsRefresh: true, errors: [],
+        message: saved.review === 'unknown' ? text.unknown : text.changed
+      });
+    },
+    reset: () => {
+      setDraft({ from: suggestion, to: '', paste: false, names: '', pattern: '{n}' });
+      setPreset('{n}');
+      setStarted(false);
+      setFailure(null);
+      setBase(orderVersion);
+    }
+  });
+  const locked = busy || !!failure?.needsRefresh || sync.locked;
 
-  useEffect(() => start.current?.focus(), []);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!sync.hidden && !opened.current && start.current) {
+      opened.current = true;
+      start.current.focus();
+    }
+  }, [sync.hidden]);
   useEffect(() => {
     const timer = setTimeout(() => setAnnouncement(caption), 500);
     return () => clearTimeout(timer);
@@ -85,7 +124,6 @@ export function BulkEpisodes({ titleId, title, items, refresh, close }: Props) {
     setBusy(true);
     try {
       await refresh();
-      setFailure(null);
       setRefreshed(true);
     } catch {
       // Keep the original result (known rejection or uncertain commit) while the page reports the GET error.
@@ -100,8 +138,13 @@ export function BulkEpisodes({ titleId, title, items, refresh, close }: Props) {
     sending.current = true;
     setBusy(true);
     try {
+      if (!await sync.prepare()) {
+        setBusy(false);
+        sending.current = false;
+        return;
+      }
       const response = await api.request<{ items: AdminEpisode[] }>(`${episodesPath(titleId)}/bulk`, {
-        method: 'POST', authenticated: true, json: { episodes: rows }
+        method: 'POST', authenticated: true, expectedStatus: 201, json: { episodes: rows, expectedOrderVersion: revision(base) }
       });
       if (!Array.isArray(response?.items) || response.items.length !== n
         || response.items.some((item, i) => item.status !== 'DRAFT' || item.displayLabel !== rows[i].displayLabel)) {
@@ -109,12 +152,21 @@ export function BulkEpisodes({ titleId, title, items, refresh, close }: Props) {
       }
       await Promise.all([episodeKey, movieKeys.all, franchiseKey].map(queryKey =>
         cache.invalidateQueries({ queryKey })));
+      if (!await sync.remove(true)) {
+        setBusy(false);
+        setConfirm(false);
+        sending.current = false;
+        return;
+      }
+      session.discard();
       close(text.success(n, labels));
     } catch (reason) {
       setConfirm(false);
       setFailure(failureInfo(reason));
       setBusy(false);
       sending.current = false;
+    } finally {
+      sync.resume();
     }
   }
 
@@ -122,8 +174,13 @@ export function BulkEpisodes({ titleId, title, items, refresh, close }: Props) {
     return errors.find(error => error.target === target)?.message;
   }
 
+  if (sync.hidden) return <>{sync.panel}</>;
   return <section id="bulk" aria-labelledby="bulk-heading"
     className="grid min-w-0 gap-4 rounded-panel border border-line bg-raised p-4 [overflow-wrap:anywhere]">
+    {sync.panel}
+    <DraftGuard dirty={started} pending={busy} discard={() => sync.remove()}
+      keep={() => session.keep({ base, draft, preset, failure })} />
+    {session.restored && <p>{r.restored}</p>}
     <h2 id="bulk-heading" className="text-xl font-semibold">{text.open}</h2>
     <p className="text-text-muted">{text.help}</p>
     <fieldset onKeyDown={event => {
@@ -174,7 +231,22 @@ export function BulkEpisodes({ titleId, title, items, refresh, close }: Props) {
     {(failure || refreshed || errors.length > 0) && <div tabIndex={-1} ref={summary}
       className="grid min-w-0 gap-2 rounded-control border border-control-boundary p-3">
       {failure && <p role="alert">{failure.message}</p>}
-      {refreshed && <p role="status">{text.refreshed}</p>}
+      {refreshed && <>
+        <p role="status">{text.refreshed}</p>
+        {failure && <>
+          <p>{r.base} · {base} → {r.latest} · {orderVersion}</p>
+          {failure.unknown && <p>{r.unknown} · {r.unknownHelp}</p>}
+          <p>{r.mine} · {labels}</p>
+          <p>{r.checkList}</p>
+          <ul>{items.map(item => <li key={item.id}>
+            {item.displayLabel} · {item.name} · {item.id} · {item.version}
+          </li>)}</ul>
+          <Button disabled={busy} onClick={() => {
+            setBase(orderVersion);
+            setFailure(null);
+          }}>{failure.unknown ? r.confirm : r.apply}</Button>
+        </>}
+      </>}
       {!!errors.length && <>
         <p className="font-semibold text-danger">{text.errors(errors.length)}</p>
         <ul className="max-h-40 overflow-auto">
@@ -216,7 +288,11 @@ export function BulkEpisodes({ titleId, title, items, refresh, close }: Props) {
       <Button aria-haspopup="dialog" disabled={locked || !!errors.length || !n} onClick={() => setConfirm(true)}>
         {n ? text.create(n) : text.createDrafts}…
       </Button>
-      <Button variant="secondary" disabled={busy} onClick={() => close(undefined, failure?.needsRefresh)}>
+      <Button variant="secondary" disabled={busy} onClick={async () => {
+        if (!await sync.remove()) return;
+        session.discard();
+        close(undefined, failure?.needsRefresh);
+      }}>
         {strings.common.cancel}
       </Button>
     </div>

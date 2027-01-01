@@ -74,7 +74,7 @@ Backend enforcement:
 
 - Public endpoints: register, login, refresh.
 - Authenticated user endpoints: profile, titles, episodes, franchises, playback, HLS, progress, library (the watchlist; ADR-022), history, rating, personal statistics and custom lists (ADR-022), search.
-- Admin endpoints: title, episode and franchise management, genre and people management, upload, video asset listing, encoding retry.
+- Admin endpoints: title, episode and franchise management, private editor drafts, genre and people management, upload, video asset listing, encoding retry.
 
 Admin endpoints are enforced by one URL authorization rule, `/api/v1/admin/**` (since ADR-013 S2 the catalog writes live under `/api/v1/admin/titles`; viewer routes such as `/api/v1/titles/{titleId}` and `/api/v1/episodes/{episodeId}/progress` are not admin endpoints), before request validation runs, with method-level `@PreAuthorize` as a second layer. A `ROLE_USER` request to an admin endpoint returns 403 even when its body is invalid or the target does not exist. Allow multipart only on these exact operations as their slices ship. Authorize from headers before parsing. Reject multipart on all other operations, including wrong methods, with 400 `MALFORMED_REQUEST` before authentication.
 
@@ -114,6 +114,30 @@ are personal data that no log line, PostgreSQL's server log included, error mess
 with `ON CONFLICT DO NOTHING` on the unique name index, so a duplicate raises no error whose detail would log the name,
 and only a defect that bypasses the per-viewer lock can make a rename log one (ADR-022 D16). Every list response carries
 the same `no-store` header.
+
+### Private editor drafts
+
+[ADR-013 D19](adr/ADR-013.md#d19-private-editor-drafts) applies to GET, PUT and DELETE on
+`/api/v1/admin/editor-drafts`. Verify the session, owner, expiry, revocation, current `auth_epoch`,
+ACTIVE status, signed admin claim and current database membership in `ROLE_ADMIN` on every request.
+Lock the authorization check for writes. Deny invalid sessions with 401, insufficient permissions with
+403 and unverifiable state with 503. Send `Cache-Control: no-store` even for denials and errors.
+
+- Take the user ID solely from the principal. Include it and the canonical slot in every draft lookup
+  and mutation. No cross-account access or listing, even for another admin. Check the slot grammar,
+  existing target and actual parent-child relationship. Return 404 for an absent or mismatched target.
+- Limit the entire UTF-8 PUT body to 1 MiB. Return 413 `PAYLOAD_TOO_LARGE` on excess. Reject unknown
+  fields, wrong form shapes and invalid types with 400. Allow only the [documented fields](API-CONTRACT.yaml).
+  Exclude files, media URLs, credentials, QA data and moderation actions. Keep payloads out of URLs, errors,
+  logs, analytics, browser storage and shared caches. Protect backups as private user data.
+- Recheck authority on opening, focus and reconnect. Hide content while the session is uncertain.
+  Cancel timers and requests, clear rendered data and in-memory copies, and ignore late responses on
+  logout, session or account change, or loss of admin access. Never move a request into another session.
+  Keep unsynchronized offline edits only in the same session's memory.
+- Retain server content until explicitly discarded, cleared after confirmed Save or deleted with its
+  owner. Clear by exact draft version. The backend has only `SELECT, INSERT, UPDATE` on
+  `studio_editor_drafts`. Bootstrap and Flyway must enforce these grants on each run. Give the worker
+  and `PUBLIC` no privileges on the table. A viewer cannot use this API.
 
 ## Title and Episode Visibility
 

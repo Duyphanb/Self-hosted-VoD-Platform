@@ -101,7 +101,8 @@ class MovieServiceUnitTest {
         when(movieRepository.findForUpdateById(MOVIE_ID)).thenReturn(Optional.of(movie(MovieStatus.PUBLISHED)));
         doThrow(violation("ux_titles_slug")).when(movieRepository).flush();
 
-        Throwable failure = catchThrowable(() -> movieService.update(MOVIE_ID, new MovieRequestBuilder().build()));
+        Throwable failure = catchThrowable(() -> movieService.update(MOVIE_ID, new MovieRequestBuilder().build()
+                .withConditions("0", List.of())));
 
         assertThat(failure).isInstanceOf(MovieSlugConflictException.class);
     }
@@ -133,13 +134,14 @@ class MovieServiceUnitTest {
         when(movieRepository.findForUpdateById(MOVIE_ID)).thenReturn(Optional.of(movie(MovieStatus.PUBLISHED)));
         doNothing().doThrow(genreRace).when(movieRepository).flush();
 
-        Throwable failure = catchThrowable(() -> movieService.update(MOVIE_ID, new MovieRequestBuilder().build()));
+        Throwable failure = catchThrowable(() -> movieService.update(MOVIE_ID, new MovieRequestBuilder().build()
+                .withConditions("0", List.of())));
 
         assertThat(failure).isSameAs(genreRace);
     }
 
     @Test
-    void creditsAreResolvedBeforeAndGenresAfterTheMovieRowIsWritten() {
+    void creditsAndGenresAreResolvedBeforeTheMovieRowIsWritten() {
         when(movieRepository.saveAndFlush(any(Movie.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(movieRepository.findForUpdateById(MOVIE_ID)).thenReturn(Optional.of(movie(MovieStatus.PUBLISHED)));
         InOrder order = inOrder(movieRepository, assignmentResolver, videoStatusLookup);
@@ -148,18 +150,19 @@ class MovieServiceUnitTest {
 
         order.verify(movieRepository).existsBySlug(anyString());
         order.verify(assignmentResolver).resolveCredits(anyList());
-        order.verify(movieRepository).saveAndFlush(any(Movie.class));
         order.verify(assignmentResolver).resolveGenres(anyList());
+        order.verify(movieRepository).saveAndFlush(any(Movie.class));
         order.verify(movieRepository).flush();
         verifyNoInteractions(videoStatusLookup);
 
-        movieService.update(MOVIE_ID, new MovieRequestBuilder().build());
+        movieService.update(MOVIE_ID, new MovieRequestBuilder().build().withConditions("0", List.of()));
 
+        order.verify(movieRepository).findFranchiseId(MOVIE_ID);
         order.verify(movieRepository).findForUpdateById(MOVIE_ID);
         order.verify(movieRepository).existsBySlugAndIdNot(anyString(), any(UUID.class));
         order.verify(assignmentResolver).resolveCredits(anyList());
-        order.verify(movieRepository).flush();
         order.verify(assignmentResolver).resolveGenres(anyList());
+        order.verify(movieRepository).flush();
         order.verify(movieRepository).flush();
         order.verify(videoStatusLookup).videoStatus(MOVIE_ID);
         order.verifyNoMoreInteractions();
@@ -170,7 +173,7 @@ class MovieServiceUnitTest {
         assertThat(catchThrowable(() -> movieService.create(new MovieRequestBuilder().slug("Not A Slug").build())))
                 .isInstanceOf(CatalogValidationException.class);
         assertThat(catchThrowable(() -> movieService.update(MOVIE_ID,
-                new MovieRequestBuilder().genres(List.of()).build())))
+                new MovieRequestBuilder().genres(List.of()).build().withConditions("0", List.of()))))
                 .isInstanceOf(CatalogValidationException.class);
 
         verifyNoInteractions(movieRepository, assignmentResolver);
@@ -181,7 +184,8 @@ class MovieServiceUnitTest {
         when(movieRepository.findForUpdateById(MOVIE_ID)).thenReturn(Optional.of(movie(MovieStatus.DRAFT)));
         when(movieRepository.existsBySlugAndIdNot(anyString(), any(UUID.class))).thenReturn(true);
 
-        assertThat(catchThrowable(() -> movieService.update(MOVIE_ID, new MovieRequestBuilder().build())))
+        assertThat(catchThrowable(() -> movieService.update(MOVIE_ID, new MovieRequestBuilder().build()
+                .withConditions("0", List.of()))))
                 .isInstanceOf(MovieSlugConflictException.class);
         verifyNoInteractions(assignmentResolver);
         verify(movieRepository, never()).flush();
@@ -194,7 +198,7 @@ class MovieServiceUnitTest {
         when(movieRepository.findById(MOVIE_ID)).thenReturn(Optional.of(archived));
         clock.advance(Duration.ofHours(1));
 
-        movieService.archive(MOVIE_ID);
+        movieService.archive(MOVIE_ID, "0");
         movieService.getMovie(MOVIE_ID, MovieVisibility.ANY_STATUS);
 
         verify(movieRepository).findForUpdateById(MOVIE_ID);

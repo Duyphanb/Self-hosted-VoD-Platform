@@ -39,7 +39,7 @@ progress. Preserve deferred work as deferred. Require evidence per pull request,
 | 9C | PR07 | C01 | S5 migration and Preview after PR03 and a recovery rehearsal. |
 | 9C | PR08 | C02 | After PR07 verify SAME, NEW, stale progress and A → B → A on retained eligible versions. |
 | 9C | PR09 | C03 B09 | After PR06–08 activate and publish eligible rows only. Keep PR07–09 compatible as one release boundary. |
-| 9C | PR10 | C04 C05 | Revision conflicts and draft protection can start after PR01. Required before metadata writes. |
+| 9C | PR10 | C04 C05 | [Catalog versions and draft recovery](../testing/README.md#catalog-edit-versions-288) after PR01 and #200, before metadata writes. |
 | 9D | PR11 | D01 D03 | Editor and chapter candidates after PR09 and the PR29 amendment. |
 | 9D | PR12 | D02 D04 | Viewer markers after PR08 and PR11. Check boundaries, pause and credits after the ending. |
 | 9D | PR13 | D05 D06 | Deferred. V2 readers, track choice and preference still require PR07, PR08, PR29 and the V2 design. |
@@ -82,6 +82,12 @@ progress. Preserve deferred work as deferred. Require evidence per pull request,
   require valid media for a real playback test. Keep the one-shot 2048 MiB multipart limit.
   After a lost response, reconcile even at 100% before any new user-initiated upload. Never
   replay automatically. MU.6 and MU.7 stay withdrawn (#379). The 2,000,000,000-byte #180 test is separate.
+- **9C catalog writes (#288).** Apply [ADR-013 D4](../architecture/adr/ADR-013.md#d4-order-membership-and-the-multi-episode-guard)
+  and [ADR-009](../architecture/adr/ADR-009.md#stable-genre-assignments-288) to edits, archive and reordering.
+  Check the entity and each affected list separately. A stale edit requires a comparison and explicit save.
+  Keep the existing Home and collection conditions. Future metadata writes must use the same checks.
+  [C-P16](../architecture/adr/ADR-013.md#d19-private-editor-drafts) autosaves private drafts by account
+  and target. Restore or discard explicitly. Keep draft conflicts and cleanup separate from Save.
 - **9C from S5.** Per [ADR-013 D7](../architecture/adr/ADR-013.md) only each episode's current
   winner migrates to active. Retire all other historical READY rows, including any with missing
   objects. None becomes a candidate. Without a winner the pointer stays null. Keep Preview

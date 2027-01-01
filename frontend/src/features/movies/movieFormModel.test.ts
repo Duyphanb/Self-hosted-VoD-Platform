@@ -1,3 +1,4 @@
+import { adminGenres } from '../../test/titleWireFixture';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { describe, expect, it } from 'vitest';
 import { ApiRequestError } from '../../lib/api/client';
@@ -26,7 +27,7 @@ describe('movie form model', () => {
   });
 
   it('sends only intentional role changes, including a reset, and discards them on unlink', () => {
-    const member = valid({ franchiseId: movieId, franchiseOrder: '1', franchiseRole: 'SPECIAL' });
+    const member = valid({ franchiseId: movieId, franchiseOrder: '1', franchiseOrderVersion: '3', franchiseRole: 'SPECIAL' });
     expect(toMoviePayload(member)).not.toHaveProperty('franchiseRole');
     const changed = { ...member, roleChanged: true };
     expect(toMoviePayload(changed).franchiseRole).toBe('SPECIAL');
@@ -96,10 +97,10 @@ describe('movie form model', () => {
     expect(validatePersonName('王')).toBeNull();
   });
 
-  it('accepts up to ten genres but rejects duplicate slugs across accents/case', () => {
-    expect(validateMovieForm(valid({ genres: Array.from({ length: 10 }, (_, i) => `Genre ${i}`) }))).toEqual({});
-    expect(validateMovieForm(valid({ genres: Array.from({ length: 11 }, (_, i) => `Genre ${i}`) })).genres).toBeDefined();
-    expect(validateMovieForm(valid({ genres: ['Đất Rừng', 'dat rung'] }))['genres[1]']).toBeDefined();
+  it('accepts up to ten genres but rejects duplicate IDs even when labels differ', () => {
+    expect(validateMovieForm(valid({ genres: Array.from({ length: 10 }, (_, i) => ({ ...adminGenres[0], id: String(i).padStart(8, '0') + movieId.slice(8) })) }))).toEqual({});
+    expect(validateMovieForm(valid({ genres: Array.from({ length: 11 }, (_, i) => ({ ...adminGenres[0], id: String(i).padStart(8, '0') + movieId.slice(8) })) })).genres).toBeDefined();
+    expect(validateMovieForm(valid({ genres: [adminGenres[0], { ...adminGenres[0], name: 'Renamed' }] }))['genres[1]']).toBeDefined();
   });
 
   it('requires deliberately selected person IDs, supported roles and distinct person/role pairs', () => {
@@ -123,11 +124,11 @@ describe('movie form model', () => {
 
   it('sends full replacements with nulls, normalized names, canonical IDs and no UI keys or stale name', () => {
     expect(toMoviePayload(valid({
-      title: '  Two  spaces  ', description: ' Description\ntext ', genres: [' Đất   Rừng '],
+      title: '  Two  spaces  ', description: ' Description\ntext ', genres: [{ ...adminGenres[0], name: ' Đất   Rừng ' }],
       people: [{ key: 'ui-only', personId: personId.toUpperCase(), name: 'Display only', role: 'ACTOR' }]
     }))).toEqual({
       title: 'Two  spaces', slug: 'movie', description: 'Description\ntext', releaseYear: null, maturityRating: null,
-      genres: ['Đất Rừng'], people: [{ personId, role: 'ACTOR' }], status: 'DRAFT', partLabel: null,
+      genreIds: [adminGenres[0].id], people: [{ personId, role: 'ACTOR' }], status: 'DRAFT', partLabel: null,
       contentType: 'MOVIE', franchiseId: null, franchiseOrder: null
     });
   });
@@ -137,7 +138,7 @@ describe('movie form model', () => {
       contentType: 'TV_SEASON', franchiseId: null, franchiseOrder: null
     });
     const franchiseId = '7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d';
-    expect(toMoviePayload(valid({ franchiseId, franchiseOrder: '3' }))).toMatchObject({
+    expect(toMoviePayload(valid({ franchiseId, franchiseOrder: '3', franchiseOrderVersion: '11' }))).toMatchObject({
       contentType: 'MOVIE', franchiseId, franchiseOrder: 3
     });
   });
@@ -149,12 +150,12 @@ describe('movie form model', () => {
       status: 'ARCHIVED', contentType: 'MOVIE', partLabel: null, videoStatus: null, posterUrl: null,
       userRating: null, libraryStatus: null, playbackProgress: null, episode: null
     };
-    const values = movieDetailToForm(movie);
+    const values = movieDetailToForm({ ...movie, version: '9', franchiseRole: null, genreEntries: [adminGenres[0]] });
     expect(values.releaseYear).toBe('2020');
     expect(values.status).toBe('ARCHIVED');
     expect(values.people[0]).toMatchObject({ personId, role: 'UNKNOWN', key: `${personId}-UNKNOWN-0` });
     expect(validateMovieForm(values)).toHaveProperty('maturityRating');
-    values.genres.push('Action');
+    values.genres.push(adminGenres[1]);
     expect(movie.genres).toEqual(['Drama']);
   });
 
@@ -166,7 +167,7 @@ describe('movie form model', () => {
       userRating: null, libraryStatus: null, playbackProgress: null, episode: null
     };
 
-    const payload = toMoviePayload({ ...movieDetailToForm(movie), description: 'Edited description' });
+    const payload = toMoviePayload({ ...movieDetailToForm({ ...movie, version: '9', franchiseRole: null, genreEntries: [adminGenres[0]] }), description: 'Edited description' });
 
     expect(payload.partLabel).toBe('Season 2');
     expect(payload.description).toBe('Edited description');
@@ -217,7 +218,7 @@ describe('server field-error mapping', () => {
 });
 
 function valid(overrides: Partial<MovieFormValues> = {}): MovieFormValues {
-  return { ...createEmptyMovieForm(), title: 'Movie', slug: 'movie', description: 'Description', genres: ['Drama'], ...overrides };
+  return { ...createEmptyMovieForm(), title: 'Movie', slug: 'movie', description: 'Description', genres: [adminGenres[0]], ...overrides };
 }
 function apiError(
   status: number, code: string, fieldErrors: { field: string; message: string }[] = []

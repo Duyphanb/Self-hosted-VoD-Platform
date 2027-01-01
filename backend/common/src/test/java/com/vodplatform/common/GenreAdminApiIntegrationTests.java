@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import com.vodplatform.catalog.dto.GenreResponse;
 import com.vodplatform.catalog.persistence.Genre;
 import com.vodplatform.catalog.persistence.GenreRepository;
 import com.vodplatform.catalog.web.GenreAdminController;
@@ -116,6 +115,7 @@ class GenreAdminApiIntegrationTests implements PostgresTestDatabase {
         String actionId = createdId(perform(json(post(GENRES), "{\"name\": \"  Hành   Động \"}"), admin)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value("Hành Động"))
+                .andExpect(jsonPath("$.version").value("0"))
                 .andExpect(jsonPath("$.slug").value("hanh-dong")));
         String comedyId = createdId(perform(json(post(GENRES), "{\"name\": \"Hài\"}"), admin)
                 .andExpect(status().isCreated()));
@@ -124,15 +124,18 @@ class GenreAdminApiIntegrationTests implements PostgresTestDatabase {
                 .andExpect(status().isOk())
                 .andExpect(content().json("""
                         [
-                          {"id": "%s", "name": "Hài", "slug": "hai"},
-                          {"id": "%s", "name": "Hành Động", "slug": "hanh-dong"}
+                          {"id": "%s", "name": "Hài", "slug": "hai", "version": "0"},
+                          {"id": "%s", "name": "Hành Động", "slug": "hanh-dong", "version": "0"}
                         ]
                         """.formatted(comedyId, actionId), JsonCompareMode.STRICT));
-        perform(json(put(GENRES + "/" + comedyId), "{\"name\": \" Hài   Hước \"}"), admin)
+        perform(json(put(GENRES + "/" + comedyId), "{\"name\":\" Hài   Hước \",\"expectedVersion\":\"0\"}"), admin)
                 .andExpect(status().isOk())
                 .andExpect(content().json("""
-                        {"id": "%s", "name": "Hài Hước", "slug": "hai-huoc"}
+                        {"id": "%s", "name": "Hài Hước", "slug": "hai-huoc", "version": "1"}
                         """.formatted(comedyId), JsonCompareMode.STRICT));
+        perform(json(put(GENRES + "/" + comedyId), "{\"name\":\"Hài Hước\",\"expectedVersion\":\"0\"}"), admin)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CATALOG_VERSION_CONFLICT"));
     }
 
     @Test
@@ -144,7 +147,7 @@ class GenreAdminApiIntegrationTests implements PostgresTestDatabase {
         perform(json(post(GENRES), "{\"name\": \"HAI\"}"), admin)
                 .andExpect(status().isConflict())
                 .andExpect(apiError(409, "GENRE_CONFLICT", "Another genre already has this name or slug", null));
-        perform(json(put(GENRES + "/" + horrorId), "{\"name\": \"hài\"}"), admin)
+        perform(json(put(GENRES + "/" + horrorId), "{\"name\":\"hài\",\"expectedVersion\":\"0\"}"), admin)
                 .andExpect(status().isConflict())
                 .andExpect(apiError(409, "GENRE_CONFLICT", "Another genre already has this name or slug", null));
     }
@@ -181,16 +184,18 @@ class GenreAdminApiIntegrationTests implements PostgresTestDatabase {
                     .andExpect(status().isBadRequest())
                     .andExpect(validationError("genreId", "must be a valid UUID"));
         }
-        perform(json(put(GENRES + "/0000000A-000B-000C-000D-00000000000E"), "{\"name\": \"Hài\"}"), admin)
+        perform(json(put(GENRES + "/0000000A-000B-000C-000D-00000000000E"),
+                "{\"name\":\"Hài\",\"expectedVersion\":\"0\"}"), admin)
                 .andExpect(status().isOk())
                 .andExpect(content().json("""
-                        {"id": "%s", "name": "Hài", "slug": "hai"}
+                        {"id": "%s", "name": "Hài", "slug": "hai", "version": "1"}
                         """.formatted(genreId), JsonCompareMode.STRICT));
     }
 
     @Test
     void renamingAMissingGenreIsNotFound() throws Exception {
-        perform(json(put(GENRES + "/" + UUID.randomUUID()), "{\"name\": \"Hài\"}"), bearerToken("ROLE_ADMIN"))
+        perform(json(put(GENRES + "/" + UUID.randomUUID()),
+                "{\"name\":\"Hài\",\"expectedVersion\":\"0\"}"), bearerToken("ROLE_ADMIN"))
                 .andExpect(status().isNotFound())
                 .andExpect(apiError(404, "GENRE_NOT_FOUND", "Genre not found", null));
     }
@@ -209,7 +214,7 @@ class GenreAdminApiIntegrationTests implements PostgresTestDatabase {
         assertThatExceptionOfType(AccessDeniedException.class).isThrownBy(genreAdminController::list);
 
         SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken("admin", null, "ROLE_ADMIN"));
-        assertThat(genreAdminController.list()).isEqualTo(List.<GenreResponse>of());
+        assertThat(genreAdminController.list()).isEmpty();
     }
 
     // ---- helpers ----

@@ -210,6 +210,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
         db.update("delete from subtitle_payloads where id=?",ids().getFirst());
         assertThat(service.snapshot(id,"review")).containsEntry("status","REVOKED");
         assertThat(db.queryForObject("select status from titles where id=?",String.class,title)).isEqualTo("DRAFT");
+        assertThat(db.queryForObject("select edit_version from titles where id=?", Long.class, title)).isOne();
     }
 
 
@@ -382,6 +383,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
         publish();
         db.update("update titles set status='ARCHIVED' where id=?", title);
         revokeReview();
+        assertThat(db.queryForObject("select edit_version from titles where id=?", Long.class, title)).isZero();
         assertThat(db.queryForObject("select status from titles where id=?", String.class, title))
                 .isEqualTo("ARCHIVED");
     }
@@ -401,8 +403,23 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
                 .isEqualTo("PUBLISHED");
     }
 
+    @Test
+    void withdrawingPublishedEpisodeInvalidatesOnlyItsEditor() throws Exception {
+        db.update("update titles set content_type='TV_SEASON' where id=?", title);
+        db.update("update episodes set status='DRAFT' where id=?", episode);
+        decide("HARD");
+        db.update("update episodes set status='PUBLISHED' where id=?", episode);
+        publish();
+        revokeReview();
+        assertThat(db.queryForObject("select edit_version from episodes where id=?", Long.class, episode)).isOne();
+        assertThat(db.queryForObject("select edit_version from titles where id=?", Long.class, title)).isZero();
+        assertThat(db.queryForObject("select status from episodes where id=?", String.class, episode))
+                .isEqualTo("DRAFT");
+    }
+
     void revoke() throws Exception {
         revokeReview();
+        assertThat(db.queryForObject("select edit_version from titles where id=?", Long.class, title)).isOne();
         assertThat(db.queryForObject("select status from titles where id=?", String.class, title)).isEqualTo("DRAFT");
     }
 

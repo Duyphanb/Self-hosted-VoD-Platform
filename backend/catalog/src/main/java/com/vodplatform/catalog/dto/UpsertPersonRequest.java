@@ -5,5 +5,8 @@ package com.vodplatform.catalog.dto;
  * value is kept as received; {@code PersonService} validates and normalizes it and reports problems
  * as 400 {@code VALIDATION_ERROR} field errors.
  */
-public record UpsertPersonRequest(String name) {
+public record UpsertPersonRequest(String name, String expectedVersion) {
+    public UpsertPersonRequest(String name) {
+        this(name, null);
+    }
 }

@@ -27,7 +27,8 @@ import org.springframework.util.Assert;
 class PersonRenamingImpl implements PersonRenaming {
 
     private static final String UNIQUE_VIOLATION = "23505";
-    private static final String RENAME = "update people set name = ?, slug = ? where id = ?";
+    private static final String RENAME = "update people set name = ?, slug = ?, edit_version = edit_version + 1 "
+            + "where id = ?";
 
     private final EntityManager entityManager;
 

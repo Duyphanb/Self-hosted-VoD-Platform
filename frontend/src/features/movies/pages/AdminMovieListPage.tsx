@@ -1,3 +1,4 @@
+import { revisionText } from '../../../strings/revision';
 import { workspace as t } from '../../../strings/adminWorkspace';
 import { AdminCatalogTable } from '../components/AdminCatalogTable';
 import { vietnameseStrings as strings } from '../../../strings/vi';
@@ -229,5 +230,6 @@ export function AdminMovieListPage() {
 
 function savedMessage(state: unknown): string | null {
   if (typeof state !== 'object' || state === null || !('message' in state)) return null;
-  return state.message === strings.catalog.created || state.message === strings.catalog.updated ? state.message : null;
+  return state.message === revisionText.unchanged || state.message === strings.catalog.created
+    || state.message === strings.catalog.updated ? state.message : null;
 }

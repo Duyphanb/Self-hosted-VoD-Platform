@@ -47,6 +47,10 @@ public class Episode {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "edit_version", nullable = false)
+    @org.hibernate.annotations.ColumnDefault("0")
+    private long editVersion;
+
     protected Episode() {
     }
 
@@ -66,10 +70,15 @@ public class Episode {
         this.title = title;
         this.ordinal = ordinal;
         this.createdAt = now;
-        update(label, name, synopsis, status, now);
+        assign(label, name, synopsis, status, now);
     }
 
     public void update(String label, String name, String synopsis, MovieStatus status, Instant now) {
+        assign(label, name, synopsis, status, now);
+        editVersion = Math.incrementExact(editVersion);
+    }
+
+    private void assign(String label, String name, String synopsis, MovieStatus status, Instant now) {
         this.displayLabel = label;
         this.name = name;
         this.synopsis = synopsis;
@@ -81,6 +90,7 @@ public class Episode {
         if (status != MovieStatus.ARCHIVED) {
             status = MovieStatus.ARCHIVED;
             updatedAt = now;
+            editVersion = Math.incrementExact(editVersion);
         }
     }
 
@@ -96,6 +106,7 @@ public class Episode {
     }
 
     public UUID getId() { return id; }
+    public long getEditVersion() { return editVersion; }
     public Movie getTitle() { return title; }
     public int getOrdinal() { return ordinal; }
     public String getDisplayLabel() { return displayLabel == null ? Integer.toString(ordinal) : displayLabel; }

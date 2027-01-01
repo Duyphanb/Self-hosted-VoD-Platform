@@ -1128,3 +1128,36 @@ Release one registered worker and check each accepted job gets one conditional c
 jobs. Roll back by fencing ingress and polling, settling writers and preserving additive schema, tombstones
 and private objects. No automatic purge. The migration smoke uses synthetic bytes for inventory and a real
 PostgreSQL dump. It does not certify an operator cold-volume backup or A1 capacity.
+
+## Catalog versions and private drafts (V34–V35)
+
+[ADR-013 D13](../architecture/adr/ADR-013.md#d13-migration-cutover-and-rollback) and
+[ADR-009](../architecture/adr/ADR-009.md#stable-genre-assignments-288) apply together. Rehearse first on
+an isolated PostgreSQL 16 copy. Keep matching builds for V33 and the V34–V35 release, schema snapshots, migration history, effective
+grants and protected recovery manifests available. Do not put user data or credentials in the evidence.
+
+1. Stop new catalog, media and review writes. Follow the
+   [V33 drain procedure](#encoding-queue-cutover-v31v33-adr-010-d29d36) for admissions, pending work,
+   the broker and storage. Stop every writer, including scripts, and fence reconnections. Verify sessions
+   and locks on the database. A paused queue cannot fence catalog writers.
+2. Back up the quiescent V33 database and matching private storage. Restore into a separate empty project.
+   Compare row counts and sorted identifiers, genre links, ordered credits, part positions and roles, episode
+   ordinals, statuses, first-availability groups, search indexes, QA history, job attempts and object manifests.
+   Keep all original UUIDs. Never reconstruct identity from labels or slugs.
+3. Apply V34 as schema owner while the fence remains in place. The migration has a five-second lock timeout.
+   Check the seven nonnegative bigint columns, defaults and initial zeroes against the
+   [ERD](../architecture/ERD.md#catalog-edit-versions-v34). Verify FKs, deferred order constraints, the V27
+   withdrawal function replacement, schema snapshot, Flyway history and runtime grants.
+4. Apply V35 with the same owner. Inspect [private draft privileges](../architecture/SECURITY.md#private-editor-drafts)
+   after migration, a second Flyway run and bootstrap. The backend has SELECT, INSERT and UPDATE only.
+   The worker and PUBLIC have none. Verify a fresh install and a restored-data upgrade. Interrupt the
+   migration on a disposable copy to check rollback. On that copy save and discard synthetic drafts,
+   restore another backup in isolation and compare owner, slot, version, timestamp and payload, including
+   empty version markers. Protect the backup like other account data. Report only the check results.
+5. Before a new writer can run, keep the fence on failure. Verify rollback of DDL and Flyway version or
+   restore the verified V33 snapshot and matching binaries. Recheck data, permissions and service versions.
+   If checks succeed, start only the compatible application, Studio, seed and smoke clients. Old tabs must
+   reload. Requests missing a required condition or sending legacy genre names must fail without writing.
+6. Once a new writer can run, stop writes again on failure, reconcile the current data and take a new
+   snapshot. Fix forward with compatible code and a new migration if necessary. An old writer can bypass
+   the conditions. Restoring the earlier snapshot would discard accepted edits.

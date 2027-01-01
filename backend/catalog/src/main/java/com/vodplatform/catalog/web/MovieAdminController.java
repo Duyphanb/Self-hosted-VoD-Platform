@@ -1,6 +1,7 @@
 package com.vodplatform.catalog.web;
 
-import com.vodplatform.catalog.dto.MoviePageResponse;
+import com.vodplatform.catalog.dto.AdminMovieSummaryResponse;
+import com.vodplatform.catalog.dto.PageMeta;
 import com.vodplatform.catalog.persistence.MovieSort;
 import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.service.CatalogPaging;
@@ -30,8 +31,11 @@ public class MovieAdminController {
         this.movieService = movieService;
     }
 
+    public record AdminTitlePage(java.util.List<AdminMovieSummaryResponse> items, PageMeta page) {
+    }
+
     @GetMapping
-    public MoviePageResponse list(
+    public AdminTitlePage list(
             @RequestParam(name = "status", required = false) MovieStatus status,
             @RequestParam(name = "page", defaultValue = "0")
             @Min(value = 0, message = CatalogParameters.PAGE_RANGE)
@@ -41,6 +45,7 @@ public class MovieAdminController {
             @Max(value = CatalogPaging.MAX_PAGE_SIZE, message = CatalogParameters.SIZE_RANGE) int size,
             @RequestParam(name = "sort", defaultValue = "latest") MovieSort sort
     ) {
-        return MoviePageResponse.of(movieService.listForAdmin(status, page, size, sort));
+        var result = movieService.listForAdmin(status, page, size, sort);
+        return new AdminTitlePage(result.map(AdminMovieSummaryResponse::of).getContent(), PageMeta.of(result));
     }
 }

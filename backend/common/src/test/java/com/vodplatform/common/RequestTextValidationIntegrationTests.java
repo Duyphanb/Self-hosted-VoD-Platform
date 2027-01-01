@@ -64,13 +64,13 @@ class RequestTextValidationIntegrationTests implements PostgresTestDatabase {
     void rejectsMalformedTextAndNonStringScalarsOnCatalogWriteEndpointsWithoutChangingRows() throws Exception {
         String admin = "Bearer " + sessions.token("ROLE_ADMIN");
         String slug = "fixture-282-" + UUID.randomUUID();
-        String titleBody = titleBody(slug, "MOVIE");
+        String genre = create(GENRES, nameBody("Genre " + slug), admin);
+        String titleBody = titleBody(slug, "MOVIE", genre);
         String title = create(TITLES, titleBody, admin);
-        String series = create(TITLES, titleBody(slug + "-series", "TV_SEASON"), admin);
+        String series = create(TITLES, titleBody(slug + "-series", "TV_SEASON", genre), admin);
         String episode = create(TITLES + "/" + series + "/episodes", """
-                {"name":"Original episode","status":"DRAFT"}
+                {"name":"Original episode","status":"DRAFT","expectedOrderVersion":"0"}
                 """, admin);
-        String genre = create(GENRES, "{\"name\":\"Genre " + slug + "\"}", admin);
         String person = create(PEOPLE, "{\"name\":\"Person " + slug + "\"}", admin);
         String franchiseBody = "{\"name\":\"Original franchise\",\"slug\":\"" + slug + "\",\"status\":\"DRAFT\"}";
         String franchise = create(FRANCHISES, franchiseBody, admin);
@@ -80,28 +80,31 @@ class RequestTextValidationIntegrationTests implements PostgresTestDatabase {
         List<String> before = snapshot(CATALOG_TABLES);
 
         // Every JSON write endpoint with free text: test both a lone surrogate and non-string scalars.
-        String newTitle = titleBody(slug + "-new", "MOVIE");
+        String newTitle = titleBody(slug + "-new", "MOVIE", genre);
         for (String method : List.of("POST", "PUT")) {
             String path = method.equals("POST") ? TITLES : TITLES + "/" + title;
-            String body = method.equals("POST") ? newTitle : titleBody;
+            String body = method.equals("POST") ? newTitle : titleBody.replace("{", "{\"expectedVersion\":\"0\",");
             invalidVariants(method, path, body.replace("\"Original title\"", VALUE), "title", admin);
             String bodySlug = method.equals("POST") ? slug + "-new" : slug;
             invalidVariants(method, path, body.replace("\"" + bodySlug + "\"", VALUE), "slug", admin);
             invalidVariants(method, path, body.replace("\"Original description\"", VALUE), "description", admin);
             invalidVariants(method, path, body.replace("\"Original label\"", VALUE), "partLabel", admin);
-            invalidVariants(method, path, body.replace("[\"Fixture genre\"]", "[" + VALUE + "]"), "genres[0]", admin);
+            invalidVariants(method, path, body.replace("\"" + genre + "\"", VALUE), "genreIds[0]", admin);
             invalidVariants(method, path, body.replace("\"people\":[]", "\"people\":[{\"name\":" + VALUE
                     + ",\"role\":\"ACTOR\"}]"), "people[0].name", admin);
             invalidVariants(method, path, body.replace("\"people\":[]", "\"people\":[{\"personId\":\"" + person
                     + "\",\"name\":" + VALUE + ",\"role\":\"ACTOR\"}]"), "people[0].name", admin);
         }
         invalidVariants("POST", GENRES, "{\"name\":" + VALUE + "}", "name", admin);
-        invalidVariants("PUT", GENRES + "/" + genre, "{\"name\":" + VALUE + "}", "name", admin);
+        invalidVariants("PUT", GENRES + "/" + genre, "{\"name\":" + VALUE + ",\"expectedVersion\":\"0\"}",
+                "name", admin);
         invalidVariants("POST", PEOPLE, "{\"name\":" + VALUE + "}", "name", admin);
-        invalidVariants("PUT", PEOPLE + "/" + person, "{\"name\":" + VALUE + "}", "name", admin);
+        invalidVariants("PUT", PEOPLE + "/" + person, "{\"name\":" + VALUE + ",\"expectedVersion\":\"0\"}",
+                "name", admin);
         for (String method : List.of("POST", "PUT")) {
             String path = method.equals("POST") ? FRANCHISES : FRANCHISES + "/" + franchise;
-            String body = method.equals("POST") ? franchiseBody.replace(slug, slug + "-new") : franchiseBody;
+            String body = method.equals("POST") ? franchiseBody.replace(slug, slug + "-new")
+                    : franchiseBody.replace("{", "{\"expectedVersion\":\"0\",");
             invalidVariants(method, path, body.replace("\"Original franchise\"", VALUE), "name", admin);
             String bodySlug = method.equals("POST") ? slug + "-new" : slug;
             invalidVariants(method, path, body.replace("\"" + bodySlug + "\"", VALUE), "slug", admin);
@@ -110,8 +113,10 @@ class RequestTextValidationIntegrationTests implements PostgresTestDatabase {
         }
         for (String field : List.of("displayLabel", "name", "synopsis")) {
             String body = "{\"" + field + "\":" + VALUE + ",\"status\":\"DRAFT\"}";
-            invalidVariants("POST", TITLES + "/" + series + "/episodes", body, field, admin);
-            invalidVariants("PUT", "/api/v1/admin/episodes/" + episode, body, field, admin);
+            invalidVariants("POST", TITLES + "/" + series + "/episodes",
+                    body.replace("{", "{\"expectedOrderVersion\":\"1\","), field, admin);
+            invalidVariants("PUT", "/api/v1/admin/episodes/" + episode,
+                    body.replace("{", "{\"expectedVersion\":\"0\","), field, admin);
         }
         invalidVariants("PUT", aliasPath, "{\"aliases\":[{\"name\":" + VALUE + "}]}", "aliases[0].name", admin);
         invalidVariants("PUT", aliasPath, "{\"aliases\":[{\"name\":\"Valid alias\",\"locale\":" + VALUE + "}]}",
@@ -150,9 +155,8 @@ class RequestTextValidationIntegrationTests implements PostgresTestDatabase {
         String slug = "fixture-282-" + UUID.randomUUID();
         String genre = create(GENRES, nameBody("Genre " + GOOD), admin);
         String person = create(PEOPLE, nameBody("Person " + GOOD), admin);
-        String body = titleBody(slug, "MOVIE").replace("Original title", GOOD)
+        String body = titleBody(slug, "MOVIE", genre).replace("Original title", GOOD)
                 .replace("Original description", GOOD).replace("Original label", GOOD)
-                .replace("Fixture genre", "Nested genre " + GOOD)
                 .replace("\"people\":[]", """
                         "people":[{"name":"Nested person %s","role":"ACTOR"},
                                   {"personId":"%s","name":"Ignored %s","role":"DIRECTOR"}]
@@ -170,7 +174,7 @@ class RequestTextValidationIntegrationTests implements PostgresTestDatabase {
         assertThat(jdbc.queryForList("""
                 select genres.name from genres join title_genres on genres.id = title_genres.genre_id
                 where title_genres.title_id = ?
-                """, String.class, UUID.fromString(title))).containsExactly("Nested genre " + GOOD);
+                """, String.class, UUID.fromString(title))).containsExactly("Genre " + GOOD);
         assertThat(jdbc.queryForList("""
                 select people.name from people join title_credits on people.id = title_credits.person_id
                 where title_credits.title_id = ?
@@ -185,9 +189,10 @@ class RequestTextValidationIntegrationTests implements PostgresTestDatabase {
         String franchiseBody = mapper.writeValueAsString(Map.of("name", GOOD, "description", GOOD,
                 "slug", slug, "status", "DRAFT"));
         String franchise = create(FRANCHISES, franchiseBody, admin);
-        String series = create(TITLES, titleBody(slug, "TV_SEASON"), admin);
+        String genre = create(GENRES, nameBody("Genre " + slug), admin);
+        String series = create(TITLES, titleBody(slug, "TV_SEASON", genre), admin);
         String episodeBody = mapper.writeValueAsString(Map.of("displayLabel", GOOD, "name", GOOD,
-                "synopsis", GOOD, "status", "DRAFT"));
+                "synopsis", GOOD, "status", "DRAFT", "expectedOrderVersion", "0"));
         String episode = create(TITLES + "/" + series + "/episodes", episodeBody, admin);
         entities.flush();
         assertThat(jdbc.queryForMap("select name, description from franchises where id = ?",
@@ -224,8 +229,9 @@ class RequestTextValidationIntegrationTests implements PostgresTestDatabase {
     void acceptsUnicodeInSearchAndCatalogFilters() throws Exception {
         String admin = "Bearer " + sessions.token("ROLE_ADMIN");
         String slug = "fixture-282-" + UUID.randomUUID();
-        String body = titleBody(slug, "TV_SEASON").replace("Original title", GOOD)
-                .replace("Fixture genre", GOOD).replace("DRAFT", "PUBLISHED");
+        String genre = create(GENRES, nameBody(GOOD), admin);
+        String body = titleBody(slug, "TV_SEASON", genre).replace("Original title", GOOD)
+                .replace("DRAFT", "PUBLISHED");
         String title = create(TITLES, body, admin);
         String search = mapper.writeValueAsString(Map.of("q", GOOD, "genre", GOOD));
         call("POST", "/api/v1/search", search, admin).andExpect(status().isOk())
@@ -250,8 +256,8 @@ class RequestTextValidationIntegrationTests implements PostgresTestDatabase {
             var result = call(method, path, body.replace(VALUE, malformedText), bearer)
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
                     .andExpect(jsonPath("$.fieldErrors[*].field", hasItem(field)));
-            // Slugs and language tags already reject non-ASCII text through their own syntax rules.
-            if (!field.equals("slug") && !field.endsWith(".locale")) {
+            // Slugs, UUIDs and language tags reject non-ASCII text through their own syntax rules.
+            if (!field.equals("slug") && !field.endsWith(".locale") && !field.startsWith("genreIds[")) {
                 var errors = mapper.readTree(result.andReturn().getResponse().getContentAsByteArray())
                         .path("fieldErrors");
                 boolean found = false;
@@ -299,11 +305,11 @@ class RequestTextValidationIntegrationTests implements PostgresTestDatabase {
         return result;
     }
 
-    private static String titleBody(String slug, String type) {
+    private static String titleBody(String slug, String type, String genreId) {
         return """
                 {"title":"Original title","slug":"%s","description":"Original description",
-                 "partLabel":"Original label","genres":["Fixture genre"],"people":[],
+                 "partLabel":"Original label","genreIds":["%s"],"people":[],
                  "status":"DRAFT","contentType":"%s"}
-                """.formatted(slug, type);
+                """.formatted(slug, genreId, type);
     }
 }

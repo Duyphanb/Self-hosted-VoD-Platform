@@ -12,6 +12,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -56,7 +57,7 @@ public class PersonService {
      * @throws IllegalArgumentException   if the page or size is outside the contract range; the API
      *                                    layer validates them first
      */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<PersonResponse> search(String term, int page, int size) {
         String slugFragment = NameRequestValidator.searchSlug(term);
         Pageable pageable = CatalogPaging.pageRequest(page, size, Sort.unsorted());
@@ -76,8 +77,7 @@ public class PersonService {
 
     /**
      * Renames a person and regenerates the slug from the new name; the slug is kept when its base
-     * is unchanged. A concurrent rename of the same person is waited for, and this one then starts
-     * from the name and slug it committed.
+     * is unchanged. Compare the caller's revision after waiting for a concurrent writer.
      *
      * @throws CatalogValidationException 400 {@code VALIDATION_ERROR}
      * @throws PersonNotFoundException    404 {@code PERSON_NOT_FOUND}
@@ -85,9 +85,14 @@ public class PersonService {
     public PersonResponse rename(UUID personId, UpsertPersonRequest request) {
         Objects.requireNonNull(personId, "personId");
         String name = NameRequestValidator.personName(request);
+        CatalogVersions.parse(request.expectedVersion(), "expectedVersion");
         return writeRetry.execute(index -> {
             Person person = personRepository.findForUpdateById(personId)
                     .orElseThrow(PersonNotFoundException::new);
+            CatalogVersions.require(person.getEditVersion(), request.expectedVersion());
+            if (person.getName().equals(name)) {
+                return toResponse(person);
+            }
             personWriter.rename(person, name);
             personRepository.flush();
             index.personRenamed(personId);
@@ -96,6 +101,7 @@ public class PersonService {
     }
 
     private static PersonResponse toResponse(Person person) {
-        return new PersonResponse(person.getId(), person.getName(), person.getSlug());
+        return new PersonResponse(person.getId(), person.getName(), person.getSlug(),
+                Long.toString(person.getEditVersion()));
     }
 }

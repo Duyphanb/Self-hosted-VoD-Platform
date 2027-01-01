@@ -17,6 +17,10 @@ DECLARE
         'public.finish_ready(uuid,uuid,integer,text,text,integer,integer,integer,text,integer,jsonb)');
     previous_grantee name;
 BEGIN
+    IF to_regclass('public.studio_editor_drafts') IS NOT NULL THEN
+        REVOKE ALL ON public.studio_editor_drafts FROM PUBLIC, "${worker_role}";
+        REVOKE DELETE ON public.studio_editor_drafts FROM "${backend_role}";
+    END IF;
     IF to_regclass('public.viewer_image_variants') IS NOT NULL THEN
         REVOKE ALL ON public.title_image_sets, public.title_image_variants,
             public.asset_frame_sets, public.asset_frame_variants FROM "${backend_role}";

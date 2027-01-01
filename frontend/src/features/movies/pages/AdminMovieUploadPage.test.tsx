@@ -2,7 +2,7 @@ import { jsonResponse } from '../../../test/http';
 import { createTestQueryClient } from '../../../test/queryClient';
 import { studio } from '../../../strings/encodingStudio';
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { filmEpisodeId, titleJsonResponse as json } from '../../../test/titleWireFixture';
+import { filmEpisodeId, adminTitleJsonResponse as json } from '../../../test/titleWireFixture';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -139,10 +139,11 @@ describe('AdminMovieUploadPage through the data router', () => {
     const episodePath = '/api/v1/admin/episodes/' + episode.id;
     const parentPath = '/api/v1/admin/titles/' + parent.id;
     fetchMock.mockImplementation(async input => {
+      if (String(input).includes('/editor-drafts?')) return json({ version: '0', payload: null, savedAt: null });
       if (String(input) === parentPath) return json(parent);
       if (String(input) === episodePath) return json(episode);
       if (String(input) === '/api/v1' + list + '?page=0&size=100') return json({
-        items: [episode, other, duplicate], page: { page: 0, size: 100, totalPages: 1, totalElements: 3 }
+        orderVersion: '7', items: [episode, other, duplicate], page: { page: 0, size: 100, totalPages: 1, totalElements: 3 }
       });
       throw new Error('Unexpected request');
     });
@@ -159,7 +160,7 @@ describe('AdminMovieUploadPage through the data router', () => {
     expect(screen.getByRole('heading', { level: 1, name: parent.title })).toBeVisible();
     expect(screen.getByText('2026 · Mã phim ' + parent.slug)).toBeVisible();
     expect(screen.getByText('Thứ tự 1 · Tập SP1 · Gặp lại')).toBeVisible();
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     fireEvent.click(screen.getByRole('link', { name: 'Về danh sách tập' }));
     expect(await screen.findByRole('heading', { level: 1, name: parent.title })).toBeVisible();
     expect(router.state.location.pathname).toBe(list);
@@ -210,12 +211,13 @@ describe('AdminMovieUploadPage through the data router', () => {
     let episodeReads = 0;
     let parentReads = 0;
     fetchMock.mockImplementation(async input => {
+      if (String(input).includes('/editor-drafts?')) return json({ version: '0', payload: null, savedAt: null });
       if (String(input) === '/api/v1/admin/titles/' + movieId) {
         parentReads += 1;
         return parentReads === 2 && resource === 'parent' ? reload.promise : json(series[0]);
       }
       if (String(input) === '/api/v1' + list + '?page=0&size=100') {
-        return json({ items: [episode], page: { page: 0, size: 100, totalPages: 1, totalElements: 1 } });
+        return json({ orderVersion: '7', items: [episode], page: { page: 0, size: 100, totalPages: 1, totalElements: 1 } });
       }
       expect(String(input)).toBe('/api/v1/admin/episodes/' + assetId);
       episodeReads += 1;
@@ -228,7 +230,7 @@ describe('AdminMovieUploadPage through the data router', () => {
     expect(episodeReads).toBe(2);
     const accepted = { videoAssetId: filmEpisodeId(movieId), status: 'QUEUED' };
     act(() => FakeXhr.instances[0].respond(202, JSON.stringify(accepted)));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(6));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(7));
     const message = strings.upload.accepted(strings.videoStatuses.QUEUED);
     const receipt = await outcome(message);
     await waitFor(() => expect(queryClient.isFetching()).toBe(1));

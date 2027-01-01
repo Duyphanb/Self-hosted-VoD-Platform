@@ -21,6 +21,7 @@ else:
     from first_admin import documented_first_admin_procedure
 
 
+ADMIN_GENRES_PATH = "/api/v1/admin/genres"
 ADMIN_TITLES_PATH = "/api/v1/admin/titles"
 PAGE_SIZE = 100
 TIMED_OPERATIONS = (
@@ -109,14 +110,14 @@ def fixture_titles(count):
             "title": entry.title, "slug": f"vod-fixture-{number:03}",
             "description": "Hồ sơ catalog thử nghiệm. mocphieudemo",
             "contentType": "TV_SEASON", "status": "PUBLISHED", "releaseYear": 2000 + number % 26,
-            "genres": [entry.genre], "people": [],
+            "people": [],
         }
         aliases = [
             {"name": entry.alternate, "locale": entry.locale, "kind": "LOCALIZED"},
             {"name": entry.romaji, "locale": "ja-Latn", "kind": "ROMAJI"},
             {"name": f"Bến Mây Tư Liệu {number:03}", "locale": "vi", "kind": "SYNONYM"},
         ]
-        yield title, aliases
+        yield title, aliases, entry.genre
 
 
 def admin_titles(client):
@@ -133,10 +134,17 @@ def seed_catalog(client, count):
     existing = {item["slug"]: item for item in admin_titles(client)}
     created_titles = 0
     updated_aliases = 0
-    for body, aliases in fixture_titles(count):
+    genre_ids = None
+    for body, aliases, genre_name in fixture_titles(count):
         title = existing.get(body["slug"])
         if title is None:
-            title = client.request("POST", ADMIN_TITLES_PATH, body, expected=201)
+            if genre_ids is None:
+                genre_ids = {row["name"]: row["id"] for row in client.request("GET", ADMIN_GENRES_PATH)}
+            if genre_name not in genre_ids:
+                genre = client.request("POST", ADMIN_GENRES_PATH, {"name": genre_name}, expected=201)
+                genre_ids[genre_name] = genre["id"]
+            title = client.request("POST", ADMIN_TITLES_PATH, dict(body, genreIds=[genre_ids[genre_name]]),
+                                   expected=201)
             created_titles += 1
         # Keep existing pre-ADR-019 movies. New metadata-only titles cannot publish a movie.
         for field in ("title", "description", "status"):
@@ -145,8 +153,12 @@ def seed_catalog(client, count):
         if title["contentType"] not in ("MOVIE", "TV_SEASON"):
             raise FixtureError(f"Fixture slug conflict at {body['slug']}: contentType differs")
         if title["contentType"] == "TV_SEASON" and title["episodeCount"] == 0:
-            client.request("POST", f"{ADMIN_TITLES_PATH}/{title['id']}/episodes",
-                           {"name": "Fixture", "status": "DRAFT"}, expected=201)
+            path = f"{ADMIN_TITLES_PATH}/{title['id']}/episodes"
+            page = client.request("GET", path)
+            if page["page"]["totalElements"] != 0:
+                raise FixtureError(f"{body['slug']} changed during seed")
+            client.request("POST", path, {"name": "Fixture", "status": "DRAFT",
+                                          "expectedOrderVersion": page["orderVersion"]}, expected=201)
         elif title["episodeCount"] != 1:
             raise FixtureError(f"{body['slug']} must have the one episode of the fixture")
         path = f"{ADMIN_TITLES_PATH}/{title['id']}/aliases"

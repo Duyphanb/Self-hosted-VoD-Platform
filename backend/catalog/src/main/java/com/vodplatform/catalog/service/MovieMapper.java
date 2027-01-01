@@ -41,7 +41,7 @@ final class MovieMapper {
                 movie.getContentType(),
                 movie.getPartLabel(),
                 availability,
-                franchise, artwork
+                franchise, artwork, movie.getEditVersion()
         );
     }
 
@@ -72,7 +72,12 @@ final class MovieMapper {
                 availability,
                 franchise,
                 movie.effectiveFranchiseRole(),
-                movie.getExpectedEpisodeCount()
+                movie.getExpectedEpisodeCount(),
+                movie.getEditVersion(),
+                movie.getGenres().stream().sorted(Comparator.comparing(Genre::getSlug))
+                        .map(genre -> new com.vodplatform.catalog.dto.GenreResponse(
+                                genre.getId(), genre.getName(), genre.getSlug()))
+                        .toList()
         );
     }
 

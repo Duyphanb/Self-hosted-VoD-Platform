@@ -1,9 +1,10 @@
+import { DraftAccess, DraftContext } from '../admin/drafts';
 import { invalidateImages, revalidateImages } from '../movies/imageCache';
 import { vietnameseStrings as strings } from '../../strings/vi';
 import { Banner } from '../../components/Primitives';
 import { Button } from '../../components/Button';
 import { useQueryClient } from '@tanstack/react-query';
-import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE_URL, ApiClient, ApiRequestError, AuthenticationSupersededError } from '../../lib/api/client';
 import type { UserProfile } from '../../lib/api/types';
 import * as authApi from './authApi';
@@ -48,6 +49,11 @@ export function AuthProvider({ children, storage, redirectToLogin = defaultRedir
   const queryClient = useQueryClient();
   const [store] = useState(() => createMarkerStore(storage));
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [denied, setDenied] = useState(false);
+  const admin = session?.user.roles.includes('ROLE_ADMIN');
+  const drafts = useMemo(() => admin && !denied ? new Map<string, unknown>() : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Never transfer drafts across a session boundary.
+    [admin, denied, session?.user.id, session?.authGeneration]);
   const sessionRef = useRef<AuthSession | null>(null);
   const [isInitializing, setInitializing] = useState(true);
   const [isLoading, setLoading] = useState(false);
@@ -78,6 +84,7 @@ export function AuthProvider({ children, storage, redirectToLogin = defaultRedir
       return { userId: current.user.id, accessToken: current.accessToken, generation: current.authGeneration };
     },
     refreshAccessToken: () => actions.current.refresh(),
+    onAdminDenied: () => setDenied(true),
     onAuthenticationFailure: (failure) => actions.current.fail(failure)
   }));
   useEffect(() => queryClient.getMutationCache().subscribe(event => {
@@ -93,6 +100,7 @@ export function AuthProvider({ children, storage, redirectToLogin = defaultRedir
       queryClient.clear();
     }
     if (sessionRef.current?.user.roles.join() !== next?.user.roles.join()) invalidateImages(client);
+    setDenied(false);
     sessionRef.current = next;
     setSession(next);
   }, [client, queryClient]);
@@ -406,6 +414,8 @@ export function AuthProvider({ children, storage, redirectToLogin = defaultRedir
     clearError: () => setError(null)
   }}>
     <ApiClientContext.Provider value={client}>
+      <DraftContext.Provider value={drafts}>
+        <DraftAccess.Provider value={denied || pending || restoreFailed || isInitializing}>
       {!storageAvailable && (
         <Banner>
           {strings.auth.storageBlocked}
@@ -417,6 +427,8 @@ export function AuthProvider({ children, storage, redirectToLogin = defaultRedir
         <Button variant="secondary" onClick={retry}>{pending ? strings.auth.retrySignOut : strings.auth.retrySignIn}</Button>
       </Banner>}
       {children}
+        </DraftAccess.Provider>
+      </DraftContext.Provider>
     </ApiClientContext.Provider>
   </AuthContext.Provider>;
 }

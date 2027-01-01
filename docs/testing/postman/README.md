@@ -70,9 +70,10 @@ decision remains tracked in Issue #14.
 
 ## Sprint 3 Catalog Collection
 
-`vod-platform-sprint-3-catalog.postman_collection.json` (**VoD Platform - Sprint 3 Catalog**) checks the catalog through Nginx in 31 numbered requests plus upload and publication steps:
+`vod-platform-sprint-3-catalog.postman_collection.json` (**VoD Platform - Sprint 3 Catalog**) checks the catalog through Nginx in 31 numbered requests plus upload, publication and stale archive checks:
 
-- administrator CRUD for genres (including a duplicate `409 GENRE_CONFLICT`), people (create and search) and movies;
+- administrator genre creation and selection by UUID (including a duplicate `409 GENRE_CONFLICT`), people (create and search) and movies,
+- conditional publication and archive, a repeated stale archive returning `409 CATALOG_VERSION_CONFLICT`, and restore with the archived version,
 - visibility: a draft, an archived and a restored draft movie return `404 TITLE_NOT_FOUND` on viewer routes for every role, while the administrator reads them on admin routes;
 - `403` for a regular user on admin genres, people, movies and movie creation, and `401` without a token;
 - the public list: Vietnamese title order (Ánh Sáng < Avatar < Đất Rừng Phương Nam < Zootopia, which needs the ICU collation of ADR-009), page metadata, `size=1` paging and an empty page beyond the end, and the archived movie dropping out.
@@ -175,6 +176,10 @@ film and archived-label conflicts, ordered drafts and replay rejection. A publis
 an alias. The collection checks that search and suggestions return only the published match for both roles, and
 that search counts exclude the hidden matches. It covers the ADR-015 D6 query rules, missing bodies, and viewer
 403 responses on the admin endpoints.
+
+The V34 cases use the created genre UUID, read order versions from the parent lists, and check that metadata
+changes leave order versions alone. Replaying a committed append must still report retained label conflicts.
+All catalog version values travel as decimal strings.
 
 The [P20a Browse checks](../BROWSE.md) resolve the unique fixture genre, match both published films
 in UUID order for the unrated viewer, exclude the two V25 movies from playable progress, check no-store on both pages

@@ -77,6 +77,11 @@ As an admin, I want to create, update, and delete movie metadata so that the cat
 Acceptance criteria:
 
 - Admin can create and edit movie title, description, release year, genre, actor, director, and related video asset metadata.
+- Select one or more existing genres by ID. Creating a genre is separate and renaming it preserves its assignments.
+- Reject stale metadata, archive and ordering changes. Preserve the authorized admin's edits for comparison
+  and explicit reapplication. A lost response requires readback before another decision (V34, #288).
+- Recover private autosaved drafts after reload or on another device with the same authorized account.
+  Discard only the observed version. Warn when changes are unsynchronized (V35, C-P16).
 - Required fields are validated.
 - Delete behavior is explicit and documented before implementation.
 - API responses use DTOs, not JPA entities.

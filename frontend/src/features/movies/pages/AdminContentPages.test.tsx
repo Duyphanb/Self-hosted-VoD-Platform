@@ -1,3 +1,4 @@
+import { revisionText as r } from '../../../strings/revision';
 import { onlineManager } from '@tanstack/react-query';
 import { renderWithQueryClient } from '../../../test/queryClient';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -24,6 +25,8 @@ const titleId = '68375101-ddcd-44f4-8f8a-1fa286015857';
 const secondTitleId = '70c76ea7-d948-4c5b-9a28-a2bbce7ba6ef';
 const episodeId = '76232a44-744d-4bdf-b79f-550ac6b91bf5';
 const page = { page: 0, size: 100, totalElements: 2, totalPages: 1 };
+const emptyPage = { ...page, totalElements: 0, totalPages: 0 };
+const single = { ...page, totalElements: 1 };
 
 function renderPage(path: string) {
   return renderWithQueryClient(
@@ -47,10 +50,10 @@ describe('Franchise and episode administration', () => {
   ] as const)('separates private READY from viewer releases for %s with %s playable', async (status, count, expected) => {
     adminDetail.mockReturnValue({ status, episodeCount: 2, playableEpisodeCount: 2 });
     const items = [episodeId, secondTitleId].map((id, i) => ({
-      id, titleId, ordinal: i + 1, status: i === 0 ? 'DRAFT' : status, videoStatus: 'READY', currentReadyAssetId: id
+      id, titleId, version: '2', ordinal: i + 1, status: i === 0 ? 'DRAFT' : status, videoStatus: 'READY', currentReadyAssetId: id
     }));
     request.mockImplementation(async (path: string) => {
-      if (path.split('?')[0].endsWith('/episodes')) return { items, page };
+      if (path.split('?')[0].endsWith('/episodes')) return { items, page, orderVersion: '8' };
       if (path !== '/titles/' + titleId || count === null) throw new TypeError('unavailable');
       return { id: titleId, title: 'Mùa phim mẫu', slug: 'mua-mau', description: 'Mùa phim', releaseYear: null,
         posterUrl: null, genres: [], status, contentType: 'TV_SEASON', partLabel: null, expectedEpisodeCount: null,
@@ -67,9 +70,9 @@ describe('Franchise and episode administration', () => {
 
   it('restores focus to the batch or exact episode after leaving Vietsub', async () => {
     const items = [episodeId, secondTitleId].map((id, i) => ({
-      id, titleId, ordinal: i + 1, status: 'PUBLISHED', videoStatus: 'READY', currentReadyAssetId: id
+      id, titleId, version: '2', ordinal: i + 1, status: 'PUBLISHED', videoStatus: 'READY', currentReadyAssetId: id
     }));
-    request.mockResolvedValue({ items, page });
+    request.mockResolvedValue({ items, page, orderVersion: '8' });
     renderPage(`/admin/titles/${titleId}/episodes`);
     await screen.findByRole('button', { name: 'Ghép tệp phụ đề' });
     for (const [name, index] of [['Ghép tệp phụ đề', 0], [/^Xem thử ·/, 1]] as const) {
@@ -85,8 +88,8 @@ describe('Franchise and episode administration', () => {
   });
 
   it('preserves the selected review on a transient error and drops it on a denied refresh', async () => {
-    const episode = { id: episodeId, titleId, ordinal: 1, status: 'DRAFT', currentReadyAssetId: secondTitleId };
-    request.mockResolvedValueOnce({ items: [episode], page })
+    const episode = { id: episodeId, titleId, version: '2', ordinal: 1, status: 'DRAFT', currentReadyAssetId: secondTitleId };
+    request.mockResolvedValueOnce({ items: [episode], page: single, orderVersion: '8' })
       .mockRejectedValueOnce(new TypeError('offline'))
       .mockRejectedValueOnce(new ApiRequestError(403, null));
     const { queryClient } = renderPage(`/admin/titles/${titleId}/episodes?episode=${episodeId}&mode=review`);
@@ -106,8 +109,8 @@ describe('Franchise and episode administration', () => {
       { index: 2, type: 'SUBTITLE', codec: 'hdmv_pgs_subtitle', language: 'vie', outcome: 'DROPPED',
         reason: 'PGS_NOT_PRESERVED' }
     ];
-    const item = { id: episodeId, ordinal: 1, status: 'PUBLISHED', videoStatus: 'READY', sourceStreams };
-    request.mockResolvedValueOnce({ items: [item], page });
+    const item = { id: episodeId, titleId, version: '2', ordinal: 1, status: 'PUBLISHED', videoStatus: 'READY', sourceStreams };
+    request.mockResolvedValueOnce({ items: [item], page: single, orderVersion: '8' });
     renderPage(`/admin/titles/${titleId}/episodes`);
     fireEvent.click(await screen.findByText(strings.admin.streams.summary));
     expect(screen.getByText(/#1 .*dts/)).toHaveTextContent(strings.admin.streams.reasons.AUDIO_TRACK_CAP);
@@ -120,13 +123,13 @@ describe('Franchise and episode administration', () => {
 
   it.each(['network', 'conflict'])('requires reconciliation after a %s failure without replaying', async kind => {
     const path = `/admin/titles/${titleId}/episodes`;
-    const committed = { id: episodeId, ordinal: 1, displayLabel: '1', status: 'ARCHIVED', videoStatus: null };
+    const committed = { id: episodeId, titleId, version: '2', ordinal: 1, displayLabel: '1', status: 'ARCHIVED', videoStatus: null };
     const error = kind === 'network' ? new TypeError('lost') : new ApiRequestError(409, {
       code: 'EPISODE_LABEL_CONFLICT', status: 409, timestamp: '2026-01-01T00:00:00Z',
       message: 'taken', fieldErrors: [{ field: 'episodes[0].displayLabel', message: 'taken' }]
     });
-    request.mockResolvedValueOnce({ items: [], page }).mockRejectedValueOnce(error)
-      .mockResolvedValueOnce({ items: [committed], page });
+    request.mockResolvedValueOnce({ items: [], page: emptyPage, orderVersion: '8' }).mockRejectedValueOnce(error)
+      .mockResolvedValueOnce({ items: [committed], page: single, orderVersion: '8' });
     renderPage(path);
     const text = strings.bulk;
     fireEvent.click(await screen.findByRole('button', { name: text.open }));
@@ -140,6 +143,7 @@ describe('Franchise and episode administration', () => {
     expect(await screen.findByText(text.refreshed)).toBeVisible();
     expect(screen.getByRole('button', { name: text.create(1) + '…' })).toBeDisabled();
     expect(request).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByText(kind === 'network' ? r.confirm : r.apply));
     fireEvent.change(screen.getByLabelText(text.to), { target: { value: '2' } });
     fireEvent.change(screen.getByLabelText(text.from), { target: { value: '2' } });
     expect(screen.getByRole('button', { name: text.create(1) + '…' })).toBeEnabled();
@@ -147,7 +151,7 @@ describe('Franchise and episode administration', () => {
 
   it('refreshes even on cancel after a lost response and blocks reopening on stale data', async () => {
     let finish!: () => void;
-    const empty = { items: [], page };
+    const empty = { items: [], page: emptyPage, orderVersion: '8' };
     request.mockResolvedValueOnce(empty).mockRejectedValueOnce(new TypeError('lost'))
       .mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(empty); }));
     renderPage(`/admin/titles/${titleId}/episodes`);
@@ -175,7 +179,7 @@ describe('Franchise and episode administration', () => {
 
   it('keeps a stale preview blocked if reloading after a type conflict fails', async () => {
     const text = strings.bulk;
-    request.mockResolvedValueOnce({ items: [], page }).mockRejectedValueOnce(new ApiRequestError(409, {
+    request.mockResolvedValueOnce({ items: [], page: emptyPage, orderVersion: '8' }).mockRejectedValueOnce(new ApiRequestError(409, {
       code: 'TITLE_CONTENT_TYPE_CONFLICT', status: 409, timestamp: '2026-01-01T00:00:00Z', message: 'changed'
     })).mockRejectedValueOnce(new TypeError('offline'));
     renderPage(`/admin/titles/${titleId}/episodes`);
@@ -194,67 +198,64 @@ describe('Franchise and episode administration', () => {
   });
 
   it('reorders a complete franchise, including a draft title', async () => {
-    const franchise = { id: franchiseId, name: 'Loạt mẫu', slug: 'loat-mau', status: 'PUBLISHED' };
-    const first = { id: titleId, title: 'Phần A', status: 'PUBLISHED' };
-    const second = { id: secondTitleId, title: 'Phần B', status: 'DRAFT' };
+    const franchise = { version: '1', id: franchiseId, name: 'Loạt mẫu', slug: 'loat-mau', status: 'PUBLISHED' };
+    const first = { version: '2', id: titleId, title: 'Phần A', status: 'PUBLISHED' };
+    const second = { version: '2', id: secondTitleId, title: 'Phần B', status: 'DRAFT' };
     const path = `/admin/franchises/${franchiseId}`;
-    request.mockResolvedValueOnce({ franchise, items: [first, second], page })
-      .mockResolvedValueOnce({ franchise, items: [first, second], page })
+    request.mockResolvedValueOnce({ franchise, orderVersion: '8', items: [first, second], page })
+      .mockResolvedValueOnce({ franchise, orderVersion: '8', items: [first, second], page })
       .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce({ franchise, items: [second, first], page });
+      .mockResolvedValueOnce({ franchise, orderVersion: '9', items: [second, first], page });
     renderPage(path);
     fireEvent.click(await screen.findByRole('button', { name: /^Lên · Phần B,/ }));
     await waitFor(() => expect(request).toHaveBeenCalledWith(`${path}/titles/order`, {
-      method: 'PUT', authenticated: true, json: { ids: [secondTitleId, titleId] }
+      method: 'PUT', authenticated: true, json: { ids: [secondTitleId, titleId], expectedVersion: '8' }
     }));
     await waitFor(() => expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Phần B'));
   });
 
-  it('moves a part within the current order, keeping a reorder made since the page loaded', async () => {
-    const franchise = { id: franchiseId, name: 'Loạt mẫu', slug: 'loat-mau', status: 'PUBLISHED' };
+  it('blocks even when another reorder left the selected part in place', async () => {
+    const franchise = { version: '1', id: franchiseId, name: 'Loạt mẫu', slug: 'loat-mau', status: 'PUBLISHED' };
     const thirdTitleId = '0b1c2d3e-4f50-4617-8899-aabbccddeeff';
-    const first = { id: titleId, title: 'Phần A', status: 'PUBLISHED' };
-    const second = { id: secondTitleId, title: 'Phần B', status: 'PUBLISHED' };
-    const third = { id: thirdTitleId, title: 'Phần C', status: 'PUBLISHED' };
+    const first = { version: '2', id: titleId, title: 'Phần A', status: 'PUBLISHED' };
+    const second = { version: '2', id: secondTitleId, title: 'Phần B', status: 'PUBLISHED' };
+    const third = { version: '2', id: thirdTitleId, title: 'Phần C', status: 'PUBLISHED' };
     const threeItems = { ...page, totalElements: 3 };
     const path = `/admin/franchises/${franchiseId}`;
     // The page shows A, B, C; another admin has since swapped A and B on the server.
-    request.mockResolvedValueOnce({ franchise, items: [first, second, third], page: threeItems })
-      .mockResolvedValueOnce({ franchise, items: [second, first, third], page: threeItems })
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce({ franchise, items: [second, third, first], page: threeItems });
+    request.mockResolvedValueOnce({ franchise, orderVersion: '8', items: [first, second, third], page: threeItems })
+      .mockResolvedValue({ franchise, orderVersion: '9', items: [second, first, third], page: threeItems });
     renderPage(path);
     fireEvent.click(await screen.findByRole('button', { name: /^Lên · Phần C,/ }));
-    await waitFor(() => expect(request).toHaveBeenCalledWith(`${path}/titles/order`, {
-      method: 'PUT', authenticated: true, json: { ids: [secondTitleId, thirdTitleId, titleId] }
-    }));
+    expect(await screen.findByText(r.resetOrder)).toBeVisible();
+    expect(request.mock.calls.some(([, options]) => options.method === 'PUT')).toBe(false);
   });
 
   it.each(['franchise', 'episodes'])('stops when the selected %s row has already moved', async target => {
     const series = target === 'franchise';
     const path = series ? `/admin/franchises/${franchiseId}` : `/admin/titles/${titleId}/episodes`;
-    const franchise = { id: franchiseId, name: 'Loạt mẫu', status: 'PUBLISHED' };
+    const franchise = { version: '1', id: franchiseId, name: 'Loạt mẫu', status: 'PUBLISHED' };
     const rows = [episodeId, secondTitleId, titleId, franchiseId].map((id, index) => ({
-      id, titleId, status: 'DRAFT', title: 'Phần ' + index, name: 'Mục ' + index, videoStatus: null,
+      id, version: '2', ...(series ? {} : { titleId }), status: 'DRAFT', title: 'Phần ' + index, name: 'Mục ' + index, videoStatus: null,
       ordinal: index + 1, displayLabel: null
     }));
-    const meta = { franchise, page: { ...page, totalElements: 4 } };
+    const meta = { ...(series ? { franchise } : {}), orderVersion: '8', page: { ...page, totalElements: 4 } };
     const moved = [rows[0], rows[2], rows[1], rows[3]].map((row, i) => ({ ...row, ordinal: i + 1 }));
     request.mockResolvedValueOnce({ ...meta, items: rows }).mockResolvedValue({ ...meta, items: moved });
     renderPage(path);
     const down = await screen.findAllByRole('button', { name: /^Xuống ·/ });
     expect(down[1]).toHaveTextContent('#3');
     fireEvent.click(down[1]);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Vị trí đã thay đổi');
-    expect(screen.getAllByRole('listitem')[2]).toHaveTextContent(series ? 'Phần 1' : 'Mục 1');
+    expect(await screen.findByText(/Vị trí đã thay đổi/)).toBeVisible();
+    expect(screen.getAllByText(new RegExp(series ? 'Phần 1' : 'Mục 1')).length).toBeGreaterThan(1);
     expect(request.mock.calls.some(([, options]) => options.method === 'PUT')).toBe(false);
   });
 
   it('distinguishes an episode name containing the order of another upload link', async () => {
-    const first = { id: episodeId, titleId, ordinal: 1, displayLabel: null, name: 'Gặp lại · Thứ tự 2',
+    const first = { id: episodeId, titleId, version: '2', ordinal: 1, displayLabel: null, name: 'Gặp lại · Thứ tự 2',
       status: 'DRAFT', videoStatus: null };
     const second = { ...first, id: secondTitleId, ordinal: 2, displayLabel: '1', name: 'Gặp lại' };
-    request.mockResolvedValueOnce({ items: [first, second], page });
+    request.mockResolvedValueOnce({ items: [first, second], page, orderVersion: '8' });
     const path = `/admin/titles/${titleId}/episodes`;
     renderPage(path);
     const prefix = 'Tải video lên · Mùa phim mẫu · ';
@@ -265,10 +266,11 @@ describe('Franchise and episode administration', () => {
   });
 
   it('publishes an individual episode and links to upload for that episode', async () => {
-    const item = { id: episodeId, titleId, ordinal: 1, name: 'Tập A', status: 'DRAFT', videoStatus: null };
-    request.mockResolvedValueOnce({ items: [item], page })
-      .mockResolvedValueOnce({ ...item, status: 'PUBLISHED' })
-      .mockResolvedValueOnce({ items: [{ ...item, status: 'PUBLISHED' }], page });
+    const item = { id: episodeId, titleId, version: '2', ordinal: 1, name: 'Tập A', status: 'DRAFT', videoStatus: null };
+    request.mockResolvedValueOnce({ items: [item], page: single, orderVersion: '8' })
+      .mockResolvedValueOnce({ ...item, version: '3', status: 'PUBLISHED' })
+      .mockResolvedValueOnce({ items: [{ ...item, version: '3', status: 'PUBLISHED' }],
+        page: single, orderVersion: '8' });
     renderPage(`/admin/titles/${titleId}/episodes`);
     const row = await screen.findByRole('listitem');
     expect(within(row).getByRole('link', { name: 'Tải video lên · Mùa phim mẫu · Tập 1 · Tập A · Mã phim mua-mau' })).toHaveAttribute(
@@ -279,20 +281,20 @@ describe('Franchise and episode administration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(request).toHaveBeenCalledWith(`/admin/episodes/${episodeId}`, {
       method: 'PUT', authenticated: true,
-      json: { displayLabel: null, name: 'Tập A', synopsis: null, status: 'PUBLISHED' }
+      json: { expectedVersion: '2', displayLabel: null, name: 'Tập A', synopsis: null, status: 'PUBLISHED' }
     }));
     expect(await screen.findByText('Đã xuất bản')).toBeInTheDocument();
   });
 
   it.each(['franchise', 'episode'])('moves focus to the heading after archiving a %s', async target => {
-    const franchise = { id: franchiseId, name: 'Loạt mẫu', slug: 'loat-mau', status: 'PUBLISHED' };
-    const item = { id: episodeId, titleId, ordinal: 1, name: 'Tập A', status: 'PUBLISHED', videoStatus: null };
+    const franchise = { version: '1', id: franchiseId, name: 'Loạt mẫu', slug: 'loat-mau', status: 'PUBLISHED' };
+    const item = { id: episodeId, titleId, version: '2', ordinal: 1, name: 'Tập A', status: 'PUBLISHED', videoStatus: null };
     const isFranchise = target === 'franchise';
-    request.mockResolvedValueOnce(isFranchise ? { franchise, items: [], page } : { items: [item], page })
+    request.mockResolvedValueOnce(isFranchise ? { franchise, items: [], page: emptyPage, orderVersion: '8' } : { items: [item], page: single, orderVersion: '8' })
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce(isFranchise
-        ? { franchise: { ...franchise, status: 'ARCHIVED' }, items: [], page }
-        : { items: [{ ...item, status: 'ARCHIVED' }], page });
+        ? { franchise: { ...franchise, status: 'ARCHIVED' }, items: [], page: emptyPage, orderVersion: '8' }
+        : { items: [{ ...item, status: 'ARCHIVED' }], page: single, orderVersion: '8' });
     renderPage(isFranchise ? `/admin/franchises/${franchiseId}` : `/admin/titles/${titleId}/episodes`);
 
     const trigger = await screen.findByRole('button', { name: strings.admin.archive });
@@ -311,7 +313,7 @@ describe('Franchise and episode administration', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: strings.admin.archive })).not.toBeInTheDocument();
     expect(request).toHaveBeenCalledWith(
-      isFranchise ? `/admin/franchises/${franchiseId}` : `/admin/episodes/${episodeId}`,
+      isFranchise ? `/admin/franchises/${franchiseId}?expectedVersion=1` : `/admin/episodes/${episodeId}?expectedVersion=2`,
       expect.objectContaining({ method: 'DELETE' })
     );
   });

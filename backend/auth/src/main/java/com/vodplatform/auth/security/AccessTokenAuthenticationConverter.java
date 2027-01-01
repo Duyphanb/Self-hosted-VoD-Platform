@@ -51,7 +51,19 @@ public class AccessTokenAuthenticationConverter implements Converter<Jwt, Abstra
         }
         List<SimpleGrantedAuthority> authorities = roles.stream().map(SimpleGrantedAuthority::new).toList();
         var principal = new AuthenticatedUserPrincipal(claims.userId(), claims.email(), roles);
-        return UsernamePasswordAuthenticationToken.authenticated(principal, null, authorities);
+        var authentication = UsernamePasswordAuthenticationToken.authenticated(principal, null, authorities);
+        if (adminRequest) {
+            authentication.setDetails(new AdminSession(claims.sessionId(), claims.epoch()));
+        }
+        return authentication;
+    }
+
+    /** For operations that lock and recheck the signed session in the write transaction. */
+    public record AdminSession(UUID id, int epoch) {
+        @Override
+        public String toString() {
+            return "AdminSession[redacted]";
+        }
     }
 
     /** No positive cache for a display proof. Bind the second check to this same signed identity. */

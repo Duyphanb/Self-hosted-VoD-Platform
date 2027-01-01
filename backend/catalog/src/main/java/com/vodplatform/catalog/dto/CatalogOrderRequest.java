@@ -4,5 +4,5 @@ import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.UUID;
 
-public record CatalogOrderRequest(@NotNull List<@NotNull UUID> ids) {
+public record CatalogOrderRequest(@NotNull List<@NotNull UUID> ids, String expectedVersion) {
 }

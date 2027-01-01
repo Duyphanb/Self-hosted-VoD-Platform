@@ -3,7 +3,6 @@ package com.vodplatform.catalog.service;
 import com.vodplatform.catalog.dto.UpsertGenreRequest;
 import com.vodplatform.catalog.dto.UpsertPersonRequest;
 import com.vodplatform.catalog.exception.CatalogValidationException;
-import com.vodplatform.catalog.service.ValidatedMovie.GenreInput;
 import com.vodplatform.catalog.text.SlugNormalizer;
 import com.vodplatform.catalog.text.TextNormalizer;
 import com.vodplatform.shared.error.ApiFieldError;
@@ -14,12 +13,13 @@ import java.util.Objects;
 
 /**
  * Validates the admin genre and person payloads, the people search term and the movie list genre
- * filter against the API contract, without database access, with the same rules and messages as
- * the genre and credit names of a movie request.
+ * filter against the API contract, without database access.
  */
 public final class NameRequestValidator {
 
     static final int SEARCH_TERM_MAX_LENGTH = 100;
+    private static final int GENRE_NAME_MAX_LENGTH = 100;
+    private static final String GENRE_WITHOUT_SLUG = "must contain at least one letter or digit";
 
     /** Maximum length of the movie list {@code genre} filter (API contract). */
     static final int GENRE_FILTER_MAX_LENGTH = 120;
@@ -29,6 +29,9 @@ public final class NameRequestValidator {
     private static final String GENRE_FILTER = "genre";
 
     private NameRequestValidator() {
+    }
+
+    record GenreInput(String name, String slug) {
     }
 
     /**
@@ -41,10 +44,10 @@ public final class NameRequestValidator {
         Objects.requireNonNull(request, "request");
         List<ApiFieldError> errors = new ArrayList<>();
         String name = TextFields.required(
-                errors, NAME, request.name(), MovieRequestValidator.GENRE_NAME_MAX_LENGTH, TextNormalizer::normalizeName);
+                errors, NAME, request.name(), GENRE_NAME_MAX_LENGTH, TextNormalizer::normalizeName);
         String slug = name == null ? null : SlugNormalizer.slugify(name);
         if (slug != null && slug.isEmpty()) {
-            errors.add(new ApiFieldError(NAME, MovieRequestValidator.GENRE_WITHOUT_SLUG));
+            errors.add(new ApiFieldError(NAME, GENRE_WITHOUT_SLUG));
         }
         if (!errors.isEmpty()) {
             throw new CatalogValidationException(errors);
@@ -111,7 +114,7 @@ public final class NameRequestValidator {
         String slug = SlugNormalizer.slugify(genre);
         if (slug.isEmpty()) {
             throw new CatalogValidationException(
-                    List.of(new ApiFieldError(GENRE_FILTER, MovieRequestValidator.GENRE_WITHOUT_SLUG)));
+                    List.of(new ApiFieldError(GENRE_FILTER, GENRE_WITHOUT_SLUG)));
         }
         return slug;
     }

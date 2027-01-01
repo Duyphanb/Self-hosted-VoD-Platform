@@ -45,11 +45,11 @@ class GenreRepositoryTest {
     }
 
     @Test
-    void resolvesSeveralSlugsInOneQuery() {
-        List<Genre> genres = genreRepository.findAllBySlugIn(Set.of("comedy", "drama", "kinh-di"));
+    void locksExistingIdsInUuidOrderIgnoringMissingIds() {
+        List<Genre> genres = genreRepository.lockAssignments(List.of(uuid(3), uuid(9), uuid(1)));
 
-        assertThat(genres).extracting(Genre::getId).containsExactlyInAnyOrder(uuid(1), uuid(3));
-        assertThat(genreRepository.findAllBySlugIn(Set.of())).isEmpty();
+        assertThat(genres).extracting(Genre::getId).containsExactly(uuid(1), uuid(3));
+        assertThat(genreRepository.lockAssignments(Set.of())).isEmpty();
     }
 
     @Test

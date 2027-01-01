@@ -110,7 +110,6 @@ function EditorRequest({ editor }: { editor: string }) {
     {query.isError ? <ErrorState title={strings.admin.loadError} error={query.error} headingLevel={1}
       isRetrying={query.isFetching} onRetry={() => void query.refetch()} />
       : query.isPending ? <LoadingState label={strings.admin.loading} />
-        : <EditorialEditor key={query.dataUpdatedAt} initial={query.data} reload={() => void query.refetch()}
-          reloading={query.isFetching} />}
+        : <EditorialEditor initial={query.data} />}
   </>;
 }

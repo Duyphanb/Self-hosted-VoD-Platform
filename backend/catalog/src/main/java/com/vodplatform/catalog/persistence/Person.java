@@ -31,6 +31,10 @@ public class Person {
     @Column(name = "slug", nullable = false, length = 255)
     private String slug;
 
+    @Column(name = "edit_version", nullable = false)
+    @org.hibernate.annotations.ColumnDefault("0")
+    private long editVersion;
+
     protected Person() {
     }
 
@@ -50,5 +54,9 @@ public class Person {
 
     public String getSlug() {
         return slug;
+    }
+
+    public long getEditVersion() {
+        return editVersion;
     }
 }

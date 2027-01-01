@@ -1,3 +1,8 @@
+import { useDraftSync } from '../../admin/DraftSync';
+import { revisionText as r } from '../../../strings/revision';
+import { Compare, RevisionReview, type Review } from '../../admin/RevisionReview';
+import { conflict, uncertain } from '../../admin/revisions';
+import { useSessionDraft } from '../../admin/drafts';
 import { workspace as t } from '../../../strings/adminWorkspace';
 import { studio } from '../../../strings/encodingStudio';
 import { AdminTitleHeader } from '../components/AdminTitleHeader';
@@ -14,7 +19,8 @@ import { slugify } from '../../../lib/slug';
 import { ForbiddenPage } from '../../../pages/AccessPages';
 import { NotFoundPage } from '../../../pages/NotFoundPage';
 import { useApiClient } from '../../auth/AuthContext';
-import { createMovie, updateMovie, type UpsertMovieRequest } from '../adminMoviesApi';
+import { createMovie, updateMovie, getAdminMovie, listAdminMovies, listAdminGenres,
+  type AdminTitleDetail, type UpsertMovieRequest } from '../adminMoviesApi';
 import { adminTitleNavigation } from '../adminMovieNavigation';
 import { TitleArtwork } from '../components/TitleArtwork';
 import { CreditsEditor } from '../components/CreditsEditor';
@@ -22,9 +28,9 @@ import { GenreEditor } from '../components/GenreEditor';
 import { UnsavedMovieChanges } from '../components/UnsavedMovieChanges';
 import { createEmptyMovieForm, mapMovieFormError, movieDetailToForm, toMoviePayload, trimCatalogText, validateMovieForm,
   type MovieFormErrors, type MovieFormValues } from '../movieFormModel';
-import { CONTENT_TYPES, MATURITY_RATINGS, movieKeys, type MovieDetail } from '../moviesApi';
-import { franchiseKey, listFranchises, partRoles } from '../catalogAdminApi';
-import { useAdminMovieDetail } from '../adminMovieQueries';
+import { CONTENT_TYPES, MATURITY_RATINGS, movieKeys } from '../moviesApi';
+import { franchiseKey, listFranchises, partRoles, getFranchise } from '../catalogAdminApi';
+import { useAdminMovieDetail, useAdminGenres } from '../adminMovieQueries';
 
 
 export function AdminMovieFormPage() {
@@ -37,7 +43,7 @@ export function AdminMovieFormPage() {
 function EditMovieRequest({ movieId }: { movieId: string }) {
   const { data, error, isError, isFetching, isFetchedAfterMount, isSuccess, refetch } = useAdminMovieDetail(movieId, { refetchOnMount: 'always' });
   const { hash, key } = useLocation();
-  const [initialMovie, setInitialMovie] = useState<MovieDetail | null>(null);
+  const [initialMovie, setInitialMovie] = useState<AdminTitleDetail | null>(null);
   useEffect(() => {
     if (!initialMovie || !['#title-art', '#credits'].includes(hash)) return;
     const id = requestAnimationFrame(() => {
@@ -78,6 +84,12 @@ function EditMovieRequest({ movieId }: { movieId: string }) {
   );
 }
 
+type TitleDraft = FormState & {
+  base: MovieFormValues;
+  genreDraft: string;
+  genreUnknown: boolean;
+  review?: Review;
+};
 interface FormState { values: MovieFormValues; slugEdited: boolean }
 function formReducer(state: FormState, patch: Partial<MovieFormValues>): FormState {
   const values = { ...state.values, ...patch };
@@ -91,19 +103,22 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   movieId?: string;
   initialFranchise?: string;
 }) {
-  const [initialSnapshot] = useState(() => formSnapshot(initialValues));
-  const [initialStatus] = useState(initialValues.status);
-  const [formState, change] = useReducer(formReducer, { values: initialValues, slugEdited: movieId !== undefined });
-  const { values } = formState;
+  const session = useSessionDraft<TitleDraft>('title/' + (movieId ?? 'new'), () => ({
+    values: initialValues, base: initialValues, slugEdited: !!movieId, genreDraft: '', genreUnknown: false
+  }));
+  const { draft: formState, setDraft, discard, keep } = session;
+  const { values, base, genreDraft, review } = formState;
+  const initialStatus = base.status;
+  const [genrePending, setGenrePending] = useState(false);
+  const [applied, setApplied] = useState(false);
+  const catalog = useAdminGenres();
   const [clientErrors, setClientErrors] = useState<MovieFormErrors>({});
   const [serverErrors, setServerErrors] = useState<MovieFormErrors>({});
   const errors = { ...clientErrors, ...serverErrors };
   const touchedCredits = useRef(new Set<string>());
   const [hasSubmitted, setHasSubmitted] = useState(false);
   const [generalErrors, setGeneralErrors] = useState<string[]>([]);
-  const [genreDraft, setGenreDraft] = useState(false);
   const [summaryRevision, focusSummary] = useReducer((revision: number) => revision + 1, 0);
-  const [unknown, setUnknown] = useState(false);
   const [forbidden, setForbidden] = useState(false);
   const [missing, setMissing] = useState(false);
   const summaryRef = useRef<HTMLDivElement>(null);
@@ -112,7 +127,8 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   const mounted = useRef(false);
   const apiClient = useApiClient();
   const queryClient = useQueryClient();
-  const [loadFranchises, setLoadFranchises] = useState(false);
+  const [loadFranchises, setLoadFranchises] = useState(
+    !!values.franchiseId && values.franchiseId !== initialValues.franchiseId);
   const franchises = useQuery({
     queryKey: franchiseKey,
     queryFn: ({ signal }) => listFranchises(apiClient, signal),
@@ -121,19 +137,51 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
   const film = !values.contentType || values.contentType === 'MOVIE';
   const navigate = useNavigate();
   const { back: returnTo } = adminTitleNavigation(useLocation().state, initialValues.franchiseId);
-  const dirty = formSnapshot(values) !== initialSnapshot || genreDraft;
+  const dirty = formSnapshot(values) !== formSnapshot(base) || !!genreDraft || !!review;
+  const [editorKey, setEditorKey] = useState(0);
+  const sync = useDraftSync({
+    slot: 'title/' + (movieId ?? 'new'), value: formState, dirty,
+    restore: saved => {
+      const drift = formSnapshot(saved.base) !== formSnapshot(initialValues)
+        || saved.values.genres.some(item => !catalog.data?.some(row => row.id === item.id && row.name === item.name))
+        || (saved.values.franchiseId && saved.values.franchiseId !== initialValues.franchiseId);
+      setDraft({ ...saved, review: saved.review ?? (drift ? 'conflict' : undefined) });
+      setEditorKey(value => value + 1);
+      setLoadFranchises(!!saved.values.franchiseId);
+    },
+    reset: () => {
+      discard();
+      setDraft({ values: initialValues, base: initialValues, slugEdited: !!movieId, genreDraft: '', genreUnknown: false });
+      setEditorKey(value => value + 1);
+    }
+  });
+  const destination = useQuery({
+    queryKey: [...franchiseKey, values.franchiseId],
+    queryFn: ({ signal }) => getFranchise(apiClient, values.franchiseId!, signal),
+    enabled: !!values.franchiseId && !values.franchiseOrderVersion && !review,
+    refetchOnMount: 'always'
+  });
+  if (values.franchiseId && !values.franchiseOrderVersion && !review && destination.isSuccess
+    && !destination.isFetching && destination.data.franchise.id === values.franchiseId) {
+    setDraft({ ...formState, values: { ...values, franchiseOrderVersion: destination.data.orderVersion } });
+  }
   const mutation = useMutation({
     mutationFn: async (payload: UpsertMovieRequest) => {
-      // Accepted writes must still update caches when the page unmounts (e.g. session revocation).
       const saved = movieId ? await updateMovie(apiClient, movieId, payload) : await createMovie(apiClient, payload);
+      if (!mounted.current) {
+        void queryClient.invalidateQueries({ queryKey: movieKeys.all });
+        return saved;
+      }
       await queryClient.cancelQueries({ queryKey: movieKeys.adminDetail(saved.id), exact: true });
+      if (!mounted.current) return saved;
       queryClient.setQueryData(movieKeys.adminDetail(saved.id), saved);
       void queryClient.invalidateQueries({ queryKey: movieKeys.all });
       void queryClient.invalidateQueries({ queryKey: franchiseKey });
       return saved;
     }
   });
-  const pending = mutation.isPending;
+  const pending = mutation.isPending || genrePending;
+  const blocked = pending || !!review || sync.locked;
 
   useEffect(() => {
     mounted.current = true;
@@ -155,7 +203,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
     }
     const keepUnchanged = (current: MovieFormErrors) => Object.fromEntries(Object.entries(current).filter(([key]) =>
       JSON.stringify(formFieldValue(values, key)) === JSON.stringify(formFieldValue(next, key))));
-    change(patch);
+    setDraft(current => ({ ...current, ...formReducer(current, patch) }));
     setClientErrors(keepUnchanged);
     setServerErrors(keepUnchanged);
   };
@@ -174,11 +222,15 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (inFlight.current || unknown) return;
+    if (inFlight.current || blocked) return;
     const next = !movieId && values.status === 'DRAFT'
       && (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'continue';
     setHasSubmitted(true);
     const validation = validateMovieForm(values);
+    if (values.franchiseId && !values.franchiseOrderVersion) validation.franchiseOrder = strings.admin.loading;
+    values.genres.forEach((genre, index) => {
+      if (catalog.data && !catalog.data.some(item => item.id === genre.id)) validation[`genres[${index}]`] = r.missingGenre;
+    });
     if (genreDraft) validation.genres = strings.catalog.unresolvedGenre;
     setClientErrors(validation);
     setServerErrors({});
@@ -189,14 +241,17 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
     }
     inFlight.current = true;
     try {
-      const saved = await mutation.mutateAsync(toMoviePayload(values));
+      if (!await sync.prepare()) return;
+      const saved = await mutation.mutateAsync(toMoviePayload(values, base));
       if (!mounted.current) return;
       if (next && (saved.status !== 'DRAFT' || saved.contentType !== (values.contentType ?? 'MOVIE'))) {
-        setUnknown(true);
+        setDraft({ ...formState, review: 'unknown' });
         setGeneralErrors([studio.createUnknown]);
         focusSummary();
         return;
       }
+      if (!await sync.remove(true) || !mounted.current) return;
+      discard();
       allowNavigation.current = true;
       if (next) {
         navigate(`/admin/titles/${saved.id}/${film ? 'video' : 'episodes'}`, {
@@ -204,7 +259,9 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
         });
         return;
       }
-      const message = movieId ? strings.catalog.updated : strings.catalog.created;
+      const message = !movieId ? strings.catalog.created
+        : saved.version === base.version && saved.franchiseOrderVersion === base.franchiseOrderVersion
+          ? r.unchanged : strings.catalog.updated;
       navigate(returnTo, { replace: true, state: { message } });
     } catch (error) {
       if (!mounted.current) return;
@@ -215,21 +272,56 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
       else {
         const failure = mapMovieFormError(error, values);
         setServerErrors(failure.fields);
-        const uncertain = !movieId && (!(error instanceof ApiRequestError)
-          || error.status >= 500 || error.status === 408);
-        setUnknown(uncertain);
-        setGeneralErrors(uncertain ? [studio.createUnknown] : failure.general);
+        if (error instanceof ApiRequestError && error.apiError?.code === 'GENRE_NOT_FOUND') {
+          void catalog.refetch();
+        }
+        if (conflict(error) || uncertain(error)) {
+          setDraft({ ...formState, review: conflict(error) ? 'conflict' : 'unknown' });
+        } else setGeneralErrors(failure.general);
       }
       focusSummary();
     } finally {
+      sync.resume();
       inFlight.current = false;
     }
   };
 
   if (forbidden) return <ForbiddenPage />;
+  if (sync.hidden) return <>{sync.panel}</>;
   if (missing) return <NotFoundPage title={strings.catalog.titleMissing}
     description={strings.catalog.titleMissingDescription}
     link={{ to: '/admin/titles', label: strings.catalog.backToTitles }} />;
+
+  async function readLatest() {
+    const latest = movieId ? movieDetailToForm(await getAdminMovie(apiClient, movieId)) : createEmptyMovieForm();
+    const genres = await listAdminGenres(apiClient);
+    const candidate = { ...values, genres: values.genres.map(item => genres.find(g => g.id === item.id) ?? item) };
+    const invalid = candidate.genres.some(item => !genres.some(g => g.id === item.id));
+    if (candidate.franchiseId) {
+      candidate.franchiseOrderVersion = candidate.franchiseId === latest.franchiseId
+        ? latest.franchiseOrderVersion : (await getFranchise(apiClient, candidate.franchiseId)).orderVersion;
+    }
+    const matches: string[] = [];
+    if (!movieId && review === 'unknown') {
+      for (let page = 0; ; page += 1) {
+        const list = await listAdminMovies(apiClient, { page, size: 100, status: null, sort: 'latest' });
+        matches.push(...list.items.filter(item => item.slug === values.slug || item.title === values.title)
+          .map(item => [item.title, item.slug, item.id, item.version].join(' · ')));
+        if (page + 1 >= list.page.totalPages) break;
+      }
+    }
+    return { latest, candidate, invalid, matches };
+  }
+  function rebase(latest: MovieFormValues, next: MovieFormValues) {
+    setDraft({ ...formState, values: next, base: latest, review: undefined, slugEdited: true });
+    discard();
+    setApplied(true);
+    setClientErrors({});
+    setServerErrors({});
+    setGeneralErrors([]);
+    void catalog.refetch();
+    requestAnimationFrame(() => document.getElementById('movie-title')?.focus());
+  }
 
   const field = (
     name: 'title' | 'slug' | 'description' | 'releaseYear' | 'maturityRating' | 'status',
@@ -246,7 +338,46 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
 
   return (
     <section className="min-w-0 max-w-5xl">
-      <UnsavedMovieChanges allowNavigation={allowNavigation} dirty={dirty} pending={pending} />
+      {sync.panel}
+      <UnsavedMovieChanges allowNavigation={allowNavigation} dirty={dirty} pending={pending}
+        onKeep={keep} onDiscard={() => sync.remove()} />
+      {session.restored && !applied && <p role="status">{r.restored}</p>}
+      {applied && !review && <p role="status">{r.applied}</p>}
+      {review && <RevisionReview mode={review} read={readLatest}>
+        {({ latest, candidate, invalid, matches }, confirmed) => <>
+          {!!movieId && <p>{r.version(base.version!)} → {latest.version}</p>}
+          {invalid && <p role="alert">{r.missingGenre}</p>}
+          {!movieId && <>
+            <p>{r.checkList}</p>
+            <ul>{matches.map(match => <li key={match}>{match}</li>)}</ul>
+            <LinkButton to="/admin/titles" target="_blank" rel="noopener" variant="secondary">
+              {studio.checkLibrary}
+            </LinkButton>
+          </>}
+          <Compare base={base} mine={candidate} latest={latest} confirmed={confirmed}
+            discard={async () => {
+              if (await sync.remove()) rebase(latest, latest);
+            }} apply={next => rebase(latest, next)}
+            fields={[
+              { label: strings.catalog.title, keys: ['title'] },
+              { label: strings.admin.slug, keys: ['slug'] },
+              { label: strings.catalog.description, keys: ['description'] },
+              { label: strings.catalog.optionalYear, keys: ['releaseYear'] },
+              { label: strings.catalog.maturity, keys: ['maturityRating'] },
+              { label: strings.catalog.status, keys: ['status'] },
+              { label: strings.admin.titleType, keys: ['contentType', 'expectedEpisodeCount', 'expectationChanged'],
+                render: row => [row.contentType ?? 'MOVIE', row.expectedEpisodeCount].filter(Boolean).join(' · ') },
+              { label: strings.admin.franchises,
+                keys: ['franchiseId', 'franchiseOrder', 'franchiseOrderVersion', 'franchiseRole', 'roleChanged', 'partLabel'],
+                render: row => [row.franchiseId, row.franchiseOrder, row.franchiseRole, row.partLabel,
+                  row.franchiseOrderVersion].filter(Boolean).join(' · ') },
+              { label: strings.catalog.formClassification, keys: ['genres'], blocked: invalid,
+                render: row => row.genres.map(genre => genre.name + ' · ' + genre.id).join('\n') },
+              { label: strings.catalog.formCredits, keys: ['people'],
+                render: row => row.people.map(p => [p.name, p.role, p.personId].join(' · ')).join('\n') }
+            ]} />
+        </>}
+      </RevisionReview>}
       {!movieId && <h1 className="text-page font-semibold text-text">{strings.catalog.newTitle}</h1>}
       <form className="mt-2 grid grid-cols-1 gap-6" noValidate onSubmit={(event) => void submit(event)}>
         {hasSubmitted && (Object.keys(errors).length || generalErrors.length) ? (
@@ -263,18 +394,9 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
               </li>)}
               {generalErrors.map((message, index) => <li key={index}>{message}</li>)}
             </ul>
-            {unknown && <div className="mt-3 flex flex-wrap gap-2">
-              <LinkButton to="/admin/titles" target="_blank" rel="noopener" variant="secondary">
-                {studio.checkLibrary}
-              </LinkButton>
-              <Button onClick={() => {
-                setUnknown(false);
-                setGeneralErrors([]);
-              }}>{studio.checked}</Button>
-            </div>}
           </div>
         ) : null}
-        <fieldset className="admin-block grid grid-cols-1 gap-5" disabled={pending}>
+        <fieldset className="admin-block grid grid-cols-1 gap-5" disabled={blocked}>
           <legend className="mb-4 text-xl font-semibold">{strings.catalog.formBasics}</legend>
           <Field id="movie-contentType" label={strings.admin.titleType} error={errors.contentType}>{props =>
             // The status is never changed for the admin: switching the type back must not leave a film unpublished.
@@ -302,7 +424,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
           </p>
           {field('releaseYear', strings.catalog.optionalYear)}
         </fieldset>
-        <fieldset className="admin-block grid grid-cols-1 gap-5" disabled={pending}>
+        <fieldset className="admin-block grid grid-cols-1 gap-5" disabled={blocked}>
           <legend className="mb-4 text-xl font-semibold">{film ? studio.franchise : studio.parts}</legend>
           {!film && <Field id="movie-expectedEpisodeCount" label={strings.series.expected}
             help={studio.expected} error={errors.expectedEpisodeCount}>{props =>
@@ -317,9 +439,10 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
             <Select {...props} value={values.franchiseId ?? ''} onFocus={() => setLoadFranchises(true)}
               onChange={event => {
                 const franchiseId = event.target.value;
-                const same = franchiseId === initialValues.franchiseId;
-                update({ franchiseId, franchiseOrder: same ? initialValues.franchiseOrder : '',
-                  franchiseRole: same ? initialValues.franchiseRole : null, roleChanged: undefined });
+                const same = franchiseId === base.franchiseId;
+                update({ franchiseId, franchiseOrder: same ? base.franchiseOrder : '',
+                  franchiseOrderVersion: same ? base.franchiseOrderVersion : undefined,
+                  franchiseRole: same ? base.franchiseRole : null, roleChanged: undefined });
               }}>
               <option value="">{strings.admin.noFranchise}</option>
               {initialValues.franchiseId && !franchises.data?.items.some(item => item.id === initialValues.franchiseId)
@@ -331,9 +454,12 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
           {loadFranchises && franchises.isFetching && <LoadingState label={strings.admin.loading} />}
           {loadFranchises && franchises.isError && <ErrorState error={franchises.error} title={strings.admin.loadError}
             onRetry={() => void franchises.refetch()} />}
+          {values.franchiseId && !values.franchiseOrderVersion && (destination.isError ?
+            <ErrorState error={destination.error} title={strings.admin.loadError}
+              onRetry={() => void destination.refetch()} /> : <LoadingState label={strings.admin.loading} />)}
           {values.franchiseId && <Field id="movie-franchiseOrder" label={strings.admin.partOrder} help={t.orderHelp}
             error={errors.franchiseOrder}>{props => <TextInput {...props} inputMode="numeric"
-              value={values.franchiseOrder ?? ''} onChange={event => update({ franchiseOrder: event.target.value })} />}
+              disabled={blocked || !values.franchiseOrderVersion} value={values.franchiseOrder ?? ''} onChange={event => update({ franchiseOrder: event.target.value })} />}
           </Field>}
           {values.franchiseId && <div className="grid gap-3">
             <Field id="movie-franchiseRole" label={strings.admin.partRole} error={errors.franchiseRole}
@@ -354,7 +480,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
             </ul>
           </div>}
         </fieldset>
-        <fieldset className="admin-block grid grid-cols-1 gap-5" disabled={pending}>
+        <fieldset className="admin-block grid grid-cols-1 gap-5" disabled={blocked}>
           <legend className="mb-4 text-xl font-semibold">{strings.catalog.formClassification}</legend>
           {field('maturityRating', strings.catalog.maturity, attributes => <Select
             {...attributes}
@@ -368,13 +494,17 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
             {values.maturityRating === 'UNKNOWN'
               ? <option value="UNKNOWN">{strings.catalog.unknownMaturity}</option> : null}
           </Select>)}
-          <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('genres'); }}><GenreEditor disabled={pending} errors={errors} onChange={(genres) => update({ genres })} onDraftChange={setGenreDraft} onForbidden={() => setForbidden(true)} value={values.genres} /></div>
+          <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('genres'); }}><GenreEditor key={editorKey} disabled={blocked} errors={errors} onChange={(genres) => update({ genres })} initialDraft={genreDraft}
+              initialUnknown={formState.genreUnknown} onPending={setGenrePending}
+              onDraftChange={(genreDraft, genreUnknown) => setDraft(current => ({
+                ...current, genreDraft, genreUnknown
+              }))} onForbidden={() => setForbidden(true)} value={values.genres} /></div>
         </fieldset>
-        <fieldset className="admin-block grid grid-cols-1 gap-5" id="credits" tabIndex={-1} disabled={pending}>
+        <fieldset className="admin-block grid grid-cols-1 gap-5" id="credits" tabIndex={-1} disabled={blocked}>
           <legend className="mb-4 text-xl font-semibold">{strings.catalog.formCredits}</legend>
-          <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('people'); }}><CreditsEditor disabled={pending} errors={errors} onChange={(people) => update({ people })} onForbidden={() => setForbidden(true)} value={values.people} /></div>
+          <div onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) validateField('people'); }}><CreditsEditor disabled={blocked} errors={errors} onChange={(people) => update({ people })} onForbidden={() => setForbidden(true)} value={values.people} /></div>
         </fieldset>
-        <fieldset className="grid gap-4" disabled={pending}>
+        <fieldset className="grid gap-4" disabled={blocked}>
           <legend className="mb-4 text-xl font-semibold">{strings.catalog.formPublishing}</legend>
           {initialStatus === 'ARCHIVED' ? <p>{strings.catalog.archivedHelp}</p> : null}
           {field('status', strings.catalog.status, attributes => <Select
@@ -391,11 +521,11 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
           </Select>)}
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
-          <Button loading={pending} disabled={unknown} type="submit">
+          <Button loading={pending} disabled={blocked} type="submit">
             {pending ? strings.common.saving : movieId ? strings.common.saveChanges
               : values.status === 'DRAFT' ? studio.draftBack : strings.catalog.createTitle}
           </Button>
-          {!movieId && values.status === 'DRAFT' && <Button disabled={pending || unknown}
+          {!movieId && values.status === 'DRAFT' && <Button disabled={blocked}
             type="submit" value="continue" variant="secondary">
             {film ? studio.draftMovie : studio.draftSeries}
           </Button>}
@@ -415,7 +545,10 @@ function fieldId(field: string): string {
 }
 
 function formSnapshot(values: MovieFormValues): string {
-  return JSON.stringify({ ...values, people: values.people.map(({ key: _key, ...credit }) => credit) });
+  // JSONB may return object keys in a different order. Only array order is meaningful to the editor.
+  return JSON.stringify({ ...values, people: values.people.map(({ key: _key, ...credit }) => credit) },
+    (_, value) => value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value);
 }
 
 function formFieldValue(values: MovieFormValues, field: string): unknown {

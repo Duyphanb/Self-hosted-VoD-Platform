@@ -34,11 +34,14 @@ public record MovieDetail(
         Availability availability,
         FranchiseReference franchise,
         FranchiseRole franchiseRole,
-        Integer expectedEpisodeCount
+        Integer expectedEpisodeCount,
+        long editVersion,
+        List<GenreResponse> genreAssignments
 ) {
 
     public MovieDetail {
         genres = List.copyOf(genres);
+        genreAssignments = List.copyOf(genreAssignments);
         people = List.copyOf(people);
     }
 
@@ -46,6 +49,6 @@ public record MovieDetail(
                        MaturityRating maturityRating, List<String> genres, List<CreditedPerson> people,
                        MovieStatus status, String videoStatus) {
         this(id, title, slug, description, releaseYear, maturityRating, genres, people, status, videoStatus,
-                ContentType.MOVIE, null, null, Availability.singleEpisode(videoStatus), null, null, null);
+                ContentType.MOVIE, null, null, Availability.singleEpisode(videoStatus), null, null, null, 0, List.of());
     }
 }

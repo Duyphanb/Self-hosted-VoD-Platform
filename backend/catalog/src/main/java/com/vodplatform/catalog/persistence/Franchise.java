@@ -43,16 +43,29 @@ public class Franchise {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "edit_version", nullable = false)
+    @org.hibernate.annotations.ColumnDefault("0")
+    private long editVersion;
+
+    @Column(name = "title_order_version", nullable = false)
+    @org.hibernate.annotations.ColumnDefault("0")
+    private long titleOrderVersion;
+
     protected Franchise() {
     }
 
     public Franchise(String name, String slug, String description, MovieStatus status, Instant now) {
         this.id = UUID.randomUUID();
         this.createdAt = now;
-        update(name, slug, description, status, now);
+        assign(name, slug, description, status, now);
     }
 
     public void update(String name, String slug, String description, MovieStatus status, Instant now) {
+        assign(name, slug, description, status, now);
+        editVersion = Math.incrementExact(editVersion);
+    }
+
+    private void assign(String name, String slug, String description, MovieStatus status, Instant now) {
         this.name = name;
         this.slug = slug;
         this.description = description;
@@ -64,7 +77,20 @@ public class Franchise {
         if (status != MovieStatus.ARCHIVED) {
             status = MovieStatus.ARCHIVED;
             updatedAt = now;
+            editVersion = Math.incrementExact(editVersion);
         }
+    }
+
+    public long getEditVersion() {
+        return editVersion;
+    }
+
+    public long getTitleOrderVersion() {
+        return titleOrderVersion;
+    }
+
+    public void advanceTitleOrderVersion() {
+        titleOrderVersion = Math.incrementExact(titleOrderVersion);
     }
 
     public UUID getId() {

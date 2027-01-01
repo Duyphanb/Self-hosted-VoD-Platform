@@ -1,0 +1,257 @@
+import { ForbiddenPage } from '../../pages/AccessPages';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Button } from '../../components/Button';
+import { ApiRequestError, AuthenticationSupersededError } from '../../lib/api/client';
+import { revisionText as t } from '../../strings/revision';
+import { useApiClient } from '../auth/AuthContext';
+import { DraftAccess, DraftContext } from './drafts';
+import { revision, uncertain } from './revisions';
+import { Discard } from './RevisionReview';
+
+type RecordOf<T> = { version: string; payload: T | null; savedAt: string | null };
+type Phase = 'checking' | 'ready' | 'saving' | 'offline' | 'restore' | 'conflict' | 'unknown' | 'locked' | 'large';
+type Options<T> = {
+  slot: string;
+  value: T;
+  dirty: boolean;
+  restore: (value: T) => void;
+  reset: () => void;
+};
+
+function checked<T>(row: RecordOf<T>) {
+  revision(row.version);
+  if (row.payload === null ? row.savedAt !== null
+    : !row.payload || typeof row.payload !== 'object' || !row.savedAt || !Number.isFinite(Date.parse(row.savedAt))) {
+    throw new Error('Invalid editor draft');
+  }
+  return row;
+}
+
+// JSONB does not preserve object key order. A resume alone must not submit another PUT.
+function encode(value: unknown) {
+  return JSON.stringify(value, (_, item) =>
+    item && typeof item === 'object' && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
+}
+
+// Only the last acknowledged version may be written or cleared. Never place private drafts in the query cache.
+export function useDraftSync<T>({ slot, value, dirty, restore, reset }: Options<T>) {
+  const api = useApiClient();
+  const drafts = useContext(DraftContext);
+  const denied = useContext(DraftAccess);
+  const enabled = !!drafts && !denied;
+  const url = '/admin/editor-drafts?slot=' + encodeURIComponent(slot);
+  const encoded = encode(value);
+  const [phase, setPhase] = useState<Phase>(enabled ? 'checking' : 'ready');
+  const [remote, setRemote] = useState<RecordOf<T>>();
+  const [notice, setNotice] = useState('');
+  const [paused, pause] = useState(false);
+  const [ack, setAck] = useState('');
+  const [force, setForce] = useState(false);
+  const dirtyNow = useRef(dirty);
+  const last = useRef<RecordOf<T>>();
+  const current = useRef<Phase>(phase);
+  const stopped = useRef(false);
+  const running = useRef<Promise<void>>();
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const session = useRef<AbortController>();
+  const verified = useRef(false);
+  const cycle = useRef(0);
+  // A failed read after an uncertain mutation must not turn a later reconnect into a silent retry.
+  const reconcile = useRef<'unknown' | 'conflict'>();
+  const transition = useCallback((next: Phase) => {
+    if (next === 'locked') verified.current = false;
+    current.current = next;
+    setPhase(next);
+  }, []);
+  useLayoutEffect(() => {
+    dirtyNow.current = dirty;
+  }, [dirty]);
+
+  const read = useCallback(async (after?: 'unknown' | 'conflict') => {
+    const signal = session.current?.signal;
+    if (!enabled || !signal || signal.aborted) return;
+    if (after) reconcile.current = after;
+    const check = ++cycle.current;
+    clearTimeout(timer.current);
+    transition('checking');
+    try {
+      const row = checked(await api.request<RecordOf<T>>(url, { authenticated: true, signal, cache: 'no-store' }));
+      if (signal.aborted || cycle.current !== check) return;
+      const previous = last.current;
+      setRemote(row);
+      verified.current = true;
+      if (reconcile.current) transition(reconcile.current);
+      else if (previous && previous.version !== row.version) transition('conflict');
+      else if (!previous && row.payload) transition(dirtyNow.current ? 'conflict' : 'restore');
+      else {
+        last.current = row;
+        transition('ready');
+      }
+    } catch (error) {
+      if (signal.aborted || cycle.current !== check) return;
+      if (error instanceof ApiRequestError || error instanceof AuthenticationSupersededError || !verified.current) {
+        transition('locked');
+      } else transition('offline');
+    }
+  }, [api, enabled, transition, url]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    session.current = controller;
+    const verify = () => {
+      if (stopped.current || running.current || controller.signal.aborted) return;
+      const previous = current.current;
+      void read(previous === 'unknown' || previous === 'conflict' ? previous : undefined);
+    };
+    verify();
+    window.addEventListener('focus', verify);
+    window.addEventListener('online', verify);
+    return () => {
+      controller.abort();
+      clearTimeout(timer.current);
+      window.removeEventListener('focus', verify);
+      window.removeEventListener('online', verify);
+    };
+  }, [enabled, read]);
+
+  const pending = enabled && !!value && (dirty || force || (!!remote?.payload && !!ack)) && encoded !== ack;
+  useEffect(() => {
+    if (!pending || paused || phase !== 'ready' || notice) return;
+    timer.current = setTimeout(() => {
+      const signal = session.current?.signal;
+      const seen = last.current;
+      if (!signal || signal.aborted || !seen || stopped.current || running.current || current.current !== 'ready') return;
+      const put = async () => {
+        transition('saving');
+        try {
+          const saved = checked(await api.request<RecordOf<T>>(url, {
+            authenticated: true, method: 'PUT', signal, singleAttempt: true, expectedStatus: 200, cache: 'no-store',
+            json: { expectedVersion: seen.version, payload: JSON.parse(encoded) }
+          }));
+          if (signal.aborted) return;
+          if (!saved.payload) throw new Error('Missing draft payload');
+          last.current = saved;
+          setRemote(saved);
+          setAck(encoded);
+          setForce(false);
+          transition('ready');
+        } catch (error) {
+          if (signal.aborted || error instanceof AuthenticationSupersededError) return;
+          if (error instanceof ApiRequestError && error.status === 413) transition('large');
+          else if (error instanceof ApiRequestError && [401, 403, 503].includes(error.status)) transition('locked');
+          else if (error instanceof ApiRequestError && error.status === 409) await read('conflict');
+          else if (uncertain(error)) await read('unknown');
+          else transition('offline');
+        }
+      };
+      running.current = put().finally(() => {
+        running.current = undefined;
+      });
+    }, 800);
+    return () => clearTimeout(timer.current);
+  }, [api, encoded, notice, paused, pending, phase, read, transition, url]);
+
+  // Freeze scheduling before the official mutation or discard. Drain the one in-flight PUT first.
+  async function prepare() {
+    if (!enabled) return true;
+    if (stopped.current) return false;
+    stopped.current = true;
+    pause(true);
+    clearTimeout(timer.current);
+    await running.current;
+    if (session.current?.signal.aborted || !last.current || !['ready', 'large'].includes(current.current)) {
+      resume();
+      return false;
+    }
+    return true;
+  }
+  function resume() {
+    stopped.current = false;
+    pause(false);
+  }
+  async function remove(official = false, selected?: RecordOf<T>) {
+    if (!enabled) return true;
+    if (!official && !selected && !await prepare()) return false;
+    const signal = session.current?.signal;
+    const seen = selected ?? last.current;
+    if (!signal || signal.aborted || !seen) return false;
+    stopped.current = true;
+    pause(true);
+    try {
+      const deleted = checked(await api.request<RecordOf<T>>(url + '&expectedVersion=' + seen.version, {
+        authenticated: true, method: 'DELETE', signal, singleAttempt: true, cache: 'no-store', expectedStatus: 200
+      }));
+      if (signal.aborted) return false;
+      if (deleted.payload !== null) throw new Error('Draft was not cleared');
+      reconcile.current = undefined;
+      last.current = deleted;
+      setRemote(deleted);
+      setAck('');
+      setForce(false);
+      setNotice('');
+      drafts?.delete(slot);
+      transition('ready');
+      return true;
+    } catch (error) {
+      if (signal.aborted) return false;
+      setNotice(official ? t.cleanup : t.discardUnknown);
+      await read(error instanceof ApiRequestError && error.status === 409 ? 'conflict' : 'unknown');
+      return false;
+    } finally {
+      resume();
+    }
+  }
+  const hidden = denied || phase === 'locked' || phase === 'checking';
+  const choice = phase === 'restore' || phase === 'conflict' || phase === 'unknown';
+  const locked = hidden || choice || paused || !!notice;
+  const status = phase === 'saving' ? t.saving : phase === 'large' ? t.draftLimit
+    : phase === 'offline' || pending ? t.unsynced : remote?.savedAt ? t.saved(remote.savedAt) : '';
+  const panel = denied ? <ForbiddenPage /> : !enabled ? null : <div className="grid min-w-0 gap-2 [overflow-wrap:anywhere]">
+    {notice && <p role="alert">{notice}</p>}
+    {hidden ? <p role="status">{phase === 'checking' ? t.loading : t.locked}</p>
+      : choice && remote ? <>
+        <h2 className="text-lg font-semibold" role="alert">
+          {phase === 'restore' ? t.available : phase === 'unknown' ? t.unknown : t.draftConflict}
+        </h2>
+        <p>{remote.savedAt ? t.saved(remote.savedAt) : t.emptyRemote}</p>
+        <div className="flex flex-wrap gap-2">
+          {remote.payload && <Button disabled={paused} onClick={() => {
+            reconcile.current = undefined;
+            last.current = remote;
+            setAck(encode(remote.payload));
+            setForce(false);
+            setNotice('');
+            restore(remote.payload!);
+            transition('ready');
+          }}>{phase === 'restore' ? t.resume : t.chooseRemote}</Button>}
+          {phase !== 'restore' && !notice && <Button disabled={paused} onClick={() => {
+            reconcile.current = undefined;
+            last.current = remote;
+            setAck('');
+            setForce(true);
+            transition('ready');
+          }}>{t.chooseHere}</Button>}
+          {notice || !remote.payload ? <Button disabled={paused} onClick={() => {
+            reconcile.current = undefined;
+            last.current = remote;
+            setAck('');
+            setForce(false);
+            setNotice('');
+            drafts?.delete(slot);
+            reset();
+            // A failed cleanup can leave a newer draft. Require consent before editing over it.
+            transition(remote.payload ? 'restore' : 'ready');
+          }}>{t.leave}</Button> : <Discard onDiscard={() => {
+            if (!paused) void remove(false, remote).then(done => {
+              if (done) reset();
+            });
+          }} />}
+        </div>
+      </> : status && <p role="status">{status}</p>}
+    {['locked', 'offline', 'large'].includes(phase) &&
+      <div><Button variant="secondary" onClick={() => void read()}>{t.reload}</Button></div>}
+  </div>;
+  return { panel, prepare, resume, remove, hidden: hidden || choice || !!notice, locked, pending };
+}

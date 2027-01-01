@@ -386,10 +386,10 @@ describe('AdminMovieListPage', () => {
     expect(screen.queryByRole('menuitem', { name: strings.catalog.archiveAction('Movie 1') })).not.toBeInTheDocument();
   });
 
-  it('keeps archive errors in the dialog and lets the user retry', async () => {
+  it('allows a retry after a definite archive rejection', async () => {
     let deletes = 0;
     fetchMock.mockImplementation(async (_input, init) => init?.method === 'DELETE'
-      ? ++deletes === 1 ? apiError(500, 'INTERNAL_ERROR') : new Response(null, { status: 204 })
+      ? ++deletes === 1 ? apiError(400, 'VALIDATION_ERROR') : new Response(null, { status: 204 })
       : moviePage([movie(1)]));
     renderList();
     await archive(1);
@@ -477,7 +477,7 @@ function movie(index: number, overrides: Partial<MovieSummary> = {}): MovieSumma
     description: `Description ${index}`,
     releaseYear: 2020,
     posterUrl: null,
-    genres: ['Drama'],
+    genres: ['Drama'], version: '9',
     status: 'DRAFT',
     contentType: 'MOVIE',
     partLabel: null,

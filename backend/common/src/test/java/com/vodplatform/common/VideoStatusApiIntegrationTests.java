@@ -12,6 +12,7 @@ import com.vodplatform.catalog.persistence.MovieSort;
 import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.service.MovieService;
 import com.vodplatform.common.support.BearerSessionFixture;
+import com.vodplatform.common.support.CatalogInputs;
 import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import com.vodplatform.common.support.EpisodeFixtures;
@@ -46,8 +47,8 @@ class VideoStatusApiIntegrationTests implements PostgresTestDatabase {
     private static final Instant T0 = Instant.parse("2026-10-01T00:00:00Z");
     private static final String BODY = """
             {"title":"Availability fixture","slug":"availability-fixture","description":"Test movie",
-             "releaseYear":2026,"maturityRating":null,"genres":["Drama"],"people":[],"status":"PUBLISHED",
-             "contentType":"MOVIE"}
+             "releaseYear":2026,"maturityRating":null,"genreIds":["%s"],"people":[],"status":"PUBLISHED",
+             "contentType":"MOVIE"%s}
             """;
 
     @Autowired private MockMvc mockMvc;
@@ -58,6 +59,12 @@ class VideoStatusApiIntegrationTests implements PostgresTestDatabase {
     @Autowired private EntityManager entityManager;
     @Autowired private EntityManagerFactory entityManagerFactory;
     @Autowired private JdbcTemplate jdbc;
+
+    private String body(UUID movie) {
+        var inputs = new CatalogInputs(jdbc);
+        var condition = movie == null ? "" : ",\"expectedVersion\":\"" + inputs.version(movie) + "\"";
+        return BODY.formatted(inputs.genre("Drama"), condition);
+    }
 
     @Test
     void unreviewedReadyCannotLeakThroughNewestStatusFallback() throws Exception {
@@ -92,7 +99,7 @@ class VideoStatusApiIntegrationTests implements PostgresTestDatabase {
             mockMvc.perform(get("/api/v1/admin/titles").header(HttpHeaders.AUTHORIZATION, bearer("ROLE_ADMIN")))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].availability").value("PLAYABLE"));
             mockMvc.perform(put("/api/v1/admin/titles/" + movie).header(HttpHeaders.AUTHORIZATION, bearer("ROLE_ADMIN"))
-                            .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                            .contentType(MediaType.APPLICATION_JSON).content(body(movie)))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.episode.videoStatus").value("READY"));
             jdbc.update("delete from video_assets where id = ?", pending);
         }
@@ -111,7 +118,7 @@ class VideoStatusApiIntegrationTests implements PostgresTestDatabase {
         mockMvc.perform(get("/api/v1/titles/" + movie).header(HttpHeaders.AUTHORIZATION, bearer("ROLE_USER")))
                 .andExpect(status().isNotFound());
         mockMvc.perform(post("/api/v1/admin/titles").header(HttpHeaders.AUTHORIZATION, admin)
-                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                        .contentType(MediaType.APPLICATION_JSON).content(body(null)))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.episode.videoStatus").isEmpty());
     }
 

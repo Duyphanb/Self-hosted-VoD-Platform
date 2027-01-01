@@ -17,7 +17,6 @@ import com.vodplatform.catalog.dto.PersonResponse;
 import com.vodplatform.catalog.dto.UpsertGenreRequest;
 import com.vodplatform.catalog.dto.UpsertMovieRequest;
 import com.vodplatform.catalog.dto.UpsertPersonRequest;
-import com.vodplatform.catalog.exception.GenreConflictException;
 import com.vodplatform.catalog.persistence.CreditRole;
 import com.vodplatform.catalog.persistence.GenreRepository;
 import com.vodplatform.catalog.persistence.MovieRepository;
@@ -64,23 +63,21 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Opt-in PostgreSQL checks of concurrent catalog writes that hold row locks the other one needs.
  *
- * <p>Two movie writes creating the same new genres, or the same new people, in opposite request
- * order both succeed without any retry. Each write is held after its first insert until the other
- * write has inserted too or waits for a lock. With inserts in request order, that interleaving made
- * each transaction wait for the other's uncommitted row, and PostgreSQL aborted one of them with a
- * deadlock ({@code SQLSTATE 40P01}); with inserts in slug order, the second write waits at its
- * first insert and both finish. These writes run in a transaction the test starts, so
+ * <p>Two movie writes assigning the same existing genre IDs, or creating the same new people, in
+ * opposite request order both succeed without any retry. Each write is held after locking its genres
+ * or inserting its first person until the other write has reached the same stage or waits for a
+ * lock. These writes run in a transaction the test starts, so
  * {@link CatalogWriteRetry} gives them a single attempt and a deadlock would fail the test.
  *
  * <p>The slug order cannot prevent every deadlock, and {@link CatalogWriteRetry} handles the rest:
  * two movie writes whose new people take crossed slug suffixes, and a movie write racing with an
- * admin rename of a person or genre it references. Those tests run the services as the API does,
+ * admin rename of a person it references. Those tests run the services as the API does,
  * with the retry, and check that exactly one attempt was aborted and run again, and that both
  * writes then finish.
  *
- * <p>A rename of a person or genre that another transaction is renaming waits for the row lock and
- * then works on the row that transaction committed, in a single attempt. The other transaction is
- * held uncommitted until the rename waits for a lock.
+ * <p>A waiting genre assignment sees the committed name under the same UUID. A rename of a person
+ * or genre that another transaction is renaming rejects the stale revision, in a single attempt.
+ * The other transaction is held uncommitted until the second writer waits for a lock.
  *
  * <p>Skipped unless the system property {@value #URL_PROPERTY} or the environment variable
  * {@value #URL_VARIABLE} holds the JDBC URL, credentials included, of a PostgreSQL database
@@ -157,17 +154,19 @@ class CreationOrderPostgresTest {
     // ---- the slug order, without the retry ----
 
     @Test
-    void twoMoviesCreatingTheSameNewGenresInOppositeOrderBothSucceed() throws Exception {
+    void twoMoviesAssigningTheSameGenresInOppositeOrderBothSucceed() throws Exception {
         String first = "Thể Loại A " + token;
         String second = "Thể Loại B " + token;
+        String firstId = existingGenre(first);
+        String secondId = existingGenre(second);
         Rendezvous rendezvous = new Rendezvous();
 
         Future<MovieDetail> forward = createInOneAttempt(
                 movieService(holdingGenres(rendezvous.party()), personRepository, writeRetry()),
-                draftMovie().slug("phim-a-" + token).genres(List.of(first, second)).build());
+                draftMovie().slug("phim-a-" + token).genres(List.of(firstId, secondId)).build());
         Future<MovieDetail> backward = createInOneAttempt(
                 movieService(holdingGenres(rendezvous.party()), personRepository, writeRetry()),
-                draftMovie().slug("phim-b-" + token).genres(List.of(second, first)).build());
+                draftMovie().slug("phim-b-" + token).genres(List.of(secondId, firstId)).build());
         List<MovieDetail> created = results(forward, backward);
 
         rendezvous.assertOverlapped();
@@ -294,7 +293,7 @@ class CreationOrderPostgresTest {
                 .build()));
         Future<PersonResponse> rename = submit(() -> {
             handoff.awaitInserted();
-            return people.rename(personId, new UpsertPersonRequest(newName));
+            return people.rename(personId, new UpsertPersonRequest(newName, "0"));
         });
         List<Object> outcomes = outcomes(movie, rename);
 
@@ -311,43 +310,34 @@ class CreationOrderPostgresTest {
         });
     }
 
-    /**
-     * The movie write creates genre "Mới" and holds; the rename of genre G to "Mới" then updates
-     * G, which locks it, and waits for the movie write's uncommitted name and slug. The movie write
-     * goes on to assign G, which needs a key-share lock on G: each waits for the other. When the
-     * rename is the aborted one, its retry finds the genre the movie write created: a 409.
-     */
     @Test
-    void aGenreRenameRacingWithAMovieThatAssignsTheGenreFinishesAfterOneRetry() throws Exception {
-        UUID genreId = UUID.randomUUID();
-        String oldName = "Cũ " + token;
-        inTransaction(() -> genreRepository.insertIfAbsent(genreId, oldName, SlugNormalizer.slugify(oldName)));
+    void aWaitingMovieAssignsTheOriginalGenreIdAndSeesTheRenamedLabelWithoutRetry() throws Exception {
+        String genre = existingGenre("Cũ " + token);
+        UUID genreId = UUID.fromString(genre);
         String newName = "Mới " + token;
-        Handoff handoff = new Handoff();
+        var input = draftMovie().slug("phim-a-" + token).genres(List.of(genre)).build();
         CountingTransactionManager movieTransactions = new CountingTransactionManager(transactionManager);
-        CountingTransactionManager renameTransactions = new CountingTransactionManager(transactionManager);
-        MovieService movies = movieService(holdingGenres(handoff::holdUntilBlocked), personRepository,
+        MovieService movies = movieService(genreRepository, personRepository,
                 new CatalogWriteRetry(movieTransactions, searchIndex));
-        GenreService genres = new GenreService(genreRepository, new CatalogWriteRetry(renameTransactions, searchIndex));
+        GenreService genres = new GenreService(genreRepository, writeRetry());
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> holder = holdUncommitted(
+                () -> genres.rename(genreId, new UpsertGenreRequest(newName, "0")), release);
+        Future<MovieDetail> movie = submit(() -> movies.create(input));
+        boolean waited = awaitCondition(() -> lockWaiters() > 0);
+        release.countDown();
+        holder.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        MovieDetail created = movie.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
 
-        Future<MovieDetail> movie = submit(() -> movies.create(draftMovie()
-                .slug("phim-a-" + token)
-                .genres(List.of(oldName, newName))
-                .build()));
-        Future<GenreResponse> rename = submit(() -> {
-            handoff.awaitInserted();
-            return genres.rename(genreId, new UpsertGenreRequest(newName));
-        });
-        List<Object> outcomes = outcomes(movie, rename);
-
-        handoff.assertBlocked();
-        assertThat(movieTransactions.begun.get() + renameTransactions.begun.get())
-                .as("attempts, one of them aborted as a deadlock victim and run again").isEqualTo(3);
-        assertThat(outcomes.get(0)).isInstanceOf(MovieDetail.class);
-        assertThat(outcomes.get(1)).satisfiesAnyOf(
-                outcome -> assertThat(outcome).isInstanceOf(GenreConflictException.class),
-                outcome -> assertThat(outcome).isEqualTo(
-                        new GenreResponse(genreId, newName, SlugNormalizer.slugify(newName))));
+        assertThat(waited).as("the assignment waited for the genre rename").isTrue();
+        assertThat(movieTransactions.begun.get()).isOne();
+        assertThat(created.editVersion()).isZero();
+        assertThat(created.genreAssignments()).containsExactly(
+                new GenreResponse(genreId, newName, SlugNormalizer.slugify(newName)));
+        assertThat(jdbc.queryForList("select genre_id from title_genres where title_id=?", UUID.class, created.id()))
+                .containsExactly(genreId);
+        assertThat(jdbc.queryForList("select edit_version from genres where slug like ?", Long.class, slugPattern()))
+                .containsExactly(1L);
     }
 
     // ---- renames that wait for the row lock ----
@@ -355,13 +345,11 @@ class CreationOrderPostgresTest {
     /**
      * Person P "Foo" has the slug {@code foo}. Another transaction renames P to "Bar", creates
      * person Q "Foo", which reclaims {@code foo}, and holds both uncommitted. The rename of P to
-     * "FOO" waits for P's row lock and then reads P as "Bar": the slug base changes, {@code foo}
-     * belongs to Q, and P takes {@code foo-2}. Read without the lock, P still looked like "Foo":
-     * the rename kept {@code foo} for the unchanged base, failed on {@code ux_people_slug} once the
-     * other transaction committed, and ended with a 500.
+     * "FOO" waits for the lock and then sees a stale revision. Only a fresh edit may reclaim the
+     * name, choosing the next suffix since Q has already taken the base slug.
      */
     @Test
-    void aPersonRenameWaitingForAnotherRenameOfThePersonDecidesOnTheCommittedRow() throws Exception {
+    void waitingPersonRenameConflictsAndAFreshEditUsesTheAvailableSlug() throws Exception {
         UUID personId = UUID.randomUUID();
         String oldName = "Foo " + token;
         String oldSlug = SlugNormalizer.personSlugBase(oldName);
@@ -375,17 +363,20 @@ class CreationOrderPostgresTest {
         CountDownLatch release = new CountDownLatch(1);
 
         Future<?> holder = holdUncommitted(() -> {
-            other.rename(personId, new UpsertPersonRequest("Bar " + token));
+            other.rename(personId, new UpsertPersonRequest("Bar " + token, "0"));
             reclaimed.set(other.create(new UpsertPersonRequest(oldName)));
         }, release);
-        Future<PersonResponse> rename = submit(() -> people.rename(personId, new UpsertPersonRequest(newName)));
+        var rename = submit(() -> people.rename(personId, new UpsertPersonRequest(newName, "0")));
         boolean waited = awaitCondition(() -> lockWaiters() > 0);
         release.countDown();
         List<Object> outcomes = outcomes(rename, holder);
 
         assertThat(waited).as("the rename waited for the row lock").isTrue();
-        assertThat(outcomes.get(0)).isEqualTo(new PersonResponse(personId, newName, oldSlug + "-2"));
+        assertThat(outcomes.get(0)).isInstanceOfSatisfying(ApiException.class,
+                stale -> assertThat(stale.getCode()).isEqualTo("CATALOG_VERSION_CONFLICT"));
         assertThat(renameTransactions.begun.get()).as("rename attempts").isEqualTo(1);
+        assertThat(other.rename(personId, new UpsertPersonRequest(newName, "1")))
+                .isEqualTo(new PersonResponse(personId, newName, oldSlug + "-2", "2"));
         assertThat(reclaimed.get().slug()).isEqualTo(oldSlug);
         assertThat(jdbc.query("select id, name, slug from people where slug like ?",
                 (row, index) -> tuple(row.getObject(1, UUID.class), row.getString(2), row.getString(3)),
@@ -397,12 +388,10 @@ class CreationOrderPostgresTest {
 
     /**
      * Another transaction renames genre G "Cũ" to "Đổi" and holds it uncommitted. The rename of G
-     * back to "Cũ" waits for G's row lock and then renames the committed row. Read without the
-     * lock, G still looked like "Cũ": the rename found nothing to change, did not wait, reported
-     * "Cũ", and G kept the other transaction's name.
+     * back to "Cũ" must wait for the lock even though the unlocked state looks unchanged.
      */
     @Test
-    void aGenreRenameWaitingForAnotherRenameOfTheGenreAppliesToTheCommittedRow() throws Exception {
+    void waitingGenreRenameChecksTheCommittedRevisionBeforeReturningANoOp() throws Exception {
         UUID genreId = UUID.randomUUID();
         String oldName = "Cũ " + token;
         String oldSlug = SlugNormalizer.slugify(oldName);
@@ -413,15 +402,17 @@ class CreationOrderPostgresTest {
         CountDownLatch release = new CountDownLatch(1);
 
         Future<?> holder = holdUncommitted(
-                () -> other.rename(genreId, new UpsertGenreRequest("Đổi " + token)), release);
-        Future<GenreResponse> rename = submit(() -> genres.rename(genreId, new UpsertGenreRequest(oldName)));
+                () -> other.rename(genreId, new UpsertGenreRequest("Đổi " + token, "0")), release);
+        var rename = submit(() -> genres.rename(genreId, new UpsertGenreRequest(oldName, "0")));
         boolean waited = awaitCondition(() -> lockWaiters() > 0);
         release.countDown();
         List<Object> outcomes = outcomes(rename, holder);
 
         assertThat(waited).as("the rename waited for the row lock").isTrue();
-        assertThat(outcomes.get(0)).isEqualTo(new GenreResponse(genreId, oldName, oldSlug));
+        assertThat(outcomes.get(0)).isInstanceOfSatisfying(ApiException.class,
+                stale -> assertThat(stale.getCode()).isEqualTo("CATALOG_VERSION_CONFLICT"));
         assertThat(renameTransactions.begun.get()).as("rename attempts").isEqualTo(1);
+        assertThat(other.rename(genreId, new UpsertGenreRequest(oldName, "1")).version()).isEqualTo("2");
         assertThat(jdbc.query("select name, slug from genres where id = ?",
                 (row, index) -> tuple(row.getString(1), row.getString(2)),
                 genreId
@@ -441,16 +432,15 @@ class CreationOrderPostgresTest {
     }
 
     /**
-     * A genre repository whose inserts run as usual, then call the hook.
+     * Hold each assignment after the locking read while the transaction is still open.
      */
     private GenreRepository holdingGenres(Runnable hook) {
         GenreRepository genres = mock(GenreRepository.class, AdditionalAnswers.delegatesTo(genreRepository));
         doAnswer(invocation -> {
-            int inserted = genreRepository.insertIfAbsent(
-                    invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2));
+            var locked = genreRepository.lockAssignments(invocation.getArgument(0));
             hook.run();
-            return inserted;
-        }).when(genres).insertIfAbsent(any(), any(), any());
+            return locked;
+        }).when(genres).lockAssignments(any());
         return genres;
     }
 
@@ -481,9 +471,13 @@ class CreationOrderPostgresTest {
     }
 
     private String existingGenre() {
-        String genre = "Thể Loại " + token;
-        inTransaction(() -> genreRepository.insertIfAbsent(UUID.randomUUID(), genre, SlugNormalizer.slugify(genre)));
-        return genre;
+        return existingGenre("Thể Loại " + token);
+    }
+
+    private String existingGenre(String genre) {
+        UUID id = UUID.randomUUID();
+        inTransaction(() -> genreRepository.insertIfAbsent(id, genre, SlugNormalizer.slugify(genre)));
+        return id.toString();
     }
 
     private static MovieRequestBuilder draftMovie() {
@@ -642,17 +636,17 @@ class CreationOrderPostgresTest {
     }
 
     /**
-     * Holds each of two writes after its first insert until the other write has inserted too, or
-     * is waiting for a lock, so that both transactions are open with a row written when they go on.
+     * Hold both writers after their first genre lock or person insert until the other writer
+     * reaches the same step or blocks on a lock.
      * A write that runs again after an abort is not held again.
      */
     private final class Rendezvous {
 
-        private final CountDownLatch inserted = new CountDownLatch(2);
+        private final CountDownLatch arrived = new CountDownLatch(2);
         private final AtomicBoolean timedOut = new AtomicBoolean();
 
         /**
-         * The hook of one write: holds it after its first insert only.
+         * The hook of one write holds only its first attempt.
          */
         Runnable party() {
             AtomicBoolean first = new AtomicBoolean(true);
@@ -664,13 +658,13 @@ class CreationOrderPostgresTest {
         }
 
         void assertOverlapped() {
-            assertThat(inserted.getCount()).as("writes that never inserted").isZero();
+            assertThat(arrived.getCount()).as("writes that never reached the hook").isZero();
             assertThat(timedOut).as("a write held in vain").isFalse();
         }
 
         private void hold() {
-            inserted.countDown();
-            if (!awaitCondition(() -> inserted.getCount() == 0 || lockWaiters() > 0)) {
+            arrived.countDown();
+            if (!awaitCondition(() -> arrived.getCount() == 0 || lockWaiters() > 0)) {
                 timedOut.set(true);
             }
         }

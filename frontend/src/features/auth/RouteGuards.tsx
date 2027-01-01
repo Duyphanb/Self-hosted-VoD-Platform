@@ -27,7 +27,7 @@ export function GuestRoute({ signedInPath }: { signedInPath: string }) {
 }
 
 function AuthRouteGuard({ requireAdmin }: { requireAdmin: boolean }) {
-  const { isAuthenticated, isInitializing, user } = useAuth();
+  const { isAuthenticated, isInitializing, user, generation } = useAuth();
   const location = useLocation();
 
   if (isInitializing) {
@@ -50,7 +50,7 @@ function AuthRouteGuard({ requireAdmin }: { requireAdmin: boolean }) {
 
   // A different user's session remounts the protected page: AuthProvider has cleared the query cache,
   // so the page fetches again as the new user and keeps nothing of the previous user's state.
-  return <Outlet key={user?.id} />;
+  return <Outlet key={requireAdmin ? user?.id + '-' + generation : user?.id} />;
 }
 
 function intendedPath(pathname: string, search: string, hash: string): string {

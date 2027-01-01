@@ -1,3 +1,4 @@
+import { revision } from '../admin/revisions';
 import { decodeArt, type Artwork } from './artwork';
 import type { ApiClient, AuthenticationSnapshot } from '../../lib/api/client';
 import type { PageMeta } from '../../lib/api/types';
@@ -28,6 +29,7 @@ export const MOVIE_SORTS: readonly MovieSort[] = ['latest', 'title'];
 export const MOVIE_PAGE_SIZE = 20;
 
 export interface MovieSummary {
+  version?: string;
   episodeCount?: number;
   /** Canonical lower-case UUID; the decoder rejects anything else, so it is safe in a route path. */
   id: string;
@@ -223,7 +225,7 @@ function decodeSummary(value: unknown, scope: 'viewer' | 'admin'): MovieSummary 
     ...(value.posterImage === undefined ? {} : { posterImage: decodeArt(value.posterImage, value.id, 'poster', scope) }),
     ...(value.backdropImage === undefined ? {}
       : { backdropImage: decodeArt(value.backdropImage, value.id, 'backdrop', scope) }),
-    ...(scope === 'admin' ? { episodeCount: value.episodeCount } : {}),
+    ...(scope === 'admin' ? { episodeCount: value.episodeCount, version: revision(value.version) } : {}),
     genres: [...value.genres] as string[],
     status: knownOrUnknown(MOVIE_STATUSES, value.status),
     contentType: knownOrUnknown(CONTENT_TYPES, value.contentType),

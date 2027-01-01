@@ -160,6 +160,45 @@ class AdminEditorialIntegrationTests implements PostgresTestDatabase {
     }
 
     @Test
+    void identicalEditsPreserveRowsAndRequireTheCurrentRevisionEvenAfterAnEmptyFirstPinChoice() throws Exception {
+        UUID id = create("Set", first, second);
+        edit(id, "0", second, first).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value("1"));
+        var before = db.queryForMap("SELECT * FROM editorial_collections WHERE id=?", id);
+        var members = db.queryForList("""
+                SELECT title_id, xmin::text FROM editorial_members WHERE collection_id=? ORDER BY position
+                """, id);
+        edit(id, "0", second, first).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EDITORIAL_REVISION_CONFLICT"));
+        edit(id, "1", second, first).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value("1"));
+        assertThat(db.queryForMap("SELECT * FROM editorial_collections WHERE id=?", id)).isEqualTo(before);
+        assertThat(db.queryForList("""
+                SELECT title_id, xmin::text FROM editorial_members WHERE collection_id=? ORDER BY position
+                """, id)).isEqualTo(members);
+
+        hero("0").andExpect(status().isOk()).andExpect(jsonPath("$.revision").value("0"))
+                .andExpect(jsonPath("$.defaultConsumed").value(false));
+        pins("0").andExpect(status().isOk()).andExpect(jsonPath("$.revision").value("1"))
+                .andExpect(jsonPath("$.defaultConsumed").value(true));
+        pins("0").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EDITORIAL_REVISION_CONFLICT"));
+        pins("1").andExpect(status().isOk()).andExpect(jsonPath("$.revision").value("1"));
+        transition(id, "publish", "1", "1").andExpect(status().isOk());
+        assertHome("1", List.of(), List.of());
+        pins("1", id).andExpect(status().isOk());
+        hero("2", second, first).andExpect(status().isOk());
+        var home = db.queryForMap("SELECT * FROM editorial_home");
+        var pins = db.queryForList("SELECT collection_id, xmin::text FROM editorial_pins ORDER BY position");
+        var hero = db.queryForList("SELECT title_id, xmin::text FROM editorial_hero ORDER BY position");
+        write(put(HOME), Map.of("expectedHomeRevision", "3", "pinIds", List.of(id),
+                "heroTitleIds", List.of(second, first))).andExpect(status().isOk());
+        assertHome("3", List.of(id), List.of(second, first));
+        assertThat(db.queryForMap("SELECT * FROM editorial_home")).isEqualTo(home);
+        assertThat(db.queryForList("SELECT collection_id, xmin::text FROM editorial_pins ORDER BY position"))
+                .isEqualTo(pins);
+        assertThat(db.queryForList("SELECT title_id, xmin::text FROM editorial_hero ORDER BY position"))
+                .isEqualTo(hero);
+    }
+
+    @Test
     void filtersByStatusAndPagesByNameThenIdWithTotalsPastTheEnd() throws Exception {
         UUID a = create("Z", first);
         UUID b = create("á", second);
@@ -290,7 +329,7 @@ class AdminEditorialIntegrationTests implements PostgresTestDatabase {
         UUID id = create("A", first);
         transition(id, "publish", "0", "0").andExpect(status().isOk());
         perform(get("/api/v1/collections/{id}", id)).andExpect(status().isOk());
-        afterWriter(() -> titles.archive(first), () -> edit(id, "1", second, first)).andExpect(status().isOk());
+        afterWriter(() -> titles.archive(first, "0"), () -> edit(id, "1", second, first)).andExpect(status().isOk());
         perform(get("/api/v1/collections/{id}", id)).andExpect(status().isNotFound());
         perform(get(ITEM, id)).andExpect(jsonPath("$.titleIds[1]").value(first.toString()));
         assertHome("1", List.of(id), List.of());

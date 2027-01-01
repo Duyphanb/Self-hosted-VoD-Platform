@@ -12,7 +12,6 @@ import com.vodplatform.catalog.persistence.CreditRole;
 import com.vodplatform.catalog.persistence.MaturityRating;
 import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.service.ValidatedMovie.CreditInput;
-import com.vodplatform.catalog.service.ValidatedMovie.GenreInput;
 import com.vodplatform.shared.error.ApiFieldError;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -27,6 +26,8 @@ import org.springframework.http.HttpStatus;
 
 class MovieRequestValidatorTest {
 
+    private static final String ACTION = new UUID(0, 101).toString();
+    private static final String COMEDY = new UUID(0, 102).toString();
     private static final UUID PERSON_ID = new UUID(0L, 201);
 
     @Test
@@ -37,7 +38,7 @@ class MovieRequestValidatorTest {
                 "\n  Dòng 1\r\n\tDòng 2  \n",
                 2023,
                 MaturityRating.T13,
-                List.of("  Hành   Động ", "Hài"),
+                List.of(ACTION, COMEDY),
                 List.of(
                         new MovieCreditInput(PERSON_ID, "ignored\u0000name", CreditRole.DIRECTOR),
                         new MovieCreditInput(null, "  Trấn   Thành ", CreditRole.ACTOR)
@@ -53,7 +54,7 @@ class MovieRequestValidatorTest {
         assertThat(movie.releaseYear()).isEqualTo(2023);
         assertThat(movie.maturityRating()).isEqualTo(MaturityRating.T13);
         assertThat(movie.status()).isEqualTo(MovieStatus.PUBLISHED);
-        assertThat(movie.genres()).containsExactly(new GenreInput("Hành Động", "hanh-dong"), new GenreInput("Hài", "hai"));
+        assertThat(movie.genreIds()).containsExactly(UUID.fromString(ACTION), UUID.fromString(COMEDY));
         // With a personId the name is ignored, so its control character is not an error.
         assertThat(movie.people()).containsExactly(
                 new CreditInput(0, PERSON_ID, null, CreditRole.DIRECTOR),
@@ -77,7 +78,7 @@ class MovieRequestValidatorTest {
     @Test
     void acceptsDraftSeriesMetadata() {
         var request = new UpsertMovieRequest("A season", "a-season", "Synopsis", null, null,
-                List.of("Drama"), List.of(), MovieStatus.DRAFT, ContentType.TV_SEASON, null);
+                List.of(ACTION), List.of(), MovieStatus.DRAFT, ContentType.TV_SEASON, null);
 
         assertThat(MovieRequestValidator.validate(request).contentType()).isEqualTo(ContentType.TV_SEASON);
     }
@@ -85,7 +86,7 @@ class MovieRequestValidatorTest {
     @Test
     void aCreateMayOmitTheContentTypeButAReplacementMustNameIt() {
         var request = new UpsertMovieRequest("A film", "a-film", "Synopsis", null, null,
-                List.of("Drama"), List.of(), MovieStatus.DRAFT, null, null);
+                List.of(ACTION), List.of(), MovieStatus.DRAFT, null, null);
 
         assertThat(MovieRequestValidator.validate(request).contentType()).isEqualTo(ContentType.MOVIE);
         CatalogValidationException exception = catchThrowableOfType(
@@ -101,7 +102,7 @@ class MovieRequestValidatorTest {
 
         assertThat(fieldErrors(request)).containsExactly(
                 tuple("description", "must not be null"),
-                tuple("genres", "must not be null"),
+                tuple("genreIds", "must not be null"),
                 tuple("people", "must not be null"),
                 tuple("slug", "must not be null"),
                 tuple("status", "must not be null"),
@@ -138,7 +139,7 @@ class MovieRequestValidatorTest {
         assertAccepted(new MovieRequestBuilder().title("t".repeat(255)));
         assertAccepted(new MovieRequestBuilder().description("d".repeat(5000)));
         assertAccepted(new MovieRequestBuilder().slug("s".repeat(255)));
-        assertAccepted(new MovieRequestBuilder().genres(List.of("g".repeat(100))));
+        assertAccepted(new MovieRequestBuilder().genres(List.of(ACTION)));
         assertAccepted(new MovieRequestBuilder().people(List.of(new MovieCreditInput(null, "n".repeat(255), CreditRole.ACTOR))));
 
         assertThat(fieldErrors(new MovieRequestBuilder().title("t".repeat(256)).build()))
@@ -148,7 +149,7 @@ class MovieRequestValidatorTest {
         assertThat(fieldErrors(new MovieRequestBuilder().slug("s".repeat(256)).build()))
                 .containsExactly(tuple("slug", "size must be between 1 and 255"));
         assertThat(fieldErrors(new MovieRequestBuilder().genres(List.of("g".repeat(101))).build()))
-                .containsExactly(tuple("genres[0]", "size must be between 1 and 100"));
+                .containsExactly(tuple("genreIds[0]", "must be a UUID"));
         assertThat(fieldErrors(new MovieRequestBuilder()
                 .people(List.of(new MovieCreditInput(null, "n".repeat(256), CreditRole.ACTOR)))
                 .build()))
@@ -169,13 +170,13 @@ class MovieRequestValidatorTest {
         UpsertMovieRequest request = new MovieRequestBuilder()
                 .title("   ")
                 .description("\r\n\t")
-                .genres(List.of("Hài", "　"))
+                .genres(List.of(COMEDY, "　"))
                 .people(List.of(new MovieCreditInput(null, "  ", CreditRole.ACTOR)))
                 .build();
 
         assertThat(fieldErrors(request)).containsExactly(
                 tuple("description", "must not be blank"),
-                tuple("genres[1]", "must not be blank"),
+                tuple("genreIds[1]", "must be a UUID"),
                 tuple("people[0].name", "must not be blank"),
                 tuple("title", "must not be blank")
         );
@@ -194,7 +195,7 @@ class MovieRequestValidatorTest {
 
         assertThat(fieldErrors(request)).containsExactly(
                 tuple("description", "must not contain control characters"),
-                tuple("genres[0]", "must not contain control characters"),
+                tuple("genreIds[0]", "must be a UUID"),
                 tuple("people[0].name", "must not contain control characters"),
                 tuple("title", "must not contain control characters")
         );
@@ -215,33 +216,37 @@ class MovieRequestValidatorTest {
         assertThat(MovieRequestValidator.validate(new MovieRequestBuilder().slug(slug).build()).slug()).isEqualTo(slug);
     }
 
-    @Test
-    void genresMustHaveOneToTenEntries() {
-        assertAccepted(new MovieRequestBuilder().genres(numbered("Thể loại", 10)));
-
-        assertThat(fieldErrors(new MovieRequestBuilder().genres(List.of()).build()))
-                .containsExactly(tuple("genres", "size must be between 1 and 10"));
-        assertThat(fieldErrors(new MovieRequestBuilder().genres(numbered("Thể loại", 11)).build()))
-                .containsExactly(tuple("genres", "size must be between 1 and 10"));
+    private static List<String> genreIds(int count) {
+        return java.util.stream.IntStream.range(0, count).mapToObj(i -> new UUID(0, i).toString()).toList();
     }
 
     @Test
-    void genreEntriesMustBePresentAndYieldASlug() {
-        UpsertMovieRequest request = new MovieRequestBuilder().genres(Arrays.asList("Hài", null, "!!! ?")).build();
+    void genresMustHaveOneToTenEntries() {
+        assertAccepted(new MovieRequestBuilder().genres(genreIds(10)));
+
+        assertThat(fieldErrors(new MovieRequestBuilder().genres(List.of()).build()))
+                .containsExactly(tuple("genreIds", "size must be between 1 and 10"));
+        assertThat(fieldErrors(new MovieRequestBuilder().genres(genreIds(11)).build()))
+                .containsExactly(tuple("genreIds", "size must be between 1 and 10"));
+    }
+
+    @Test
+    void genreEntriesMustBePresentAndCanonicalUuids() {
+        UpsertMovieRequest request = new MovieRequestBuilder().genres(Arrays.asList(COMEDY, null, "!!! ?")).build();
 
         assertThat(fieldErrors(request)).containsExactly(
-                tuple("genres[1]", "must not be null"),
-                tuple("genres[2]", "must contain at least one letter or digit")
+                tuple("genreIds[1]", "must be a UUID"),
+                tuple("genreIds[2]", "must be a UUID")
         );
     }
 
     @Test
-    void genresWithTheSameSlugInOneRequestAreRejected() {
-        UpsertMovieRequest request = new MovieRequestBuilder().genres(List.of("Hài", " hai ", "HÀI", "Hành Động")).build();
+    void duplicateGenreIdsInOneRequestAreRejected() {
+        UpsertMovieRequest request = new MovieRequestBuilder().genres(List.of(COMEDY, COMEDY, COMEDY, ACTION)).build();
 
         assertThat(fieldErrors(request)).containsExactly(
-                tuple("genres[1]", "must not name the same genre as another entry"),
-                tuple("genres[2]", "must not name the same genre as another entry")
+                tuple("genreIds[1]", "must not repeat a genre ID"),
+                tuple("genreIds[2]", "must not repeat a genre ID")
         );
     }
 

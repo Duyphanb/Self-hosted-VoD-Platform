@@ -9,7 +9,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 
 import com.vodplatform.catalog.config.CatalogConfiguration;
-import com.vodplatform.catalog.dto.GenreResponse;
+import com.vodplatform.catalog.dto.AdminGenreResponse;
 import com.vodplatform.catalog.dto.UpsertGenreRequest;
 import com.vodplatform.catalog.exception.CatalogValidationException;
 import com.vodplatform.catalog.exception.GenreConflictException;
@@ -64,10 +64,11 @@ class GenreServiceTest {
 
     @Test
     void createStoresTheNormalizedNameAndItsSlug() {
-        GenreResponse created = genreService.create(new UpsertGenreRequest("  Hành   Động "));
+        AdminGenreResponse created = genreService.create(new UpsertGenreRequest("  Hành   Động "));
         flushAndClear();
 
         assertThat(created.id()).isNotNull();
+        assertThat(created.version()).isEqualTo("0");
         assertThat(created.name()).isEqualTo("Hành Động");
         assertThat(created.slug()).isEqualTo("hanh-dong");
         Genre stored = genreRepository.findById(created.id()).orElseThrow();
@@ -109,9 +110,9 @@ class GenreServiceTest {
         flushAndClear();
 
         assertThat(genreService.list()).containsExactly(
-                new GenreResponse(uuid(2), "Action", "action"),
-                new GenreResponse(uuid(1), "Comedy", "comedy"),
-                new GenreResponse(uuid(3), "Drama", "drama")
+                new AdminGenreResponse(uuid(2), "Action", "action", "0"),
+                new AdminGenreResponse(uuid(1), "Comedy", "comedy", "0"),
+                new AdminGenreResponse(uuid(3), "Drama", "drama", "0")
         );
     }
 
@@ -126,10 +127,10 @@ class GenreServiceTest {
         entityManager.persist(movie);
         flushAndClear();
 
-        GenreResponse renamed = genreService.rename(uuid(1), new UpsertGenreRequest(" Hài   Hước "));
+        AdminGenreResponse renamed = genreService.rename(uuid(1), new UpsertGenreRequest(" Hài   Hước ", "0"));
         flushAndClear();
 
-        assertThat(renamed).isEqualTo(new GenreResponse(uuid(1), "Hài Hước", "hai-huoc"));
+        assertThat(renamed).isEqualTo(new AdminGenreResponse(uuid(1), "Hài Hước", "hai-huoc", "1"));
         assertThat(movieRepository.findById(uuid(10)).orElseThrow().getGenres())
                 .extracting(Genre::getId, Genre::getName, Genre::getSlug)
                 .containsExactly(tuple(uuid(1), "Hài Hước", "hai-huoc"));
@@ -141,10 +142,10 @@ class GenreServiceTest {
         entityManager.persist(new Genre(uuid(2), "Kinh Dị", "kinh-di"));
         flushAndClear();
 
-        assertThat(genreService.rename(uuid(1), new UpsertGenreRequest("Hài")))
-                .isEqualTo(new GenreResponse(uuid(1), "Hài", "hai"));
+        assertThat(genreService.rename(uuid(1), new UpsertGenreRequest("Hài", "0")))
+                .isEqualTo(new AdminGenreResponse(uuid(1), "Hài", "hai", "1"));
         assertGenreConflict(catchThrowableOfType(
-                ApiException.class, () -> genreService.rename(uuid(1), new UpsertGenreRequest("kinh di"))));
+                ApiException.class, () -> genreService.rename(uuid(1), new UpsertGenreRequest("kinh di", "1"))));
     }
 
     @Test
@@ -159,7 +160,7 @@ class GenreServiceTest {
 
         GenreService service = new GenreService(stale, writeRetry);
         ApiException conflict = catchThrowableOfType(
-                ApiException.class, () -> service.rename(uuid(1), new UpsertGenreRequest("Kinh Dị")));
+                ApiException.class, () -> service.rename(uuid(1), new UpsertGenreRequest("Kinh Dị", "0")));
 
         assertGenreConflict(conflict);
     }
@@ -170,7 +171,7 @@ class GenreServiceTest {
         flushAndClear();
         RecordingStatementInspector.clear();
 
-        genreService.rename(uuid(1), new UpsertGenreRequest("Hài Hước"));
+        genreService.rename(uuid(1), new UpsertGenreRequest("Hài Hước", "0"));
 
         List<String> statements = genreStatements();
         assertThat(statements).hasSize(3);
@@ -182,7 +183,7 @@ class GenreServiceTest {
     @Test
     void renameOfAMissingGenreIsNotFoundButAnInvalidBodyIsReportedFirst() {
         ApiException missing = catchThrowableOfType(
-                ApiException.class, () -> genreService.rename(uuid(99), new UpsertGenreRequest("Hài")));
+                ApiException.class, () -> genreService.rename(uuid(99), new UpsertGenreRequest("Hài", "0")));
         ApiException invalid = catchThrowableOfType(
                 ApiException.class, () -> genreService.rename(uuid(99), new UpsertGenreRequest(" ")));
 
@@ -191,6 +192,22 @@ class GenreServiceTest {
         assertThat(missing.getCode()).isEqualTo("GENRE_NOT_FOUND");
         assertThat(missing.getMessage()).isEqualTo("Genre not found");
         assertThat(invalid).isInstanceOf(CatalogValidationException.class);
+    }
+
+    @Test
+    void unchangedNameChecksTheRevisionWithoutWritingOrRebuildingTheIndex() {
+        entityManager.persist(new Genre(uuid(1), "Hài", "hai"));
+        flushAndClear();
+        RecordingStatementInspector.clear();
+
+        var result = genreService.rename(uuid(1), new UpsertGenreRequest(" Hài ", "0"));
+        assertThat(result.version()).isEqualTo("0");
+        ApiException stale = catchThrowableOfType(ApiException.class,
+                () -> genreService.rename(uuid(1), new UpsertGenreRequest("Hài", "1")));
+        assertThat(stale.getCode()).isEqualTo("CATALOG_VERSION_CONFLICT");
+        flushAndClear();
+        assertThat(genreStatements()).noneMatch(sql -> sql.startsWith("update"));
+        org.mockito.Mockito.verify(searchIndex, org.mockito.Mockito.never()).genreRenamed(any());
     }
 
     // ---- helpers ----

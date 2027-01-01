@@ -721,11 +721,17 @@
               "const body = pm.response.json();",
               "pm.test('Movie is a draft with its genre and director', () => {",
               "  pm.expect(body.status).to.equal('DRAFT');",
-              "  pm.expect(body.genres).to.deep.equal([pm.environment.get('genreName')]);",
+              "  pm.expect(body.version).to.equal('0');",
+              "  pm.expect(body.genres).to.deep.equal([{",
+              "    id: pm.environment.get('genreId'),",
+              "    name: pm.environment.get('genreName'),",
+              "    slug: pm.environment.get('genreSlug')",
+              "  }]);",
               "  pm.expect(body.people[0].personId).to.equal(pm.environment.get('personId'));",
               "  pm.expect(body.people[0].role).to.equal('DIRECTOR');",
               "});",
               "pm.environment.set('movieId', body.id);",
+              "pm.variables.set('movieVersion', body.version);",
               "pm.variables.set('fixtureEpisodeId', body.episode.id);"
             ]
           }
@@ -764,7 +770,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"title\": \"{{title2}}\",\n  \"slug\": \"{{slug2}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [\n    {\n      \"personId\": \"{{personId}}\",\n      \"role\": \"DIRECTOR\"\n    }\n  ],\n  \"status\": \"DRAFT\"\n}",
+          "raw": "{\n  \"title\": \"{{title2}}\",\n  \"slug\": \"{{slug2}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genreIds\": [\n    \"{{genreId}}\"\n  ],\n  \"people\": [\n    {\n      \"personId\": \"{{personId}}\",\n      \"role\": \"DIRECTOR\"\n    }\n  ],\n  \"status\": \"DRAFT\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -914,7 +920,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"title\": \"{{title2}}\",\n  \"slug\": \"{{slug2}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\"\n}",
+          "raw": "{\n  \"title\": \"{{title2}}\",\n  \"slug\": \"{{slug2}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genreIds\": [\n    \"{{genreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -970,6 +976,7 @@
           "script": {
             "type": "text/javascript",
             "exec": [
+              "pm.variables.set('publishedVersion', pm.response.json().version);",
               "pm.test('Status is 200', () => {",
               "  pm.response.to.have.status(200);",
               "});",
@@ -1015,7 +1022,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"title\": \"{{title2}}\",\n  \"slug\": \"{{slug2}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [\n    {\n      \"personId\": \"{{personId}}\",\n      \"role\": \"DIRECTOR\"\n    }\n  ],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\"\n}",
+          "raw": "{\n  \"expectedVersion\": \"{{movieVersion}}\",\n  \"title\": \"{{title2}}\",\n  \"slug\": \"{{slug2}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genreIds\": [\n    \"{{genreId}}\"\n  ],\n  \"people\": [\n    {\n      \"personId\": \"{{personId}}\",\n      \"role\": \"DIRECTOR\"\n    }\n  ],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -1085,6 +1092,7 @@
               "});",
               "pm.test('Draft is private', () => pm.expect(pm.response.json().status).to.equal('DRAFT'));",
               "pm.variables.set('fixtureTitleId', pm.response.json().id);",
+              "pm.variables.set('fixtureVersion', pm.response.json().version);",
               "pm.variables.set('fixtureEpisodeId', pm.response.json().episode.id);"
             ]
           }
@@ -1123,7 +1131,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"title\": \"{{title0}}\",\n  \"slug\": \"{{slug0}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\"\n}",
+          "raw": "{\n  \"title\": \"{{title0}}\",\n  \"slug\": \"{{slug0}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genreIds\": [\n    \"{{genreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -1195,7 +1203,7 @@
         "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"title\": \"{{title0}}\",\n  \"slug\": \"{{slug0}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\"\n}",
+          "raw": "{\n  \"expectedVersion\": \"{{fixtureVersion}}\",\n  \"title\": \"{{title0}}\",\n  \"slug\": \"{{slug0}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genreIds\": [\n    \"{{genreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -1230,6 +1238,7 @@
               "});",
               "pm.test('Draft is private', () => pm.expect(pm.response.json().status).to.equal('DRAFT'));",
               "pm.variables.set('fixtureTitleId', pm.response.json().id);",
+              "pm.variables.set('fixtureVersion', pm.response.json().version);",
               "pm.variables.set('fixtureEpisodeId', pm.response.json().episode.id);"
             ]
           }
@@ -1268,7 +1277,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"title\": \"{{title1}}\",\n  \"slug\": \"{{slug1}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\"\n}",
+          "raw": "{\n  \"title\": \"{{title1}}\",\n  \"slug\": \"{{slug1}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genreIds\": [\n    \"{{genreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -1340,7 +1349,7 @@
         "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"title\": \"{{title1}}\",\n  \"slug\": \"{{slug1}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\"\n}",
+          "raw": "{\n  \"expectedVersion\": \"{{fixtureVersion}}\",\n  \"title\": \"{{title1}}\",\n  \"slug\": \"{{slug1}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genreIds\": [\n    \"{{genreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -1375,6 +1384,7 @@
               "});",
               "pm.test('Draft is private', () => pm.expect(pm.response.json().status).to.equal('DRAFT'));",
               "pm.variables.set('fixtureTitleId', pm.response.json().id);",
+              "pm.variables.set('fixtureVersion', pm.response.json().version);",
               "pm.variables.set('fixtureEpisodeId', pm.response.json().episode.id);"
             ]
           }
@@ -1413,7 +1423,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"title\": \"{{title3}}\",\n  \"slug\": \"{{slug3}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\"\n}",
+          "raw": "{\n  \"title\": \"{{title3}}\",\n  \"slug\": \"{{slug3}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genreIds\": [\n    \"{{genreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"DRAFT\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -1485,7 +1495,7 @@
         "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"title\": \"{{title3}}\",\n  \"slug\": \"{{slug3}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\"\n}",
+          "raw": "{\n  \"expectedVersion\": \"{{fixtureVersion}}\",\n  \"title\": \"{{title3}}\",\n  \"slug\": \"{{slug3}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genreIds\": [\n    \"{{genreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -1730,7 +1740,7 @@
         "method": "DELETE",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/api/v1/admin/titles/{{movieId}}",
+          "raw": "{{baseUrl}}/api/v1/admin/titles/{{movieId}}?expectedVersion={{publishedVersion}}",
           "host": [
             "{{baseUrl}}"
           ],
@@ -1740,6 +1750,9 @@
             "admin",
             "titles",
             "{{movieId}}"
+          ],
+          "query": [
+            { "key": "expectedVersion", "value": "{{publishedVersion}}" }
           ]
         }
       }
@@ -1859,6 +1872,8 @@
           "script": {
             "type": "text/javascript",
             "exec": [
+              "const archived = pm.response.json().items.find(movie => movie.id === pm.environment.get('movieId'));",
+              "pm.variables.set('archivedVersion', archived.version);",
               "pm.test('Status is 200', () => {",
               "  pm.response.to.have.status(200);",
               "});",
@@ -1955,6 +1970,33 @@
       }
     },
     {
+      "name": "Reject a repeated archive with the stale version",
+      "request": {
+        "method": "DELETE",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            { "key": "token", "value": "{{adminAccessToken}}", "type": "string" }
+          ]
+        },
+        "url": "{{baseUrl}}/api/v1/admin/titles/{{movieId}}?expectedVersion={{publishedVersion}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Stale archive is rejected', () => {",
+              "  pm.response.to.have.status(409);",
+              "  pm.expect(pm.response.json().code).to.equal('CATALOG_VERSION_CONFLICT');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "30 - Restore the movie as a draft",
       "event": [
         {
@@ -2007,7 +2049,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"title\": \"{{title2}}\",\n  \"slug\": \"{{slug2}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genres\": [\n    \"{{genreName}}\"\n  ],\n  \"people\": [\n    {\n      \"personId\": \"{{personId}}\",\n      \"role\": \"DIRECTOR\"\n    }\n  ],\n  \"status\": \"DRAFT\",\n  \"contentType\": \"MOVIE\"\n}",
+          "raw": "{\n  \"expectedVersion\": \"{{archivedVersion}}\",\n  \"title\": \"{{title2}}\",\n  \"slug\": \"{{slug2}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genreIds\": [\n    \"{{genreId}}\"\n  ],\n  \"people\": [\n    {\n      \"personId\": \"{{personId}}\",\n      \"role\": \"DIRECTOR\"\n    }\n  ],\n  \"status\": \"DRAFT\",\n  \"contentType\": \"MOVIE\"\n}",
           "options": {
             "raw": {
               "language": "json"

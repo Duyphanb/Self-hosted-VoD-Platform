@@ -232,7 +232,7 @@ def encode_fixture(stack, token, episode):
     raise SmokeError("Fixture encode timeout")
 
 
-def verify_hls(stack, movie, episode, asset, token):
+def verify_hls(stack, movie, episode, asset, token, movie_payload, version):
     """Probe the real edge and scoped backend storage; never include URLs or bodies in failures."""
     master = f"/hls/video-assets/{asset}/master.m3u8"
     status, headers, body = stack.raw_request(master, token)
@@ -240,7 +240,11 @@ def verify_hls(stack, movie, episode, asset, token):
           "DRAFT HLS must be hidden with 404")
     check(headers.get("Cache-Control") == "no-store", "DRAFT HLS cache policy")
     review_clip(stack, token, episode, asset)
-    stack.sql(f"UPDATE titles SET status='PUBLISHED', updated_at=now() WHERE id='{movie}';")
+    publish = dict(movie_payload, status="PUBLISHED", expectedVersion=version)
+    status, published = stack.request(f"/api/v1/admin/titles/{movie}", token, json.dumps(publish).encode(),
+                                      "application/json", method="PUT")
+    check(status == 200 and published["status"] == "PUBLISHED" and published["version"] != version,
+          f"Publish with the reviewed title version failed ({status})")
     status, playback = stack.request(f"/api/v1/episodes/{episode}/playback", token)
     check(status == 200 and playback.get("videoAssetId") == asset and playback.get("hlsManifestUrl") == master,
           "Playback must select the worker's READY asset")
@@ -333,8 +337,11 @@ def end_to_end(stack, image, pids_limit, timeout):
     token = admin_token()
 
     suffix = uuid.uuid4().hex[:8]
+    status, genre = stack.request("/api/v1/admin/genres", token, json.dumps({"name": f"Smoke {suffix}"}).encode(),
+                                  "application/json")
+    check(status == 201 and genre and genre.get("id"), "Fixture genre was not created")
     movie_payload = {"title": f"Worker stack smoke {suffix}", "slug": f"worker-stack-smoke-{suffix}",
-                     "description": "Issue 5.8 worker stack smoke fixture.", "genres": ["Smoke"],
+                     "description": "Issue 5.8 worker stack smoke fixture.", "genreIds": [genre["id"]],
                      "people": [], "status": "DRAFT", "contentType": "MOVIE"}
     status, created = stack.request("/api/v1/admin/titles", token, json.dumps(movie_payload).encode(),
                                     "application/json")
@@ -386,7 +393,7 @@ def end_to_end(stack, image, pids_limit, timeout):
     check(leftovers == "", "A job directory remains in WORKER_TEMP_DIR")
     print("PASS movie reports videoStatus READY and the worker removed its job directory", flush=True)
 
-    verify_hls(stack, movie, episode, asset, token)
+    verify_hls(stack, movie, episode, asset, token, movie_payload, created["version"])
 
     peak = pids_peak(stack)
     if peak is None:

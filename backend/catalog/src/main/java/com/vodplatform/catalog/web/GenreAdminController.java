@@ -1,6 +1,6 @@
 package com.vodplatform.catalog.web;
 
-import com.vodplatform.catalog.dto.GenreResponse;
+import com.vodplatform.catalog.dto.AdminGenreResponse;
 import com.vodplatform.catalog.dto.UpsertGenreRequest;
 import com.vodplatform.catalog.service.GenreService;
 import java.util.List;
@@ -33,17 +33,17 @@ public class GenreAdminController {
     }
 
     @GetMapping
-    public List<GenreResponse> list() {
+    public List<AdminGenreResponse> list() {
         return genreService.list();
     }
 
     @PostMapping
-    public ResponseEntity<GenreResponse> create(@RequestBody UpsertGenreRequest request) {
+    public ResponseEntity<AdminGenreResponse> create(@RequestBody UpsertGenreRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(genreService.create(request));
     }
 
     @PutMapping("/{genreId}")
-    public GenreResponse rename(@PathVariable UUID genreId, @RequestBody UpsertGenreRequest request) {
+    public AdminGenreResponse rename(@PathVariable UUID genreId, @RequestBody UpsertGenreRequest request) {
         return genreService.rename(genreId, request);
     }
 }

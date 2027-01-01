@@ -1,3 +1,4 @@
+import { revisionText as r } from '../../../strings/revision';
 import { vietnameseStrings as strings } from '../../../strings/vi';
 import {
   useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject
@@ -9,10 +10,12 @@ import { Button } from '../../../components/Button';
 
 /** Navigation may discard a draft, but cannot cancel a mutation already sent to the server. */
 export function UnsavedMovieChanges({
-  dirty, pending, allowNavigation, routeKey = location => location.pathname, children, onStay
+  dirty, pending, allowNavigation, routeKey = location => location.pathname, children, onStay, onKeep, onDiscard
 }: {
   children?: ReactNode;
   onStay?: () => void;
+  onKeep?: () => void;
+  onDiscard?: () => void | Promise<boolean>;
   routeKey?: (location: { pathname: string; search: string }) => string;
   dirty: boolean; pending: boolean; allowNavigation: RefObject<boolean>;
 }) {
@@ -59,8 +62,12 @@ export function UnsavedMovieChanges({
     signOutResolver.current = null;
     setSignOutRequested(false);
   };
-  const discard = () => {
+  const discard = async () => {
     if (pending) return;
+    if (!signOutRequested && onDiscard && await onDiscard() === false) {
+      stay();
+      return;
+    }
     if (signOutRequested) {
       signOutResolver.current?.(true);
       signOutResolver.current = null;
@@ -70,11 +77,16 @@ export function UnsavedMovieChanges({
 
   // A browser navigation can supersede a local discard prompt. Never mount two focus traps.
   return blocker.state === 'blocked' || signOutRequested
-    ? <ExitDialog onDiscard={discard} onStay={stay} pending={pending} />
+    ? <ExitDialog onKeep={onKeep && !signOutRequested && blocker.state === 'blocked' ? () => {
+      onKeep();
+      blocker.proceed();
+    } : undefined} onDiscard={discard} onStay={stay} pending={pending} />
     : children ?? null;
 }
 
-function ExitDialog({ onDiscard, onStay, pending }: { onDiscard: () => void; onStay: () => void; pending: boolean }) {
+function ExitDialog({ onDiscard, onStay, pending, onKeep }: {
+  onDiscard: () => void; onStay: () => void; pending: boolean; onKeep?: () => void;
+}) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
 
@@ -95,10 +107,12 @@ function ExitDialog({ onDiscard, onStay, pending }: { onDiscard: () => void; onS
             ? strings.catalog.waitSave
             : strings.catalog.unsaved}
         </p>
+        {onKeep && !pending && <p className="text-sm text-text-muted">{r.keepHelp}</p>}
         <div className="mt-6 flex flex-wrap gap-3">
           <Button variant="secondary" onClick={onStay} ref={cancelRef} type="button">
             {pending ? strings.catalog.stay : strings.catalog.keepEditing}
           </Button>
+          {onKeep && !pending && <Button variant="secondary" onClick={onKeep}>{r.keep}</Button>}
           {!pending ? <Button variant="danger" onClick={onDiscard} type="button">{strings.catalog.discard}</Button> : null}
         </div>
       </div>

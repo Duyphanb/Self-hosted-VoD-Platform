@@ -41,37 +41,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Movie metadata CRUD (Issue 3.2). Returns catalog DTOs only; entities never leave this service.
- *
- * <p>Create and update validate the whole request first ({@link CatalogValidationException}), then
- * check the slug ({@link MovieSlugConflictException}) and resolve the credits, which only reads
- * (ADR-009 name matching included, see {@link MovieAssignmentResolver}). They then write the movie
- * row and flush it before resolving genres and creating the people of name-only credits, which may
- * insert rows, and finally write the genre and credit assignments. A duplicate slug that slips past
- * the pre-check because another transaction wrote it concurrently fails on {@code ux_titles_slug}
- * at that first flush and is reported as the same 409. Flushing the movie row first keeps that
- * true when both requests also bring the same new genre or person: the losing request fails on the
- * slug before it inserts anything else, so the 409 is never replaced by another outcome. Update
- * and archive lock the movie row first, so concurrent writes to one movie are serialized and the
- * last write wins.
- *
- * <p>No query may run between changing the movie row and that first flush: a query can auto-flush
- * pending changes, and a slug violation raised by such a flush would escape the 409 translation.
- * Requests for different movies that create the same new genre, or a person with the same slug,
- * do not fail: genres and people are inserted with {@code ON CONFLICT DO NOTHING}, so a genre
- * another request created first is reused and a taken person slug moves to the next suffix. New
- * genres and people are inserted in slug order rather than request order, so two such requests
- * that list the same new rows in different orders wait for each other instead of deadlocking
- * ({@link MovieAssignmentResolver}). Any other integrity violation is rethrown unchanged, never
- * reported as a slug conflict.
- *
- * <p>Create and update run through {@link CatalogWriteRetry}: each attempt is a new transaction,
- * and an attempt that the database aborts as a deadlock victim is run again from the validated
- * request. The fixed insert order cannot prevent every deadlock (two writes whose people take
- * crossed slug suffixes, or a movie write racing with an admin rename of a genre or person it
- * references), and the retry turns the deadlocks that remain into a wait. Archive is not retried:
- * it locks the movie row and then only updates that row, so it never waits while holding a lock
- * another transaction needs, and cannot be part of a deadlock.
+ * Lock franchise membership before the title. Check every submitted condition against those locked rows
+ * in each attempt. Resolve credits before altering the title, since queries can auto-flush a slug conflict.
+ * Insert any new people after the explicit title flush. All index changes share the catalog transaction.
  */
 @Service
 public class MovieService {
@@ -116,21 +88,23 @@ public class MovieService {
      */
     public MovieDetail create(UpsertMovieRequest request) {
         ValidatedMovie input = MovieRequestValidator.validate(request);
-        return writeRetry.execute(index -> createMovie(input, index));
+        var orders = MovieRequestValidator.orders(request);
+        return writeRetry.execute(index -> createMovie(input, orders, index));
     }
 
     /**
      * One create attempt, inside the transaction {@link CatalogWriteRetry} started.
      */
-    private MovieDetail createMovie(ValidatedMovie input, TitleSearchIndex index) {
+    private MovieDetail createMovie(ValidatedMovie input, Map<UUID, Long> orders, TitleSearchIndex index) {
         Map<UUID, Franchise> locked = lockMembership(null, input.franchiseId());
+        checkOrders(locked, orders);
         if (movieRepository.existsBySlug(input.slug())) {
             throw new MovieSlugConflictException();
         }
         List<ResolvedCredit> credits = assignmentResolver.resolveCredits(input.people());
 
-        // Insert the movie row before any new genre or person, so a concurrent duplicate slug is the
-        // 409 even when the other request created the same new genre (see the class comment).
+        var genres = assignmentResolver.resolveGenres(input.genreIds());
+        locked.values().forEach(Franchise::advanceTitleOrderVersion);
         Movie candidate = new Movie(
                 UUID.randomUUID(),
                 input.title(),
@@ -147,7 +121,7 @@ public class MovieService {
         candidate.setFranchise(input.franchiseId(), input.franchiseOrder());
         candidate.setFranchiseRole(input.franchiseRole());
         Movie movie = flushTitle(() -> movieRepository.saveAndFlush(candidate));
-        assignGenresAndCredits(movie, input, credits);
+        assignGenresAndCredits(movie, genres, credits);
         index.titleChanged(movie.getId());
         var availability = movie.getContentType() == ContentType.MOVIE
                 ? VideoStatusLookup.Availability.singleEpisode(null) : VideoStatusLookup.Availability.EMPTY;
@@ -166,16 +140,23 @@ public class MovieService {
     public MovieDetail update(UUID movieId, UpsertMovieRequest request) {
         Objects.requireNonNull(movieId, "movieId");
         ValidatedMovie input = MovieRequestValidator.validateReplacement(request);
-        return writeRetry.execute(index -> updateMovie(movieId, input, index));
+        var orders = MovieRequestValidator.orders(request);
+        return writeRetry.execute(index -> updateMovie(movieId, input, request.expectedVersion(), orders, index));
     }
 
     /**
      * One update attempt, inside the transaction {@link CatalogWriteRetry} started.
      */
-    private MovieDetail updateMovie(UUID movieId, ValidatedMovie input, TitleSearchIndex index) {
+    private MovieDetail updateMovie(UUID movieId, ValidatedMovie input, String version,
+                                    Map<UUID, Long> orders, TitleSearchIndex index) {
         UUID previousFranchise = movieRepository.findFranchiseId(movieId).orElse(null);
-        lockMembership(previousFranchise, input.franchiseId());
+        var locked = lockMembership(previousFranchise, input.franchiseId());
         Movie movie = movieRepository.findForUpdateById(movieId).orElseThrow(MovieNotFoundException::new);
+        CatalogVersions.require(movie.getEditVersion(), version);
+        if (!Objects.equals(previousFranchise, movie.getFranchiseId())) {
+            throw CatalogVersions.conflict();
+        }
+        checkOrders(locked, orders);
         if (movie.getContentType() != input.contentType() && input.contentType() == ContentType.MOVIE
                 && !movie.hasFilmEpisode()) {
             throw new ApiException(HttpStatus.CONFLICT, "TITLE_CONTENT_TYPE_CONFLICT",
@@ -187,38 +168,78 @@ public class MovieService {
         // Resolve the credits before changing the movie: their lookup may auto-flush pending changes,
         // and a slug violation raised by that flush would escape the translation below.
         List<ResolvedCredit> credits = assignmentResolver.resolveCredits(input.people());
+        var genres = assignmentResolver.resolveGenres(input.genreIds());
         SearchSources previousSources = SearchSources.of(movie);
-
-        movie.update(
-                input.title(),
-                input.slug(),
-                input.description(),
-                input.releaseYear(),
-                input.maturityRating(),
-                input.status(),
-                clock.instant()
-        );
-        movie.setPartLabel(input.partLabel());
-        movie.changeContentType(input.contentType());
-        if (input.expectationSupplied() || input.contentType() == ContentType.MOVIE) {
-            movie.setExpectedEpisodeCount(input.expectedEpisodeCount());
+        boolean membershipChanged = !Objects.equals(previousFranchise, input.franchiseId());
+        boolean orderChanged = membershipChanged || !Objects.equals(movie.getFranchiseOrder(), input.franchiseOrder());
+        boolean editChanged = membershipChanged || metadataChanged(movie, input, credits, previousSources.genres());
+        if (!editChanged && !orderChanged) {
+            return detail(movie, MovieVisibility.ANY_STATUS);
+        }
+        if (orderChanged) {
+            locked.values().forEach(Franchise::advanceTitleOrderVersion);
+        }
+        if (editChanged) {
+            movie.advanceEditVersion();
+            movie.update(input.title(), input.slug(), input.description(), input.releaseYear(), input.maturityRating(),
+                    input.status(), clock.instant());
+            movie.setPartLabel(input.partLabel());
+            movie.changeContentType(input.contentType());
+            if (input.expectationSupplied() || input.contentType() == ContentType.MOVIE) {
+                movie.setExpectedEpisodeCount(input.expectedEpisodeCount());
+            }
         }
         movie.setFranchise(input.franchiseId(), input.franchiseOrder());
         if (input.roleSupplied()) {
             movie.setFranchiseRole(input.franchiseRole());
         }
-        // Write the movie row before any new genre or person is inserted (see the class comment);
-        // genres and people are resolved only after this flush, so their queries find nothing left
-        // to auto-flush.
         flushTitle(() -> {
             movieRepository.flush();
             return movie;
         });
-        assignGenresAndCredits(movie, input, credits);
+        if (editChanged) {
+            assignGenresAndCredits(movie, genres, credits);
+        }
         if (!previousSources.equals(SearchSources.of(movie))) {
             index.titleChanged(movieId);
         }
         return detail(movie, MovieVisibility.ANY_STATUS);
+    }
+
+    private static void checkOrders(Map<UUID, Franchise> locked, Map<UUID, Long> orders) {
+        if (!locked.keySet().equals(orders.keySet())) {
+            throw MovieRequestValidator.invalidOrders("expectedFranchiseOrders", "expected all affected franchises");
+        }
+        for (var franchise : locked.values()) {
+            if (franchise.getTitleOrderVersion() != orders.get(franchise.getId())) {
+                throw FranchiseService.orderConflict();
+            }
+        }
+    }
+
+    private static boolean metadataChanged(Movie movie, ValidatedMovie input, List<ResolvedCredit> credits,
+                                           Set<UUID> genres) {
+        if (!movie.getTitle().equals(input.title()) || !movie.getSlug().equals(input.slug())
+                || !movie.getDescription().equals(input.description())
+                || !Objects.equals(movie.getReleaseYear(), input.releaseYear())
+                || movie.getMaturityRating() != input.maturityRating() || movie.getStatus() != input.status()
+                || !Objects.equals(movie.getPartLabel(), input.partLabel())
+                || movie.getContentType() != input.contentType()
+                || input.roleSupplied() && movie.getFranchiseRole() != input.franchiseRole()
+                || input.expectationSupplied() && !Objects.equals(movie.getExpectedEpisodeCount(),
+                        input.expectedEpisodeCount())
+                || !genres.equals(Set.copyOf(input.genreIds())) || movie.getCredits().size() != credits.size()) {
+            return true;
+        }
+        for (int position = 0; position < credits.size(); position++) {
+            var current = movie.getCredits().get(position);
+            var next = credits.get(position);
+            if (next.person() == null || !current.getPerson().getId().equals(next.person().getId())
+                    || current.getRole() != next.role()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private record SearchSources(String title, String description, Integer year, String partLabel,
@@ -235,12 +256,7 @@ public class MovieService {
     private record IndexedCredit(UUID personId, CreditRole role) {
     }
 
-    /**
-     * Resolves the genres and creates the people of name-only credits, which may insert rows, then
-     * replaces the movie's assignments and writes them. Call it only after the movie row is flushed.
-     */
-    private void assignGenresAndCredits(Movie movie, ValidatedMovie input, List<ResolvedCredit> credits) {
-        List<Genre> genres = assignmentResolver.resolveGenres(input.genres());
+    private void assignGenresAndCredits(Movie movie, List<Genre> genres, List<ResolvedCredit> credits) {
         List<CreditAssignment> assignments = assignmentResolver.assignCredits(credits);
         movie.replaceGenres(genres);
         movie.replaceCredits(assignments);
@@ -344,7 +360,7 @@ public class MovieService {
      * @throws IllegalArgumentException if the page or size is outside the contract range; the API
      *                                  layer validates them first
      */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Page<MovieSummary> listForAdmin(MovieStatus status, int page, int size, MovieSort sort) {
         Pageable pageable = pageRequest(page, size, sort);
         Page<Movie> movies = status == null
@@ -388,10 +404,14 @@ public class MovieService {
      * @throws MovieNotFoundException 404 {@code TITLE_NOT_FOUND}
      */
     @Transactional
-    public void archive(UUID movieId) {
+    public void archive(UUID movieId, String expectedVersion) {
         Objects.requireNonNull(movieId, "movieId");
         Movie movie = movieRepository.findForUpdateById(movieId).orElseThrow(MovieNotFoundException::new);
-        movie.archive(clock.instant());
+        CatalogVersions.require(movie.getEditVersion(), expectedVersion);
+        if (movie.getStatus() != MovieStatus.ARCHIVED) {
+            movie.archive(clock.instant());
+            movie.advanceEditVersion();
+        }
     }
 
     private Map<UUID, Franchise> lockMembership(UUID previous, UUID requested) {
@@ -415,7 +435,8 @@ public class MovieService {
         }
         Franchise franchise = franchises.get(movie.getFranchiseId());
         return franchise == null ? null
-                : new FranchiseReference(franchise.getId(), franchise.getName(), movie.getFranchiseOrder());
+                : new FranchiseReference(franchise.getId(), franchise.getName(), movie.getFranchiseOrder(),
+                        Long.toString(franchise.getTitleOrderVersion()));
     }
 
     private static Pageable pageRequest(int page, int size, MovieSort sort) {

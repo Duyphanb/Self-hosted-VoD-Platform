@@ -17,7 +17,7 @@ record BulkEpisodeInput(String displayLabel, String name) {
     static List<BulkEpisodeInput> validate(BulkEpisodeCreateRequest request) {
         var errors = new ArrayList<ApiFieldError>();
         if (request.hasUnsupportedFields()) {
-            errors.add(new ApiFieldError("episodes", "only episodes may be supplied"));
+            errors.add(new ApiFieldError("episodes", "only episodes and expectedOrderVersion may be supplied"));
         }
         var rows = request.episodes;
         if (rows == null || rows.isEmpty() || rows.size() > MAX_BATCH) {

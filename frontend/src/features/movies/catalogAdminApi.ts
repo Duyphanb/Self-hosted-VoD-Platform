@@ -1,3 +1,5 @@
+import { revision } from '../admin/revisions';
+import { isCanonicalUuid } from '../../lib/uuid';
 import type { ApiClient } from '../../lib/api/client';
 import type { PageMeta } from '../../lib/api/types';
 import { decodeArt, type Artwork } from './artwork';
@@ -9,7 +11,7 @@ export type FranchiseInput = {
   description: string | null;
   status: MovieStatus;
 };
-export type Franchise = FranchiseInput & { id: string };
+export type Franchise = FranchiseInput & { id: string; version: string };
 export type EpisodeInput = {
   displayLabel: string | null;
   name: string | null;
@@ -26,6 +28,7 @@ export type SourceStream = {
     'UNSUPPORTED_CODEC' | 'PGS_NOT_PRESERVED' | 'AUDIO_NOT_PACKAGED' | 'AUDIO_TRACK_CAP' | null;
 };
 export type AdminEpisode = EpisodeInput & {
+  version: string;
   id: string;
   titleId: string;
   ordinal: number;
@@ -37,11 +40,13 @@ export type AdminEpisode = EpisodeInput & {
 export const partRoles = ['MAIN', 'SIDE_STORY', 'SPIN_OFF', 'SPECIAL', 'RECAP', 'ALTERNATIVE'] as const;
 export type PartRole = typeof partRoles[number];
 export type FranchisePart = {
+  version: string;
   id: string; title: string; status: MovieStatus; franchiseRole: PartRole;
   slug?: string; releaseYear?: number | null; posterImage?: Artwork | null;
 };
 type Page<T> = { items: T[]; page: PageMeta };
-type FranchiseDetail = Page<FranchisePart> & { franchise: Franchise };
+export type OrderedPage<T> = Page<T> & { orderVersion: string };
+type FranchiseDetail = OrderedPage<FranchisePart> & { franchise: Franchise };
 
 export const franchisesPath = '/admin/franchises';
 export const episodesPath = (id: string) => `/admin/titles/${id}/episodes`;
@@ -49,21 +54,52 @@ export const episodePath = (id: string) => `/admin/episodes/${id}`;
 export const franchiseKey = ['catalog-admin', 'franchises'] as const;
 export const episodeKey = ['catalog-admin', 'episodes'] as const;
 
-export async function loadAll<T, P extends Page<T> = Page<T>>(
-  client: ApiClient, path: string, signal?: AbortSignal
-): Promise<P> {
-  const load = (page: number) => client.request<P>(`${path}?page=${page}&size=100`, { authenticated: true, signal });
+export class InconsistentOrder extends Error {}
+
+// A picker is not an ordered replacement list and has no order precondition.
+export async function listFranchises(client: ApiClient, signal?: AbortSignal) {
+  const load = (page: number) => client.request<Page<Franchise>>(
+    `${franchisesPath}?page=${page}&size=100`, { authenticated: true, signal });
   const first = await load(0);
-  if (first.page.totalPages < 2) return first;
   const items = [...first.items];
-  for (let page = 1; page < first.page.totalPages; page += 1) {
-    items.push(...(await load(page)).items);
-  }
+  for (let page = 1; page < first.page.totalPages; page += 1) items.push(...(await load(page)).items);
   return { ...first, items };
 }
 
-export const listFranchises = (client: ApiClient, signal: AbortSignal) =>
-  loadAll<Franchise>(client, franchisesPath, signal);
+export async function loadAll<T extends AdminEpisode | FranchisePart, P extends OrderedPage<T> = OrderedPage<T>>(
+  client: ApiClient, path: string, signal?: AbortSignal
+): Promise<P> {
+  const load = (page: number, expected?: string) => client.request<P>(
+    `${path}?page=${page}&size=100` + (expected ? '&expectedOrderVersion=' + expected : ''),
+    { authenticated: true, signal });
+  const first = await load(0);
+  const version = revision(first.orderVersion);
+  const { totalPages, totalElements } = first.page;
+  const items: T[] = [];
+  const ids = new Set<string>();
+  for (let page = 0; page === 0 || page < totalPages; page += 1) {
+    const current = page === 0 ? first : await load(page, version);
+    const meta = current.page;
+    if (current.orderVersion !== version || meta.page !== page || meta.size !== 100
+      || !Number.isSafeInteger(totalElements) || totalElements < 0 || meta.totalElements !== totalElements
+      || meta.totalPages !== totalPages || totalPages !== Math.ceil(totalElements / 100)
+      || current.items.length !== Math.min(100, totalElements - items.length)) throw new InconsistentOrder();
+    if ('franchise' in current) {
+      const { franchise } = current as FranchiseDetail;
+      if (path !== franchisesPath + '/' + franchise.id) throw new InconsistentOrder();
+      revision(franchise.version);
+    }
+    for (const row of current.items) {
+      if (!isCanonicalUuid(row.id) || ids.has(row.id)
+        || ('titleId' in row ? episodesPath(row.titleId) !== path || row.ordinal !== items.length + 1
+          : !('franchise' in current))) throw new InconsistentOrder();
+      revision(row.version);
+      ids.add(row.id);
+      items.push(row);
+    }
+  }
+  return { ...first, items };
+}
 
 export async function getFranchise(client: ApiClient, id: string, signal?: AbortSignal) {
   const page = await loadAll<FranchisePart, FranchiseDetail>(client, `${franchisesPath}/${id}`, signal);

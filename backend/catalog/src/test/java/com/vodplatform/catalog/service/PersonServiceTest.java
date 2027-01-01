@@ -73,6 +73,7 @@ class PersonServiceTest {
         flushAndClear();
 
         assertThat(created.name()).isEqualTo("Trấn Thành");
+        assertThat(created.version()).isEqualTo("0");
         assertThat(created.slug()).isEqualTo("tran-thanh");
         Person stored = personRepository.findById(created.id()).orElseThrow();
         assertThat(stored.getName()).isEqualTo("Trấn Thành");
@@ -159,10 +160,10 @@ class PersonServiceTest {
         entityManager.persist(movie);
         flushAndClear();
 
-        PersonResponse renamed = personService.rename(uuid(1), new UpsertPersonRequest(" Trấn  Thành "));
+        PersonResponse renamed = personService.rename(uuid(1), new UpsertPersonRequest(" Trấn  Thành ", "0"));
         flushAndClear();
 
-        assertThat(renamed).isEqualTo(new PersonResponse(uuid(1), "Trấn Thành", "tran-thanh-2"));
+        assertThat(renamed).isEqualTo(new PersonResponse(uuid(1), "Trấn Thành", "tran-thanh-2", "1"));
         assertThat(personRepository.findById(uuid(1)).orElseThrow().getSlug()).isEqualTo("tran-thanh-2");
         assertThat(movieRepository.findById(uuid(10)).orElseThrow().getCredits())
                 .extracting(credit -> credit.getPerson().getName(), MovieCredit::getRole)
@@ -175,11 +176,12 @@ class PersonServiceTest {
         persist(2, "Trấn Thành", "tran-thanh-2");
         flushAndClear();
 
-        assertThat(personService.rename(uuid(2), new UpsertPersonRequest("TRẤN THÀNH")))
-                .isEqualTo(new PersonResponse(uuid(2), "TRẤN THÀNH", "tran-thanh-2"));
+        assertThat(personService.rename(uuid(2), new UpsertPersonRequest("TRẤN THÀNH", "0")))
+                .isEqualTo(new PersonResponse(uuid(2), "TRẤN THÀNH", "tran-thanh-2", "1"));
         // Kept even after the base itself becomes free.
-        personService.rename(uuid(1), new UpsertPersonRequest("Lý Hải"));
-        assertThat(personService.rename(uuid(2), new UpsertPersonRequest("Trấn Thành")).slug()).isEqualTo("tran-thanh-2");
+        personService.rename(uuid(1), new UpsertPersonRequest("Lý Hải", "0"));
+        assertThat(personService.rename(uuid(2), new UpsertPersonRequest("Trấn Thành", "1")).slug())
+                .isEqualTo("tran-thanh-2");
     }
 
     @Test
@@ -189,7 +191,7 @@ class PersonServiceTest {
         flushAndClear();
 
         // The new base ly-hai is taken by person 1; ly-hai-2 belongs to the renamed person itself.
-        assertThat(personService.rename(uuid(2), new UpsertPersonRequest("Lý Hải")).slug()).isEqualTo("ly-hai-2");
+        assertThat(personService.rename(uuid(2), new UpsertPersonRequest("Lý Hải", "0")).slug()).isEqualTo("ly-hai-2");
     }
 
     @Test
@@ -199,12 +201,12 @@ class PersonServiceTest {
         flushAndClear();
         PersonService service = new PersonService(repositoryWithOneStaleSlugLookup(), writeRetry);
 
-        PersonResponse renamed = service.rename(uuid(2), new UpsertPersonRequest("Trấn Thành"));
+        PersonResponse renamed = service.rename(uuid(2), new UpsertPersonRequest("Trấn Thành", "0"));
         flushAndClear();
 
         // The first update fails on ux_people_slug inside its savepoint; the transaction stays
         // usable and the retry takes the next suffix.
-        assertThat(renamed).isEqualTo(new PersonResponse(uuid(2), "Trấn Thành", "tran-thanh-2"));
+        assertThat(renamed).isEqualTo(new PersonResponse(uuid(2), "Trấn Thành", "tran-thanh-2", "1"));
         assertThat(personRepository.findById(uuid(2)).orElseThrow().getSlug()).isEqualTo("tran-thanh-2");
     }
 
@@ -216,12 +218,12 @@ class PersonServiceTest {
 
         // The slug base is unchanged, so the slug is kept without a slug lookup.
         RecordingStatementInspector.clear();
-        personService.rename(uuid(1), new UpsertPersonRequest("LÝ HẢI"));
+        personService.rename(uuid(1), new UpsertPersonRequest("LÝ HẢI", "0"));
         List<String> keptSlug = peopleReads();
         flushAndClear();
         // The slug base changes, so the slug is chosen from a slug lookup.
         RecordingStatementInspector.clear();
-        personService.rename(uuid(1), new UpsertPersonRequest("Trấn Thành"));
+        personService.rename(uuid(1), new UpsertPersonRequest("Trấn Thành", "1"));
         List<String> newSlug = peopleReads();
 
         for (List<String> reads : List.of(keptSlug, newSlug)) {
@@ -237,24 +239,24 @@ class PersonServiceTest {
         persist(1, "Lý Hải", "ly-hai");
         flushAndClear();
         // Another rename moves the person away from ly-hai, and a new "Lý Hải" reclaims it.
-        personService.rename(uuid(1), new UpsertPersonRequest("Trấn Thành"));
+        personService.rename(uuid(1), new UpsertPersonRequest("Trấn Thành", "0"));
         PersonResponse reclaimed = personService.create(new UpsertPersonRequest("Lý Hải"));
         flushAndClear();
 
         // Decided on the current row: the base changes from tran-thanh to ly-hai, which is taken.
-        PersonResponse renamed = personService.rename(uuid(1), new UpsertPersonRequest("LÝ HẢI"));
+        PersonResponse renamed = personService.rename(uuid(1), new UpsertPersonRequest("LÝ HẢI", "1"));
         flushAndClear();
         // The person's own ly-hai-2 never counts as a collision: it is kept for the base ly-hai-2,
         // and again for the base ly-hai rather than moving to ly-hai-3.
-        PersonResponse numbered = personService.rename(uuid(1), new UpsertPersonRequest("Lý Hải 2"));
+        PersonResponse numbered = personService.rename(uuid(1), new UpsertPersonRequest("Lý Hải 2", "2"));
         flushAndClear();
-        PersonResponse back = personService.rename(uuid(1), new UpsertPersonRequest("Lý Hải"));
+        PersonResponse back = personService.rename(uuid(1), new UpsertPersonRequest("Lý Hải", "3"));
         flushAndClear();
 
         assertThat(reclaimed.slug()).isEqualTo("ly-hai");
-        assertThat(renamed).isEqualTo(new PersonResponse(uuid(1), "LÝ HẢI", "ly-hai-2"));
-        assertThat(numbered).isEqualTo(new PersonResponse(uuid(1), "Lý Hải 2", "ly-hai-2"));
-        assertThat(back).isEqualTo(new PersonResponse(uuid(1), "Lý Hải", "ly-hai-2"));
+        assertThat(renamed).isEqualTo(new PersonResponse(uuid(1), "LÝ HẢI", "ly-hai-2", "2"));
+        assertThat(numbered).isEqualTo(new PersonResponse(uuid(1), "Lý Hải 2", "ly-hai-2", "3"));
+        assertThat(back).isEqualTo(new PersonResponse(uuid(1), "Lý Hải", "ly-hai-2", "4"));
         assertThat(personRepository.findAll()).extracting(Person::getId, Person::getSlug)
                 .containsExactlyInAnyOrder(tuple(uuid(1), "ly-hai-2"), tuple(reclaimed.id(), "ly-hai"));
     }
@@ -262,13 +264,25 @@ class PersonServiceTest {
     @Test
     void renameOfAMissingPersonIsNotFoundButAnInvalidBodyIsReportedFirst() {
         ApiException missing = catchThrowableOfType(
-                ApiException.class, () -> personService.rename(uuid(99), new UpsertPersonRequest("Lý Hải")));
+                ApiException.class, () -> personService.rename(uuid(99), new UpsertPersonRequest("Lý Hải", "0")));
 
         assertThat(missing).isInstanceOf(PersonNotFoundException.class);
         assertThat(missing.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(missing.getCode()).isEqualTo("PERSON_NOT_FOUND");
         assertThat(missing.getMessage()).isEqualTo("Person not found");
         assertNameError(() -> personService.rename(uuid(99), new UpsertPersonRequest("")), "must not be blank");
+    }
+
+    @Test
+    void unchangedNameChecksTheRevisionAndKeepsTheSlugAndIndex() {
+        persist(1, "Lý Hải", "ly-hai-2");
+        flushAndClear();
+        var row = personService.rename(uuid(1), new UpsertPersonRequest("Lý  Hải ", "0"));
+        assertThat(row).isEqualTo(new PersonResponse(uuid(1), "Lý Hải", "ly-hai-2", "0"));
+        ApiException stale = catchThrowableOfType(ApiException.class,
+                () -> personService.rename(uuid(1), new UpsertPersonRequest("Lý Hải", "1")));
+        assertThat(stale.getCode()).isEqualTo("CATALOG_VERSION_CONFLICT");
+        org.mockito.Mockito.verify(searchIndex, org.mockito.Mockito.never()).personRenamed(uuid(1));
     }
 
     // ---- search ----
@@ -288,7 +302,7 @@ class PersonServiceTest {
                     .containsExactly(uuid(1), uuid(4), uuid(2));
         }
         assertThat(personService.search("văn b", 0, 20).getContent())
-                .containsExactly(new PersonResponse(uuid(3), "Lê Văn B", "le-van-b"));
+                .containsExactly(new PersonResponse(uuid(3), "Lê Văn B", "le-van-b", "0"));
         assertThat(personService.search("kim", 0, 20)).isEmpty();
     }
 

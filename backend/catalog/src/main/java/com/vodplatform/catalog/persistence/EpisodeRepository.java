@@ -23,6 +23,10 @@ public interface EpisodeRepository extends JpaRepository<Episode, UUID> {
 
     List<Episode> findByTitleIdOrderByOrdinal(UUID titleId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select e from Episode e where e.title.id = :titleId order by e.id")
+    List<Episode> lockTitleEpisodes(UUID titleId);
+
     Page<Episode> findByTitleIdOrderByOrdinal(UUID titleId, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

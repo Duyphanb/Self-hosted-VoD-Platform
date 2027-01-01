@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 
 final class CatalogOrder {
@@ -20,5 +21,15 @@ final class CatalogOrder {
             throw conflict.get();
         }
         return byId;
+    }
+
+    /** Compare numeric positions as well as sequence. Saving a list with gaps compacts it. */
+    static <T> boolean unchanged(Map<UUID, T> members, List<UUID> order, ToIntFunction<T> position) {
+        for (int i = 0; i < order.size(); i++) {
+            if (position.applyAsInt(members.get(order.get(i))) != i + 1) {
+                return false;
+            }
+        }
+        return true;
     }
 }

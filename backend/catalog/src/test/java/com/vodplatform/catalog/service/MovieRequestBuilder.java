@@ -17,7 +17,7 @@ final class MovieRequestBuilder {
     private String description = "Mô tả";
     private Integer releaseYear = 2023;
     private MaturityRating maturityRating = MaturityRating.T13;
-    private List<String> genres = List.of("Hành Động");
+    private List<String> genres = List.of(new java.util.UUID(0, 101).toString());
     private List<MovieCreditInput> people = List.of();
     private MovieStatus status = MovieStatus.PUBLISHED;
 

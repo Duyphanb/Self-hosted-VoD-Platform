@@ -1,7 +1,8 @@
+import { revisionText as r } from '../../../strings/revision';
 import { createTestQueryClient } from '../../../test/queryClient';
 import { studio } from '../../../strings/encodingStudio';
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { titleJsonResponse as json } from '../../../test/titleWireFixture';
+import { adminGenres, titleJsonResponse, adminTitleJsonResponse as json } from '../../../test/titleWireFixture';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -97,7 +98,7 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token');
     expect(JSON.parse(String(init?.body))).toEqual({
       title: 'Đất Rừng Phương Nam', slug: 'dat-rung-phuong-nam', description: 'A story.\nThe next line.',
-      releaseYear: null, maturityRating: null, genres: ['Drama'], people: [], status: 'DRAFT', partLabel: null,
+      releaseYear: null, maturityRating: null, genreIds: [adminGenres[0].id], people: [], status: 'DRAFT', partLabel: null,
       contentType: 'MOVIE', franchiseId: null, franchiseOrder: null
     });
     expect(queryClient.getQueryState(movieKeys.adminDetail(movieId))?.isInvalidated).toBe(true);
@@ -138,14 +139,16 @@ describe('AdminMovieFormPage through the data router', () => {
     await fillCreate();
     const action = screen.getByText(studio.draftMovie, { selector: 'button' });
     fireEvent.click(action);
-    expect(await screen.findByText(studio.createUnknown)).toBeVisible();
+    expect(await screen.findByText(r.unknown)).toBeVisible();
     expect(action).toBeDisabled();
     expect(screen.getByText(studio.draftBack, { selector: 'button' })).toBeDisabled();
     expect(router.state.location.pathname).toBe('/admin/titles/new');
     expect(screen.getByLabelText(strings.catalog.title)).toHaveValue('New movie title');
     fireEvent.submit(action.closest('form')!);
     expect(mutations()).toHaveLength(1);
-    fireEvent.click(screen.getByText(studio.checked));
+    fireEvent.click(await screen.findByLabelText(r.confirm));
+    for (const option of screen.getAllByRole('radio', { name: new RegExp(r.mine) })) fireEvent.click(option);
+    fireEvent.click(screen.getByText(r.apply));
     expect(action).toBeEnabled();
   });
 
@@ -252,7 +255,7 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(init?.method).toBe('PUT');
     expect(JSON.parse(String(init?.body))).toEqual({
       title: 'Retitled movie', slug: 'existing-movie', description: 'An existing description.', releaseYear: null,
-      maturityRating: 'T16', genres: ['Drama', 'Mystery'],
+      maturityRating: 'T16', genreIds: [adminGenres[0].id, adminGenres[1].id], expectedVersion: '4',
       people: [{ personId: directorId, role: 'DIRECTOR' }, { personId: actorId, role: 'ACTOR' }], status,
       partLabel: null, contentType: 'MOVIE', franchiseId: null, franchiseOrder: null
     });
@@ -270,7 +273,7 @@ describe('AdminMovieFormPage through the data router', () => {
     await waitFor(() => expect(mutations()).toHaveLength(1));
     expect(screen.getByText(strings.common.saving, { selector: 'button' })).toBeDisabled();
     expect(screen.getByLabelText(strings.catalog.title)).toBeDisabled();
-    held.release(json(movieDetail()));
+    held.release(json(movieDetail(), 201));
     expect(await screen.findByText(strings.catalog.created)).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -400,13 +403,13 @@ describe('AdminMovieFormPage through the data router', () => {
     let detailReads = 0;
     serve((url, init) => {
       if (url.pathname === `/api/v1/titles/${movieId}` && !init?.method) {
-        return json(movieDetail());
+        return titleJsonResponse(movieDetail());
       }
       if (url.pathname === `/api/v1/admin/titles/${movieId}` && !init?.method) {
         detailReads += 1;
         return freshResponse.promise;
       }
-      if (init?.method === 'PUT') return json(movieDetail({ ...freshMovie, title: 'Retitled after a fresh GET' }));
+      if (init?.method === 'PUT') return json(movieDetail({ ...freshMovie, version: '5', title: 'Retitled after a fresh GET' }));
       return undefined;
     });
     const { queryClient } = renderForm({ path: `/titles/${movieId}` });
@@ -422,7 +425,9 @@ describe('AdminMovieFormPage through the data router', () => {
     change(strings.catalog.title, 'Retitled after a fresh GET');
     fireEvent.click(screen.getByText(strings.common.saveChanges, { selector: 'button' }));
     expect(await screen.findByText(strings.catalog.updated)).toBeInTheDocument();
-    expect(JSON.parse(String(mutations()[0][1]?.body))).toMatchObject({ description: freshMovie.description, genres: ['Comedy'] });
+    expect(JSON.parse(String(mutations()[0][1]?.body))).toMatchObject({
+      description: freshMovie.description, genreIds: [adminGenres[2].id]
+    });
   });
 
   it('reopens Edit with Archived status after Cancel and Archive, without republishing on a metadata save', async () => {
@@ -435,7 +440,7 @@ describe('AdminMovieFormPage through the data router', () => {
         return new Response(null, { status: 204 });
       }
       if (init?.method === 'PUT') {
-        serverMovie = { ...serverMovie, ...JSON.parse(String(init.body)), people: serverMovie.people };
+        serverMovie = { ...serverMovie, ...JSON.parse(String(init.body)), version: '5', people: serverMovie.people };
       }
       return json(serverMovie);
     });
@@ -481,7 +486,7 @@ describe('AdminMovieFormPage through the data router', () => {
       if (url.pathname === '/api/v1/admin/titles') return adminPage(serverMovie);
       if (url.pathname !== `/api/v1/admin/titles/${movieId}`) return undefined;
       if (init?.method === 'PUT') {
-        serverMovie = { ...serverMovie, ...JSON.parse(String(init.body)), people: serverMovie.people };
+        serverMovie = { ...serverMovie, ...JSON.parse(String(init.body)), version: '5', people: serverMovie.people };
         saved = true;
         return json(serverMovie);
       }
@@ -690,7 +695,7 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(await screen.findByRole('dialog', { name: strings.catalog.discardPrompt })).toBeInTheDocument();
     fireEvent.click(screen.getByText(strings.catalog.discard, { selector: 'button' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/home'));
-    expect(screen.queryByLabelText(strings.catalog.title)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByLabelText(strings.catalog.title)).not.toBeInTheDocument());
   });
 
   it('asks before a deliberate sign-out discards a draft and does not log out when editing continues', async () => {
@@ -744,7 +749,7 @@ describe('AdminMovieFormPage through the data router', () => {
     const listPath = '/admin/titles?status=PUBLISHED&page=2&sort=title';
     serve((url, init) => url.pathname === '/api/v1/admin/titles' && !init?.method
       ? adminPage(movieDetail(), 1)
-      : init?.method === 'PUT' ? json(movieDetail({ title: 'Saved from filtered list' })) : undefined);
+      : init?.method === 'PUT' ? json(movieDetail({ version: '5', title: 'Saved from filtered list' })) : undefined);
     const { router } = renderForm({ entries: ['/account', listPath] });
     fireEvent.click(mode === 'new'
       ? await screen.findByText(strings.catalog.newTitle, { selector: 'a' })
@@ -803,6 +808,7 @@ async function fillCreate({ title = 'New movie title', description = 'A descript
   await screen.findByLabelText(strings.catalog.title);
   change(strings.catalog.title, title);
   change(strings.catalog.description, description);
+  await waitFor(() => expect(document.querySelector('datalist option')).toBeTruthy());
   change(strings.catalog.addGenre, 'Drama');
   fireEvent.click(screen.getByText(strings.catalog.addGenre, { selector: 'button' }));
 }
@@ -833,7 +839,7 @@ function errorSummary(): HTMLElement {
   return summary;
 }
 function mutations() {
-  return fetchMock.mock.calls.filter(([, init]) => ['POST', 'PUT'].includes(init?.method ?? 'GET'));
+  return fetchMock.mock.calls.filter(([path, init]) => !String(path).includes('/editor-drafts?') && ['POST', 'PUT'].includes(init?.method ?? 'GET'));
 }
 function persist(user: UserProfile, prefix = '') {
   const response: AuthResponse = { user, accessToken: `${prefix ? `${prefix}-` : ''}access-token`, expiresInSeconds: 900 };
@@ -847,14 +853,18 @@ function chooseAccountAction(name: string) {
 function serve(override?: (url: URL, init: RequestInit | undefined) => Response | Promise<Response> | undefined) {
   fetchMock.mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.endsWith('/editor-drafts')) {
+      const payload = init?.method === 'PUT' ? JSON.parse(String(init.body)).payload : null;
+      return json({ version: payload ? '1' : '0', savedAt: payload ? '2027-01-01T00:00:00Z' : null, payload });
+    }
     const response = override?.(url, init);
     if (response !== undefined) return response;
-    if (url.pathname === '/api/v1/admin/genres') return json([{ id: actorId, name: 'Drama', slug: 'drama' }]);
+    if (url.pathname === '/api/v1/admin/genres') return json(adminGenres);
     if (url.pathname === '/api/v1/admin/people') return json({ items: [], page: { page: 0, size: 20, totalPages: 0, totalElements: 0 } });
     if (url.pathname === '/api/v1/admin/titles' && !init?.method) {
       return json({ items: [], page: { page: 0, size: 20, totalPages: 0, totalElements: 0 } });
     }
-    if (url.pathname === `/api/v1/admin/titles/${movieId}` || (url.pathname === '/api/v1/admin/titles' && init?.method === 'POST')) return json(movieDetail());
+    if (url.pathname === `/api/v1/admin/titles/${movieId}` || (url.pathname === '/api/v1/admin/titles' && init?.method === 'POST')) return json(movieDetail({ version: init?.method === 'PUT' ? '5' : '4' }), init?.method === 'POST' ? 201 : 200);
     throw new Error(`Unexpected test request ${init?.method ?? 'GET'} ${url.pathname}`);
   });
 }
