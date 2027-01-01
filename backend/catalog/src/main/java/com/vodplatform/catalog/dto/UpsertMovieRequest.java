@@ -12,7 +12,7 @@ import tools.jackson.databind.JsonNode;
  * update. Values are kept as received, nulls included; {@code MovieService} validates and
  * normalizes them and reports every problem as a 400 {@code VALIDATION_ERROR} field error.
  *
- * @param genres genre names, not ids
+ * @param genreIds stable genre identifiers
  * @param people credits in display order; must be present, may be empty
  */
 public record UpsertMovieRequest(
@@ -21,7 +21,7 @@ public record UpsertMovieRequest(
         String description,
         Integer releaseYear,
         MaturityRating maturityRating,
-        List<String> genres,
+        List<String> genreIds,
         List<MovieCreditInput> people,
         MovieStatus status,
         ContentType contentType,
@@ -30,27 +30,42 @@ public record UpsertMovieRequest(
         Integer franchiseOrder,
         // Jackson binds omission to Java null and an explicit reset to NullNode.
         JsonNode franchiseRole,
-        JsonNode expectedEpisodeCount
+        JsonNode expectedEpisodeCount,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        String expectedVersion,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        List<FranchiseOrder> expectedFranchiseOrders,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        @com.fasterxml.jackson.annotation.JsonProperty("genres") JsonNode obsoleteGenres
 ) {
-    public UpsertMovieRequest(String title, String slug, String description, Integer releaseYear,
-                              MaturityRating maturityRating, List<String> genres, List<MovieCreditInput> people,
-                              MovieStatus status, ContentType contentType, String partLabel,
-                              UUID franchiseId, Integer franchiseOrder) {
-        this(title, slug, description, releaseYear, maturityRating, genres, people, status, contentType, partLabel,
-                franchiseId, franchiseOrder, null, null);
+    public record FranchiseOrder(UUID franchiseId, String expectedVersion) {
+    }
+
+    public UpsertMovieRequest withConditions(String version, List<FranchiseOrder> orders) {
+        return new UpsertMovieRequest(title, slug, description, releaseYear, maturityRating, genreIds, people, status,
+                contentType, partLabel, franchiseId, franchiseOrder, franchiseRole, expectedEpisodeCount, version,
+                orders, obsoleteGenres);
     }
 
     public UpsertMovieRequest(String title, String slug, String description, Integer releaseYear,
-                              MaturityRating maturityRating, List<String> genres, List<MovieCreditInput> people,
+                              MaturityRating maturityRating, List<String> genreIds, List<MovieCreditInput> people,
+                              MovieStatus status, ContentType contentType, String partLabel,
+                              UUID franchiseId, Integer franchiseOrder) {
+        this(title, slug, description, releaseYear, maturityRating, genreIds, people, status, contentType, partLabel,
+                franchiseId, franchiseOrder, null, null, null, null, null);
+    }
+
+    public UpsertMovieRequest(String title, String slug, String description, Integer releaseYear,
+                              MaturityRating maturityRating, List<String> genreIds, List<MovieCreditInput> people,
                               MovieStatus status, ContentType contentType, String partLabel) {
-        this(title, slug, description, releaseYear, maturityRating, genres, people, status,
+        this(title, slug, description, releaseYear, maturityRating, genreIds, people, status,
                 contentType, partLabel, null, null);
     }
 
     public UpsertMovieRequest(String title, String slug, String description, Integer releaseYear,
-                              MaturityRating maturityRating, List<String> genres, List<MovieCreditInput> people,
+                              MaturityRating maturityRating, List<String> genreIds, List<MovieCreditInput> people,
                               MovieStatus status) {
-        this(title, slug, description, releaseYear, maturityRating, genres, people, status,
+        this(title, slug, description, releaseYear, maturityRating, genreIds, people, status,
                 ContentType.MOVIE, null, null, null);
     }
 }

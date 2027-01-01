@@ -12,8 +12,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.vodplatform.catalog.config.CatalogConfiguration;
+import com.vodplatform.catalog.dto.AdminGenreResponse;
 import com.vodplatform.catalog.dto.CreditedPerson;
-import com.vodplatform.catalog.dto.GenreResponse;
 import com.vodplatform.catalog.dto.MovieCreditInput;
 import com.vodplatform.catalog.dto.MovieDetail;
 import com.vodplatform.catalog.dto.PersonResponse;
@@ -30,6 +30,7 @@ import com.vodplatform.catalog.persistence.MovieRepository;
 import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.persistence.Person;
 import com.vodplatform.catalog.persistence.PersonRepository;
+import com.vodplatform.shared.error.ApiException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.Instant;
@@ -48,6 +49,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.jpa.EntityManagerFactoryUtils;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -155,6 +157,7 @@ class CatalogWriteRetryTransactionTest {
 
     @Test
     void aMovieCreateAbortedAfterItsFirstPersonInsertIsWrittenOnceByTheRetry() {
+        inTransaction(() -> entityManager.persist(new Genre(uuid(101), "Kinh Dị", "kinh-di")));
         PersonRepository people = mock(PersonRepository.class, AdditionalAnswers.delegatesTo(personRepository));
         AtomicInteger personInserts = new AtomicInteger();
         doAnswer(invocation -> {
@@ -172,7 +175,6 @@ class CatalogWriteRetryTransactionTest {
 
         MovieDetail created = service.create(new MovieRequestBuilder()
                 .slug("phim")
-                .genres(List.of("Kinh Dị"))
                 .people(List.of(new MovieCreditInput(null, "Lý Hải", ACTOR)))
                 .build());
 
@@ -181,8 +183,7 @@ class CatalogWriteRetryTransactionTest {
         assertThat(created.slug()).isEqualTo("phim");
         assertThat(created.genres()).containsExactly("Kinh Dị");
         assertThat(created.people()).containsExactly(new CreditedPerson(personId, "Lý Hải", ACTOR));
-        // The rows of the aborted attempt were rolled back: the person kept the base slug, and the
-        // movie, the genre and the assignments exist once.
+        // The person kept the base slug. Only one movie and one pair of assignments committed.
         assertThat(jdbc.queryForList("select slug from people", String.class)).containsExactly("ly-hai");
         assertThat(jdbc.queryForList("select id from titles", UUID.class)).containsExactly(created.id());
         assertThat(jdbc.queryForList("select slug from genres", String.class)).containsExactly("kinh-di");
@@ -191,36 +192,37 @@ class CatalogWriteRetryTransactionTest {
     }
 
     @Test
-    void aMovieUpdateAbortedAfterItsFirstGenreInsertIsWrittenOnceByTheRetry() {
+    void aMovieUpdateAbortedAfterReplacingGenresWritesTheLinksAndRevisionOnceOnRetry() {
         inTransaction(() -> {
             Genre comedy = new Genre(uuid(1), "Hài", "hai");
             entityManager.persist(comedy);
+            entityManager.persist(new Genre(uuid(101), "Kinh Dị", "kinh-di"));
             Movie movie = new Movie(uuid(10), "Phim", "phim", "Mô tả", null, null, MovieStatus.DRAFT, Instant.EPOCH);
             movie.addGenre(comedy);
             entityManager.persist(movie);
         });
-        GenreRepository genres = mock(GenreRepository.class, AdditionalAnswers.delegatesTo(genreRepository));
-        AtomicInteger genreInserts = new AtomicInteger();
+        AtomicInteger attempts = new AtomicInteger();
         doAnswer(invocation -> {
-            int inserted = genreRepository.insertIfAbsent(
-                    invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2));
-            if (genreInserts.incrementAndGet() == 1) {
+            assertThat(jdbc.queryForList("select genre_id from title_genres", UUID.class)).containsExactly(uuid(101));
+            assertThat(jdbc.queryForList("select edit_version from titles", Long.class)).containsExactly(1L);
+            if (attempts.incrementAndGet() == 1) {
                 throw deadlock();
             }
-            return inserted;
-        }).when(genres).insertIfAbsent(any(), any(), any());
+            return null;
+        }).when(searchIndex).titleChanged(uuid(10));
         MovieRepository movies = mock(MovieRepository.class, AdditionalAnswers.delegatesTo(movieRepository));
         MovieService service = new MovieService(
-                movies, new MovieAssignmentResolver(genres, personRepository), clock, writeRetry,
+                movies, new MovieAssignmentResolver(genreRepository, personRepository), clock, writeRetry,
                 org.mockito.Mockito.mock(VideoStatusLookup.class));
 
         MovieDetail updated = service.update(uuid(10), new MovieRequestBuilder()
                 .title("Phim Mới")
                 .slug("phim-moi")
-                .genres(List.of("Kinh Dị"))
-                .build());
+                .build().withConditions("0", List.of()));
 
         verify(movies, times(2)).findForUpdateById(uuid(10));
+        assertThat(attempts.get()).isEqualTo(2);
+        assertThat(updated.editVersion()).isOne();
         assertThat(updated.id()).isEqualTo(uuid(10));
         assertThat(updated.title()).isEqualTo("Phim Mới");
         assertThat(updated.slug()).isEqualTo("phim-moi");
@@ -231,6 +233,40 @@ class CatalogWriteRetryTransactionTest {
         assertThat(jdbc.queryForList(
                 "select g.slug from title_genres mg join genres g on g.id = mg.genre_id", String.class))
                 .containsExactly("kinh-di");
+    }
+
+    @Test
+    void retryKeepsTheOriginalConditionWhenAnIndependentEditCommittedAfterTheAbort() {
+        inTransaction(() -> {
+            entityManager.persist(new Genre(uuid(101), "Kinh Dị", "kinh-di"));
+            entityManager.persist(
+                    new Movie(uuid(10), "Phim", "phim", "Mô tả", null, null, MovieStatus.DRAFT, Instant.EPOCH));
+        });
+        var movies = mock(MovieRepository.class, AdditionalAnswers.delegatesTo(movieRepository));
+        var attempts = new AtomicInteger();
+        doAnswer(invocation -> {
+            if (attempts.incrementAndGet() == 2) {
+                var writer = new TransactionTemplate(transactionManager);
+                writer.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                writer.executeWithoutResult(status -> jdbc.update(
+                        "update titles set title='Other edit', edit_version=edit_version+1 where id=?", uuid(10)));
+            }
+            return movieRepository.findForUpdateById(uuid(10));
+        }).when(movies).findForUpdateById(uuid(10));
+        doAnswer(invocation -> {
+            throw deadlock();
+        }).when(searchIndex).titleChanged(uuid(10));
+        var service = new MovieService(movies, new MovieAssignmentResolver(genreRepository, personRepository),
+                clock, writeRetry, mock(VideoStatusLookup.class));
+        var input = new MovieRequestBuilder().build().withConditions("0", List.of());
+        assertThat(catchThrowable(() -> service.update(uuid(10), input)))
+                .isInstanceOfSatisfying(ApiException.class,
+                        stale -> assertThat(stale.getCode()).isEqualTo("CATALOG_VERSION_CONFLICT"));
+        assertThat(attempts.get()).isEqualTo(2);
+        verify(searchIndex, times(1)).titleChanged(uuid(10));
+        assertThat(jdbc.queryForList("select title from titles", String.class)).containsExactly("Other edit");
+        assertThat(jdbc.queryForList("select edit_version from titles", Long.class)).containsExactly(1L);
+        assertThat(jdbc.queryForList("select genre_id from title_genres", UUID.class)).isEmpty();
     }
 
     @Test
@@ -270,10 +306,10 @@ class CatalogWriteRetryTransactionTest {
         }).when(people).renameIfSlugFree(any(), any(), any());
 
         PersonResponse renamed = new PersonService(people, writeRetry)
-                .rename(uuid(1), new UpsertPersonRequest("Trấn Thành"));
+                .rename(uuid(1), new UpsertPersonRequest("Trấn Thành", "0"));
 
         verify(people, times(2)).findForUpdateById(uuid(1));
-        assertThat(renamed).isEqualTo(new PersonResponse(uuid(1), "Trấn Thành", "tran-thanh"));
+        assertThat(renamed).isEqualTo(new PersonResponse(uuid(1), "Trấn Thành", "tran-thanh", "1"));
         assertThat(jdbc.query("select id, name, slug from people",
                 (row, index) -> tuple(row.getObject(1, UUID.class), row.getString(2), row.getString(3))))
                 .containsExactly(tuple(uuid(1), "Trấn Thành", "tran-thanh"));
@@ -292,7 +328,7 @@ class CatalogWriteRetryTransactionTest {
             return inserted;
         }).when(genres).insertIfAbsent(any(), any(), any());
 
-        GenreResponse created = new GenreService(genres, writeRetry).create(new UpsertGenreRequest("Kinh  Dị"));
+        var created = new GenreService(genres, writeRetry).create(new UpsertGenreRequest("Kinh  Dị"));
 
         assertThat(inserts).hasValue(2);
         assertThat(created.name()).isEqualTo("Kinh Dị");
@@ -313,11 +349,11 @@ class CatalogWriteRetryTransactionTest {
             return null;
         }).when(genres).flush();
 
-        GenreResponse renamed = new GenreService(genres, writeRetry)
-                .rename(uuid(1), new UpsertGenreRequest("Hài Hước"));
+        var renamed = new GenreService(genres, writeRetry)
+                .rename(uuid(1), new UpsertGenreRequest("Hài Hước", "0"));
 
         verify(genres, times(2)).findForUpdateById(uuid(1));
-        assertThat(renamed).isEqualTo(new GenreResponse(uuid(1), "Hài Hước", "hai-huoc"));
+        assertThat(renamed).isEqualTo(new AdminGenreResponse(uuid(1), "Hài Hước", "hai-huoc", "1"));
         assertThat(jdbc.query("select id, name, slug from genres",
                 (row, index) -> tuple(row.getObject(1, UUID.class), row.getString(2), row.getString(3))))
                 .containsExactly(tuple(uuid(1), "Hài Hước", "hai-huoc"));
@@ -339,12 +375,13 @@ class CatalogWriteRetryTransactionTest {
 
         assertThat(catchThrowable(() -> movieService.create(new MovieRequestBuilder().slug("phim").build())))
                 .isInstanceOf(MovieSlugConflictException.class);
-        assertThat(catchThrowable(() -> movieService.update(uuid(99), new MovieRequestBuilder().build())))
+        var replacement = new MovieRequestBuilder().build().withConditions("0", List.of());
+        assertThat(catchThrowable(() -> movieService.update(uuid(99), replacement)))
                 .isInstanceOf(MovieNotFoundException.class);
         assertThat(catchThrowable(() -> new GenreService(genres, writeRetry).create(new UpsertGenreRequest("HÀI"))))
                 .isInstanceOf(GenreConflictException.class);
         assertThat(catchThrowable(
-                () -> new PersonService(people, writeRetry).rename(uuid(99), new UpsertPersonRequest("Lý Hải"))))
+                () -> new PersonService(people, writeRetry).rename(uuid(99), new UpsertPersonRequest("Lý Hải", "0"))))
                 .isInstanceOf(PersonNotFoundException.class);
 
         verify(movies, times(1)).existsBySlug("phim");

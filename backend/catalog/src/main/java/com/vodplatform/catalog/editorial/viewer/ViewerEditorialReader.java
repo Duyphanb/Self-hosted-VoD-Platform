@@ -133,7 +133,7 @@ public class ViewerEditorialReader {
                 row.getString("slug"), row.getString("description"), row.getObject("release_year", Integer.class),
                 List.of((String[]) row.getArray("genres").getArray()), MovieStatus.valueOf(row.getString("status")),
                 ContentType.valueOf(row.getString("content_type")), row.getString("part_label"), availability,
-                reference, new MovieSummary.Artwork(poster));
+                reference, new MovieSummary.Artwork(poster), 0);
         return MovieSummaryResponse.of(summary);
     }
 }

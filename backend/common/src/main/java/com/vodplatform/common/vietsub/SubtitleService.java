@@ -189,10 +189,12 @@ class SubtitleService {
             if (review) {
                 if (revoke && before.current && !before.draft) {
                     if (before.movie) {
-                        db.update("update titles set status='DRAFT',updated_at=now() where id=? and status='PUBLISHED'",
+                        db.update("update titles set status='DRAFT',updated_at=now(),edit_version=edit_version+1 "
+                                    + "where id=? and status='PUBLISHED'",
                                 before.title);
                     } else {
-                        db.update("update episodes set status='DRAFT',updated_at=now() where id=? and status='PUBLISHED'",
+                        db.update("update episodes set status='DRAFT',updated_at=now(),edit_version=edit_version+1 "
+                                    + "where id=? and status='PUBLISHED'",
                                 before.episode);
                     }
                 }

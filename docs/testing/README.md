@@ -382,6 +382,65 @@ bearer and body shape implicit. Session tests cover token storage. A second canc
 can interrupt cleanup. A forced kill can leave Newman's temporary raw report on the disposable CI runner
 until the runner is discarded.
 
+## Catalog edit versions (#288)
+
+Run the [V34–V35 upgrade and recovery checks](../deployment/README.md#catalog-versions-and-private-drafts-v34v35) on isolated data.
+Use the same PostgreSQL 16 fixtures for the V33 baseline and upgraded build. Record the commit, application build, fixture
+size, locks and both transactions' read and commit order. Keep measured request and query counts separate for
+1, 100, 101 and over 200 rows. Never record request bodies or session credentials.
+
+- Run backend `mvn verify` with Docker and the [OpenAPI contract](../architecture/API-CONTRACT.yaml). Race two
+  connections using the same base for each editable entity, edit versus archive, both complete orders, and a
+  transfer versus reorder. Test A → B → A, a missing reference, rename with unchanged title version, page
+  membership changes, no-ops, rollback, unrelated edits and automatic withdrawal. Check every affected counter,
+  link, search row and Home event. Verify first empty pin consumption separately from subsequent no-ops.
+- Run frontend unit and browser checks for a failed read after conflict, manual reapplication, a second
+  conflict, member changes, account isolation, late responses, keyboard focus and Vietnamese input. Compare
+  the approved Studio layouts at 320, 390, 768, 1024 and 1440 px, zoom 200% and forced colors. A matching value
+  written by somebody else must leave an uncertain result unresolved.
+- For [private drafts](../architecture/adr/ADR-013.md#d19-private-editor-drafts), race two initial writes,
+  a delayed PUT after discard and a delayed DELETE after a newer edit. Verify the version survives discard
+  and a no-op preserves the timestamp. Reject a mismatched parent, unknown fields and oversized JSON.
+  Check no-store, owner isolation, 401/403/503, cancellation on logout or demotion and zero changes to
+  catalog, QA, activation, search or Home. Repeat with two tabs and two devices, delayed acknowledgements,
+  offline input, reload, restore and separate failures of Save and cleanup. Verify draft conflicts stay
+  distinct from catalog and editorial conflicts. Check the [service roles](../architecture/SECURITY.md#private-editor-drafts)
+  before and after owner rotation with `deploy/tests/service-identity-smoke.py`.
+- Use a fresh dedicated Compose project for `python deploy/tests/catalog-runtime-smoke.py --project <project>
+  --base-url <loopback-origin>` before seeding any titles, genres or people. Run the
+  [Postman collections](postman/README.md) through the safe Newman wrapper. Test publication through the real
+  worker and [Chrome smoke](SERIES.md#verification). The 9B upload target revision is independent of edit versions.
+
+### PostgreSQL comparison for #288
+
+The pre-change run used commit `65e3ce0ca8eaca46f309530a21d9f200a6afcd60` with V33 and two PostgreSQL 16.15
+sessions. Both editors read the same state. Session A held the target lock until PostgreSQL reported session B
+waiting on A through `pg_blocking_pids`. A committed first. Each pair used its original input.
+
+| Operation | V33 observation | Regression check |
+| --- | --- | --- |
+| Two replacements of one title, franchise, episode, genre or person | 200 then 200 | The second edit sees a stale version even if the values match again |
+| Archive then a stale title edit | 204 then 200 | The stale edit cannot restore the title |
+| Genre rename then submit the old label | 200 then 200, old genre recreated | Assignment retains its UUID and a missing UUID requires reselection |
+| Two orders of the same children, both parent types | 204 then 204 | The second order fails its parent version check |
+| Reorder then a stale position | 204 then 409 | Both affected parents are checked on transfer |
+| Unlink between page reads | Mixed membership across pages | Follow-up reads supply the first page's order version |
+| Concurrent collection or Home updates | 200 then 409 | Keep this existing protection and test true no-ops separately |
+
+See `CatalogRevisionIntegrationTests`, `CreationOrderPostgresTest`, `AdminEditorialIntegrationTests`,
+`EditorDraftIntegrationTests` and `catalogAdminApi.test.ts`. On isolated V33 and V35 databases the same synthetic
+series and franchise produced these counts. Each list requests 100 rows at a time. The statement counter is
+Hibernate's prepared statement count for both ordered lists combined. The detail column covers a series read
+without an assigned franchise. These counts exclude authentication, picker queries and the private draft API.
+Opening a draft-enabled editor adds a separate GET for its slot.
+
+| Members per list | HTTP pages per list | V33 statements | V35 statements | Detail statements on each build |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 8 | 8 | 4 |
+| 100 | 1 | 10 | 10 | 4 |
+| 101 | 2 | 18 | 18 | 4 |
+| 201 | 3 | 28 | 28 | 4 |
+
 ## Development catalogue fixture
 
 Use Python 3.10+ and a local development Compose stack. Register a local account through the app first. Pass the Compose project name shown by `docker compose ls`. The default is `vod-platform`. Use the configured loopback HTTP origin in place of `http://localhost` if needed. The client connects to IPv4 even for `localhost` and sends the configured origin verbatim for the login allowlist.
@@ -393,6 +452,12 @@ python deploy/catalog_fixture.py seed --base-url http://localhost --email admin@
 ```
 
 The wrapper runs the documented [First Administrator procedure](../deployment/README.md#first-administrator) on the local Compose Postgres container. The seed signs in with a password prompt and uses the admin API for every catalogue write. The four curated titles are the first four of the 500-title set. Under ADR-019, new fixtures are published TV seasons with one private DRAFT episode each. The seed uses Vietnamese, Japanese and romaji names across the display title and aliases. Existing fixture movies from before P17 keep their type and episode. Record the fixture version when reporting timings. Earlier movie-only measurements use a different workload. Slugs start with `vod-fixture-`. Reruns keep existing titles and aliases, add any missing fixture aliases, and stop on a conflicting title slug. The fixture includes metadata and episodes. There are no media uploads.
+
+From V34 the seed reads existing genre IDs and creates missing fixture genres separately. It never sends genre
+names as title assignments. An interrupted empty season can be completed only after reading a still-empty
+episode list and sending that list's `orderVersion` as `expectedOrderVersion`. A changed list or conflicting
+genre stops the run. Verify that a second run creates no titles, episodes or genres, rewrites no complete aliases
+and leaves versions unchanged.
 
 For timings, start a fresh local project named `vod-sr4-*`. Prepare an environment file outside the checkout using [the local stack configuration](../../README.md#run-the-local-stack), with independent disposable secrets and these example settings. Pick an unused port and proxy subnet.
 

@@ -40,6 +40,7 @@ describe('production main entry', () => {
     }), window.localStorage);
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async (input) => {
       const path = new URL(String(input), 'http://localhost').pathname;
+      if (path.endsWith('/editor-drafts')) return jsonResponse({ version: '0', savedAt: null, payload: null });
       return jsonResponse(path.endsWith('/genres') ? [] : {
         items: [], page: { page: 0, size: 20, totalElements: 0, totalPages: 0 }
       });

@@ -10,7 +10,7 @@ import { checkVideoFile } from './videoUpload';
 
 const id = (n: number) => '70000000-0000-4000-b000-' + String(n).padStart(12, '0');
 const title = { id: id(100), title: 'Mùa ba', slug: 'mua-ba', partLabel: 'Phần 2' };
-const episode = (n: number): AdminEpisode => ({ id: id(n), titleId: title.id, ordinal: n, displayLabel: String(n),
+const episode = (n: number): AdminEpisode => ({ version: '1', id: id(n), titleId: title.id, ordinal: n, displayLabel: String(n),
   uploadTargetRevision: String(n).padStart(64, '0'),
   name: null, synopsis: null, status: 'DRAFT', currentReadyAssetId: null, videoStatus: null });
 const episodes = Array.from({ length: 35 }, (_, i) => episode(i + 1));
@@ -22,7 +22,8 @@ const fixture = () => {
   const upload = vi.fn();
   const client = { request, upload, getAuthenticationSnapshot: () => identity } as unknown as ApiClient;
   request.mockImplementation(async (path: string) => {
-    if (path.startsWith('/admin/titles/')) return { ...title, contentType: 'TV_SEASON', status: 'DRAFT',
+    if (path.startsWith('/admin/titles/')) return { ...title, version: '1', contentType: 'TV_SEASON',
+      status: 'DRAFT',
       releaseYear: 2026, genres: [], description: 'Phim thử', people: [], posterUrl: null, maturityRating: null,
       episode: null, expectedEpisodeCount: null, episodeCount: 35, playableEpisodeCount: 0, availability: 'UNAVAILABLE',
       completedPlayableEpisodeCount: 0, franchiseRole: null, libraryStatus: null, playbackProgress: null,

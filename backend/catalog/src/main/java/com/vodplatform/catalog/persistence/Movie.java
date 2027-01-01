@@ -121,6 +121,34 @@ public class Movie {
     @Column(name = "expected_episode_count")
     private Integer expectedEpisodeCount;
 
+    @org.hibernate.annotations.ColumnDefault("0")
+    @Column(name = "edit_version", nullable = false)
+    private long editVersion;
+
+    @org.hibernate.annotations.ColumnDefault("0")
+    @Column(name = "episode_order_version", nullable = false)
+    private long episodeOrderVersion;
+
+    public long getEditVersion() {
+        return editVersion;
+    }
+
+    public void advanceEditVersion() {
+        editVersion = Math.incrementExact(editVersion);
+    }
+
+    public long getEpisodeOrderVersion() {
+        return episodeOrderVersion;
+    }
+
+    public void advanceEpisodeOrderVersion() {
+        episodeOrderVersion = Math.incrementExact(episodeOrderVersion);
+    }
+
+    public FranchiseRole getFranchiseRole() {
+        return franchiseRole;
+    }
+
     public Integer getExpectedEpisodeCount() {
         return expectedEpisodeCount;
     }

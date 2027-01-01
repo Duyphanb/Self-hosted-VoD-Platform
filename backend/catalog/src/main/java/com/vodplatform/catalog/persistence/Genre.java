@@ -9,8 +9,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Row of {@code genres}. The slug is derived from the name with the ADR-009 slug rule and is the
- * genre match key.
+ * Row of {@code genres}. Assignments use the stable ID. The slug is the name-derived uniqueness key.
  */
 @Entity
 @Table(
@@ -32,6 +31,10 @@ public class Genre {
     @Column(name = "slug", nullable = false, length = 120)
     private String slug;
 
+    @Column(name = "edit_version", nullable = false)
+    @org.hibernate.annotations.ColumnDefault("0")
+    private long editVersion;
+
     protected Genre() {
     }
 
@@ -47,6 +50,11 @@ public class Genre {
     public void rename(String name, String slug) {
         this.name = Objects.requireNonNull(name, "name");
         this.slug = Objects.requireNonNull(slug, "slug");
+        editVersion = Math.incrementExact(editVersion);
+    }
+
+    public long getEditVersion() {
+        return editVersion;
     }
 
     public UUID getId() {

@@ -151,12 +151,17 @@ class VideoUploadApiIntegrationTests implements PostgresTestDatabase, UploadFixt
     @Test
     void batchUsesTheRevisionShownOnTheListAndRejectsInvalidOrRepeatedHeaders() throws Exception {
         UUID episode = draftEpisode();
-        var revision = episodes.list(movies.getFirst(), 0, 20).items().getFirst().uploadTargetRevision();
+        var page = episodes.list(movies.getFirst(), 0, 20, null);
+        var revision = page.items().getFirst().uploadTargetRevision();
         assertThat(revision).matches("[0-9a-f]{64}").isEqualTo(episodes.get(episode).uploadTargetRevision());
         reviewed(episode, "invalid").andExpect(status().isBadRequest());
         reviewed(episode, revision, revision).andExpect(status().isBadRequest());
         verify(storage, never()).put(anyString(), anyString(), any(), anyLong(), anyString());
         reviewed(episode, revision).andExpect(status().isAccepted()).andExpect(jsonPath("$.status").value("QUEUED"));
+        var refreshed = episodes.list(movies.getFirst(), 0, 20, page.orderVersion());
+        assertThat(refreshed.orderVersion()).isEqualTo(page.orderVersion());
+        assertThat(refreshed.items().getFirst().version()).isEqualTo(page.items().getFirst().version());
+        assertThat(refreshed.items().getFirst().uploadTargetRevision()).isNotEqualTo(revision);
     }
 
     @ParameterizedTest

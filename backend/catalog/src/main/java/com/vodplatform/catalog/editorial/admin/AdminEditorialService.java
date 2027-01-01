@@ -72,6 +72,11 @@ class AdminEditorialService {
                 throw stateConflict();
             }
             store.lockTitles(union(current.titleIds(), edit.fields().titleIds()));
+            if (current.name().equals(edit.fields().name())
+                    && current.description().equals(edit.fields().description())
+                    && current.titleIds().equals(edit.fields().titleIds())) {
+                return current;
+            }
             store.edit(id, edit.fields(), actor);
             return store.get(id);
         });
@@ -107,7 +112,13 @@ class AdminEditorialService {
             if (change.heroTitleIds() != null) {
                 store.lockTitles(union(home.heroTitleIds(), change.heroTitleIds()));
             }
-            store.changeHome(change.pinIds(), change.heroTitleIds(), actor);
+            boolean pinsChanged = change.pinIds() != null
+                    && (!home.defaultConsumed() || !home.pinIds().equals(change.pinIds()));
+            boolean heroChanged = change.heroTitleIds() != null && !home.heroTitleIds().equals(change.heroTitleIds());
+            if (!pinsChanged && !heroChanged) {
+                return home;
+            }
+            store.changeHome(pinsChanged ? change.pinIds() : null, heroChanged ? change.heroTitleIds() : null, actor);
             return store.home(false);
         });
     }

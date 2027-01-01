@@ -37,7 +37,6 @@ import com.vodplatform.catalog.persistence.MovieSort;
 import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.persistence.Person;
 import com.vodplatform.catalog.persistence.PersonRepository;
-import com.vodplatform.catalog.service.ValidatedMovie.GenreInput;
 import com.vodplatform.catalog.text.SlugNormalizer;
 import com.vodplatform.shared.error.ApiException;
 import com.vodplatform.shared.error.ApiFieldError;
@@ -163,6 +162,7 @@ class MovieServiceTest {
     @Test
     void createStoresTheMovieWithItsGenresAndCreditsAndReturnsTheDetail() {
         persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        persist(new Genre(uuid(102), "tâm lý", "tam-ly"));
         Person director = persist(person(201, "Nguyễn Quang Dũng"));
         Person actor = persist(person(202, "Tuấn Trần"));
         flushAndClear();
@@ -172,7 +172,7 @@ class MovieServiceTest {
                 .description("Dòng 1\n\tDòng 2")
                 .releaseYear(2023)
                 .maturityRating(MaturityRating.T13)
-                .genres(List.of("tâm   lý", "HÀNH ĐỘNG"))
+                .genres(List.of(uuid(102).toString(), uuid(101).toString()))
                 .people(List.of(credit(actor, ACTOR), credit(director, DIRECTOR), credit(director, ACTOR)))
                 .status(PUBLISHED)
                 .build());
@@ -184,7 +184,7 @@ class MovieServiceTest {
         assertThat(created.releaseYear()).isEqualTo(2023);
         assertThat(created.maturityRating()).isEqualTo(MaturityRating.T13);
         assertThat(created.status()).isEqualTo(PUBLISHED);
-        // The existing genre keeps its stored name; the new one is stored with the normalized name.
+        // Both labels come from the stored assignments, ordered by slug.
         assertThat(created.genres()).containsExactly("Hành Động", "tâm lý");
         assertThat(created.people()).containsExactly(
                 new CreditedPerson(uuid(202), "Tuấn Trần", ACTOR),
@@ -205,9 +205,10 @@ class MovieServiceTest {
     }
 
     @Test
-    void genresAreMatchedBySlugAcrossMovies() {
-        MovieDetail first = movieService.create(new MovieRequestBuilder().slug("phim-1").genres(List.of("Hài")).build());
-        MovieDetail second = movieService.create(new MovieRequestBuilder().slug("phim-2").genres(List.of(" hai ")).build());
+    void genresAreMatchedByIdAcrossMovies() {
+        persist(new Genre(uuid(101), "Hài", "hai"));
+        MovieDetail first = movieService.create(new MovieRequestBuilder().slug("phim-1").build());
+        MovieDetail second = movieService.create(new MovieRequestBuilder().slug("phim-2").build());
         flushAndClear();
 
         assertThat(first.genres()).containsExactly("Hài");
@@ -217,13 +218,13 @@ class MovieServiceTest {
     }
 
     @Test
-    void createRejectsASlugAnotherMovieUsesBeforeCreatingGenres() {
+    void createRejectsASlugAnotherMovieUsesBeforeResolvingGenres() {
         persist(movie(1, "dat-rung", ARCHIVED));
         flushAndClear();
 
         MovieSlugConflictException conflict = catchThrowableOfType(
                 MovieSlugConflictException.class,
-                () -> movieService.create(new MovieRequestBuilder().slug("dat-rung").genres(List.of("Kinh Dị")).build())
+                () -> movieService.create(new MovieRequestBuilder().slug("dat-rung").build())
         );
 
         assertSlugConflict(conflict);
@@ -233,6 +234,8 @@ class MovieServiceTest {
 
     @Test
     void createReportsADuplicateSlugInsertedAfterThePreCheckAsAConflict() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         persist(movie(1, "dat-rung", DRAFT));
         flushAndClear();
 
@@ -247,64 +250,55 @@ class MovieServiceTest {
     }
 
     @Test
-    void createWritesTheMovieRowBeforeInsertingANewGenre() {
+    void createLinksAnExistingGenreWithoutInsertingOne() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         RecordingStatementInspector.clear();
 
-        movieService.create(new MovieRequestBuilder().slug("phim-moi").genres(List.of("Kinh Dị")).build());
+        movieService.create(new MovieRequestBuilder().slug("phim-moi").build());
 
-        assertFirstRunsBefore("insert into titles ", "insert into genres ");
+        assertThat(statementsStartingWith("insert into genres ")).isEmpty();
+        assertThat(countRows("title_genres")).isOne();
     }
 
     @Test
     void createReportsTheSlugConflictWhenTheOtherTransactionAlsoCreatedTheNewGenre() {
-        // Two creates with the same new slug and the same new genre: the other transaction commits
-        // both after this one's slug pre-check and genre lookup, so it tries to insert both again.
         persist(movie(1, "dat-rung", DRAFT));
         persist(new Genre(uuid(101), "Kinh Dị", "kinh-di"));
         flushAndClear();
 
         MovieSlugConflictException conflict = catchThrowableOfType(
                 MovieSlugConflictException.class,
-                () -> serviceWithStaleSlugCheckAndGenreLookup()
-                        .create(new MovieRequestBuilder().slug("dat-rung").genres(List.of("Kinh Dị")).build())
+                () -> serviceWithStaleSlugCheck()
+                        .create(new MovieRequestBuilder().slug("dat-rung").build())
         );
 
         assertSlugConflict(conflict);
     }
 
-    static Stream<List<String>> newGenreRequestOrders() {
-        return Stream.of(
-                List.of("Tâm Lý", "Hài", "Kinh Dị", "Gia Đình"),
-                List.of("Gia Đình", "Kinh Dị", "Hài", "Tâm Lý")
-        );
-    }
-
-    @ParameterizedTest
-    @MethodSource("newGenreRequestOrders")
-    void newGenresAreInsertedInSlugOrderButReturnedInRequestOrder(List<String> names) {
+    @Test
+    void missingGenreIdsReportTheirIndexesWithoutCreatingAnything() {
         persist(new Genre(uuid(101), "Hài", "hai"));
         flushAndClear();
-        GenreRepository genres = mock(GenreRepository.class, AdditionalAnswers.delegatesTo(genreRepository));
-        List<GenreInput> inputs = names.stream()
-                .map(name -> new GenreInput(name, SlugNormalizer.slugify(name)))
-                .toList();
+        var request = new MovieRequestBuilder()
+                .genres(List.of(uuid(900).toString(), uuid(101).toString(), uuid(901).toString()))
+                .people(List.of(byName("New actor", ACTOR))).build();
+        ApiException error = catchThrowableOfType(ApiException.class, () -> movieService.create(request));
 
-        List<Genre> resolved = new MovieAssignmentResolver(genres, personRepository).resolveGenres(inputs);
-
-        // Every request inserts the same new genres in the same order, so two requests never wait
-        // for each other's genres in opposite orders.
-        ArgumentCaptor<String> insertedSlugs = ArgumentCaptor.forClass(String.class);
-        verify(genres, times(3)).insertIfAbsent(any(), any(), insertedSlugs.capture());
-        assertThat(insertedSlugs.getAllValues()).containsExactly("gia-dinh", "kinh-di", "tam-ly");
-        assertThat(resolved).extracting(Genre::getSlug)
-                .containsExactlyElementsOf(inputs.stream().map(GenreInput::slug).toList());
+        assertThat(error.getCode()).isEqualTo("GENRE_NOT_FOUND");
+        assertThat(error.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(error.getFieldErrors()).extracting(ApiFieldError::field)
+                .containsExactly("genreIds[0]", "genreIds[2]");
+        assertThat(movieRepository.count()).isZero();
+        assertThat(personRepository.count()).isZero();
+        assertThat(genreRepository.count()).isOne();
     }
 
     @Test
     void invalidRequestsAreRejectedBeforeAnythingIsWritten() {
         CatalogValidationException invalid = catchThrowableOfType(
                 CatalogValidationException.class,
-                () -> movieService.create(new MovieRequestBuilder().title("\u0000").genres(List.of("Mới")).build())
+                () -> movieService.create(new MovieRequestBuilder().title("\u0000").build())
         );
 
         assertThat(invalid.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
@@ -319,6 +313,8 @@ class MovieServiceTest {
 
     @Test
     void anUnknownPersonIdIsRejectedOnItsField() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         Person known = persist(person(201, "Trấn Thành"));
         flushAndClear();
 
@@ -338,6 +334,8 @@ class MovieServiceTest {
 
     @Test
     void aPersonMayHaveEachRoleOnlyOnce() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         Person person = persist(person(201, "Trấn Thành"));
         flushAndClear();
 
@@ -355,6 +353,8 @@ class MovieServiceTest {
 
     @Test
     void aNameOnlyCreditWithoutAMatchCreatesThePersonWithAGeneratedSlug() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         MovieDetail created = movieService.create(new MovieRequestBuilder()
                 .people(List.of(byName("  Trấn   Thành ", ACTOR)))
                 .build());
@@ -369,6 +369,8 @@ class MovieServiceTest {
 
     @Test
     void aNameOnlyCreditWithOneMatchReusesThatPersonIgnoringCaseButNotDiacritics() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         persist(person(201, "Trấn Thành"));
         persist(new Person(uuid(202), "Tran Thanh", "tran-thanh-2"));
         flushAndClear();
@@ -386,6 +388,8 @@ class MovieServiceTest {
 
     @Test
     void aNameOnlyCreditMatchingSeveralPeopleAsksForAPersonIdAndWritesNothing() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         persist(new Person(uuid(201), "Ngô Thanh Vân", "ngo-thanh-van"));
         persist(new Person(uuid(202), "Ngô Thanh Vân", "ngo-thanh-van-2"));
         flushAndClear();
@@ -406,6 +410,8 @@ class MovieServiceTest {
 
     @Test
     void namesEqualAfterNormalizationInOneRequestResolveToOnePersonCreatedOnce() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         RecordingStatementInspector.clear();
 
         MovieDetail created = movieService.create(new MovieRequestBuilder()
@@ -427,6 +433,8 @@ class MovieServiceTest {
 
     @Test
     void theDuplicateCreditCheckRunsAfterNamesAreResolved() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         Person known = persist(person(201, "Trấn Thành"));
         flushAndClear();
 
@@ -455,6 +463,8 @@ class MovieServiceTest {
 
     @Test
     void aPersonIdIdentifiesThePersonAndItsEntryNameIsIgnored() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         Person known = persist(person(201, "Trấn Thành"));
         flushAndClear();
 
@@ -468,6 +478,8 @@ class MovieServiceTest {
 
     @Test
     void aNameOnlyCreditCreatesThePersonWithTheNextFreeSlugSuffix() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         // Diacritics are significant for name matching, so "Lý Hải" is a new person, but its slug
         // base is taken.
         persist(new Person(uuid(201), "Ly Hai", "ly-hai"));
@@ -487,6 +499,8 @@ class MovieServiceTest {
 
     @Test
     void createWritesTheMovieRowBeforeCreatingAPerson() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         RecordingStatementInspector.clear();
 
         movieService.create(new MovieRequestBuilder().slug("phim-moi").people(List.of(byName("Lý Hải", ACTOR))).build());
@@ -496,17 +510,23 @@ class MovieServiceTest {
 
     @Test
     void updateWritesTheMovieRowBeforeCreatingAPerson() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         persist(movie(1, "phim-cu", PUBLISHED));
         flushAndClear();
         RecordingStatementInspector.clear();
 
-        movieService.update(uuid(1), new MovieRequestBuilder().slug("phim-moi").people(List.of(byName("Lý Hải", ACTOR))).build());
+        movieService.update(uuid(1), new MovieRequestBuilder()
+                .slug("phim-moi").people(List.of(byName("Lý Hải", ACTOR))).build()
+                .withConditions("0", List.of()));
 
         assertFirstRunsBefore("update titles ", "insert into people ");
     }
 
     @Test
     void aDuplicateSlugIsReportedBeforeAnyPersonIsCreated() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         persist(movie(1, "dat-rung", DRAFT));
         flushAndClear();
         RecordingStatementInspector.clear();
@@ -523,6 +543,8 @@ class MovieServiceTest {
 
     @Test
     void reorderingCreditsGivenByNameChangesOnlyTheirSortOrder() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         Person p1 = persist(person(201, "Người Một"));
         Person p2 = persist(person(202, "Người Hai"));
         Movie movie = movie(1, "phim", PUBLISHED);
@@ -533,7 +555,7 @@ class MovieServiceTest {
 
         movieService.update(uuid(1), new MovieRequestBuilder().slug("phim")
                 .people(List.of(byName("người hai", DIRECTOR), credit(p1, DIRECTOR), byName("NGƯỜI MỘT", ACTOR)))
-                .build());
+                .build().withConditions("0", List.of()));
         flushAndClear();
 
         assertThat(movieRepository.findById(uuid(1)).orElseThrow().getCredits())
@@ -547,6 +569,8 @@ class MovieServiceTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void newPeopleAreInsertedInSlugOrderWhileCreditsKeepTheRequestOrder(boolean reversed) {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         Person known = persist(person(201, "Ngô Thanh Vân"));
         flushAndClear();
         List<MovieCreditInput> credits = new ArrayList<>(List.of(
@@ -594,6 +618,7 @@ class MovieServiceTest {
 
     @Test
     void updateFullyReplacesMetadataGenresAndCredits() {
+        persist(new Genre(uuid(103), "Kinh Dị", "kinh-di"));
         Genre kept = persist(new Genre(uuid(101), "Hài", "hai"));
         Genre removed = persist(new Genre(uuid(102), "Tâm Lý", "tam-ly"));
         Person p1 = persist(person(201, "Người Một"));
@@ -616,10 +641,10 @@ class MovieServiceTest {
                 .description("Mô tả mới")
                 .releaseYear(null)
                 .maturityRating(null)
-                .genres(List.of("HÀI", "Kinh Dị"))
+                .genres(List.of(uuid(101).toString(), uuid(103).toString()))
                 .people(List.of(credit(p2, DIRECTOR), credit(p4, ACTOR), credit(p1, ACTOR)))
                 .status(DRAFT)
-                .build());
+                .build().withConditions("0", List.of()));
 
         assertThat(updated.title()).isEqualTo("Mới");
         assertThat(updated.slug()).isEqualTo("phim-moi");
@@ -651,6 +676,8 @@ class MovieServiceTest {
 
     @Test
     void reorderingTheSameCreditsChangesOnlyTheirSortOrder() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         Person p1 = persist(person(201, "Người Một"));
         Person p2 = persist(person(202, "Người Hai"));
         Movie movie = movie(1, "phim", PUBLISHED);
@@ -661,9 +688,11 @@ class MovieServiceTest {
         flushAndClear();
         List<MovieCreditInput> reversed = List.of(credit(p1, DIRECTOR), credit(p2, DIRECTOR), credit(p1, ACTOR));
 
-        movieService.update(uuid(1), new MovieRequestBuilder().slug("phim").people(reversed).build());
+        movieService.update(uuid(1), new MovieRequestBuilder().slug("phim").people(reversed).build()
+                .withConditions("0", List.of()));
         flushAndClear();
-        movieService.update(uuid(1), new MovieRequestBuilder().slug("phim").people(reversed).build());
+        movieService.update(uuid(1), new MovieRequestBuilder().slug("phim").people(reversed).build()
+                .withConditions("1", List.of()));
         flushAndClear();
 
         assertThat(movieRepository.findById(uuid(1)).orElseThrow().getCredits())
@@ -675,13 +704,17 @@ class MovieServiceTest {
 
     @Test
     void anEmptyPeopleListRemovesEveryCredit() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         Person person = persist(person(201, "Người Một"));
         Movie movie = movie(1, "phim", PUBLISHED);
         movie.addCredit(person, ACTOR, 0);
         persist(movie);
         flushAndClear();
 
-        MovieDetail updated = movieService.update(uuid(1), new MovieRequestBuilder().slug("phim").people(List.of()).build());
+        MovieDetail updated = movieService.update(uuid(1), new MovieRequestBuilder()
+                .slug("phim").people(List.of()).build()
+                .withConditions("0", List.of()));
         flushAndClear();
 
         assertThat(updated.people()).isEmpty();
@@ -691,15 +724,19 @@ class MovieServiceTest {
 
     @Test
     void updateKeepsTheMoviesOwnSlugButRejectsAnotherMoviesSlug() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         persist(movie(1, "phim-1", PUBLISHED));
         persist(movie(2, "phim-2", DRAFT));
         flushAndClear();
 
-        assertThat(movieService.update(uuid(1), new MovieRequestBuilder().slug("phim-1").title("Đổi tên").build()).title())
+        assertThat(movieService.update(uuid(1), new MovieRequestBuilder().slug("phim-1").title("Đổi tên").build()
+                .withConditions("0", List.of())).title())
                 .isEqualTo("Đổi tên");
         MovieSlugConflictException conflict = catchThrowableOfType(
                 MovieSlugConflictException.class,
-                () -> movieService.update(uuid(1), new MovieRequestBuilder().slug("phim-2").build())
+                () -> movieService.update(uuid(1), new MovieRequestBuilder().slug("phim-2").build()
+                .withConditions("1", List.of()))
         );
 
         assertSlugConflict(conflict);
@@ -707,27 +744,33 @@ class MovieServiceTest {
 
     @Test
     void updateReportsADuplicateSlugWrittenAfterThePreCheckAsAConflict() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         persist(movie(1, "phim-1", PUBLISHED));
         persist(movie(2, "phim-2", DRAFT));
         flushAndClear();
 
         MovieSlugConflictException conflict = catchThrowableOfType(
                 MovieSlugConflictException.class,
-                () -> serviceWithStaleSlugCheck().update(uuid(1), new MovieRequestBuilder().slug("phim-2").build())
+                () -> serviceWithStaleSlugCheck().update(uuid(1), new MovieRequestBuilder().slug("phim-2").build()
+                .withConditions("0", List.of()))
         );
 
         assertSlugConflict(conflict);
     }
 
     @Test
-    void updateWritesTheMovieRowBeforeInsertingANewGenre() {
+    void updateLinksAnExistingGenreWithoutInsertingOne() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         persist(movie(1, "phim-cu", PUBLISHED));
         flushAndClear();
         RecordingStatementInspector.clear();
 
-        movieService.update(uuid(1), new MovieRequestBuilder().slug("phim-moi").genres(List.of("Kinh Dị")).build());
+        movieService.update(uuid(1), new MovieRequestBuilder().slug("phim-moi").build().withConditions("0", List.of()));
 
-        assertFirstRunsBefore("update titles ", "insert into genres ");
+        assertThat(statementsStartingWith("insert into genres ")).isEmpty();
+        assertThat(countRows("title_genres")).isOne();
     }
 
     @Test
@@ -739,8 +782,9 @@ class MovieServiceTest {
 
         MovieSlugConflictException conflict = catchThrowableOfType(
                 MovieSlugConflictException.class,
-                () -> serviceWithStaleSlugCheckAndGenreLookup()
-                        .update(uuid(1), new MovieRequestBuilder().slug("phim-2").genres(List.of("Kinh Dị")).build())
+                () -> serviceWithStaleSlugCheck()
+                        .update(uuid(1), new MovieRequestBuilder().slug("phim-2").build()
+                                .withConditions("0", List.of()))
         );
 
         assertSlugConflict(conflict);
@@ -748,22 +792,27 @@ class MovieServiceTest {
 
     @Test
     void updateAndArchiveOfAMissingMovieAreNotFound() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         assertMovieNotFound(catchThrowableOfType(
-                ApiException.class, () -> movieService.update(uuid(99), new MovieRequestBuilder().build())));
-        assertMovieNotFound(catchThrowableOfType(ApiException.class, () -> movieService.archive(uuid(99))));
+                ApiException.class, () -> movieService.update(uuid(99), new MovieRequestBuilder().build()
+                .withConditions("0", List.of()))));
+        assertMovieNotFound(catchThrowableOfType(ApiException.class, () -> movieService.archive(uuid(99), "0")));
     }
 
     @Test
     void updateAndArchiveLoadTheMovieWithARowLock() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         persist(movie(1, "phim-1", PUBLISHED));
         persist(movie(2, "phim-2", PUBLISHED));
         flushAndClear();
 
         RecordingStatementInspector.clear();
-        movieService.update(uuid(1), new MovieRequestBuilder().slug("phim-1").build());
+        movieService.update(uuid(1), new MovieRequestBuilder().slug("phim-1").build().withConditions("0", List.of()));
         List<String> updateLocks = lockingMovieSelects();
         RecordingStatementInspector.clear();
-        movieService.archive(uuid(2));
+        movieService.archive(uuid(2), "0");
         List<String> archiveLocks = lockingMovieSelects();
 
         assertThat(updateLocks).hasSize(1);
@@ -786,10 +835,13 @@ class MovieServiceTest {
 
     @Test
     void updateRestoresAnArchivedMovie() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         persist(movie(1, "phim", ARCHIVED));
         flushAndClear();
 
-        movieService.update(uuid(1), new MovieRequestBuilder().slug("phim").status(PUBLISHED).build());
+        movieService.update(uuid(1), new MovieRequestBuilder().slug("phim").status(PUBLISHED).build()
+                .withConditions("0", List.of()));
         flushAndClear();
 
         assertThat(movieService.getMovie(uuid(1), MovieVisibility.PUBLISHED_ONLY).status()).isEqualTo(PUBLISHED);
@@ -809,10 +861,10 @@ class MovieServiceTest {
         Instant archivedAt = T0.plus(Duration.ofHours(1));
         clock.set(archivedAt);
 
-        movieService.archive(uuid(1));
+        movieService.archive(uuid(1), "0");
         flushAndClear();
         clock.advance(Duration.ofHours(1));
-        movieService.archive(uuid(1));
+        movieService.archive(uuid(1), "1");
         flushAndClear();
 
         Movie stored = movieRepository.findById(uuid(1)).orElseThrow();
@@ -1075,6 +1127,8 @@ class MovieServiceTest {
 
     @Test
     void detailAndUpdateDeriveStatusButCreateDoesNotCallTheLookup() {
+        persist(new Genre(uuid(101), "Hành Động", "hanh-dong"));
+        flushAndClear();
         MovieDetail created = movieService.create(new MovieRequestBuilder().build());
         assertThat(created.videoStatus()).isNull();
         assertThat(videoStatusLookup.calls).isEmpty();
@@ -1086,7 +1140,8 @@ class MovieServiceTest {
         assertThat(MovieDetailResponse.of(detail).episode().videoStatus()).isEqualTo("READY");
         assertThat(videoStatusLookup.calls).containsExactly(List.of(created.id()));
         videoStatusLookup.calls.clear();
-        MovieDetail updated = movieService.update(created.id(), new MovieRequestBuilder().title("Phim Mới").build());
+        MovieDetail updated = movieService.update(created.id(), new MovieRequestBuilder().title("Phim Mới").build()
+                .withConditions("0", List.of()));
 
         assertThat(updated.videoStatus()).isEqualTo("READY");
         assertThat(MovieDetailResponse.of(updated).episode().videoStatus()).isEqualTo("READY");
@@ -1179,16 +1234,6 @@ class MovieServiceTest {
      */
     private MovieService serviceWithStaleSlugCheck() {
         return serviceWithStaleSlugCheck(genreRepository);
-    }
-
-    /**
-     * A service whose slug pre-checks always pass and whose genre lookup finds no genre, so a
-     * duplicate slug and a duplicate genre both reach the database.
-     */
-    private MovieService serviceWithStaleSlugCheckAndGenreLookup() {
-        GenreRepository staleGenres = mock(GenreRepository.class, AdditionalAnswers.delegatesTo(genreRepository));
-        doReturn(List.of()).when(staleGenres).findAllBySlugIn(any());
-        return serviceWithStaleSlugCheck(staleGenres);
     }
 
     private MovieService serviceWithStaleSlugCheck(GenreRepository genres) {

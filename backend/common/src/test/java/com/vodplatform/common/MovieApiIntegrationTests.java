@@ -253,7 +253,8 @@ class MovieApiIntegrationTests implements PostgresTestDatabase {
         perform(ADMIN_MOVIES + "?status=DRAFT", admin)
                 .andExpect(content().json(page(0, 20, 1, 1, """
                         {
-                          "id": "%s", "title": "Draft Movie", "slug": "draft-movie", "description": "Draft",
+                          "id": "%s", "version": "0", "title": "Draft Movie", "slug": "draft-movie",
+                          "description": "Draft",
                           "releaseYear": null, "posterUrl": null, "posterImage": null, "genres": ["Hành Động"],
                           "status": "DRAFT", "contentType": "MOVIE", "partLabel": null,
                           "episodeCount": 1, "playableEpisodeCount": 0, "availability": "UNAVAILABLE"
@@ -262,7 +263,8 @@ class MovieApiIntegrationTests implements PostgresTestDatabase {
         perform(ADMIN_MOVIES + "?status=ARCHIVED", admin)
                 .andExpect(jsonPath("$.items[*].id").value(contains(ids(ARCHIVED_MOVIE))));
         perform(ADMIN_MOVIES + "?status=PUBLISHED&sort=title&page=0&size=2", admin)
-                .andExpect(content().json(page(0, 2, 3, 2, appleStory(), brightDays()), JsonCompareMode.STRICT));
+                .andExpect(content().json(page(0, 2, 3, 2,
+                        adminSummary(appleStory()), adminSummary(brightDays())), JsonCompareMode.STRICT));
     }
 
     // ---- list parameters ----
@@ -491,6 +493,10 @@ class MovieApiIntegrationTests implements PostgresTestDatabase {
 
     private static String brightDays() {
         return summary(BRIGHT_DAYS, "Bright Days", "bright-days", "First of three", "2024", "[\"Hài\", \"Hành Động\"]");
+    }
+
+    private static String adminSummary(String summary) {
+        return summary.replaceFirst("\\{", "{\"version\":\"0\",");
     }
 
     private static String appleStory() {

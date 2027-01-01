@@ -3,6 +3,7 @@ package com.vodplatform.catalog.service;
 import static com.vodplatform.catalog.persistence.ConstraintViolations.isViolationOf;
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.vodplatform.catalog.dto.MovieSummary;
 import com.vodplatform.catalog.dto.MovieSummaryResponse;
 import com.vodplatform.catalog.dto.PageMeta;
 import com.vodplatform.catalog.exception.CatalogValidationException;
@@ -21,10 +22,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -51,22 +55,29 @@ public class FranchiseService {
         this.clock = clock;
     }
 
-    public FranchiseData create(Upsert request) {
+    public AdminFranchiseData create(Upsert request) {
         var input = validate(request);
         return writes.execute(index -> {
             var franchise = new Franchise(input.name(), input.slug(), input.description(), input.status(),
                     clock.instant());
             var saved = flushSlug(() -> franchises.saveAndFlush(franchise));
             index.franchiseChanged(saved.getId());
-            return FranchiseData.of(saved);
+            return AdminFranchiseData.of(saved);
         });
     }
 
-    public FranchiseData update(UUID id, Upsert request) {
+    public AdminFranchiseData update(UUID id, Upsert request) {
         var input = validate(request);
+        CatalogVersions.parse(input.expectedVersion(), "expectedVersion");
         return writes.execute(index -> {
             Franchise franchise = lock(id);
+            CatalogVersions.require(franchise.getEditVersion(), input.expectedVersion());
             boolean renamed = !franchise.getName().equals(input.name());
+            if (!renamed && franchise.getSlug().equals(input.slug())
+                    && Objects.equals(franchise.getDescription(), input.description())
+                    && franchise.getStatus() == input.status()) {
+                return AdminFranchiseData.of(franchise);
+            }
             franchise.update(input.name(), input.slug(), input.description(), input.status(), clock.instant());
             flushSlug(() -> {
                 franchises.flush();
@@ -75,28 +86,40 @@ public class FranchiseService {
             if (renamed) {
                 index.franchiseChanged(id);
             }
-            return FranchiseData.of(franchise);
+            return AdminFranchiseData.of(franchise);
         });
     }
 
     @Transactional
-    public void archive(UUID id) {
-        lock(id).archive(clock.instant());
+    public void archive(UUID id, String expectedVersion) {
+        Franchise franchise = lock(id);
+        CatalogVersions.require(franchise.getEditVersion(), expectedVersion);
+        franchise.archive(clock.instant());
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public FranchisePage list(int page, int size) {
         var result = franchises.findAll(CatalogPaging.pageRequest(page, size, Sort.by("name", "id")));
-        return new FranchisePage(result.map(FranchiseData::of).getContent(), PageMeta.of(result));
+        return new FranchisePage(result.map(AdminFranchiseData::of).getContent(), PageMeta.of(result));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public FranchiseDetail get(UUID id, int page, int size, MovieVisibility visibility) {
-        return get(id, page, size, visibility, "viewing");
+    public AdminFranchiseDetail getAdmin(UUID id, int page, int size, String expectedOrderVersion) {
+        Franchise franchise = franchises.findById(id).orElseThrow(FranchiseService::notFound);
+        String orderVersion = Long.toString(franchise.getTitleOrderVersion());
+        if (expectedOrderVersion != null && !orderVersion.equals(expectedOrderVersion)) {
+            throw orderConflict();
+        }
+        var parts = parts(id, page, size, MovieVisibility.ANY_STATUS, Sort.by("franchiseOrder", "id"));
+        var items = parts.summaries().map(summary -> new AdminFranchisePartSummary(
+                MovieSummaryResponse.of(summary), parts.roles().get(summary.id()),
+                Long.toString(summary.editVersion())));
+        return new AdminFranchiseDetail(AdminFranchiseData.of(franchise), items.getContent(),
+                PageMeta.of(items), orderVersion);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public FranchiseDetail get(UUID id, int page, int size, MovieVisibility visibility, String order) {
+    public FranchiseDetail get(UUID id, int page, int size, String order) {
         // PostgreSQL ASC places missing years last.
         Sort sort = switch (order) {
             case "viewing" -> Sort.by("franchiseOrder", "id");
@@ -104,26 +127,43 @@ public class FranchiseService {
             default -> throw new CatalogValidationException(List.of(
                     new ApiFieldError("order", "must be viewing or release")));
         };
+        var visibility = MovieVisibility.PUBLISHED_ONLY;
         var franchise = franchises.findById(id).filter(item -> visibility.includes(item.getStatus()))
                 .orElseThrow(FranchiseService::notFound);
+        var parts = parts(id, page, size, visibility, sort);
+        var items = parts.summaries().map(summary -> new FranchisePartSummary(
+                MovieSummaryResponse.of(summary), parts.roles().get(summary.id())));
+        return new FranchiseDetail(FranchiseData.of(franchise), items.getContent(), PageMeta.of(items));
+    }
+
+    private Parts parts(UUID id, int page, int size, MovieVisibility visibility, Sort sort) {
         var selected = titles.findFranchiseTitles(id, visibility.statuses(),
                 CatalogPaging.pageRequest(page, size, sort));
         var summaries = movies.toSummaries(selected, visibility);
         var roles = selected.stream().collect(Collectors.toMap(Movie::getId, Movie::effectiveFranchiseRole));
-        var parts = summaries.map(summary -> new FranchisePartSummary(
-                MovieSummaryResponse.of(summary), roles.get(summary.id())));
-        return new FranchiseDetail(FranchiseData.of(franchise), parts.getContent(), PageMeta.of(parts));
+        return new Parts(summaries, roles);
+    }
+
+    private record Parts(Page<MovieSummary> summaries, Map<UUID, FranchiseRole> roles) {
     }
 
     @Transactional
-    public void reorder(UUID id, List<UUID> order) {
-        lock(id);
+    public void reorder(UUID id, List<UUID> order, String expectedVersion) {
+        long expected = CatalogVersions.parse(expectedVersion, "expectedVersion");
+        Franchise franchise = lock(id);
+        if (franchise.getTitleOrderVersion() != expected) {
+            throw orderConflict();
+        }
         var members = titles.lockFranchiseTitles(id);
         var byId = CatalogOrder.index(members, Movie::getId, order, FranchiseService::orderConflict);
+        if (CatalogOrder.unchanged(byId, order, Movie::getFranchiseOrder)) {
+            return;
+        }
         jdbc.sql("SET CONSTRAINTS ux_titles_franchise_order DEFERRED").update();
         for (int position = 0; position < order.size(); position++) {
             byId.get(order.get(position)).setFranchise(id, position + 1);
         }
+        franchise.advanceTitleOrderVersion();
         titles.flush();
     }
 
@@ -169,10 +209,10 @@ public class FranchiseService {
         if (!errors.isEmpty()) {
             throw new CatalogValidationException(errors);
         }
-        return new Upsert(name, slug, description, input.status());
+        return new Upsert(name, slug, description, input.status(), input.expectedVersion());
     }
 
-    public record Upsert(String name, String slug, String description, MovieStatus status) {
+    public record Upsert(String name, String slug, String description, MovieStatus status, String expectedVersion) {
     }
 
     public record FranchiseData(UUID id, String name, String slug, String description, MovieStatus status,
@@ -184,7 +224,21 @@ public class FranchiseService {
         }
     }
 
-    public record FranchisePage(List<FranchiseData> items, PageMeta page) {
+    public record AdminFranchiseData(@JsonUnwrapped FranchiseData data, String version) {
+        static AdminFranchiseData of(Franchise franchise) {
+            return new AdminFranchiseData(FranchiseData.of(franchise), Long.toString(franchise.getEditVersion()));
+        }
+    }
+
+    public record FranchisePage(List<AdminFranchiseData> items, PageMeta page) {
+    }
+
+    public record AdminFranchisePartSummary(@JsonUnwrapped MovieSummaryResponse title,
+                                            FranchiseRole franchiseRole, String version) {
+    }
+
+    public record AdminFranchiseDetail(AdminFranchiseData franchise, List<AdminFranchisePartSummary> items,
+                                      PageMeta page, String orderVersion) {
     }
 
     public record FranchisePartSummary(@JsonUnwrapped MovieSummaryResponse title, FranchiseRole franchiseRole) {

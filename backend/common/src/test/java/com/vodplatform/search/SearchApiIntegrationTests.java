@@ -766,8 +766,10 @@ class SearchApiIntegrationTests implements PostgresTestDatabase {
 
     private UUID title(String name, String description, List<String> genres, List<MovieCreditInput> people,
                        MovieStatus state, ContentType type) throws Exception {
+        var inputs = new com.vodplatform.common.support.CatalogInputs(jdbc);
         var request = new UpsertMovieRequest(name, "fixture-" + UUID.randomUUID(), description, 2026,
-                null, genres, people, type == ContentType.MOVIE && state == MovieStatus.PUBLISHED
+                null, genres.stream().map(inputs::genre).toList(), people,
+                type == ContentType.MOVIE && state == MovieStatus.PUBLISHED
                         ? MovieStatus.DRAFT : state, type, "Fixture part");
         var result = mvc.perform(post(ADMIN_TITLES).header("Authorization", admin)
                         .contentType("application/json").content(mapper.writeValueAsString(request)))
@@ -790,7 +792,8 @@ class SearchApiIntegrationTests implements PostgresTestDatabase {
     }
 
     private void archive(UUID id) throws Exception {
-        mvc.perform(delete(ADMIN_TITLES + "/{id}", id).header("Authorization", admin))
+        mvc.perform(delete(ADMIN_TITLES + "/{id}", id).param("expectedVersion", "0")
+                .header("Authorization", admin))
                 .andExpect(status().isNoContent());
     }
 

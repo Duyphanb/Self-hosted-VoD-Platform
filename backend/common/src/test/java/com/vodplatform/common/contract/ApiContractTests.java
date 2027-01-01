@@ -61,6 +61,48 @@ class ApiContractTests {
     private final ApiContract contract = ApiContract.get();
 
     @Test
+    void adminRenameResponsesRequireCanonicalTextRevisions() {
+        String name = """
+                {"id":"%s","name":"Classic","slug":"classic","version":"9223372036854775807"}
+                """.formatted(USER_ID);
+        for (String resource : List.of("genres", "people")) {
+            String path = "/api/v1/admin/" + resource + "/" + USER_ID;
+            assertThat(violations("PUT", path, 200, name)).isEmpty();
+            for (String invalid : List.of("1", "null", "\"01\"", "\"-1\"", "\"10000000000000000000\"")) {
+                String body = name.replace("\"9223372036854775807\"", invalid);
+                assertThat(violations("PUT", path, 200, body)).as(resource + " " + invalid).isNotEmpty();
+            }
+            assertThat(violations("PUT", path, 200, name.replace(",\"version\":\"9223372036854775807\"", "")))
+                    .isNotEmpty();
+        }
+    }
+
+    @Test
+    void onlyAdminPagesRequireOrderAndRowRevisionsEvenWithNoMembers() {
+        String items = """
+                "items":[],"page":{"page":0,"size":20,"totalElements":0,"totalPages":0}
+                """;
+        String order = "\"orderVersion\":\"0\",";
+        String episodes = "/api/v1/admin/titles/" + MOVIE_ID + "/episodes";
+        assertThat(violations("GET", episodes, 200, "{" + order + items + "}")).isEmpty();
+        assertThat(violations("GET", episodes, 200, "{" + items + "}")).isNotEmpty();
+
+        String franchise = """
+                {"franchise":{"id":"%s","name":"Parts","slug":"parts","status":"PUBLISHED",
+                  "createdAt":"2026-10-26T10:15:30Z","updatedAt":"2026-10-26T10:15:30Z","description":null},
+                """.formatted(MOVIE_ID);
+        String versioned = franchise.replace("\"name\"", "\"version\":\"4\",\"name\"");
+        String admin = "/api/v1/admin/franchises/" + MOVIE_ID;
+        String viewer = "/api/v1/franchises/" + MOVIE_ID;
+        assertThat(violations("GET", admin, 200, versioned + order + items + "}")).isEmpty();
+        assertThat(violations("GET", admin, 200, versioned + items + "}")).isNotEmpty();
+        assertThat(violations("GET", admin, 200, franchise + order + items + "}")).isNotEmpty();
+        assertThat(violations("GET", viewer, 200, franchise + items + "}")).isEmpty();
+        assertThat(violations("GET", viewer, 200, versioned + items + "}")).isNotEmpty();
+        assertThat(violations("GET", viewer, 200, franchise + order + items + "}")).isNotEmpty();
+    }
+
+    @Test
     void onlyFullSearchOffersBodyFiltersAndRelevanceIsTheDefault() throws IOException {
         var document = YamlMapperFactory.getInstance().readTree(Files.readString(ApiContract.locateContract()));
         var operation = document.path("paths").path("/api/v1/search").path("post");

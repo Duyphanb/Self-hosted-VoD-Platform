@@ -22,13 +22,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * as a deadlock victim ({@code SQLSTATE 40P01}) or with a serialization failure ({@code 40001}),
  * runs the whole write again in a new transaction, up to {@value #MAX_ATTEMPTS} attempts in all.
  *
- * <p>Inserting new genres and people in slug order ({@link MovieAssignmentResolver}) removes the
- * common deadlock between two movie writes, but no fixed order covers every case: the person slug
- * actually written depends on the suffixes taken when it is written, so two writes can still insert
- * the same slugs in opposite orders, and an admin rename locks the renamed row before it waits for
- * a slug that a movie write holds, while that movie write needs the same row for its credit or
- * genre reference. PostgreSQL breaks such a cycle by aborting one transaction; the retry turns
- * that abort into a short wait.
+ * <p>{@link MovieAssignmentResolver} locks existing genres by UUID and creates new people in slug
+ * order. Without the advisory lock two writers can still contend over slug suffixes or a credit
+ * referencing a person being renamed. The PostgreSQL tests isolate those row-lock races by
+ * substituting a mock search port. The retry also covers database aborts involving other writers.
  *
  * <p>Each attempt is a new transaction with a new persistence context (open-in-view is off), so
  * nothing the failed attempt read or wrote carries over: a write must start from its validated

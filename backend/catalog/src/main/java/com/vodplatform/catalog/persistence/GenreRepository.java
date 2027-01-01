@@ -12,30 +12,26 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 /**
- * Genre persistence. Genres are matched by slug, the ADR-009 match key.
+ * A title selects a genre by UUID. The slug enforces uniqueness on create and rename.
  */
 public interface GenreRepository extends JpaRepository<Genre, UUID> {
 
     /**
      * Loads a genre for rename with a {@code PESSIMISTIC_WRITE} row lock, held until the
      * transaction ends ({@code FOR NO KEY UPDATE} on PostgreSQL, {@code FOR UPDATE} on H2). A
-     * rename that waits for the lock reads the row as the previous rename committed it, so the
-     * new name is compared with, and written over, the genre's current name and slug, and
-     * concurrent renames of the same genre run one after another. On PostgreSQL the lock does not
-     * conflict with the key-share lock that a movie write takes to assign the genre; only the
-     * update that changes the uniquely indexed name or slug does. Call it before anything else
-     * loads the genre in the transaction: an instance already in the persistence context is
-     * returned without its state being reread.
+     * rename that waits for the lock checks the revision committed by the preceding writer.
+     * Call it before anything else loads the genre in the transaction. An instance already in
+     * the persistence context is returned without its state being reread.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Genre> findForUpdateById(UUID id);
 
     Optional<Genre> findBySlug(String slug);
 
-    /**
-     * Resolves the genres of one movie request in a single query.
-     */
-    List<Genre> findAllBySlugIn(Collection<String> slugs);
+    /** The catalog advisory lock serializes renames. This also protects the FK targets through flush. */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select g from Genre g where g.id in :ids order by g.id")
+    List<Genre> lockAssignments(@Param("ids") Collection<UUID> ids);
 
     /**
      * Admin genre list: every genre ordered by name, then id.

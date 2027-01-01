@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from deploy.catalog_fixture import (
-    ADMIN_TITLES_PATH, CURATED, CatalogClient, FixtureError, fixture_titles, local_service, main,
+    ADMIN_GENRES_PATH, ADMIN_TITLES_PATH, CURATED, CatalogClient, FixtureError, fixture_titles, local_service, main,
     measure, percentile, seed_catalog,
 )
 
@@ -16,30 +16,62 @@ class CatalogFixtureTests(unittest.TestCase):
     def test_curated_titles_are_the_first_four_of_the_500_title_fixture(self):
         full = list(fixture_titles(500))
         self.assertEqual(list(fixture_titles(4)), full[:4])
-        self.assertEqual(len({title["slug"] for title, _ in full}), 500)
+        self.assertEqual(len({title["slug"] for title, _, _ in full}), 500)
         genres = {entry.genre for entry in CURATED}
-        for title, aliases in full:
+        for title, aliases, genre in full:
             self.assertEqual((title["contentType"], title["status"]), ("TV_SEASON", "PUBLISHED"))
             self.assertIn("ja-Latn", {alias["locale"] for alias in aliases})
             self.assertTrue(any(ord(letter) > 127 for letter in title["title"]))
-            self.assertEqual(len(title["genres"]), 1)
-            self.assertIn(title["genres"][0], genres)
+            self.assertNotIn("genres", title)
+            self.assertIn(genre, genres)
 
     def test_new_and_interrupted_seasons_get_one_private_episode(self):
-        (body, aliases), *_ = fixture_titles(4)
+        (body, aliases, genre), *_ = fixture_titles(4)
         shell = dict(body, id="season", episodeCount=0)
         for existing in ([], [shell]):
             client = Mock()
             client.request.side_effect = [
                 {"items": existing, "page": {"totalPages": 1}},
-                *([] if existing else [shell]), {"status": "DRAFT"}, aliases,
+                *([] if existing else [[], {"id": "new-genre"}, shell]),
+                {"page": {"totalElements": 0}, "orderVersion": "9007199254740993"},
+                {"status": "DRAFT"}, aliases,
             ]
             self.assertEqual(seed_catalog(client, 1)["created_titles"], int(not existing))
+            if not existing:
+                client.request.assert_any_call("POST", ADMIN_GENRES_PATH, {"name": genre}, expected=201)
+                client.request.assert_any_call("POST", ADMIN_TITLES_PATH, dict(body, genreIds=["new-genre"]),
+                                               expected=201)
             client.request.assert_any_call("POST", f"{ADMIN_TITLES_PATH}/season/episodes",
-                                           {"name": "Fixture", "status": "DRAFT"}, expected=201)
+                                           {"name": "Fixture", "status": "DRAFT",
+                                            "expectedOrderVersion": "9007199254740993"}, expected=201)
+
+    def test_existing_genre_is_reused_by_id_without_an_implicit_create(self):
+        (body, aliases, genre), *_ = fixture_titles(4)
+        client = Mock()
+        client.request.side_effect = [
+            {"items": [], "page": {"totalPages": 1}},
+            [{"id": "existing-genre", "name": genre}],
+            dict(body, id="fixture-id", episodeCount=1),
+            aliases,
+        ]
+        self.assertEqual(seed_catalog(client, 1)["created_titles"], 1)
+        client.request.assert_any_call("POST", ADMIN_TITLES_PATH, dict(body, genreIds=["existing-genre"]),
+                                       expected=201)
+        self.assertEqual([call.args[0] for call in client.request.call_args_list], ["GET", "GET", "POST", "GET"])
+
+    def test_concurrent_append_stops_seed_before_a_duplicate_episode(self):
+        (body, _, _), *_ = fixture_titles(4)
+        client = Mock()
+        client.request.side_effect = [
+            {"items": [dict(body, id="fixture-id", episodeCount=0)], "page": {"totalPages": 1}},
+            {"page": {"totalElements": 1}, "orderVersion": "1"},
+        ]
+        with self.assertRaisesRegex(FixtureError, "changed during seed"):
+            seed_catalog(client, 1)
+        self.assertEqual([call.args[0] for call in client.request.call_args_list], ["GET", "GET"])
 
     def test_legacy_movie_is_preserved(self):
-        (body, aliases), *_ = fixture_titles(4)
+        (body, aliases, _), *_ = fixture_titles(4)
         movie = dict(body, contentType="MOVIE", id="movie", episodeCount=1)
         client = Mock()
         client.request.side_effect = [{"items": [movie], "page": {"totalPages": 1}}, aliases]
@@ -47,7 +79,7 @@ class CatalogFixtureTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in client.request.call_args_list], ["GET", "GET"])
 
     def test_missing_aliases_resume_without_replacing_other_catalog_data(self):
-        (body, aliases), *_ = fixture_titles(4)
+        (body, aliases, _), *_ = fixture_titles(4)
         existing = dict(body, id="fixture-id", episodeCount=1)
         unrelated = {"id": "extra", "name": "Extra", "locale": None, "kind": "OTHER"}
         client = Mock()
@@ -64,7 +96,7 @@ class CatalogFixtureTests(unittest.TestCase):
         })
 
     def test_rerun_never_writes_an_existing_complete_title(self):
-        (body, aliases), *_ = fixture_titles(4)
+        (body, aliases, _), *_ = fixture_titles(4)
         client = Mock()
         client.request.side_effect = [
             {"items": [dict(body, id="fixture-id", episodeCount=1)], "page": {"totalPages": 1}},
@@ -74,7 +106,7 @@ class CatalogFixtureTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in client.request.call_args_list], ["GET", "GET"])
 
     def test_conflicting_slug_fails_without_writing(self):
-        (body, _), *_ = fixture_titles(4)
+        (body, _, _), *_ = fixture_titles(4)
         client = Mock()
         client.request.return_value = {
             "items": [dict(body, title="A developer's title")], "page": {"totalPages": 1},
@@ -102,7 +134,7 @@ class CatalogFixtureTests(unittest.TestCase):
                          "http://localhost:18087")
 
     def test_refuses_a_matching_title_without_the_movie_episode(self):
-        (body, _), *_ = fixture_titles(4)
+        (body, _, _), *_ = fixture_titles(4)
         client = Mock()
         client.request.return_value = {
             "items": [dict(body, contentType="MOVIE", episodeCount=0)], "page": {"totalPages": 1},

@@ -6,17 +6,15 @@ import com.vodplatform.catalog.exception.CatalogValidationException;
 import com.vodplatform.catalog.persistence.ContentType;
 import com.vodplatform.catalog.persistence.FranchiseRole;
 import com.vodplatform.catalog.service.ValidatedMovie.CreditInput;
-import com.vodplatform.catalog.service.ValidatedMovie.GenreInput;
 import com.vodplatform.catalog.text.SlugNormalizer;
 import com.vodplatform.catalog.text.TextNormalizer;
 import com.vodplatform.shared.error.ApiException;
 import com.vodplatform.shared.error.ApiFieldError;
 import com.vodplatform.shared.validation.UnicodeText;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
+import java.util.UUID;
 import java.util.function.UnaryOperator;
 import org.springframework.http.HttpStatus;
 
@@ -37,15 +35,13 @@ final class MovieRequestValidator {
     static final int MIN_RELEASE_YEAR = 1888;
     static final int MAX_RELEASE_YEAR = 2100;
     static final int MAX_GENRES = 10;
-    static final int GENRE_NAME_MAX_LENGTH = 100;
     static final int MAX_PEOPLE = 50;
     static final int PERSON_NAME_MAX_LENGTH = 255;
 
     static final String NOT_NULL = TextFields.NOT_NULL;
     static final String SLUG_PATTERN = "must match \"^[a-z0-9]+(-[a-z0-9]+)*$\"";
     static final String RELEASE_YEAR_RANGE = "must be between " + MIN_RELEASE_YEAR + " and " + MAX_RELEASE_YEAR;
-    static final String GENRE_WITHOUT_SLUG = "must contain at least one letter or digit";
-    static final String DUPLICATE_GENRE = "must not name the same genre as another entry";
+    static final String DUPLICATE_GENRE = "must not repeat a genre ID";
     static final String PERSON_ID_OR_NAME = "must have a personId or a name";
 
     private MovieRequestValidator() {
@@ -129,11 +125,19 @@ final class MovieRequestValidator {
         }
         String partLabel = request.partLabel() == null ? null : text(errors, "partLabel", request.partLabel(),
                 100, TextNormalizer::normalizeSingleLine);
-        List<GenreInput> genres = genres(errors, request.genres());
+        if (request.obsoleteGenres() != null) {
+            errors.add(new ApiFieldError("genres", "use genreIds instead"));
+        }
+        List<UUID> genres = genreIds(errors, request.genreIds());
         List<CreditInput> people = people(errors, request.people());
 
         if (!errors.isEmpty()) {
             throw new CatalogValidationException(errors);
+        }
+        if (replacement) {
+            CatalogVersions.parse(request.expectedVersion(), "expectedVersion");
+        } else if (request.expectedVersion() != null) {
+            throw invalidOrders("expectedVersion", "not allowed on create");
         }
         return new ValidatedMovie(
                 title, slug, description, releaseYear, request.maturityRating(), request.status(), genres, people,
@@ -155,33 +159,47 @@ final class MovieRequestValidator {
         return null;
     }
 
-    private static List<GenreInput> genres(List<ApiFieldError> errors, List<String> names) {
-        if (names == null) {
-            errors.add(new ApiFieldError("genres", NOT_NULL));
+    private static List<UUID> genreIds(List<ApiFieldError> errors, List<String> ids) {
+        if (ids == null || ids.isEmpty() || ids.size() > MAX_GENRES) {
+            errors.add(new ApiFieldError("genreIds", ids == null ? NOT_NULL : size(1, MAX_GENRES)));
             return List.of();
         }
-        if (names.isEmpty() || names.size() > MAX_GENRES) {
-            errors.add(new ApiFieldError("genres", size(1, MAX_GENRES)));
-            return List.of();
-        }
-        List<GenreInput> genres = new ArrayList<>(names.size());
-        Set<String> slugs = new HashSet<>();
-        for (int index = 0; index < names.size(); index++) {
-            String field = "genres[" + index + "]";
-            String name = text(errors, field, names.get(index), GENRE_NAME_MAX_LENGTH, TextNormalizer::normalizeName);
-            if (name == null) {
-                continue;
-            }
-            String slug = SlugNormalizer.slugify(name);
-            if (slug.isEmpty()) {
-                errors.add(new ApiFieldError(field, GENRE_WITHOUT_SLUG));
-            } else if (!slugs.add(slug)) {
-                errors.add(new ApiFieldError(field, DUPLICATE_GENRE));
-            } else {
-                genres.add(new GenreInput(name, slug));
+        var parsed = new ArrayList<UUID>();
+        for (int index = 0; index < ids.size(); index++) {
+            String field = "genreIds[" + index + "]";
+            try {
+                var id = com.vodplatform.shared.web.CanonicalUuid.parse(Objects.toString(ids.get(index), ""));
+                if (parsed.contains(id)) {
+                    errors.add(new ApiFieldError(field, DUPLICATE_GENRE));
+                }
+                parsed.add(id);
+            } catch (IllegalArgumentException invalid) {
+                errors.add(new ApiFieldError(field, "must be a UUID"));
             }
         }
-        return genres;
+        return parsed;
+    }
+
+    static java.util.Map<UUID, Long> orders(UpsertMovieRequest request) {
+        var orders = new java.util.HashMap<UUID, Long>();
+        if (request.expectedFranchiseOrders() != null) {
+            for (var order : request.expectedFranchiseOrders()) {
+                if (order == null || order.franchiseId() == null || orders.containsKey(order.franchiseId())
+                        || orders.size() == 2) {
+                    throw invalidOrders("expectedFranchiseOrders", "expected distinct franchise IDs");
+                }
+                orders.put(order.franchiseId(), CatalogVersions.parse(order.expectedVersion(),
+                        "expectedFranchiseOrders[" + orders.size() + "].expectedVersion"));
+            }
+        }
+        if (request.franchiseId() != null && !orders.containsKey(request.franchiseId())) {
+            throw invalidOrders("expectedFranchiseOrders", "missing destination franchise");
+        }
+        return java.util.Map.copyOf(orders);
+    }
+
+    static CatalogValidationException invalidOrders(String field, String message) {
+        return new CatalogValidationException(List.of(new ApiFieldError(field, message)));
     }
 
     private static List<CreditInput> people(List<ApiFieldError> errors, List<MovieCreditInput> credits) {

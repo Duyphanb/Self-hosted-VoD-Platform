@@ -252,7 +252,7 @@ describe('getMovie', () => {
   });
 
   it('has a wrong-type value for every required field of the contract', () => {
-    expect(Object.keys(WRONG_DETAIL_VALUES).sort()).toEqual(contractAllOfRequired('TitleDetail').sort());
+    expect(Object.keys(WRONG_DETAIL_VALUES).sort()).toEqual(detailRequired().sort());
     expect(Object.keys(WRONG_CREDIT_VALUES).sort()).toEqual(contractRequired('MovieCredit').sort());
     expect(Object.keys(WRONG_PROGRESS_VALUES).sort()).toEqual(contractRequired('ProgressResponse').sort());
   });
@@ -313,7 +313,7 @@ function rejectedDetails(): Array<[string, unknown]> {
     ['a string progress duration', withProgress({ ...progress, durationSeconds: '5400' })],
     ['a numeric lastPlayedAt', withProgress({ ...progress, lastPlayedAt: 5 })]
   ];
-  for (const field of contractAllOfRequired('TitleDetail')) {
+  for (const field of detailRequired()) {
     const { [field]: _omitted, ...withoutField } = wire as Record<string, unknown>;
     rows.push([`TitleDetail.${field} missing`, withoutField]);
     rows.push([`TitleDetail.${field} of the wrong type`, { ...wire, [field]: WRONG_DETAIL_VALUES[field as keyof MovieDetail] }]);
@@ -385,24 +385,23 @@ function rejectedResponses(): Array<[string, unknown]> {
   return rows;
 }
 
-/** The `required` list of a schema in the frozen contract. */
+/** Follow the shared viewer field sets, keeping each required list inside its own schema. */
 function contractRequired(schema: string): string[] {
-  const pattern = new RegExp(String.raw`\n {4}${schema}:\n {6}type: object\n {6}required: \[([^\]]*)\]`);
-  const match = pattern.exec(contract.replace(/\r\n/g, '\n'));
-  if (!match) {
-    throw new Error(`${schema} has no required list in API-CONTRACT.yaml`);
-  }
-  return match[1].split(',').map((field) => field.trim());
+  const source = contract.replace(/\r\n/g, '\n').split('\n    ' + schema + ':\n')[1]?.split(/\n {4}\w+:\n/)[0];
+  if (!source) throw new Error('Missing contract schema ' + schema);
+  const inherited = [...source.matchAll(/^ {8}- \$ref: "#\/components\/schemas\/(\w+)"$/gm)]
+    .flatMap(match => contractRequired(match[1]));
+  const fields = [...source.matchAll(/^ {6}(?: {4})?required: \[([^\]]*)\]/gm)]
+    .flatMap(match => match[1].split(',').map(field => field.trim()));
+  if (!inherited.length && !fields.length) throw new Error('Missing required list for ' + schema);
+  return [...inherited, ...fields];
 }
 
-/** The `required` list of the object part of an `allOf` schema in the frozen contract. */
-function contractAllOfRequired(schema: string): string[] {
-  const pattern = new RegExp(String.raw`\n {4}${schema}:\n {6}allOf:\n[\s\S]*?\n {10}required: \[([^\]]*)\]`);
-  const match = pattern.exec(contract.replace(/\r\n/g, '\n'));
-  if (!match) {
-    throw new Error(`${schema} has no allOf required list in API-CONTRACT.yaml`);
-  }
-  return match[1].split(',').map((field) => field.trim());
+function detailRequired() {
+  const summary = new Set(contractRequired('TitleSummary'));
+  const detail = contractRequired('TitleDetail');
+  if (![...summary].every(key => detail.includes(key))) throw new Error('Incomplete TitleDetail contract');
+  return detail.filter(key => !summary.has(key));
 }
 
 function apiClient(): ApiClient {

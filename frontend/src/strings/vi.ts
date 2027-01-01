@@ -736,6 +736,8 @@ export const vietnameseStrings = {
     backToEpisodes: 'Về danh sách tập',
     uploadParentDetails: ({ releaseYear, slug }: { releaseYear: number | null; slug: string }) =>
       [releaseYear, `Mã phim ${slug}`].filter(Boolean).join(' · '),
+    orderEpisodeLabel: (row: { displayLabel: string | null; ordinal: number; name: string | null }) =>
+      ['Tập ' + (row.displayLabel ?? row.ordinal), row.name].filter(Boolean).join(' · '),
     uploadEpisode: (episode: { displayLabel: string | null; ordinal: number; name: string | null }) => {
       const { displayLabel, ordinal, name } = episode;
       const label = displayLabel ?? String(ordinal);

@@ -4,20 +4,24 @@ import { ApiRequestError } from '../../lib/api/client';
 import { slugify } from '../../lib/slug';
 import { isCanonicalUuid } from '../../lib/uuid';
 import type { PartRole } from './catalogAdminApi';
-import type { UpsertMovieRequest } from './adminMoviesApi';
+import { revision } from '../admin/revisions';
+import { revisionText as r } from '../../strings/revision';
+import type { AdminTitleDetail, Genre, UpsertMovieRequest } from './adminMoviesApi';
 import {
   CONTENT_TYPES, CREDIT_ROLES, MATURITY_RATINGS, MOVIE_STATUSES,
-  type CreditRole, type MaturityRating, type MovieDetail, type MovieStatus
+  type CreditRole, type MaturityRating, type MovieStatus
 } from './moviesApi';
 
-export interface MovieFormCredit { key: string; personId: string; name: string; role: string }
+export interface MovieFormCredit { key: string; personId: string; name: string; role: string; createUnknown?: boolean }
 export interface MovieFormValues {
   title: string;
   slug: string;
   description: string;
   releaseYear: string;
   maturityRating: string;
-  genres: string[];
+  genres: Genre[];
+  version?: string;
+  franchiseOrderVersion?: string;
   people: MovieFormCredit[];
   status: string;
   partLabel: string | null;
@@ -37,15 +41,15 @@ export function createEmptyMovieForm(): MovieFormValues {
     partLabel: null };
 }
 
-export function movieDetailToForm(movie: MovieDetail & { franchiseRole?: PartRole | null }): MovieFormValues {
+export function movieDetailToForm(movie: AdminTitleDetail): MovieFormValues {
   return {
     title: movie.title, slug: movie.slug, description: movie.description,
     releaseYear: movie.releaseYear === null ? '' : String(movie.releaseYear),
-    maturityRating: movie.maturityRating ?? '', genres: [...movie.genres], status: movie.status,
+    maturityRating: movie.maturityRating ?? '', genres: [...movie.genreEntries], status: movie.status,
     partLabel: movie.partLabel,
     contentType: movie.contentType,
     expectedEpisodeCount: movie.expectedEpisodeCount?.toString(),
-    franchiseId: movie.franchise?.id,
+    franchiseId: movie.franchise?.id, version: movie.version, franchiseOrderVersion: movie.franchiseOrderVersion,
     franchiseRole: movie.franchiseRole,
     franchiseOrder: movie.franchise ? String(movie.franchise.order) : undefined,
     people: movie.people.map((credit, index) => ({ ...credit, key: `${credit.personId}-${credit.role}-${index}` }))
@@ -53,12 +57,24 @@ export function movieDetailToForm(movie: MovieDetail & { franchiseRole?: PartRol
 }
 
 /** Full replacement, including explicit nulls and ordered credit IDs; UI-only row keys are omitted. */
-export function toMoviePayload(values: MovieFormValues): UpsertMovieRequest {
+export function toMoviePayload(values: MovieFormValues, base = values): UpsertMovieRequest {
+  const orders = new Map<string, string>();
+  for (const row of [base, values]) {
+    if (row.franchiseId && !orders.has(row.franchiseId)) {
+      orders.set(row.franchiseId, revision(row.franchiseOrderVersion));
+    }
+  }
   return {
     title: trimCatalogText(values.title), slug: values.slug, description: trimCatalogText(values.description),
     releaseYear: values.releaseYear.trim() === '' ? null : Number(values.releaseYear),
     maturityRating: values.maturityRating === '' ? null : values.maturityRating as MaturityRating,
-    genres: values.genres.map(normalizeCatalogName),
+    genreIds: values.genres.map(genre => genre.id),
+    ...(base.version !== undefined ? { expectedVersion: revision(base.version) } : {}),
+    ...(orders.size ? {
+      expectedFranchiseOrders: Array.from(orders, ([franchiseId, expectedVersion]) => ({
+        franchiseId, expectedVersion
+      }))
+    } : {}),
     people: values.people.map(credit => ({
       personId: credit.personId.toLowerCase(),
       role: credit.role as CreditRole
@@ -105,19 +121,19 @@ export function validateMovieForm(values: MovieFormValues): MovieFormErrors {
     || Number(values.franchiseOrder) > 2147483647)) errors.franchiseOrder = strings.catalog.invalidPartOrder;
   if (!MOVIE_STATUSES.some((status) => status === values.status)) errors.status = strings.catalog.invalidStatus;
   if (values.genres.length < 1 || values.genres.length > 10) errors.genres = strings.catalog.genreRange;
-  const genreSlugs = new Set<string>();
-  values.genres.forEach((name, index) => {
+  const genreIds = new Set<string>();
+  values.genres.forEach(({ id }, index) => {
     const field = `genres[${index}]`;
-    const error = validateGenreName(name);
-    if (error) errors[field] = error;
-    else if (genreSlugs.has(slugify(name))) errors[field] = strings.catalog.existingGenre;
-    else genreSlugs.add(slugify(name));
+    if (!isCanonicalUuid(id)) errors[field] = r.missingGenre;
+    else if (genreIds.has(id)) errors[field] = strings.catalog.existingGenre;
+    else genreIds.add(id);
   });
   if (values.people.length > 50) errors.people = strings.credits.maximum;
   const credits = new Set<string>();
   values.people.forEach((credit, index) => {
     const field = `people[${index}]`;
-    if (!isCanonicalUuid(credit.personId.toLowerCase())) errors[`${field}.personId`] = strings.credits.choosePerson;
+    if (credit.createUnknown) errors[field + '.personId'] = r.personUnknown;
+    else if (!isCanonicalUuid(credit.personId.toLowerCase())) errors[`${field}.personId`] = strings.credits.choosePerson;
     if (!CREDIT_ROLES.some((role) => role === credit.role)) errors[`${field}.role`] = strings.credits.validRole;
     const identity = `${credit.personId.toLowerCase()}-${credit.role}`;
     if (credit.personId && credits.has(identity)) errors[field] = strings.credits.duplicate;
@@ -156,9 +172,10 @@ export function mapMovieFormError(error: unknown, values?: Pick<MovieFormValues,
     return result;
   }
   for (const entry of error.apiError.fieldErrors ?? []) {
-    const message = apiFieldMessage(entry.field, entry.message);
-    if (knownField(entry.field, values)) {
-      result.fields[entry.field] ??= message;
+    const field = entry.field.replace(/^genreIds(?=\[|$)/, 'genres');
+    const message = error.apiError.code === 'GENRE_NOT_FOUND' ? r.missingGenre : apiFieldMessage(field, entry.message);
+    if (knownField(field, values)) {
+      result.fields[field] ??= message;
     } else if (!result.general.includes(message)) {
       result.general.push(message);
     }

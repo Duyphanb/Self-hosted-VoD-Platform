@@ -1,3 +1,4 @@
+import { revision } from '../admin/revisions';
 import type { ApiClient, UploadOptions } from '../../lib/api/client';
 import type { PageMeta } from '../../lib/api/types';
 import { isCanonicalUuid } from '../../lib/uuid';
@@ -10,7 +11,12 @@ import {
 import { decodeArt } from './artwork';
 import { partRoles, type PartRole } from './catalogAdminApi';
 
-export type AdminTitleDetail = MovieDetail & { franchiseRole: PartRole | null };
+export type AdminTitleDetail = MovieDetail & {
+  version: string;
+  genreEntries: Genre[];
+  franchiseOrderVersion?: string;
+  franchiseRole: PartRole | null;
+};
 
 export interface AdminMovieListQuery {
   page: number;
@@ -30,7 +36,9 @@ export interface UpsertMovieRequest {
   description: string;
   releaseYear: number | null;
   maturityRating: MaturityRating | null;
-  genres: string[];
+  genreIds: string[];
+  expectedVersion?: string;
+  expectedFranchiseOrders?: { franchiseId: string; expectedVersion: string }[];
   people: { personId: string; role: CreditRole }[];
   status: MovieStatus;
   partLabel: string | null;
@@ -91,7 +99,7 @@ export async function createMovie(
   client: ApiClient, payload: UpsertMovieRequest, signal?: AbortSignal
 ): Promise<AdminTitleDetail> {
   return requireMovie(await client.request<unknown>('/admin/titles', {
-    authenticated: true, method: 'POST', json: payload, signal
+    authenticated: true, method: 'POST', expectedStatus: 201, json: payload, signal
   }));
 }
 
@@ -104,11 +112,18 @@ export async function getAdminMovie(
 export async function updateMovie(
   client: ApiClient, movieId: string, payload: UpsertMovieRequest, signal?: AbortSignal
 ): Promise<AdminTitleDetail> {
-  return requireMovie(await client.request<unknown>(moviePath(movieId), { authenticated: true, method: 'PUT', json: payload, signal }));
+  return requireMovie(await client.request<unknown>(moviePath(movieId), { authenticated: true, method: 'PUT', expectedStatus: 200, json: payload, signal }));
 }
 
-export async function archiveMovie(client: ApiClient, movieId: string, signal?: AbortSignal): Promise<void> {
-  await client.request<void>(moviePath(movieId), { authenticated: true, method: 'DELETE', signal });
+export async function archiveMovie(client: ApiClient, movieId: string, version: string, signal?: AbortSignal) {
+  await client.request<void>(moviePath(movieId) + '?expectedVersion=' + revision(version),
+    { authenticated: true, method: 'DELETE', expectedStatus: 204, signal });
+}
+
+export async function createGenre(client: ApiClient, name: string): Promise<Genre> {
+  return requireCatalogEntry(await client.request<unknown>('/admin/genres', {
+    authenticated: true, method: 'POST', expectedStatus: 201, json: { name }
+  }));
 }
 
 export async function listAdminGenres(client: ApiClient, signal?: AbortSignal): Promise<Genre[]> {
@@ -117,8 +132,9 @@ export async function listAdminGenres(client: ApiClient, signal?: AbortSignal): 
   return response.map(requireCatalogEntry);
 }
 
-export async function searchPeople(client: ApiClient, q: string, page = 0, signal?: AbortSignal): Promise<PersonPage> {
-  const search = new URLSearchParams({ page: String(page), size: '20' });
+export async function searchPeople(client: ApiClient, q: string, page = 0, signal?: AbortSignal,
+  size = 20): Promise<PersonPage> {
+  const search = new URLSearchParams({ page: String(page), size: String(size) });
   if (q !== '') search.set('q', q);
   const response = await client.request<unknown>(`/admin/people?${search}`, { authenticated: true, signal });
   if (!isRecord(response) || !Array.isArray(response.items)) throw new InvalidMovieResponseError('Server returned invalid people');
@@ -138,13 +154,17 @@ function moviePath(movieId: string): string {
 }
 
 function requireMovie(value: unknown): AdminTitleDetail {
-  const movie = decodeMovieDetail(value);
+  if (!isRecord(value) || !Array.isArray(value.genres)) throw new InvalidMovieResponseError('Invalid genres');
+  const genreEntries = value.genres.map(requireCatalogEntry);
+  const movie = decodeMovieDetail({ ...value, genres: genreEntries.map(genre => genre.name) });
   if (!movie) throw new InvalidMovieResponseError('Server returned an invalid movie');
   const role = isRecord(value) ? value.franchiseRole : null;
   const franchiseRole = partRoles.find(candidate => candidate === role) ?? null;
   if (movie.franchise && !franchiseRole) throw new InvalidMovieResponseError('Invalid franchise role');
   return {
-    ...movie, franchiseRole,
+    ...movie, franchiseRole, version: revision(value.version), genreEntries,
+    ...(movie.franchise && isRecord(value.franchise)
+      ? { franchiseOrderVersion: revision(value.franchise.orderVersion) } : {}),
     ...(isRecord(value) && value.posterImage !== undefined
       ? { posterImage: decodeArt(value.posterImage, movie.id, 'poster', 'admin') } : {}),
     ...(isRecord(value) && value.backdropImage !== undefined

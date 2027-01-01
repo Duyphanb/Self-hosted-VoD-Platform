@@ -1,3 +1,4 @@
+import { revisionText as r } from '../src/strings/revision';
 import { batchText as batch } from '../src/strings/batch';
 import { studio } from '../src/strings/encodingStudio';
 import { queue } from '../src/strings/encoding';
@@ -13,7 +14,7 @@ test.use({ extraHTTPHeaders: { 'X-Fixture-App': '1' } });
 const titleId = '6f1c0f55-2d4a-4b64-9a43-1d0f3c7b8e21';
 const episodeId = '5f1e2d3c-4b5a-4968-8776-655443322110';
 const title = {
-  id: titleId, title: 'The Night Train', slug: 'night-train',
+  version: '5', id: titleId, title: 'The Night Train', slug: 'night-train',
   description: 'A passenger wakes up on a train travelling through the mountains.',
   releaseYear: 2025, posterUrl: null, genres: ['Drama'],
   status: 'PUBLISHED', contentType: 'MOVIE', partLabel: null, episodeCount: 1,
@@ -27,12 +28,13 @@ const detail = { ...title, episode, expectedEpisodeCount: null, completedPlayabl
 const listing = { items: [title], page: { page: 0, size: 20, totalElements: 1, totalPages: 1 } };
 const franchiseId = '7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d';
 const franchise = {
-  id: franchiseId, name: 'Night Trains', slug: 'night-trains', description: null, status: 'DRAFT',
+  version: '3', id: franchiseId, name: 'Night Trains', slug: 'night-trains', description: null, status: 'DRAFT',
   createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z'
 };
 const onePage = { page: 0, size: 100, totalElements: 1, totalPages: 1 };
+const adminGenres = [{ id: episodeId, name: 'Drama', slug: 'drama' }];
 const adminEpisode = {
-  id: episodeId, titleId, ordinal: 1, displayLabel: '1', name: 'Departure', synopsis: null,
+  version: '9', id: episodeId, titleId, ordinal: 1, displayLabel: '1', name: 'Departure', synopsis: null,
   videoStatus: null, status: 'PUBLISHED'
 };
 
@@ -40,7 +42,7 @@ const batchId = (index: number) => '00000000-0000-4000-a000-' + String(index).pa
 
 async function videoFixture(page: Page, size = 35) {
   await signIn(page);
-  const series = { ...detail, contentType: 'TV_SEASON', title: 'Chuyến tàu dài xuyên Việt '.repeat(5),
+  const series = { ...detail, genres: adminGenres, contentType: 'TV_SEASON', title: 'Chuyến tàu dài xuyên Việt '.repeat(5),
     episode: null, partLabel: 'Mùa 3 · Phần 2', expectedEpisodeCount: size, episodeCount: size,
     franchiseRole: null, status: 'DRAFT' };
   const episodes = Array.from({ length: size }, (_, i) => ({ ...adminEpisode, ordinal: i + 1, id: batchId(i + 1),
@@ -66,7 +68,7 @@ async function videoFixture(page: Page, size = 35) {
     }
     if (path === 'titles/' + titleId) return route.fulfill({ json: series });
     if (path === 'titles/' + titleId + '/episodes') {
-      return route.fulfill({ json: { items: episodes, page: { ...onePage, totalElements: episodes.length } } });
+      return route.fulfill({ json: { orderVersion: '8', items: episodes, page: { ...onePage, totalElements: episodes.length } } });
     }
     if (path.startsWith('episodes/')) {
       const item = episodes.find(row => path === 'episodes/' + row.id);
@@ -122,7 +124,8 @@ test('9B rechecks the reviewed revision on POST and preserves the library filter
   const { series, episodes } = await videoFixture(page, 2);
   const library = '/admin/titles?page=2&find=night';
   await page.route('**/api/v1/admin/titles?*', route => route.fulfill({
-    json: { items: [series], page: { page: 1, size: 20, totalElements: 21, totalPages: 2 } }
+    json: { items: [{ ...series, genres: title.genres }],
+      page: { page: 1, size: 20, totalElements: 21, totalPages: 2 } }
   }));
   let uploads = 0;
   await page.route('**/api/v1/admin/episodes/*/video', route => {
@@ -353,6 +356,7 @@ test('9B Studio Vietnamese controls, queue, matching and review reflow through 2
 });
 
 async function fixtures(page: Page) {
+  const snapshots = new Map<string, { version: string; savedAt: string | null; payload: unknown }>();
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/v1/auth/login' || path === '/api/v1/auth/refresh') {
@@ -361,6 +365,21 @@ async function fixtures(page: Page) {
         user: { id: titleId, email: 'admin@example.test', displayName: 'Fixture Admin', roles: ['ROLE_ADMIN'] }
       } });
       return;
+    }
+    if (path === '/api/v1/admin/editor-drafts') {
+      const request = route.request();
+      const params = new URL(request.url()).searchParams;
+      const key = params.get('slot')!;
+      const current = snapshots.get(key) ?? { version: '0', savedAt: null, payload: null };
+      if (request.method() === 'GET') return route.fulfill({ json: current });
+      const remove = request.method() === 'DELETE';
+      const { payload, expectedVersion } = remove ? { payload: null, expectedVersion: params.get('expectedVersion') }
+        : request.postDataJSON();
+      expect(expectedVersion).toBe(current.version);
+      const next = { payload, version: String(BigInt(current.version) + 1n),
+        savedAt: remove ? null : '2027-01-01T00:00:00Z' };
+      snapshots.set(key, next);
+      return route.fulfill({ json: next });
     }
     const responses: Record<string, unknown> = {
       '/api/v1/titles': listing,
@@ -372,16 +391,16 @@ async function fixtures(page: Page) {
       '/api/v1/home/availability': { items: [] },
       '/api/v1/me/recommendations': { seed: null, items: [] },
       '/api/v1/admin/titles': listing,
-      '/api/v1/admin/genres': [],
+      '/api/v1/admin/genres': adminGenres,
       [`/api/v1/titles/${titleId}`]: detail,
-      [`/api/v1/admin/titles/${titleId}`]: { ...detail, franchiseRole: null },
+      [`/api/v1/admin/titles/${titleId}`]: { ...detail, genres: adminGenres, franchiseRole: null },
       [`/api/v1/episodes/${episodeId}`]: { title, episode, synopsis: null },
       '/api/v1/admin/franchises': { items: [franchise], page: onePage },
       [`/api/v1/admin/franchises/${franchiseId}`]: {
-        franchise, items: [{ id: titleId, title: title.title, status: 'PUBLISHED', franchiseRole: 'MAIN' }],
+        franchise, orderVersion: '8', items: [{ version: '5', id: titleId, title: title.title, status: 'PUBLISHED', franchiseRole: 'MAIN' }],
         page: onePage
       },
-      [`/api/v1/admin/titles/${titleId}/episodes`]: { items: [adminEpisode], page: onePage }
+      [`/api/v1/admin/titles/${titleId}/episodes`]: { orderVersion: '8', items: [adminEpisode], page: onePage }
     };
     if (path === `/api/v1/episodes/${episodeId}/playback`) {
       await route.fulfill({ status: 409, json: {
@@ -919,7 +938,7 @@ test('keyboard menu and dialogs preserve focus across viewer and admin shells', 
   await page.keyboard.press('ArrowUp');
   await expect(page.getByRole('menuitem', { name: strings.auth.signOut })).toBeFocused();
   await page.keyboard.press('Enter');
-  const guard = page.getByRole('dialog', { name: strings.catalog.discardPrompt });
+  const guard = page.getByRole('dialog', { name: r.signOutPrompt });
   await expect(guard.getByRole('button', { name: strings.catalog.keepEditing })).toBeFocused();
   await scan(page);
   await page.keyboard.press('Escape');
@@ -1054,10 +1073,10 @@ test('P31 Admin keeps duplicate titles and episodes distinct from the account me
     const url = new URL(route.request().url());
     requests.push(url.pathname);
     const json = url.pathname.endsWith('/episodes')
-      ? { items: episodes, page: { ...onePage, totalElements: 2 } }
+      ? { orderVersion: '8', items: episodes, page: { ...onePage, totalElements: 2 } }
       : url.pathname.endsWith('/titles')
         ? { items: films, page: { ...listing.page, totalElements: 2 } }
-        : { ...detail, ...films[1], franchiseRole: null, episode: undefined };
+        : { ...detail, ...films[1], genres: adminGenres, franchiseRole: null, episode: undefined };
     return route.fulfill({ json });
   });
   await page.goto('/home');
@@ -1102,8 +1121,8 @@ test('P31 Admin keeps duplicate titles and episodes distinct from the account me
 
 test('P31 Admin carries the series origin through upload, reload, episode list and edit', async ({ page }) => {
   await fixtures(page);
-  const part = { ...detail, episode: undefined, contentType: 'TV_SEASON',
-    franchise: { id: franchiseId, name: franchise.name, order: 1 }, franchiseRole: 'MAIN' };
+  const part = { ...detail, genres: adminGenres, episode: undefined, contentType: 'TV_SEASON',
+    franchise: { id: franchiseId, name: franchise.name, order: 1, orderVersion: '8' }, franchiseRole: 'MAIN' };
   await page.route(`**/api/v1/admin/titles/${titleId}`, route => route.fulfill({ json: part }));
   await page.route(`**/api/v1/admin/episodes/${episodeId}`, route => route.fulfill({ json: adminEpisode }));
   const seriesUrl = '/admin/franchises/' + franchiseId;
@@ -1129,7 +1148,7 @@ test('archive confirmation scans clean while pending and after a recoverable err
   const gate = new Promise<void>(resolve => {
     release = resolve;
   });
-  await page.route(`**/api/v1/admin/titles/${titleId}`, async route => {
+  await page.route(`**/api/v1/admin/titles/${titleId}?expectedVersion=5`, async route => {
     if (route.request().method() !== 'DELETE') {
       await route.fallback();
       return;
@@ -1147,7 +1166,7 @@ test('archive confirmation scans clean while pending and after a recoverable err
   await expect(dialog.getByRole('button', { name: strings.catalog.archivingShort })).toBeVisible();
   await scan(page);
   release();
-  await expect(dialog.getByText(strings.catalog.archiveFailed)).toBeVisible();
+  await expect(dialog.getByText(r.unknown, { exact: true })).toBeVisible();
   await scan(page);
 });
 
@@ -1157,7 +1176,7 @@ test('the franchise archive dialog keeps focus while both actions are disabled',
   const gate = new Promise<void>(resolve => {
     release = resolve;
   });
-  await page.route(`**/api/v1/admin/franchises/${franchiseId}`, async route => {
+  await page.route(`**/api/v1/admin/franchises/${franchiseId}?expectedVersion=3`, async route => {
     if (route.request().method() !== 'DELETE') {
       await route.fallback();
       return;
@@ -1181,8 +1200,8 @@ test('the franchise archive dialog keeps focus while both actions are disabled',
   } finally {
     release();
   }
-  await expect(confirm).toBeEnabled();
-  await expect(dialog.getByText(strings.admin.saveError)).toBeVisible();
+  await expect(confirm).toBeDisabled();
+  await expect(dialog.getByText(r.unknown, { exact: true })).toBeVisible();
 });
 
 test('the shell refocuses the page when the loading heading is replaced', async ({ page }) => {
@@ -1217,7 +1236,7 @@ test('a pending save keeps the movie form and its save button at full opacity', 
       return;
     }
     await gate;
-    await route.fulfill({ json: detail });
+    await route.fulfill({ json: { ...detail, genres: adminGenres, version: '6' } });
   });
   await page.goto(`/admin/titles/${titleId}/edit`);
   await page.getByLabel(strings.catalog.title, { exact: true }).fill('Edited fixture');
@@ -1360,7 +1379,7 @@ for (const phase of ['checking', 'sending', 'saving'] as const) {
     }
     const path = `/admin/titles/${titleId}/video`;
     await page.route(`**/api/v1/admin/titles/${titleId}`, route =>
-      route.fulfill({ json: { ...detail, status: 'DRAFT', franchiseRole: null } }));
+      route.fulfill({ json: { ...detail, genres: adminGenres, status: 'DRAFT', franchiseRole: null } }));
     await page.goto(path);
     const file = page.getByLabel(strings.upload.file);
     await expect(file).toBeEnabled();
@@ -1689,16 +1708,16 @@ test('M13 bulk preview, focus, draft confirmation, keyboard and reflow', async (
       const { episodes } = request.postDataJSON();
       await wait;
       const created = episodes.map((row: { displayLabel: string; name: string | null }, i: number) =>
-        ({ ...adminEpisode, ...row, id: 'draft-' + i, ordinal: 2 + i, status: 'DRAFT' }));
+        ({ ...adminEpisode, ...row, id: batchId(i + 2), ordinal: 2 + i, status: 'DRAFT' }));
       items.push(...created);
       return route.fulfill({ status: 201, json: { items: created } });
     }
     if (pathname.endsWith('/episodes')) return route.fulfill({ json: {
-      items, page: { ...onePage, totalElements: items.length }
+      orderVersion: '8', items, page: { ...onePage, totalElements: items.length }
     } });
     return route.fulfill({ json: {
-      ...detail, episode: undefined, contentType: 'TV_SEASON', status: 'DRAFT', expectedEpisodeCount: 3,
-      franchise: { id: franchiseId, name: franchise.name, order: 1 }, franchiseRole: 'SIDE_STORY'
+      ...detail, genres: adminGenres, episode: undefined, contentType: 'TV_SEASON', status: 'DRAFT', expectedEpisodeCount: 3,
+      franchise: { id: franchiseId, name: franchise.name, order: 1, orderVersion: '8' }, franchiseRole: 'SIDE_STORY'
     } });
   });
   await page.goto(path + '/edit');
@@ -1747,7 +1766,7 @@ test('M13 bulk preview, focus, draft confirmation, keyboard and reflow', async (
   const post = page.waitForRequest(request => request.url().endsWith('/episodes/bulk'));
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
-  expect((await post).postDataJSON()).toEqual({ episodes: [
+  expect((await post).postDataJSON()).toEqual({ expectedOrderVersion: '8', episodes: [
     { displayLabel: 'OVA9', name: 'Gió đầu đông' }, { displayLabel: 'OVA10', name: null },
     { displayLabel: 'OVA11', name: 'Thư cũ' }
   ] });
@@ -3667,3 +3686,561 @@ test('artwork preview, keyboard upload and lost response recovery never replay a
   await expect(poster.getByText(copy.SUCCEEDED).or(poster.getByText(copy.missing))).toBeVisible();
   expect(posts).toBe(1);
 });
+
+
+test('9C Studio recovers a draft after F5, compares two edits and never replays a rejected PUT', async ({ page }) => {
+  await fixtures(page);
+  let version = '5';
+  const attempts: string[] = [];
+  await page.route('**/api/v1/admin/titles/' + titleId, route => {
+    const request = route.request();
+    if (request.method() === 'GET') return route.fulfill({ json: {
+      ...detail, genres: adminGenres, version, title: version === '5' ? title.title : 'Bản mới ' + version
+    } });
+    const data = request.postDataJSON();
+    expect(data.genreIds).toEqual([episodeId]);
+    expect(data).not.toHaveProperty('genres');
+    attempts.push(data.expectedVersion);
+    version = String(BigInt(version) + 1n);
+    return route.fulfill({ status: 409, json: {
+      status: 409, code: 'CATALOG_VERSION_CONFLICT', message: 'Conflict', timestamp: '2027-01-01T00:00:00Z'
+    } });
+  });
+  await page.goto('/admin/titles/' + titleId + '/edit');
+  const name = page.locator('#movie-title');
+  const genre = page.locator('#movie-genres');
+  await genre.fill('Kỳ');
+  await genre.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  await expect(genre).toHaveValue('Kỳ');
+  await genre.clear();
+  await name.fill('Nháp của mình');
+  await expect(page.getByText(r.saved('2027-01-01T00:00:00Z'))).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: r.resume }).press('Enter');
+  await expect(name).toHaveValue('Nháp của mình');
+  const save = page.getByRole('button', { name: strings.common.saveChanges });
+  await save.press('Enter');
+  await expect(page.getByText('Bản mới 6', { exact: true })).toBeVisible();
+  const mine = page.getByRole('radio', { name: strings.catalog.title + ' · ' + r.mine });
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 820 });
+    await assertReflow(page);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  await page.emulateMedia({ forcedColors: 'active' });
+  await assertReflow(page);
+  await mine.press('Space');
+  await expect(mine).toBeChecked();
+  await page.getByRole('button', { name: r.apply }).press('Enter');
+  await expect(name).toBeFocused();
+  expect(attempts).toEqual(['5']);
+  await save.press('Enter');
+  await expect(page.getByText('Bản mới 7', { exact: true })).toBeVisible();
+  expect(attempts).toEqual(['5', '6']);
+});
+
+test('9C Studio resumes a reordered draft only against its original membership and version', async ({ page }) => {
+  await fixtures(page);
+  const path = '/admin/franchises/' + franchiseId;
+  const items = ['A', 'B'].map((label, index) => ({
+    ...title, id: batchId(index), title: label, franchiseRole: 'MAIN'
+  }));
+  const base = { orderVersion: '8', items: items.map(item => ({ id: item.id, label: item.title })) };
+  const ids = [items[1].id, items[0].id];
+  let orderVersion = '8';
+  const writes: unknown[] = [];
+  await page.route('**/api/v1' + path + '**', route => {
+    if (route.request().method() !== 'GET') {
+      writes.push(route.request().postDataJSON());
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ json: { franchise, orderVersion, items, page: { ...onePage, totalElements: 2 } } });
+  });
+  await page.route('**/api/v1/admin/editor-drafts?*', route => route.fulfill({ json: {
+    version: '3', savedAt: '2027-01-01T00:00:00Z', payload: { base, ids }
+  } }));
+  await page.goto(path);
+  const resume = page.getByRole('button', { name: r.resume });
+  await resume.click();
+  await expect(page.getByRole('button', { name: /^Xuống · B, vị trí 1$/ })).toBeEnabled();
+  await expect(page.getByRole('button', { name: strings.admin.save, exact: true })).toBeEnabled();
+  expect(writes).toEqual([]);
+  await page.reload();
+  await expect(resume).toBeVisible();
+  orderVersion = '9';
+  await resume.click();
+  await expect(page.getByRole('button', { name: r.resetOrder })).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test('9C Studio reconciles bulk creation on reload before the 201 response', async ({ page }) => {
+  await fixtures(page);
+  const text = strings.bulk;
+  const path = '/admin/titles/' + titleId;
+  let posts = 0;
+  const items = [adminEpisode];
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1' + path + '**', async route => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname.endsWith('/bulk')) {
+      posts++;
+      items.push({ ...adminEpisode, id: batchId(2), ordinal: 2, displayLabel: '2', status: 'DRAFT' });
+      await wait;
+      return route.abort();
+    }
+    if (pathname.endsWith('/episodes')) return route.fulfill({ json: {
+      orderVersion: posts ? '9' : '8', items, page: { ...onePage, totalElements: items.length }
+    } });
+    return route.fulfill({ json: { ...detail, genres: adminGenres, episode: undefined, contentType: 'TV_SEASON' } });
+  });
+  await page.goto(path + '/episodes');
+  const open = page.getByRole('button', { name: text.open });
+  await open.click();
+  await page.getByLabel(text.to, { exact: true }).fill('2');
+  await expect(page.getByText(r.saved('2027-01-01T00:00:00Z'))).toBeVisible();
+  const create = page.getByRole('button', { name: text.create(1) + '…' });
+  await create.click();
+  await page.getByRole('dialog').getByRole('button', { name: text.create(1) }).click();
+  await expect.poll(() => posts).toBe(1);
+  try {
+    await page.reload();
+  } finally {
+    release();
+  }
+  await open.click();
+  await page.getByRole('button', { name: r.resume }).click();
+  await expect(page.getByText(text.unknown)).toBeVisible();
+  await expect(create).toBeDisabled();
+  await page.getByRole('button', { name: text.refresh }).click();
+  await expect(page.getByRole('button', { name: r.confirm })).toBeVisible();
+  expect(posts).toBe(1);
+});
+
+for (const committed of [false, true]) {
+  test('9C Studio preserves the immediate order intent across a lost 204, committed=' + committed, async ({ page }) => {
+    await fixtures(page);
+    const path = '/admin/franchises/' + franchiseId;
+    const items = ['A', 'B'].map((label, index) => ({
+      ...title, id: batchId(index), title: label, franchiseRole: 'MAIN'
+    }));
+    let writes = 0;
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await page.route('**/api/v1' + path + '**', async route => {
+      if (route.request().method() === 'PUT') {
+        writes++;
+        expect(route.request().postDataJSON()).toEqual({ expectedVersion: '8', ids: [items[1].id, items[0].id] });
+        await wait;
+        return route.abort();
+      }
+      const changed = committed && writes > 0;
+      const members = (changed ? [...items].reverse() : items).map((item, i) => ({
+        ...item, franchise: { id: franchiseId, name: franchise.name, order: i + 1 }
+      }));
+      return route.fulfill({ json: { franchise, orderVersion: changed ? '9' : '8',
+        items: members, page: { ...onePage, totalElements: 2 } } });
+    });
+    await page.goto(path);
+    await page.getByRole('button', { name: /^Xuống · A · night-train,/ }).click();
+    await expect.poll(() => writes).toBe(1);
+    try {
+      await page.reload();
+    } finally {
+      release();
+    }
+    await page.getByRole('button', { name: r.resume }).click({ timeout: 5000 });
+    await expect(page.getByRole('heading', { name: r.unknown })).toBeVisible();
+    const mine = page.locator('div').filter({ hasText: new RegExp('^' + r.mine) }).getByRole('listitem');
+    await expect(mine.first()).toContainText(items[1].id);
+    await expect(mine.last()).toContainText(items[0].id);
+    await expect(mine.first()).toContainText(r.savedPosition(2, 'B'));
+    await expect(page.getByText(workspace.positionChanged)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: r.resetOrder })).toBeDisabled();
+    expect(writes).toBe(1);
+  });
+}
+
+test('9C Studio reconciles a pending genre independently of the title on F5', async ({ page }) => {
+  await fixtures(page);
+  const name = 'Thể loại mới';
+  let posts = 0;
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/admin/genres', async route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: adminGenres });
+    posts++;
+    await wait;
+    return route.abort();
+  });
+  await page.goto('/admin/titles/' + titleId + '/edit');
+  const genre = page.locator('#movie-genres');
+  await genre.fill(name);
+  await expect(page.getByText(r.saved('2027-01-01T00:00:00Z'))).toBeVisible();
+  const create = page.getByRole('button', { name: r.create, exact: true });
+  await create.click();
+  await expect.poll(() => posts).toBe(1);
+  try {
+    await page.reload();
+  } finally {
+    release();
+  }
+  await page.getByRole('button', { name: r.resume }).click();
+  await expect(genre).toHaveValue(name);
+  await expect(create).toBeDisabled();
+  await expect(page.getByRole('heading', { name: r.unknown })).toHaveCount(0);
+  await page.getByRole('button', { name: r.checkGenre }).click();
+  await page.getByRole('button', { name: r.reselect }).click();
+  await expect(genre).toBeEnabled();
+  expect(posts).toBe(1);
+});
+
+test('9C Studio keeps an explicit MAIN choice after a concurrent description edit', async ({ page }) => {
+  await fixtures(page);
+  const writes: { expectedVersion: string; franchiseRole?: string }[] = [];
+  await page.route('**/api/v1/admin/titles/' + titleId, route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: {
+      ...detail, genres: adminGenres, version: writes.length ? '6' : '5',
+      description: writes.length ? 'Bản mô tả vừa cập nhật' : detail.description,
+      franchise: { id: franchiseId, name: franchise.name, order: 1, orderVersion: '8' }, franchiseRole: 'MAIN'
+    } });
+    writes.push(route.request().postDataJSON());
+    return route.fulfill({ status: 409, json: {
+      status: 409, code: 'CATALOG_VERSION_CONFLICT', message: 'Conflict', timestamp: '2027-01-01T00:00:00Z'
+    } });
+  });
+  await page.goto('/admin/titles/' + titleId + '/edit');
+  const role = page.locator('#movie-franchiseRole');
+  await role.selectOption('SPECIAL');
+  await role.selectOption('MAIN');
+  const save = page.getByRole('button', { name: strings.common.saveChanges });
+  await save.click();
+  const choose = (field: string, which: string) => page.getByRole('radio', { name: field + ' · ' + which });
+  await choose(strings.catalog.description, r.latest).check();
+  const mine = choose(strings.admin.franchises, r.mine);
+  await expect(mine).toBeVisible();
+  await mine.check();
+  await page.getByRole('button', { name: r.apply }).click();
+  expect(writes).toHaveLength(1);
+  await save.click();
+  await expect.poll(() => writes.length).toBe(2);
+  expect(writes[1]).toMatchObject({ expectedVersion: '6', franchiseRole: 'MAIN', description: 'Bản mô tả vừa cập nhật' });
+});
+
+test('9C Studio defers a competing order draft until the open episode editor closes', async ({ page }) => {
+  await fixtures(page);
+  let remote = false;
+  let checked = false;
+  await page.route('**/api/v1/admin/editor-drafts?*', async route => {
+    const path = new URL(route.request().url());
+    if (path.searchParams.get('slot') !== 'order/episodes/' + titleId || !remote) return route.fallback();
+    checked = true;
+    return route.fulfill({ json: { version: '1', savedAt: '2027-01-01T00:00:00Z', payload: {
+      base: { items: [{ id: episodeId, label: 'Tập 1' }], orderVersion: '8' }, ids: [episodeId], review: 'unknown'
+    } } });
+  });
+  await page.goto('/admin/titles/' + titleId + '/episodes');
+  await page.getByRole('button', { name: strings.admin.edit, exact: true }).click();
+  const name = page.locator('#episode-name');
+  await name.fill('Đang sửa cùng lúc');
+  remote = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => checked).toBe(true);
+  await expect(name).toHaveValue('Đang sửa cùng lúc');
+  await expect(page.getByText(r.draftConflict)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: r.chooseRemote })).toHaveCount(0);
+  await page.getByRole('button', { name: strings.common.cancel, exact: true }).click();
+  await expect(page.getByText(r.draftConflict)).toBeVisible();
+  await expect(page.getByRole('button', { name: r.chooseRemote })).toBeVisible();
+});
+
+for (const interrupt of ['focus', 'reload', 'lost']) {
+  test('9C Studio preserves the pending person intent across ' + interrupt, async ({ page }) => {
+    await fixtures(page);
+    const person = { id: batchId(18), name: 'Người trùng tên', slug: 'nguoi-trung-ten' };
+    const saved: unknown[] = [];
+    await page.route('**/api/v1/admin/titles/' + titleId, route => {
+      if (route.request().method() === 'GET') return route.fallback();
+      saved.push(route.request().postDataJSON().people);
+      return route.fulfill({ status: 409, json: {
+        status: 409, code: 'CATALOG_VERSION_CONFLICT', message: 'Conflict', timestamp: '2027-01-01T00:00:00Z'
+      } });
+    });
+    let posts = 0;
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await page.route('**/api/v1/admin/people**', async route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: {
+        items: posts ? [person, { ...person, id: batchId(19), slug: person.slug + '-2' }] : [],
+        page: { page: 0, size: 20, totalElements: posts ? 2 : 0, totalPages: posts ? 1 : 0 }
+      } });
+      posts++;
+      await wait;
+      if (interrupt === 'lost') return route.abort();
+      return route.fulfill({ status: 201, json: person });
+    });
+    await page.goto('/admin/titles/' + titleId + '/edit');
+    await page.getByRole('button', { name: strings.credits.add }).click();
+    const input = page.locator('#movie-people-0-personId');
+    await input.fill(person.name);
+    const create = page.getByRole('button', { name: strings.credits.create(person.name) });
+    await expect(page.getByText(r.saved('2027-01-01T00:00:00Z'))).toBeVisible();
+    await create.click();
+    await expect.poll(() => posts).toBe(1);
+    try {
+      if (interrupt === 'focus') {
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await expect(input).toBeVisible();
+      }
+      if (interrupt === 'reload') await page.reload();
+    } finally {
+      release();
+    }
+    if (interrupt === 'reload') await page.getByRole('button', { name: r.resume }).click();
+    if (interrupt !== 'focus') {
+      await expect(page.getByText(r.personUnknown)).toBeVisible();
+      await expect(create).toHaveCount(0);
+      await page.getByRole('button', { name: r.checkPeople }).click();
+      const match = page.getByRole('button').filter({ hasText: person.id });
+      await expect(match).toBeVisible();
+      await expect(page.getByRole('button').filter({ hasText: batchId(19) })).toBeVisible();
+      await match.click();
+    }
+    await expect(input).toHaveValue(person.name);
+    await expect(create).toHaveCount(0);
+    await page.getByRole('button', { name: strings.common.saveChanges }).click();
+    await expect.poll(() => saved).toEqual([[{ personId: person.id, role: 'ACTOR' }]]);
+    expect(posts).toBe(1);
+  });
+}
+
+test('9C Studio refreshes a renamed credit by ID on resume and comparison', async ({ page }) => {
+  await fixtures(page);
+  const person = { id: batchId(18), name: 'Tên lúc chọn', slug: 'ten-luc-chon' };
+  const other = { ...person, id: batchId(19), slug: 'ten-luc-chon-2' };
+  const saved: unknown[] = [];
+  await page.route('**/api/v1/admin/titles/' + titleId, route => {
+    if (route.request().method() === 'GET') return route.fallback();
+    saved.push(route.request().postDataJSON().people);
+    person.name = 'Tên lúc so sánh';
+    return route.fulfill({ status: 409, json: {
+      status: 409, code: 'CATALOG_VERSION_CONFLICT', message: 'Conflict', timestamp: '2027-01-01T00:00:00Z'
+    } });
+  });
+  let missing = true;
+  await page.route('**/api/v1/admin/people**', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const size = Number(params.get('size'));
+    const index = Number(params.get('page'));
+    const first = [other, ...Array.from({ length: size - 1 }, (_, i) => ({
+      id: batchId(100 + i), name: 'An ' + i, slug: 'an-' + i
+    }))];
+    const all = params.has('q') ? [other, person] : missing ? first : [...first, person];
+    return route.fulfill({ json: {
+      items: all.slice(index * size, (index + 1) * size),
+      page: { page: index, size, totalElements: all.length, totalPages: Math.ceil(all.length / size) }
+    } });
+  });
+  await page.goto('/admin/titles/' + titleId + '/edit');
+  await page.getByRole('button', { name: strings.credits.add }).click();
+  const input = page.locator('#movie-people-0-personId');
+  await input.fill(person.name);
+  await page.getByRole('option').filter({ hasText: person.id }).click();
+  await expect(page.getByText(r.saved('2027-01-01T00:00:00Z'))).toBeVisible();
+  person.name = 'Tên khi mở lại';
+  await page.reload();
+  await page.getByRole('button', { name: r.resume }).click();
+  await expect(page.getByRole('heading', { name: r.loadFailed })).toBeVisible();
+  await expect(page.getByRole('button', { name: strings.common.saveChanges })).toHaveCount(0);
+  expect(saved).toHaveLength(0);
+  missing = false;
+  await page.getByRole('button', { name: strings.common.retry, exact: true }).click();
+  await expect(input).toHaveValue(person.name);
+  await page.getByRole('button', { name: strings.common.saveChanges }).click();
+  await expect.poll(() => saved).toEqual([[{ personId: person.id, role: 'ACTOR' }]]);
+  await expect(page.getByText(person.name + ' · ACTOR · ' + person.id)).toBeVisible();
+  await page.getByRole('radio', { name: strings.catalog.formCredits + ' · ' + r.mine }).check();
+  await page.getByRole('button', { name: r.apply }).click();
+  await expect(input).toHaveValue(person.name);
+});
+
+test('9C Studio sign-out retains only the acknowledged draft for the same account', async ({ page }) => {
+  await signIn(page);
+  const edit = '/admin/titles/' + titleId + '/edit';
+  const name = page.locator('#movie-title');
+  const saved = 'Bản đã đồng bộ';
+  const unsynced = 'Phần chưa lên máy chủ';
+  let deletes = 0;
+  await page.route('**/api/v1/auth/logout', route => route.fulfill({ status: 204 }));
+  await page.route('**/api/v1/admin/editor-drafts?*', route => {
+    const request = route.request();
+    if (request.method() === 'DELETE') deletes++;
+    if (request.method() === 'PUT' && request.postDataJSON().payload.values.title === unsynced) {
+      return route.fulfill({ status: 413, json: {
+        status: 413, code: 'PAYLOAD_TOO_LARGE', message: 'Limit', timestamp: '2027-01-01T00:00:00Z'
+      } });
+    }
+    return route.fallback();
+  });
+  await page.goto(edit);
+  await name.fill(saved);
+  await expect(page.getByText(r.saved('2027-01-01T00:00:00Z'))).toBeVisible();
+  await name.fill(unsynced);
+  await expect(page.getByText(r.draftLimit)).toBeVisible();
+  await page.getByRole('button', { name: strings.layout.accountMenu }).click();
+  await page.getByRole('menuitem', { name: strings.auth.signOut }).click();
+  const dialog = page.getByRole('dialog', { name: r.signOutPrompt });
+  await expect(dialog).toHaveAccessibleDescription(r.signOutHelp);
+  await expect(dialog.getByRole('button', { name: strings.catalog.discard })).toHaveCount(0);
+  await dialog.getByRole('button', { name: strings.auth.signOut }).click();
+  await expect(page.getByRole('heading', { name: strings.auth.signIn })).toBeVisible();
+  await page.getByLabel(strings.auth.email).fill('admin@example.test');
+  await page.getByLabel(strings.auth.password).fill('Fixture-password!');
+  await page.getByRole('button', { name: strings.auth.signIn, exact: true }).click();
+  await expect(page.getByRole('button', { name: strings.layout.accountMenu })).toBeVisible();
+  await page.goto(edit);
+  await page.getByRole('button', { name: r.resume }).click();
+  await expect(name).toHaveValue(saved);
+  expect(deletes).toBe(0);
+});
+
+test('9C Studio verifies the destination order before resuming a transfer', async ({ page }) => {
+  await fixtures(page);
+  const source = batchId(70);
+  let version = '8';
+  const writes: unknown[] = [];
+  await page.route('**/api/v1/admin/titles/' + titleId, route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: {
+      ...detail, genres: adminGenres, franchiseRole: 'MAIN',
+      franchise: { id: source, name: 'Loạt cũ', order: 1, orderVersion: '7' }
+    } });
+    writes.push(route.request().postDataJSON());
+    return route.abort();
+  });
+  await page.route('**/api/v1/admin/franchises/' + franchiseId + '**', route => route.fulfill({ json: {
+    franchise, orderVersion: version, items: [], page: { ...onePage, totalElements: 0, totalPages: 0 }
+  } }));
+  await page.goto('/admin/titles/' + titleId + '/edit');
+  const picker = page.locator('#movie-franchiseId');
+  await picker.focus();
+  await picker.selectOption(franchiseId);
+  const order = page.locator('#movie-franchiseOrder');
+  await order.fill('3');
+  const name = page.locator('#movie-title');
+  await name.fill('Chuyển loạt');
+  await expect(page.getByText(r.saved('2027-01-01T00:00:00Z'))).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: r.resume }).click();
+  await expect(order).toBeEnabled();
+  await expect(order).toHaveValue('3');
+  await expect(picker).toHaveValue(franchiseId);
+  await expect(name).toHaveValue('Chuyển loạt');
+  await expect(page.getByText(r.compare)).toHaveCount(0);
+  version = '9';
+  await page.reload();
+  await page.getByRole('button', { name: r.resume }).click();
+  await expect(page.getByText(r.compare)).toBeVisible();
+  await expect(order).toBeDisabled();
+  expect(writes).toHaveLength(0);
+});
+
+test('9C Studio resumes a reconciled episode against its own version after F5', async ({ page }) => {
+  await fixtures(page);
+  const item = { ...adminEpisode };
+  const writes: string[] = [];
+  let orderVersion = '8';
+  await page.route('**/api/v1/admin/titles/' + titleId + '/episodes?*', route => route.fulfill({
+    json: { orderVersion, items: [item], page: onePage }
+  }));
+  await page.route('**/api/v1/admin/episodes/' + episodeId, route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: item });
+    writes.push(route.request().postDataJSON().expectedVersion);
+    item.version = '10';
+    item.name = 'Người khác đổi tên';
+    return route.fulfill({ status: 409, json: {
+      status: 409, code: 'CATALOG_VERSION_CONFLICT', message: 'Conflict', timestamp: '2027-01-01T00:00:00Z'
+    } });
+  });
+  await page.goto('/admin/titles/' + titleId + '/episodes');
+  const edit = page.getByRole('button', { name: strings.admin.edit, exact: true });
+  await edit.click();
+  const name = page.locator('#episode-name');
+  await name.fill('Tên tập cần giữ');
+  await page.getByRole('button', { name: strings.admin.save, exact: true }).click();
+  await page.getByRole('radio', { name: strings.admin.name + ' · ' + r.mine }).check();
+  const saved = page.waitForResponse(response => {
+    const request = response.request();
+    if (!response.url().includes('/editor-drafts?') || request.method() !== 'PUT') return false;
+    const { payload } = request.postDataJSON();
+    return payload.version === '10' && !payload.review && payload.values.name === 'Tên tập cần giữ';
+  });
+  await page.getByRole('button', { name: r.apply }).click();
+  await saved;
+  orderVersion = '11';
+  await page.reload();
+  await edit.click();
+  await page.getByRole('button', { name: r.resume }).click();
+  await expect(name).toBeEnabled();
+  await expect(name).toHaveValue('Tên tập cần giữ');
+  await expect(page.getByText(r.compare)).toHaveCount(0);
+  item.version = '11';
+  item.name = 'Đổi lần nữa';
+  await page.reload();
+  await edit.click();
+  await page.getByRole('button', { name: r.resume }).click();
+  await expect(page.getByText(r.compare)).toBeVisible();
+  await expect(name).toBeDisabled();
+  expect(writes).toEqual(['9']);
+});
+
+test('9C Studio checks a previously opened episode list again on resume and keeps a failed read retryable',
+  async ({ page }) => {
+    await fixtures(page);
+    const latest = { ...adminEpisode };
+    const mine = 'Tên đã lưu nháp';
+    let reads = 0;
+    const writes: string[] = [];
+    await page.route('**/api/v1/admin/titles/' + titleId + '/episodes?*', route => route.fulfill({
+      json: { orderVersion: '8', items: [latest], page: onePage }
+    }));
+    await page.route('**/api/v1/admin/episodes/' + episodeId, route => {
+      if (route.request().method() !== 'GET') writes.push(route.request().method());
+      if (++reads === 1) return route.abort();
+      return route.fulfill({ json: latest });
+    });
+    await page.route('**/api/v1/admin/editor-drafts?*', route => {
+      const request = route.request();
+      if (!new URL(request.url()).searchParams.get('slot')?.startsWith('episode/')) return route.fallback();
+      const base = { name: adminEpisode.name, displayLabel: '1', synopsis: '', slug: '', description: '',
+        status: 'PUBLISHED' };
+      const saved = { base, values: { ...base, name: mine }, version: '9', slugEdited: true };
+      return route.fulfill({ json: { version: '4', savedAt: '2027-01-01T00:00:00Z',
+        payload: request.method() === 'GET' ? saved : request.postDataJSON().payload } });
+    });
+    await page.goto('/admin/titles/' + titleId + '/episodes');
+    const edit = page.getByRole('button', { name: strings.admin.edit, exact: true });
+    await expect(edit).toBeEnabled();
+    latest.version = '10';
+    latest.name = 'Tên thay đổi sau khi tải danh sách';
+    await edit.click();
+    const resume = page.getByRole('button', { name: r.resume });
+    await resume.click();
+    await expect(page.getByText(r.loadFailed)).toBeVisible();
+    await expect(page.locator('#episode-name')).toHaveCount(0);
+    await resume.click();
+    await expect(page.getByText(r.compare)).toBeVisible();
+    await expect(page.getByText(latest.name, { exact: true })).toBeVisible();
+    await expect(page.locator('#episode-name')).toHaveValue(mine);
+    await expect(page.locator('#episode-name')).toBeDisabled();
+    expect(writes).toEqual([]);
+    expect(reads).toBe(2);
+  });

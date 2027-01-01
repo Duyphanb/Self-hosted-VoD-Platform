@@ -7,11 +7,18 @@ import { Select, TextInput } from '../../../components/Primitives';
 import { ApiRequestError, AuthenticationSupersededError } from '../../../lib/api/client';
 import { apiFieldMessage, errorDetails, errorSummary } from '../../../lib/api/errorDetails';
 import { useApiClient } from '../../auth/AuthContext';
-import { createPerson, type Person } from '../adminMoviesApi';
+import { revisionText as r } from '../../../strings/revision';
+import { uncertain } from '../../admin/revisions';
+import { createPerson, searchPeople, type Person, type PersonPage } from '../adminMoviesApi';
 import { usePeopleSearch } from '../adminMovieQueries';
 import { validatePersonName, type MovieFormCredit, type MovieFormErrors } from '../movieFormModel';
 
-interface CreditsEditorProps {
+interface PersonCreation {
+  beforeCreate?: (key: string) => Promise<boolean>;
+  onPending?: (pending: boolean) => void;
+}
+
+interface CreditsEditorProps extends PersonCreation {
   value: MovieFormCredit[];
   onChange: (credits: MovieFormCredit[]) => void;
   errors?: MovieFormErrors;
@@ -19,10 +26,11 @@ interface CreditsEditorProps {
   onForbidden?: () => void;
 }
 
-let nextCreditKey = 0;
-
-export function CreditsEditor({ value, onChange, errors = {}, disabled = false, onForbidden }: CreditsEditorProps) {
+export function CreditsEditor({
+  value, onChange, errors = {}, disabled = false, onForbidden, beforeCreate, onPending
+}: CreditsEditorProps) {
   const latest = useRef(value);
+  const nextCreditKey = useRef(0);
   useLayoutEffect(() => {
     latest.current = value;
   }, [value]);
@@ -67,6 +75,8 @@ export function CreditsEditor({ value, onChange, errors = {}, disabled = false, 
           index={index}
           key={credit.key}
           onForbidden={onForbidden}
+          beforeCreate={beforeCreate}
+          onPending={onPending}
           onMove={(step) => move(index, step)}
           onRemove={() => {
             if (disabled) return;
@@ -87,7 +97,13 @@ export function CreditsEditor({ value, onChange, errors = {}, disabled = false, 
         id="movie-people"
         onClick={() => {
           if (disabled || latest.current.length >= 50) return;
-          change([...latest.current, { key: `new-credit-${++nextCreditKey}`, personId: '', name: '', role: 'ACTOR' }]);
+          // A restored row can already have a key from another tab's counter.
+          const used = new Set(latest.current.map(row => row.key));
+          let key: string;
+          do {
+            key = 'new-credit-' + ++nextCreditKey.current;
+          } while (used.has(key));
+          change([...latest.current, { key, personId: '', name: '', role: 'ACTOR' }]);
         }}
         type="button"
       >{strings.credits.add}</Button>
@@ -95,7 +111,7 @@ export function CreditsEditor({ value, onChange, errors = {}, disabled = false, 
   );
 }
 
-interface CreditRowProps {
+interface CreditRowProps extends PersonCreation {
   credit: MovieFormCredit;
   index: number;
   total: number;
@@ -108,7 +124,7 @@ interface CreditRowProps {
 }
 
 function CreditRow({
-  credit, index, total, errors, disabled, onUpdate, onMove, onRemove, onForbidden
+  credit, index, total, errors, disabled, onUpdate, onMove, onRemove, onForbidden, beforeCreate, onPending
 }: CreditRowProps) {
   const apiClient = useApiClient();
   const queryClient = useQueryClient();
@@ -131,7 +147,7 @@ function CreditRow({
   const personError = localError ?? errors[`people[${index}].personId`] ?? errors[`people[${index}].name`] ?? errors[`people[${index}]`];
   const roleError = errors[`people[${index}].role`];
   const queryTooLong = Array.from(credit.name).length > 100;
-  const canSearch = open && !credit.personId && !queryTooLong && query === credit.name;
+  const canSearch = open && !credit.createUnknown && !credit.personId && !queryTooLong && query === credit.name;
   const people = usePeopleSearch(query, page, canSearch);
   const options = canSearch ? people.data?.items ?? [] : [];
   const searchFailed = canSearch && people.isError && !(people.error instanceof AuthenticationSupersededError);
@@ -168,13 +184,13 @@ function CreditRow({
 
   const select = (person: Person) => {
     if (busy) return;
-    const message = latestUpdate.current({ personId: person.id, name: person.name });
+    const message = latestUpdate.current({ personId: person.id, name: person.name, createUnknown: undefined });
     setLocalError(message);
     setOpen(false);
   };
 
   const create = async () => {
-    if (disabled || createInFlight.current) return;
+    if (disabled || credit.createUnknown || createInFlight.current) return;
     const invalid = validatePersonName(credit.name);
     if (invalid) {
       setLocalError(invalid);
@@ -184,8 +200,11 @@ function CreditRow({
     // Keep a stable focus target while this row's controls become disabled.
     rowRef.current?.focus();
     setCreating(true);
+    setOpen(false);
     setLocalError(null);
+    onPending?.(true);
     try {
+      if (beforeCreate && !await beforeCreate(credit.key)) return;
       const person = await createPerson(apiClient, credit.name);
       void queryClient.invalidateQueries({ queryKey: ['admin-catalog', 'people'] });
       if (mounted.current) {
@@ -195,12 +214,17 @@ function CreditRow({
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 403) onForbidden?.();
       if (mounted.current && !(error instanceof AuthenticationSupersededError)) {
+        if (uncertain(error)) {
+          latestUpdate.current({ createUnknown: true });
+          return;
+        }
         const fieldError = error instanceof ApiRequestError ? error.apiError?.fieldErrors?.find((field) => field.field === 'name')?.message : null;
         const details = errorDetails(error);
         setLocalError(errorSummary({ ...details, message: fieldError ? apiFieldMessage('name', fieldError) : details.message }));
       }
     } finally {
       createInFlight.current = false;
+      onPending?.(false);
       if (mounted.current) {
         restoreCreationFocus.current = true;
         setCreating(false);
@@ -224,6 +248,7 @@ function CreditRow({
           aria-expanded={open}
           aria-invalid={Boolean(personError)}
           autoComplete="off"
+          disabled={credit.createUnknown}
           id={inputId}
           onChange={(event) => {
             setLocalError(latestUpdate.current({ name: event.target.value, personId: '' }));
@@ -307,7 +332,10 @@ function CreditRow({
             </Button>
           </div>
         ) : null}
-        {!credit.personId && credit.name.trim() ? (
+        {credit.createUnknown ? <PersonReview name={credit.name} select={select} onRestart={() => {
+          setLocalError(latestUpdate.current({ createUnknown: undefined }));
+          setOpen(false);
+        }} /> : !credit.personId && credit.name.trim() ? (
           <Button variant="secondary" className="justify-self-start" onClick={() => void create()} type="button">
             {creating ? strings.credits.creating : strings.credits.create(credit.name.trim())}
           </Button>
@@ -337,4 +365,44 @@ function CreditRow({
       </div>
     </fieldset>
   );
+}
+
+function PersonReview({ name, select, onRestart }: {
+  name: string; select: (person: Person) => void; onRestart: () => void;
+}) {
+  const api = useApiClient();
+  const [result, setResult] = useState<PersonPage>();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  const read = async (page: number) => {
+    setBusy(true);
+    setFailure('');
+    try {
+      const term = Array.from(name.trim()).slice(0, 100).join('');
+      setResult(await searchPeople(api, term, page));
+    } catch (error) {
+      setResult(undefined);
+      setFailure(errorSummary(errorDetails(error)));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <div className="grid gap-2 [overflow-wrap:anywhere]">
+    <p role="alert">{r.personUnknown}</p>
+    <Button variant="secondary" disabled={busy} onClick={() => void read(0)}>{r.checkPeople}</Button>
+    {failure && <p role="alert">{failure}</p>}
+    {result && !busy && <>
+      {!result.items.length && <p>{strings.credits.noMatches}</p>}
+      {result.items.map(person => <Button key={person.id} className="whitespace-normal" variant="secondary"
+        onClick={() => select(person)}>{person.name} · {person.slug} · {person.id}</Button>)}
+      {result.page.totalPages > 1 && <div className="flex flex-wrap gap-2">
+        <Button disabled={result.page.page === 0} onClick={() => void read(result.page.page - 1)}>
+          {strings.credits.previous}
+        </Button>
+        <Button disabled={result.page.page + 1 >= result.page.totalPages}
+          onClick={() => void read(result.page.page + 1)}>{strings.credits.next}</Button>
+      </div>}
+      <Button variant="secondary" onClick={onRestart}>{r.newPersonIntent}</Button>
+    </>}
+  </div>;
 }

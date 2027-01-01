@@ -103,6 +103,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
     ));
 
     private static final UUID EXISTING_MOVIE = id("movie-existing");
+    private static final UUID ROMANCE = id("genre-romance");
     private static final UUID ACTION = id("genre-action");
     private static final UUID DIRECTOR = id("person-victor-vu");
     private static final UUID NAMESAKE_1 = id("person-le-van-nam-1");
@@ -115,16 +116,16 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
     private static final String SLUG_PATTERN = "must match \\\"^[a-z0-9]+(-[a-z0-9]+)*$\\\"";
 
     /**
-     * A valid body whose new genre and new person do not exist before the request. The validation
+     * A valid body with an existing genre and a new person. The validation
      * cases change one part of it.
      */
     private static final String VALID_BODY = """
             {
               "title": "Mắt Biếc", "slug": "mat-biec", "description": "A story of first love.",
-              "releaseYear": 2019, "maturityRating": "T13", "genres": ["Tình Cảm"],
+              "releaseYear": 2019, "maturityRating": "T13", "genreIds": ["%s"],
               "people": [{"name": "Trúc Anh", "role": "ACTOR"}], "status": "PUBLISHED", "contentType": "MOVIE"
             }
-            """;
+            """.formatted(ROMANCE);
 
     @Autowired
     private MockMvc mockMvc;
@@ -146,6 +147,11 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
 
     @Autowired
     private MovieController movieController;
+
+    @org.junit.jupiter.api.BeforeEach
+    void seedGenre() {
+        genreRepository.saveAndFlush(new Genre(ROMANCE, "Tình Cảm", "tinh-cam"));
+    }
 
     @AfterEach
     void clearSecurityContext() {
@@ -204,7 +210,9 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
     void methodSecurityRequiresTheAdminRoleWithoutTheUrlRule() {
         persistPeopleGenresAndExistingMovie();
         UpsertMovieRequest create = request("mat-biec");
-        UpsertMovieRequest update = request("existing-movie");
+        UpsertMovieRequest update = request("existing-movie").withConditions("0", List.of());
+        var archive = new org.springframework.mock.web.MockHttpServletRequest();
+        archive.setParameter("expectedVersion", "1");
 
         var user = new TestingAuthenticationToken(UUID.randomUUID().toString(), null, "ROLE_USER");
         SecurityContextHolder.getContext().setAuthentication(user);
@@ -212,7 +220,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         assertThatExceptionOfType(AccessDeniedException.class)
                 .isThrownBy(() -> movieController.update(EXISTING_MOVIE, update, user));
         assertThatExceptionOfType(AccessDeniedException.class)
-                .isThrownBy(() -> movieController.archive(EXISTING_MOVIE));
+                .isThrownBy(() -> movieController.archive(EXISTING_MOVIE, archive));
         assertThat(movieRepository.count()).isEqualTo(1);
         assertThat(movieRepository.findById(EXISTING_MOVIE).orElseThrow().getStatus()).isEqualTo(MovieStatus.PUBLISHED);
 
@@ -222,7 +230,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(created.getBody().detail().slug()).isEqualTo("mat-biec");
         assertThat(movieController.update(EXISTING_MOVIE, update, admin).detail().title()).isEqualTo("Mắt Biếc");
-        movieController.archive(EXISTING_MOVIE);
+        movieController.archive(EXISTING_MOVIE, archive);
         assertThat(movieRepository.findById(EXISTING_MOVIE).orElseThrow().getStatus()).isEqualTo(MovieStatus.ARCHIVED);
     }
 
@@ -233,12 +241,12 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         persistPeopleGenresAndExistingMovie();
         String admin = bearerToken("ROLE_ADMIN");
 
-        // "hành   động" reuses the existing genre and keeps its stored name; "VICTOR VŨ" matches the
+        // The UUIDs retain the stored genre names. "VICTOR VŨ" matches the
         // stored person case-insensitively (ADR-009); "ignored" is ignored because personId is set.
         String created = perform(json(post(MOVIES), """
                 {
                   "title": "  Mắt Biếc ", "slug": "mat-biec", "description": " Line one\\n\\tLine two ",
-                  "releaseYear": 2019, "maturityRating": "T13", "genres": ["Tình   Cảm", "hành   động"],
+                  "releaseYear": 2019, "maturityRating": "T13", "genreIds": ["%s", "%s"],
                   "people": [
                     {"personId": "%s", "name": "ignored", "role": "DIRECTOR"},
                     {"name": "  Trúc   Anh ", "role": "ACTOR"},
@@ -246,12 +254,12 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                   ],
                   "status": "PUBLISHED"
                 }
-                """.formatted(DIRECTOR)), admin)
+                """.formatted(ROMANCE, ACTION, DIRECTOR)), admin)
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         UUID movieId = UUID.fromString(JsonPath.read(created, "$.id"));
         UUID newPerson = UUID.fromString(JsonPath.read(created, "$.people[1].personId"));
-        String expected = """
+        String viewerShape = """
                 {
                   "id": "%s", "title": "Mắt Biếc", "slug": "mat-biec", "description": "Line one\\n\\tLine two",
                   "releaseYear": 2019, "posterUrl": null, "posterImage": null, "backdropImage": null,
@@ -271,6 +279,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                   "userRating": null, "expectedEpisodeCount": null, "libraryStatus": null, "franchiseRole": null
                 }
                 """.formatted(movieId, episodeId(movieId), movieId, DIRECTOR, newPerson, DIRECTOR);
+        String expected = adminShape(viewerShape, "0", ACTION, ROMANCE);
         JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch(expected, created);
 
         clearPersistenceContext();
@@ -278,7 +287,8 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                 .andExpect(status().isOk())
                 .andExpect(content().json(expected, JsonCompareMode.STRICT));
         // Episode status and the admin detail's role are absent on the viewer route (ADR-013 D11).
-        String viewerExpected = expected.replace(", \"franchiseRole\": null", ", \"completedPlayableEpisodeCount\": 0")
+        String viewerExpected = viewerShape
+                .replace(", \"franchiseRole\": null", ", \"completedPlayableEpisodeCount\": 0")
                 .replace("\"progress\": null, \"status\": \"PUBLISHED\"", "\"progress\": null");
         perform(get(VIEWER_TITLES + "/" + movieId), bearerToken("ROLE_USER"))
                 .andExpect(status().isOk())
@@ -301,7 +311,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
         UUID movieId = UUID.fromString(JsonPath.read(created, "$.id"));
-        JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch("""
+        JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch(adminShape("""
                 {
                   "id": "%s", "title": "Mắt Biếc", "slug": "mat-biec", "description": "A story of first love.",
                   "releaseYear": null, "posterUrl": null, "posterImage": null, "backdropImage": null,
@@ -315,7 +325,18 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                   },
                   "userRating": null, "expectedEpisodeCount": null, "libraryStatus": null, "franchiseRole": null
                 }
-                """.formatted(movieId, episodeId(movieId), movieId), created);
+                """.formatted(movieId, episodeId(movieId), movieId), "0", ROMANCE), created);
+    }
+
+    private static String adminShape(String detail, String version, UUID... genreIds) {
+        var expected = (ObjectNode) JSON.readTree(detail);
+        var names = expected.get("genres");
+        var genres = expected.putArray("genres");
+        for (int i = 0; i < genreIds.length; i++) {
+            genres.addObject().put("id", genreIds[i].toString()).put("name", names.get(i).asString())
+                    .put("slug", genreIds[i].equals(ACTION) ? "hanh-dong" : "tinh-cam");
+        }
+        return JSON.writeValueAsString(expected.put("version", version));
     }
 
     private UUID episodeId(UUID titleId) {
@@ -347,14 +368,14 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                 .andExpect(jsonPath("$.libraryStatus").value("PAUSED"))
                 .andExpect(jsonPath("$.episode.status").value("PUBLISHED"));
 
-        String draft = body(movie -> movie.put("status", "DRAFT"));
+        String draft = body(movie -> movie.put("status", "DRAFT").put("expectedVersion", "0"));
         perform(json(put(path), draft), admin).andExpect(status().isOk())
                 .andExpect(jsonPath("$.userRating").isEmpty())
                 .andExpect(jsonPath("$.libraryStatus").isEmpty());
         perform(get(path), admin).andExpect(status().isOk())
                 .andExpect(jsonPath("$.userRating").isEmpty())
                 .andExpect(jsonPath("$.libraryStatus").isEmpty());
-        perform(json(put(path), VALID_BODY), admin).andExpect(status().isOk())
+        perform(json(put(path), replacement("1")), admin).andExpect(status().isOk())
                 .andExpect(jsonPath("$.userRating").value(8.7))
                 .andExpect(jsonPath("$.libraryStatus").value("PAUSED"))
                 .andExpect(jsonPath("$.episode.status").value("PUBLISHED"));
@@ -373,15 +394,15 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         String updated = perform(json(put(MOVIES + "/" + movieId), """
                 {
                   "title": "Mắt Biếc (Bản Đặc Biệt)", "slug": "mat-biec-ban-dac-biet", "description": "Updated.",
-                  "genres": ["Hành Động"],
+                  "genreIds": ["%s"], "expectedVersion": "0",
                   "people": [{"name": "Trúc Anh", "role": "DIRECTOR"}, {"personId": "%s", "role": "ACTOR"}],
                   "status": "DRAFT", "contentType": "MOVIE"
                 }
-                """.formatted(DIRECTOR)), admin)
+                """.formatted(ACTION, DIRECTOR)), admin)
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         UUID trucAnh = UUID.fromString(JsonPath.read(updated, "$.people[0].personId"));
-        String expected = """
+        String expected = adminShape("""
                 {
                   "id": "%s", "title": "Mắt Biếc (Bản Đặc Biệt)", "slug": "mat-biec-ban-dac-biet",
                   "description": "Updated.", "releaseYear": null, "posterUrl": null, "posterImage": null, "backdropImage": null,
@@ -399,7 +420,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                   ],
                   "userRating": null, "expectedEpisodeCount": null, "libraryStatus": null, "franchiseRole": null
                 }
-                """.formatted(movieId, episodeId(movieId), movieId, trucAnh, DIRECTOR);
+                """.formatted(movieId, episodeId(movieId), movieId, trucAnh, DIRECTOR), "1", ACTION);
         JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch(expected, updated);
         // The name-only credit reused the person the create made instead of adding another one.
         assertThat(personRepository.findAllByNameIgnoringCase("trúc anh")).extracting(Person::getId).containsExactly(trucAnh);
@@ -409,7 +430,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
 
         // Keeping its own slug is not a conflict; an empty people list clears the credits.
         perform(json(put(MOVIES + "/" + movieId), body(movie -> {
-            movie.put("slug", "mat-biec-ban-dac-biet");
+            movie.put("slug", "mat-biec-ban-dac-biet").put("expectedVersion", "1");
             movie.putArray("people");
         })), admin)
                 .andExpect(status().isOk())
@@ -451,24 +472,30 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                 invalid("release year after 2100", movie -> movie.put("releaseYear", 2101),
                         fieldError("releaseYear", "must be between 1888 and 2100")),
                 invalid("status missing", movie -> movie.remove("status"), fieldError("status", NOT_NULL)),
-                invalid("genres missing", movie -> movie.remove("genres"), fieldError("genres", NOT_NULL)),
-                invalid("no genre", movie -> movie.putArray("genres"),
-                        fieldError("genres", "size must be between 1 and 10")),
+                invalid("genreIds missing", movie -> movie.remove("genreIds"), fieldError("genreIds", NOT_NULL)),
+                invalid("no genre", movie -> movie.putArray("genreIds"),
+                        fieldError("genreIds", "size must be between 1 and 10")),
                 invalid("eleven genres", movie -> {
-                    ArrayNode genres = movie.putArray("genres");
+                    ArrayNode genres = movie.putArray("genreIds");
                     IntStream.rangeClosed(1, 11).forEach(index -> genres.add("Genre " + index));
-                }, fieldError("genres", "size must be between 1 and 10")),
-                invalid("null genre", movie -> movie.putArray("genres").addNull(), fieldError("genres[0]", NOT_NULL)),
-                invalid("blank genre", movie -> movie.putArray("genres").add("Hài").add("   "),
-                        fieldError("genres[1]", NOT_BLANK)),
-                invalid("NUL in a genre", movie -> movie.putArray("genres").add("Tình\u0000Cảm"),
-                        fieldError("genres[0]", CONTROL_CHARACTERS)),
-                invalid("genre too long", movie -> movie.putArray("genres").add("a".repeat(101)),
-                        fieldError("genres[0]", "size must be between 1 and 100")),
-                invalid("genre without a letter or digit", movie -> movie.putArray("genres").add("!!!"),
-                        fieldError("genres[0]", "must contain at least one letter or digit")),
-                invalid("two genres with one slug", movie -> movie.putArray("genres").add("Hài").add(" HAI "),
-                        fieldError("genres[1]", "must not name the same genre as another entry")),
+                }, fieldError("genreIds", "size must be between 1 and 10")),
+                invalid("null genre", movie -> movie.putArray("genreIds").addNull(),
+                        fieldError("genreIds[0]", "must be a UUID")),
+                invalid("blank genre", movie -> movie.putArray("genreIds").add(ACTION.toString()).add("   "),
+                        fieldError("genreIds[1]", "must be a UUID")),
+                invalid("NUL in a genre", movie -> movie.putArray("genreIds").add("Tình\u0000Cảm"),
+                        fieldError("genreIds[0]", "must be a UUID")),
+                invalid("genre too long", movie -> movie.putArray("genreIds").add("a".repeat(101)),
+                        fieldError("genreIds[0]", "must be a UUID")),
+                invalid("genre without a letter or digit", movie -> movie.putArray("genreIds").add("!!!"),
+                        fieldError("genreIds[0]", "must be a UUID")),
+                invalid("two references to one genre", movie -> movie.putArray("genreIds")
+                        .add(ACTION.toString()).add(ACTION.toString()),
+                        fieldError("genreIds[1]", "must not repeat a genre ID")),
+                invalid("legacy genre list", movie -> movie.putArray("genres").add("Drama"),
+                        fieldError("genres", "use genreIds instead")),
+                invalid("legacy null genre list", movie -> movie.putNull("genres"),
+                        fieldError("genres", "use genreIds instead")),
                 invalid("people missing", movie -> movie.remove("people"), fieldError("people", NOT_NULL)),
                 invalid("fifty-one people", movie -> {
                     ArrayNode people = movie.putArray("people");
@@ -520,7 +547,8 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         perform(json(post(MOVIES), body), admin)
                 .andExpect(status().isBadRequest())
                 .andExpect(apiError(400, "VALIDATION_ERROR", "Request validation failed", fieldErrors));
-        perform(json(put(MOVIES + "/" + EXISTING_MOVIE), body), admin)
+        perform(json(put(MOVIES + "/" + EXISTING_MOVIE),
+                JSON.writeValueAsString(((ObjectNode) JSON.readTree(body)).put("expectedVersion", "0"))), admin)
                 .andExpect(status().isBadRequest())
                 .andExpect(apiError(400, "VALIDATION_ERROR", "Request validation failed", fieldErrors));
 
@@ -547,7 +575,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                         .add(JSON.createObjectNode().put("personId", "not-a-uuid").put("role", "ACTOR")))),
                 Arguments.of("personId with surrounding spaces", body(movie -> movie.putArray("people")
                         .add(JSON.createObjectNode().put("personId", " " + DIRECTOR + " ").put("role", "ACTOR")))),
-                Arguments.of("genres as a single string", body(movie -> movie.put("genres", "Hài"))),
+                Arguments.of("genres as a single string", body(movie -> movie.put("genreIds", "Hài"))),
                 // releaseYear is an integer: a number with a fraction is rejected, never truncated.
                 Arguments.of("release year with a fraction", body(movie -> movie.put("releaseYear", 2019.5))),
                 Arguments.of("release year written as a decimal", body(movie -> movie.put("releaseYear", 2019.0))),
@@ -596,7 +624,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
             perform(json(put(MOVIES + "/" + movieId), VALID_BODY), admin)
                     .andExpect(status().isBadRequest())
                     .andExpect(validationError("titleId", "must be a valid UUID"));
-            perform(delete(MOVIES + "/" + movieId), admin)
+            perform(delete(MOVIES + "/" + movieId).param("expectedVersion", "0"), admin)
                     .andExpect(status().isBadRequest())
                     .andExpect(validationError("titleId", "must be a valid UUID"));
         }
@@ -609,14 +637,14 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         String admin = bearerToken("ROLE_ADMIN");
         UUID missing = UUID.randomUUID();
 
-        perform(json(put(MOVIES + "/" + missing), VALID_BODY), admin)
+        perform(json(put(MOVIES + "/" + missing), replacement("0")), admin)
                 .andExpect(status().isNotFound())
                 .andExpect(apiError(404, "TITLE_NOT_FOUND", "Title not found", null));
-        perform(delete(MOVIES + "/" + missing), admin)
+        perform(delete(MOVIES + "/" + missing).param("expectedVersion", "0"), admin)
                 .andExpect(status().isNotFound())
                 .andExpect(apiError(404, "TITLE_NOT_FOUND", "Title not found", null));
         assertThat(movieRepository.count()).isZero();
-        assertThat(genreRepository.count()).isZero();
+        assertThat(genreRepository.count()).isOne();
         assertThat(personRepository.count()).isZero();
     }
 
@@ -637,20 +665,20 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         }
         UUID movieId = create(admin, VALID_BODY);
         perform(json(put(MOVIES + "/" + movieId), body(movie -> {
-            movie.put("slug", "archived-movie");
-            movie.putArray("genres").add("Kinh Dị");
+            movie.put("slug", "archived-movie").put("expectedVersion", "0");
+            movie.putArray("genreIds").add(ACTION.toString());
         })), admin)
                 .andExpect(status().isConflict())
                 .andExpect(apiError(409, "TITLE_SLUG_CONFLICT", "Slug is already used by another title", null));
 
         clearPersistenceContext();
-        // The conflicts wrote nothing: only the created movie and its new genre and person were added.
+        // The conflicts wrote nothing: only the created movie and its new person were added.
         assertThat(movieRepository.count()).isEqualTo(3);
-        assertThat(genreRepository.count()).isEqualTo(genres + 1);
+        assertThat(genreRepository.count()).isEqualTo(genres);
         assertThat(personRepository.count()).isEqualTo(people + 1);
         perform(get(MOVIES + "/" + movieId), admin)
                 .andExpect(jsonPath("$.slug").value("mat-biec"))
-                .andExpect(jsonPath("$.genres").value(contains("Tình Cảm")));
+                .andExpect(jsonPath("$.genres[*].name").value(contains("Tình Cảm")));
     }
 
     @Test
@@ -683,13 +711,13 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         ObjectNode before = (ObjectNode) JSON.readTree(perform(get(MOVIES + "/" + movieId), admin)
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
 
-        perform(delete(MOVIES + "/" + movieId), admin)
+        perform(delete(MOVIES + "/" + movieId).param("expectedVersion", "0"), admin)
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
         clearPersistenceContext();
         Instant archivedAt = movieRepository.findById(movieId).orElseThrow().getUpdatedAt();
 
-        perform(delete(MOVIES + "/" + movieId), admin)
+        perform(delete(MOVIES + "/" + movieId).param("expectedVersion", "1"), admin)
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
         clearPersistenceContext();
@@ -697,7 +725,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         assertThat(archived.getStatus()).isEqualTo(MovieStatus.ARCHIVED);
         assertThat(archived.getUpdatedAt()).as("archiving an archived movie changes nothing").isEqualTo(archivedAt);
 
-        before.put("status", "ARCHIVED");
+        before.put("status", "ARCHIVED").put("version", "1");
         perform(get(MOVIES + "/" + movieId), admin)
                 .andExpect(status().isOk())
                 .andExpect(content().json(JSON.writeValueAsString(before), JsonCompareMode.STRICT));
@@ -707,7 +735,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
             movie.put("slug", "draft-movie");
             movie.put("status", "DRAFT");
         }));
-        perform(delete(MOVIES + "/" + draft), admin).andExpect(status().isNoContent());
+        perform(delete(MOVIES + "/" + draft).param("expectedVersion", "0"), admin).andExpect(status().isNoContent());
         clearPersistenceContext();
         assertThat(movieRepository.findById(draft).orElseThrow().getStatus()).isEqualTo(MovieStatus.ARCHIVED);
     }
@@ -720,7 +748,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         UUID movieId = create(admin, VALID_BODY);
         perform(get(VIEWER_TITLES + "/" + movieId), user).andExpect(status().isOk());
 
-        perform(delete(MOVIES + "/" + movieId), admin).andExpect(status().isNoContent());
+        perform(delete(MOVIES + "/" + movieId).param("expectedVersion", "0"), admin).andExpect(status().isNoContent());
         clearPersistenceContext();
 
         MovieVisibilityRule.assertHiddenLikeMissing(
@@ -752,7 +780,8 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                 id -> perform(get(VIEWER_TITLES + "/" + id), user));
         perform(get(MOVIES + "/" + movieId), admin).andExpect(jsonPath("$.status").value("DRAFT"));
 
-        perform(json(put(MOVIES + "/" + movieId), body(movie -> movie.put("status", "ARCHIVED"))), admin)
+        perform(json(put(MOVIES + "/" + movieId), body(movie -> movie.put("status", "ARCHIVED")
+                .put("expectedVersion", "0"))), admin)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ARCHIVED"));
         clearPersistenceContext();
@@ -760,7 +789,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                 new MovieVisibilityRule.Fixtures(fixtures.published(), fixtures.draft(), movieId, fixtures.missing()),
                 id -> perform(get(VIEWER_TITLES + "/" + id), user));
 
-        perform(json(put(MOVIES + "/" + movieId), VALID_BODY), admin)
+        perform(json(put(MOVIES + "/" + movieId), replacement("1")), admin)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PUBLISHED"));
         clearPersistenceContext();
@@ -803,9 +832,13 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         return UUID.fromString(JsonPath.read(created, "$.id"));
     }
 
+    private static String replacement(String version) {
+        return body(movie -> movie.put("expectedVersion", version));
+    }
+
     private static UpsertMovieRequest request(String slug) {
         return new UpsertMovieRequest("Mắt Biếc", slug, "A story of first love.", 2019, MaturityRating.T13,
-                List.of("Tình Cảm"), List.of(new MovieCreditInput(DIRECTOR, null, CreditRole.DIRECTOR)),
+                List.of(ROMANCE.toString()), List.of(new MovieCreditInput(DIRECTOR, null, CreditRole.DIRECTOR)),
                 MovieStatus.DRAFT);
     }
 

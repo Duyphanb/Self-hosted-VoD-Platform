@@ -1,3 +1,9 @@
+import { DraftContext } from '../../admin/drafts';
+import { useOrder } from '../../admin/OrderReview';
+import { RevisionReview, type Review } from '../../admin/RevisionReview';
+import { conflict, revision, uncertain } from '../../admin/revisions';
+import { revisionText as r } from '../../../strings/revision';
+import { CatalogEditor } from '../components/CatalogEditor';
 import { workspace as t } from '../../../strings/adminWorkspace';
 import { studio } from '../../../strings/encodingStudio';
 import { queue } from '../../../strings/encoding';
@@ -5,40 +11,30 @@ import { queueLink } from '../encodingQueue';
 import { OrderControls } from '../../../components/OrderControls';
 import { AdminPoster } from '../components/AdminPoster';
 import { AdminTitleHeader } from '../components/AdminTitleHeader';
-import { UnsavedMovieChanges } from '../components/UnsavedMovieChanges';
 import { adminTitleNavigation } from '../adminMovieNavigation';
 import { vietnameseStrings as strings } from '../../../strings/vi';
-import { lazy, Suspense, useContext, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { lazy, Suspense, useContext, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, UNSAFE_DataRouterContext, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button, LinkButton } from '../../../components/Button';
 import { Dialog } from '../../../components/Dialog';
-import { Field, Select, StatusBadge, TextArea, TextInput } from '../../../components/Primitives';
+import { StatusBadge } from '../../../components/Primitives';
 import { ErrorState, LoadingState } from '../../../components/StateViews';
 import { ApiRequestError } from '../../../lib/api/client';
 import { isCanonicalUuid } from '../../../lib/uuid';
-import { slugify } from '../../../lib/slug';
 import { NotFoundPage } from '../../../pages/NotFoundPage';
 import { useApiClient } from '../../auth/AuthContext';
 import {
   episodeKey, episodePath, episodesPath, franchiseKey, franchisesPath, getFranchise, listFranchises, loadAll,
-  movedOrder, writeCatalog, type AdminEpisode, type EpisodeInput, type FranchiseInput
+  writeCatalog, type AdminEpisode, type FranchisePart
 } from '../catalogAdminApi';
 import { BulkEpisodes } from '../components/BulkEpisodes';
 import { useAdminMovieDetail } from '../adminMovieQueries';
-import { getMovie, movieKeys, UNKNOWN_ENUM_VALUE, VIDEO_ASSET_STATUSES, type MovieStatus } from '../moviesApi';
+import { getMovie, movieKeys, UNKNOWN_ENUM_VALUE, VIDEO_ASSET_STATUSES } from '../moviesApi';
 
 
 const VietsubPanel = lazy(() => import('../vietsub/VietsubPanel'));
-
-class StalePosition extends Error {}
-
-function CatalogSaveError({ error }: { error: unknown }) {
-  return error instanceof StalePosition
-    ? <p role="alert" className="text-amber-200">{t.positionChanged}</p>
-    : <ErrorState error={error} title={strings.admin.saveError} />;
-}
 
 function useCatalogMutation() {
   const queryClient = useQueryClient();
@@ -48,44 +44,26 @@ function useCatalogMutation() {
       queryClient.invalidateQueries({ queryKey: franchiseKey }),
       queryClient.invalidateQueries({ queryKey: episodeKey }),
       queryClient.invalidateQueries({ queryKey: movieKeys.all })
-    ]),
-    onError: error => {
-      const code = error instanceof ApiRequestError ? error.apiError?.code : undefined;
-      if (error instanceof StalePosition || code === 'FRANCHISE_ORDER_CONFLICT' || code === 'EPISODE_ORDER_CONFLICT') {
-        return Promise.all([
-          queryClient.invalidateQueries({ queryKey: franchiseKey }),
-          queryClient.invalidateQueries({ queryKey: episodeKey })
-        ]);
-      }
-    }
+    ])
   });
 }
 
 export function AdminFranchisesPage() {
   const apiClient = useApiClient();
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(!!useContext(DraftContext)?.has('franchise/new'));
   const query = useQuery({
     queryKey: franchiseKey,
     queryFn: ({ signal }) => listFranchises(apiClient, signal)
   });
   const mutation = useCatalogMutation();
-  const create = async (form: FormData) => {
-    try {
-      await mutation.mutateAsync(() => writeCatalog(apiClient, 'POST', franchisesPath, franchiseInput(form)));
-      setCreating(false);
-    } catch {
-      // The form stays mounted so the administrator can correct the draft.
-    }
-  };
   return <section className="grid gap-4">
     <h1 className="text-page font-semibold">{strings.admin.franchises}</h1>
     {!creating && <div><Button onClick={() => setCreating(true)}>{strings.admin.newFranchise}</Button></div>}
-    {creating && <FranchiseEditor pending={mutation.isPending} save={create}
+    {creating && <CatalogEditor mutate={mutation.mutateAsync}
       cancel={() => {
         mutation.reset();
         setCreating(false);
       }} />}
-    {mutation.isError && <CatalogSaveError error={mutation.error} />}
     {query.isPending && <LoadingState label={strings.admin.loading} />}
     {query.isError && <ErrorState error={query.error} title={strings.admin.loadError}
       onRetry={() => void query.refetch()} />}
@@ -111,44 +89,44 @@ export function AdminFranchisePage() {
 function FranchiseDetails({ id }: { id: string }) {
   const apiClient = useApiClient();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(!!useContext(DraftContext)?.has('franchise/' + id));
   const path = `${franchisesPath}/${id}`;
   const query = useQuery({
     queryKey: [...franchiseKey, id],
     queryFn: ({ signal }) => getFranchise(apiClient, id, signal)
   });
   const mutation = useCatalogMutation();
+  const order = useOrder(path, async signal => partOrder(await getFranchise(apiClient, id, signal)),
+    (ids, expectedVersion) =>
+      mutation.mutateAsync(() => writeCatalog(apiClient, 'PUT', path + '/titles/order', { ids, expectedVersion })));
   if (query.isPending) return <LoadingState label={strings.admin.loading} />;
   if (!query.data) {
     return <ErrorState error={query.error} title={strings.admin.loadError} onRetry={() => void query.refetch()} />;
   }
   const { franchise, items } = query.data;
-  const save = async (form: FormData) => {
-    try {
-      await mutation.mutateAsync(() => writeCatalog(apiClient, 'PUT', path, franchiseInput(form)));
-      setEditing(false);
-    } catch {
-      // Preserve the form values on failure.
-    }
-  };
   return <section className="grid gap-4">
     <div><LinkButton variant="secondary" to={franchisesPath}>{strings.admin.franchises}</LinkButton></div>
     <h1 className="text-page font-semibold" ref={heading} tabIndex={-1}>{franchise.name}</h1>
-    {editing ? <FranchiseEditor current={franchise} pending={mutation.isPending} save={save}
+    {editing ? <CatalogEditor current={franchise} mutate={mutation.mutateAsync}
       cancel={() => {
         mutation.reset();
         setEditing(false);
       }} /> : <div className="flex flex-wrap items-center gap-3">
       <StatusBadge>{strings.catalogStatuses[franchise.status]}</StatusBadge>
-      <Button variant="secondary" disabled={mutation.isPending} onClick={() => setEditing(true)}>
+      <Button variant="secondary" disabled={mutation.isPending || order.locked} onClick={() => setEditing(true)}>
         {strings.admin.edit}
       </Button>
-      <ArchiveButton text={strings.admin.archiveFranchise} disabled={mutation.isPending}
+      <ArchiveButton text={strings.admin.archiveFranchise} disabled={mutation.isPending || order.locked}
         archived={franchise.status === 'ARCHIVED'} successFocus={heading}
-        archive={() => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE', path))} />
+        version={franchise.version} label={franchise.name}
+        read={async () => (await query.refetch({ throwOnError: true })).data!.franchise}
+        archive={version => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE',
+          path + '?expectedVersion=' + revision(version)))} />
     </div>}
     {franchise.description && !editing && <p className="whitespace-pre-line">{franchise.description}</p>}
-    {mutation.isError && <CatalogSaveError error={mutation.error} />}
+    {query.isError && <ErrorState error={query.error} title={strings.admin.loadError}
+      onRetry={() => void query.refetch()} />}
+    {!editing && order.panel}
     <h2 className="text-xl font-semibold">{strings.admin.parts}</h2>
     {items.length === 0 && <p>{strings.admin.empty}</p>}
     <ul className="divide-y divide-line">
@@ -162,39 +140,23 @@ function FranchiseDetails({ id }: { id: string }) {
         <StatusBadge>{strings.partRoles[item.franchiseRole]}</StatusBadge>
         <StatusBadge>{strings.catalogStatuses[item.status]}</StatusBadge>
         <OrderControls index={index} count={items.length} label={[item.title, item.slug].filter(Boolean).join(' · ')}
-          save="immediate" disabled={mutation.isPending || editing} onMove={offset => mutation.mutate(() => moveInCurrentOrder(
-            async () => (await getFranchise(apiClient, id)).items.map(part => part.id), item.id, index, offset,
-            ids => writeCatalog(apiClient, 'PUT', `${path}/titles/order`, { ids })))} />
+          save="immediate" disabled={mutation.isPending || editing || order.locked || query.isError}
+          onMove={offset => order.move(partOrder(query.data), item.id, offset)} />
       </li>)}
     </ul>
   </section>;
 }
 
-function FranchiseEditor({ current, pending, save, cancel }: {
-  current?: FranchiseInput;
-  pending: boolean;
-  save: (form: FormData) => Promise<void>;
-  cancel: () => void;
-}) {
-  const [name, setName] = useState(current?.name ?? '');
-  const [slug, setSlug] = useState<string | null>(current?.slug ?? null);
-  const [dirty, setDirty] = useState(false);
-  return <form onChange={() => setDirty(true)} onSubmit={event => submitForm(event, save)}>
-    <DraftGuard dirty={dirty} pending={pending} />
-    <fieldset className="grid gap-4 rounded-panel border border-line p-4" disabled={pending}>
-      <legend>{current ? strings.admin.editFranchise : strings.admin.newFranchise}</legend>
-      <Field id="franchise-name" label={strings.admin.name}>{props => <TextInput {...props} name="name" required
-        maxLength={255} value={name} onChange={event => setName(event.target.value)} />}</Field>
-      <Field id="franchise-slug" label={t.seriesCode}>{props => <TextInput {...props} name="slug" required
-        maxLength={255} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={slug ?? slugify(name)}
-        onChange={event => setSlug(event.target.value)} />}</Field>
-      <Field id="franchise-description" label={strings.admin.description}>
-        {props => <TextArea {...props} name="description"
-        maxLength={5000} defaultValue={current?.description ?? ''} />}</Field>
-      <StatusField value={current?.status ?? 'DRAFT'} />
-      <FormActions pending={pending} cancel={cancel} />
-    </fieldset>
-  </form>;
+function partOrder(page: { items: FranchisePart[]; orderVersion: string }) {
+  return { orderVersion: page.orderVersion, items: page.items.map(row => ({
+    id: row.id, label: row.franchise ? r.savedPosition(row.franchise.order, row.title) : row.title
+  })) };
+}
+
+function episodeOrder(page: { items: AdminEpisode[]; orderVersion: string }) {
+  return { orderVersion: page.orderVersion, items: page.items.map(row => ({
+    id: row.id, label: r.savedPosition(row.ordinal, strings.admin.orderEpisodeLabel(row))
+  })) };
 }
 
 export function AdminEpisodesPage() {
@@ -217,7 +179,12 @@ function Episodes({ titleId }: { titleId: string }) {
     const state = requested ? location.state : { ...location.state, episodeList: titleId };
     setParams({ episode, mode: next }, { replace: !!requested, state });
   };
-  const [selection, setEditing] = useState<string | null>(null);
+  const drafts = useContext(DraftContext);
+  const [selection, setEditing] = useState<string | null>(() => {
+    const prefix = 'episode/' + titleId + '/';
+    if (drafts?.has('bulk/' + titleId)) return 'bulk';
+    return [...(drafts?.keys() ?? [])].find(key => key.startsWith(prefix))?.slice(prefix.length) ?? null;
+  });
   const [created, setCreated] = useState('');
   const [reconciling, setReconciling] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
@@ -236,16 +203,9 @@ function Episodes({ titleId }: { titleId: string }) {
     queryFn: ({ signal }) => loadAll<AdminEpisode>(apiClient, episodesPath(titleId), signal)
   });
   const mutation = useCatalogMutation();
-  const save = async (form: FormData) => {
-    try {
-      await mutation.mutateAsync(() => editing && editing !== 'new'
-        ? writeCatalog(apiClient, 'PUT', episodePath(editing), episodeInput(form))
-        : writeCatalog(apiClient, 'POST', path, episodeInput(form)));
-      setEditing(null);
-    } catch {
-      // Preserve the form values on failure.
-    }
-  };
+  const order = useOrder(path, async signal => episodeOrder(await loadAll<AdminEpisode>(apiClient, path, signal)),
+    (ids, expectedVersion) => mutation.mutateAsync(() =>
+      writeCatalog(apiClient, 'PUT', path + '/order', { ids, expectedVersion })));
   const match = query.data?.items.find(item => item.id === requested && item.titleId === titleId);
   const active = match?.currentReadyAssetId ? match : undefined;
   // Keep the mounted review on a transient refresh error, but never after losing access.
@@ -334,10 +294,11 @@ function Episodes({ titleId }: { titleId: string }) {
         {strings.series.warning(query.data.page.totalElements, title.data.expectedEpisodeCount)}
       </p>}
     {!editing && items.some(item => item.currentReadyAssetId) && <div>
-      <Button id="vietsub-batch" variant="secondary" onClick={() => setBatch(true)}>
+      <Button disabled={order.locked} id="vietsub-batch" variant="secondary" onClick={() => setBatch(true)}>
         {strings.vietsubAdmin.batch}
       </Button>
     </div>}
+    {!editing && order.panel}
     {created && <p role="status" className="[overflow-wrap:anywhere]">{created}</p>}
     {reconciling && <p role="status">{strings.bulk.reconciling}</p>}
     {(title.isError || query.isError) && <ErrorState error={title.error ?? query.error} title={strings.admin.loadError}
@@ -353,17 +314,17 @@ function Episodes({ titleId }: { titleId: string }) {
       {last && <span className="[overflow-wrap:anywhere]">
         {strings.bulk.current(items.length, last.displayLabel ?? String(last.ordinal))}
       </span>}
-      {!editing && <Button onClick={() => setEditing('new')}>{strings.admin.newEpisode}</Button>}
+      {!editing && <Button disabled={order.locked} onClick={() => setEditing('new')}>{strings.admin.newEpisode}</Button>}
       <Button ref={opener} variant="secondary" aria-expanded={editing === 'bulk'}
         aria-controls={editing === 'bulk' ? 'bulk' : undefined}
-        disabled={!!editing || mutation.isPending || reconciling || query.isError || title.isError
+        disabled={order.locked || !!editing || mutation.isPending || reconciling || query.isError || title.isError
           || query.isFetching || title.isFetching || query.isPaused || title.isPaused} onClick={() => {
           setCreated('');
           setEditing('bulk');
         }}>{strings.bulk.open}</Button>
     </div>}
     {!film && editing === 'bulk' && <BulkEpisodes titleId={titleId} title={title.data.title} items={items}
-      refresh={refresh}
+      orderVersion={query.data.orderVersion} refresh={refresh}
       close={(success, reconcile) => {
         // Remove the dialog's inert siblings before restoring focus, including in Firefox.
         flushSync(() => {
@@ -379,8 +340,8 @@ function Episodes({ titleId }: { titleId: string }) {
             .finally(() => setReconciling(false));
         }
       }} />}
-    {editing === 'new' && <EpisodeEditor film={false} pending={mutation.isPending} save={save} cancel={cancel} />}
-    {mutation.isError && <CatalogSaveError error={mutation.error} />}
+    {editing === 'new' && <CatalogEditor titleId={titleId} orderVersion={query.data.orderVersion}
+      mutate={mutation.mutateAsync} cancel={cancel} />}
     <ol className="grid min-w-0 grid-cols-1 gap-3">
       {items.map((item, index) => {
         const label = strings.admin.uploadEpisode(item);
@@ -416,14 +377,15 @@ function Episodes({ titleId }: { titleId: string }) {
             </ul>
           </details>}
           {editing === item.id ?
-            <EpisodeEditor film={film} current={item} pending={mutation.isPending} save={save} cancel={cancel} /> :
+            <CatalogEditor titleId={titleId} film={film} current={item}
+              mutate={mutation.mutateAsync} cancel={cancel} /> :
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="secondary" disabled={!!editing || mutation.isPending}
+              <Button variant="secondary" disabled={order.locked || !!editing || mutation.isPending}
                 onClick={() => setEditing(item.id)}>{strings.admin.edit}</Button>
               {item.currentReadyAssetId && <>
-                <Button id={`vietsub-preview-${item.id}`} disabled={!!editing || mutation.isPending}
+                <Button id={`vietsub-preview-${item.id}`} disabled={order.locked || !!editing || mutation.isPending}
                   aria-label={t.preview + ' · ' + label} onClick={() => show(item.id, 'preview')}>{t.preview}</Button>
-                <Button id={`vietsub-review-${item.id}`} variant="secondary" disabled={!!editing || mutation.isPending}
+                <Button id={`vietsub-review-${item.id}`} variant="secondary" disabled={order.locked || !!editing || mutation.isPending}
                   aria-label={t.check + ' · ' + label} onClick={() => show(item.id, 'review')}>{t.check}</Button>
               </>}
               <LinkButton variant={item.currentReadyAssetId ? 'ghost' : 'primary'} state={origin}
@@ -434,13 +396,17 @@ function Episodes({ titleId }: { titleId: string }) {
               <LinkButton variant="ghost" state={origin} to={queueLink(titleId, item.id)}
                 aria-label={[queue.heading, parentTitle, label].join(' · ')}>{queue.heading}</LinkButton>
               {!film && <ArchiveButton text={strings.admin.archiveEpisode}
-                archived={item.status === 'ARCHIVED'} disabled={!!editing || mutation.isPending} successFocus={heading}
-                archive={() => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE', episodePath(item.id)))} />}
+                archived={item.status === 'ARCHIVED'} disabled={order.locked || !!editing || mutation.isPending} successFocus={heading}
+                version={item.version} label={label}
+                read={async () => {
+                  const latest = await query.refetch({ throwOnError: true });
+                  return latest.data!.items.find(row => row.id === item.id)!;
+                }}
+                archive={version => mutation.mutateAsync(() => writeCatalog(apiClient, 'DELETE',
+                  episodePath(item.id) + '?expectedVersion=' + revision(version)))} />}
               {!film && <OrderControls index={index} count={items.length} label={label}
-                save="immediate" disabled={!!editing || mutation.isPending}
-                onMove={offset => mutation.mutate(() => moveInCurrentOrder(
-                  async () => (await loadAll<AdminEpisode>(apiClient, path)).items.map(episode => episode.id),
-                  item.id, index, offset, ids => writeCatalog(apiClient, 'PUT', `${path}/order`, { ids })))} />}
+                save="immediate" disabled={order.locked || !!editing || mutation.isPending}
+                onMove={offset => order.move(episodeOrder(query.data!), item.id, offset)} />}
             </div>}
         </li>;
       })}
@@ -448,56 +414,18 @@ function Episodes({ titleId }: { titleId: string }) {
   </section>;
 }
 
-function EpisodeEditor({ current, film, pending, save, cancel }: {
-  current?: AdminEpisode;
-  film: boolean;
-  pending: boolean;
-  save: (form: FormData) => Promise<void>;
-  cancel: () => void;
-}) {
-  const [dirty, setDirty] = useState(false);
-  return <form onChange={() => setDirty(true)} onSubmit={event => submitForm(event, save)}>
-    <DraftGuard dirty={dirty} pending={pending} />
-    <fieldset className="grid gap-4 rounded-panel border border-line p-4" disabled={pending}>
-      <legend>{current ? strings.admin.editEpisode : strings.admin.newEpisode}</legend>
-      <Field id="episode-label" label={strings.admin.episodeLabel}>{props => <TextInput {...props} name="displayLabel"
-        maxLength={50} defaultValue={current?.displayLabel ?? ''} />}</Field>
-      <Field id="episode-name" label={strings.admin.name}>{props => <TextInput {...props} name="name"
-        maxLength={255} defaultValue={current?.name ?? ''} />}</Field>
-      <Field id="episode-synopsis" label={strings.admin.synopsis}>{props => <TextArea {...props} name="synopsis"
-        maxLength={5000} defaultValue={current?.synopsis ?? ''} />}</Field>
-      {film
-        ? <input name="status" type="hidden" value="PUBLISHED" />
-        : <StatusField value={current?.status ?? 'DRAFT'} />}
-      <FormActions pending={pending} cancel={cancel} />
-    </fieldset>
-  </form>;
-}
-
-function StatusField({ value }: { value: MovieStatus }) {
-  return <Field id="catalog-status" label={strings.admin.status}>
-    {props => <Select {...props} defaultValue={value} name="status">
-      {Object.entries(strings.catalogStatuses).map(([status, title]) =>
-        <option key={status} value={status}>{title}</option>)}
-    </Select>}
-  </Field>;
-}
-
-function FormActions({ pending, cancel }: { pending: boolean; cancel: () => void }) {
-  return <div className="flex flex-wrap gap-2">
-    <Button loading={pending} type="submit">{strings.admin.save}</Button>
-    <Button variant="secondary" onClick={cancel}>{strings.common.cancel}</Button>
-  </div>;
-}
-
-function ArchiveButton({ text, disabled, archived, archive, successFocus }: {
+function ArchiveButton({ text, disabled, archived, archive, successFocus, version, label, read }: {
   text: string;
   disabled: boolean;
   archived: boolean;
-  archive: () => Promise<unknown>;
+  archive: (version: string) => Promise<unknown>;
+  version: string;
+  label: string;
+  read: () => Promise<{ name: string | null; status: string; version: string }>;
   successFocus: RefObject<HTMLHeadingElement>;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<{ version: string; label: string }>();
+  const [review, setReview] = useState<Review>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -505,18 +433,20 @@ function ArchiveButton({ text, disabled, archived, archive, successFocus }: {
   const dialog = useRef<HTMLDivElement>(null);
   const succeeded = useRef(false);
   const close = () => {
-    if (!pending) setOpen(false);
+    if (!pending) setOpen(undefined);
   };
   const confirm = async () => {
+    if (!open || review || pending) return;
     setError(null);
     dialog.current?.focus();
     setPending(true);
     try {
-      await archive();
+      await archive(open.version);
       succeeded.current = true;
-      setOpen(false);
+      setOpen(undefined);
     } catch (failure) {
-      setError(failure);
+      if (conflict(failure) || uncertain(failure)) setReview(conflict(failure) ? 'conflict' : 'unknown');
+      else setError(failure);
     } finally {
       setPending(false);
     }
@@ -525,58 +455,27 @@ function ArchiveButton({ text, disabled, archived, archive, successFocus }: {
     {!archived && <Button ref={trigger} variant="danger" disabled={disabled} onClick={() => {
       succeeded.current = false;
       setError(null);
-      setOpen(true);
+      setReview(undefined);
+      setOpen({ version, label });
     }}>{strings.admin.archive}</Button>}
     {open && <Dialog labelledBy="catalog-archive-title" describedBy="catalog-archive-description" dialogRef={dialog}
       initialFocusRef={cancel} onEscape={close}
       returnFocus={() => (succeeded.current ? successFocus.current : trigger.current ?? successFocus.current)?.focus()}>
       <h2 id="catalog-archive-title" className="text-xl font-semibold">{strings.admin.archive}</h2>
       <p id="catalog-archive-description" className="my-4">{text}</p>
+      {review && <RevisionReview mode={review} read={read}>
+        {latest => <>
+          <p>{r.base} · {open.label} · {open.version}</p>
+          <p>{r.mine} · {strings.catalog.archivedCurrent}</p>
+          <p>{r.latest} · {latest?.name} · {latest?.status} · {latest?.version}</p>
+          <p>{r.archiveHelp}</p>
+        </>}
+      </RevisionReview>}
       {error !== null && <ErrorState error={error} title={strings.admin.saveError} />}
       <div className="flex gap-2">
         <Button ref={cancel} variant="secondary" disabled={pending} onClick={close}>{strings.common.cancel}</Button>
-        <Button variant="danger" loading={pending} onClick={() => void confirm()}>{strings.admin.archive}</Button>
+        <Button variant="danger" loading={pending} disabled={!!review} onClick={() => void confirm()}>{strings.admin.archive}</Button>
       </div>
     </Dialog>}
   </>;
-}
-
-function DraftGuard({ dirty, pending }: { dirty: boolean; pending: boolean }) {
-  const allowed = useRef(false);
-  const router = useContext(UNSAFE_DataRouterContext);
-  return router ? <UnsavedMovieChanges allowNavigation={allowed} dirty={dirty} pending={pending}
-    routeKey={location => location.pathname + location.search} /> : null;
-}
-
-/**
- * Moves one item within the order the server holds now, read just before the write, and writes the result only when
- * the item can still move. A stale page therefore never restores an order another admin has replaced since.
- */
-async function moveInCurrentOrder(currentIds: () => Promise<string[]>, id: string, index: number, offset: number,
-                                  write: (ids: string[]) => Promise<unknown>) {
-  const current = await currentIds();
-  // Do not apply a relative move twice if another administrator has already moved the selected row.
-  if (current[index] !== id) throw new StalePosition();
-  const ids = movedOrder(current, id, offset);
-  if (!ids) throw new StalePosition();
-  await write(ids);
-}
-
-function submitForm(event: FormEvent<HTMLFormElement>, save: (form: FormData) => Promise<void>) {
-  event.preventDefault();
-  void save(new FormData(event.currentTarget));
-}
-
-function franchiseInput(form: FormData): FranchiseInput {
-  return { name: String(form.get('name')).trim(), slug: String(form.get('slug')),
-    description: optionalText(form, 'description'), status: form.get('status') as MovieStatus };
-}
-
-function episodeInput(form: FormData): EpisodeInput {
-  return { displayLabel: optionalText(form, 'displayLabel'), name: optionalText(form, 'name'),
-    synopsis: optionalText(form, 'synopsis'), status: form.get('status') as MovieStatus };
-}
-
-function optionalText(form: FormData, key: string) {
-  return String(form.get(key) ?? '').trim() || null;
 }

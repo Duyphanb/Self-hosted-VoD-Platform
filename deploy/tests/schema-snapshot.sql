@@ -825,8 +825,8 @@ BEGIN
     VALUES(target,decision.revision+1,child,decision.attempt,decision.set_revision,'REVOKED',
            'PAYLOAD_INTEGRITY',decision.digests);
     IF EXISTS (SELECT FROM current_episode_assets WHERE asset_id=target) THEN
-        IF film THEN UPDATE titles SET status='DRAFT',updated_at=now() WHERE id=parent AND status='PUBLISHED';
-        ELSE UPDATE episodes SET status='DRAFT',updated_at=now() WHERE id=child AND status='PUBLISHED';
+        IF film THEN UPDATE titles SET status='DRAFT',updated_at=now(),edit_version=edit_version+1 WHERE id=parent AND status='PUBLISHED';
+        ELSE UPDATE episodes SET status='DRAFT',updated_at=now(),edit_version=edit_version+1 WHERE id=child AND status='PUBLISHED';
         END IF;
     END IF;
     RETURN NULL;
@@ -1241,7 +1241,9 @@ CREATE TABLE public.episodes (
     first_playable_at timestamp with time zone,
     first_playable_kind character varying(6),
     first_playable_group_id uuid,
+    edit_version bigint DEFAULT 0 NOT NULL,
     CONSTRAINT ck_episodes_first_playable CHECK ((((first_playable_at IS NULL) = (first_playable_kind IS NULL)) AND ((first_playable_kind)::text = ANY ((ARRAY['LAUNCH'::character varying, 'UPDATE'::character varying, 'LEGACY'::character varying])::text[])) AND ((first_playable_group_id IS NOT NULL) = (NOT ((first_playable_kind)::text IS DISTINCT FROM 'UPDATE'::text))))),
+    CONSTRAINT episodes_edit_version_check CHECK ((edit_version >= 0)),
     CONSTRAINT episodes_ordinal_check CHECK ((ordinal > 0)),
     CONSTRAINT episodes_status_check CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'PUBLISHED'::character varying, 'ARCHIVED'::character varying])::text[])))
 );
@@ -1255,13 +1257,19 @@ CREATE TABLE public.franchises (
     status character varying(20) NOT NULL,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
-    CONSTRAINT franchises_status_check CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'PUBLISHED'::character varying, 'ARCHIVED'::character varying])::text[])))
+    edit_version bigint DEFAULT 0 NOT NULL,
+    title_order_version bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT franchises_edit_version_check CHECK ((edit_version >= 0)),
+    CONSTRAINT franchises_status_check CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'PUBLISHED'::character varying, 'ARCHIVED'::character varying])::text[]))),
+    CONSTRAINT franchises_title_order_version_check CHECK ((title_order_version >= 0))
 );
 
 CREATE TABLE public.genres (
     id uuid NOT NULL,
     name character varying(100) NOT NULL,
-    slug character varying(120) NOT NULL
+    slug character varying(120) NOT NULL,
+    edit_version bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT genres_edit_version_check CHECK ((edit_version >= 0))
 );
 
 CREATE TABLE public.image_jobs (
@@ -1330,7 +1338,9 @@ CREATE TABLE public.library_entries (
 CREATE TABLE public.people (
     id uuid NOT NULL,
     name character varying(255) NOT NULL,
-    slug character varying(255) NOT NULL
+    slug character varying(255) NOT NULL,
+    edit_version bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT people_edit_version_check CHECK ((edit_version >= 0))
 );
 
 CREATE TABLE public.playback_progress (
@@ -1486,6 +1496,18 @@ CREATE SEQUENCE public.roles_id_seq
 
 ALTER SEQUENCE public.roles_id_seq OWNED BY public.roles.id;
 
+CREATE TABLE public.studio_editor_drafts (
+    user_id uuid NOT NULL,
+    slot character varying(128) NOT NULL,
+    version bigint DEFAULT 0 NOT NULL,
+    saved_at timestamp with time zone,
+    payload jsonb,
+    CONSTRAINT studio_editor_drafts_check CHECK (((payload IS NULL) = (saved_at IS NULL))),
+    CONSTRAINT studio_editor_drafts_check1 CHECK (((payload IS NULL) OR ((version > 0) AND (jsonb_typeof(payload) = 'object'::text)))),
+    CONSTRAINT studio_editor_drafts_slot_check CHECK (((slot)::text <> ''::text)),
+    CONSTRAINT studio_editor_drafts_version_check CHECK ((version >= 0))
+);
+
 CREATE TABLE public.title_aliases (
     id uuid NOT NULL,
     title_id uuid NOT NULL,
@@ -1590,11 +1612,15 @@ CREATE TABLE public.titles (
     first_playable_at timestamp with time zone,
     first_playable_source character varying(6),
     expected_episode_count integer,
+    edit_version bigint DEFAULT 0 NOT NULL,
+    episode_order_version bigint DEFAULT 0 NOT NULL,
     CONSTRAINT ck_titles_content_type CHECK (((content_type)::text = ANY ((ARRAY['MOVIE'::character varying, 'TV_SEASON'::character varying, 'OVA'::character varying, 'ONA'::character varying, 'SPECIAL'::character varying])::text[]))),
     CONSTRAINT ck_titles_expected_episode_count CHECK (((expected_episode_count IS NULL) OR (((content_type)::text <> 'MOVIE'::text) AND (expected_episode_count > 0)))),
     CONSTRAINT ck_titles_first_playable CHECK ((((first_playable_at IS NULL) = (first_playable_source IS NULL)) AND ((first_playable_source)::text = ANY ((ARRAY['LIVE'::character varying, 'LEGACY'::character varying])::text[])))),
     CONSTRAINT ck_titles_franchise_membership CHECK ((((franchise_id IS NULL) AND (franchise_order IS NULL)) OR ((franchise_id IS NOT NULL) AND (franchise_order IS NOT NULL) AND (franchise_order > 0)))),
     CONSTRAINT ck_titles_franchise_role CHECK (((franchise_role IS NULL) OR ((franchise_id IS NOT NULL) AND ((franchise_role)::text = ANY ((ARRAY['MAIN'::character varying, 'SIDE_STORY'::character varying, 'SPIN_OFF'::character varying, 'SPECIAL'::character varying, 'RECAP'::character varying, 'ALTERNATIVE'::character varying])::text[]))))),
+    CONSTRAINT titles_edit_version_check CHECK ((edit_version >= 0)),
+    CONSTRAINT titles_episode_order_version_check CHECK ((episode_order_version >= 0)),
     CONSTRAINT titles_status_check CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'PUBLISHED'::character varying, 'ARCHIVED'::character varying])::text[])))
 );
 
@@ -1781,6 +1807,9 @@ ALTER TABLE ONLY public.refresh_tokens
 
 ALTER TABLE ONLY public.roles
     ADD CONSTRAINT roles_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.studio_editor_drafts
+    ADD CONSTRAINT studio_editor_drafts_pkey PRIMARY KEY (user_id, slot);
 
 ALTER TABLE ONLY public.subtitle_payloads
     ADD CONSTRAINT subtitle_payloads_pkey PRIMARY KEY (id);
@@ -2121,6 +2150,9 @@ ALTER TABLE ONLY public.refresh_tokens
 
 ALTER TABLE ONLY public.refresh_tokens
     ADD CONSTRAINT refresh_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.studio_editor_drafts
+    ADD CONSTRAINT studio_editor_drafts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.subtitle_payloads
     ADD CONSTRAINT subtitle_payloads_id_byte_length_digest_fkey FOREIGN KEY (id, byte_length, digest) REFERENCES public.subtitle_tracks(id, byte_length, digest) ON DELETE CASCADE;

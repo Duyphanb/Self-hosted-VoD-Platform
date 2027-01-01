@@ -116,18 +116,23 @@ class PersonAdminApiIntegrationTests implements PostgresTestDatabase {
         perform(json(post(PEOPLE), "{\"name\": \"  Trấn   Thành \"}"), admin)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value("Trấn Thành"))
+                .andExpect(jsonPath("$.version").value("0"))
                 .andExpect(jsonPath("$.slug").value("tran-thanh"));
         String secondId = createdId(perform(json(post(PEOPLE), "{\"name\": \"trấn thành\"}"), admin)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.slug").value("tran-thanh-2")));
 
-        perform(json(put(PEOPLE + "/" + secondId), "{\"name\": \"TRẤN THÀNH\"}"), admin)
+        perform(json(put(PEOPLE + "/" + secondId), "{\"name\":\"TRẤN THÀNH\",\"expectedVersion\":\"0\"}"), admin)
                 .andExpect(status().isOk())
                 .andExpect(content().json("""
-                        {"id": "%s", "name": "TRẤN THÀNH", "slug": "tran-thanh-2"}
+                        {"id": "%s", "name": "TRẤN THÀNH", "slug": "tran-thanh-2", "version":"1"}
                         """.formatted(secondId), JsonCompareMode.STRICT));
-        perform(json(put(PEOPLE + "/" + secondId), "{\"name\": \"Lý Hải\"}"), admin)
+        perform(json(put(PEOPLE + "/" + secondId), "{\"name\":\"Lý Hải\",\"expectedVersion\":\"0\"}"), admin)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CATALOG_VERSION_CONFLICT"));
+        perform(json(put(PEOPLE + "/" + secondId), "{\"name\":\"Lý Hải\",\"expectedVersion\":\"1\"}"), admin)
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value("2"))
                 .andExpect(jsonPath("$.slug").value("ly-hai"));
     }
 
@@ -152,7 +157,7 @@ class PersonAdminApiIntegrationTests implements PostgresTestDatabase {
         perform(get(PEOPLE).param("q", "nguyen").param("page", "1").param("size", "2"), admin)
                 .andExpect(content().json("""
                         {
-                          "items": [{"id": "%s", "name": "Trần Nguyên", "slug": "tran-nguyen"}],
+                          "items": [{"id": "%s", "name": "Trần Nguyên", "slug": "tran-nguyen", "version":"0"}],
                           "page": {"page": 1, "size": 2, "totalElements": 3, "totalPages": 2}
                         }
                         """.formatted(third), JsonCompareMode.STRICT));
@@ -207,7 +212,8 @@ class PersonAdminApiIntegrationTests implements PostgresTestDatabase {
                     .andExpect(status().isBadRequest())
                     .andExpect(validationError("personId", "must be a valid UUID"));
         }
-        perform(json(put(PEOPLE + "/0000000A-000B-000C-000D-00000000000E"), "{\"name\": \"Lý Hải\"}"), admin)
+        perform(json(put(PEOPLE + "/0000000A-000B-000C-000D-00000000000E"),
+                "{\"name\":\"Lý Hải\",\"expectedVersion\":\"0\"}"), admin)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(personId.toString()))
                 .andExpect(jsonPath("$.name").value("Lý Hải"));
@@ -215,7 +221,8 @@ class PersonAdminApiIntegrationTests implements PostgresTestDatabase {
 
     @Test
     void renamingAMissingPersonIsNotFound() throws Exception {
-        perform(json(put(PEOPLE + "/" + UUID.randomUUID()), "{\"name\": \"Lý Hải\"}"), bearerToken("ROLE_ADMIN"))
+        perform(json(put(PEOPLE + "/" + UUID.randomUUID()),
+                "{\"name\":\"Lý Hải\",\"expectedVersion\":\"0\"}"), bearerToken("ROLE_ADMIN"))
                 .andExpect(status().isNotFound())
                 .andExpect(apiError(404, "PERSON_NOT_FOUND", "Person not found", null));
     }

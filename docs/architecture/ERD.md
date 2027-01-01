@@ -75,6 +75,7 @@ erDiagram
     roles ||--o{ user_roles : assigned
     users ||--o{ refresh_tokens : owns
     users ||--o{ auth_sessions : signs_in
+    users ||--o{ studio_editor_drafts : owns
     auth_sessions o|--o{ refresh_tokens : rotates
 
     titles ||--o{ title_genres : categorized
@@ -172,6 +173,24 @@ Indexes:
 - `ix_refresh_tokens_expires_at` on `expires_at`
 - `ix_refresh_tokens_session_id` on `session_id`
 
+### `studio_editor_drafts`
+
+V35, [ADR-013 D19](adr/ADR-013.md#d19-private-editor-drafts). One row per admin and canonical slot.
+
+| Column | Type | Constraints | Purpose |
+|---|---|---|---|
+| `user_id` | uuid | PK, FK -> `users.id` on delete cascade | Owner from the authenticated principal |
+| `slot` | varchar(128) | PK, nonempty | Form and target, with parent ID where needed |
+| `version` | bigint | not null, default 0, nonnegative | Independent draft version, retained on discard |
+| `payload` | jsonb | nullable, object when present | Private typed form data |
+| `saved_at` | timestamptz | nullable | UTC database save time |
+
+Require `payload` and `saved_at` to be null together or present together. A stored payload requires a
+positive version. A discard clears both fields while
+retaining the row and advancing its version. The only ownership link is to `users`. Validate the target
+on access without writing catalog, editorial, search or media data. Apply the
+[private draft grants](SECURITY.md#private-editor-drafts) on bootstrap and after migration.
+
 ### `titles`
 
 | Column | Type | Constraints | Notes |
@@ -223,7 +242,7 @@ Constraints:
 |---|---|---|---|
 | `id` | uuid | PK | Genre ID |
 | `name` | varchar(100) | unique, not null | Genre name, trimmed with whitespace collapsed |
-| `slug` | varchar(120) | unique, not null | Derived from `name` with the slug rule in [ADR-009](adr/ADR-009.md); genre match key |
+| `slug` | varchar(120) | unique, not null | Derived from `name` with the slug rule in [ADR-009](adr/ADR-009.md). Unique across genres. Assignments use the UUID |
 
 Indexes:
 
@@ -401,7 +420,7 @@ Search follows [ADR-015](adr/ADR-015.md). Flyway V9 (SR-1) dropped `titles.searc
 - Movie delete in API means archive: set `titles.status = 'ARCHIVED'`.
 - Hard delete is not part of MVP user/admin flow.
 - User-owned records are scoped by authenticated user ID.
-- Deleting a `users` row cascades to auth sessions, refresh tokens, playback progress, watch history, ratings,
+- Deleting a `users` row cascades to auth sessions, refresh tokens, private editor drafts, playback progress, watch history, ratings,
   library entries, Continue Watching hide rows, and progress generations. The future custom lists slice adds
   cascading deletion for lists and their items.
 - A viewer deletes their own history and progress for one episode, one title or everything, and restarts a title by
@@ -479,6 +498,24 @@ foreign keys keep `ON DELETE CASCADE`.
   survive S5 activation seeding and asset changes. See
   [ADR-015 D20](adr/ADR-015.md#d20-first-availability-and-the-home-availability-read) for the viewer rules and
   [ADR-013 D13](adr/ADR-013.md#d13-migration-cutover-and-rollback) for rollout and recovery.
+
+<a id="catalog-edit-versions-v34"></a>
+
+**Catalog edit versions (V34).**
+
+[ADR-013 D4](adr/ADR-013.md#d4-order-membership-and-the-multi-episode-guard) defines the changes counted
+by each column. All seven are `bigint NOT NULL DEFAULT 0` with a nonnegative check. Zero is the first
+observation for pre-existing data and the initial value for a new entity or list.
+
+| Column | Tables | Scope |
+|---|---|---|
+| `edit_version` | `titles`, `franchises`, `episodes`, `genres`, `people` | The individual row and its editable assignments |
+| `episode_order_version` | `titles` | Membership and stored ordinals of this title's episodes |
+| `title_order_version` | `franchises` | Membership and stored positions of this franchise's parts |
+
+No identity or relationship changes. Primary key lookups already locate the counters.
+`reconcile_subtitle_loss()` advances the affected title or episode version when it withdraws published content.
+First-availability timestamps and group IDs stay independent.
 
 **S5, activation (planned).**
 

@@ -6,6 +6,7 @@ import java.util.List;
 /** Collect unsupported fields here so they produce validation errors instead of being silently ignored. */
 public final class BulkEpisodeCreateRequest {
     public List<Row> episodes;
+    public String expectedOrderVersion;
     private boolean unsupported;
 
     @JsonAnySetter

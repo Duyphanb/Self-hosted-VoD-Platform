@@ -17,21 +17,21 @@ import java.util.UUID;
  * the case until playback progress is implemented.
  *
  * @param posterUrl     always null: posters are deferred (ERD {@code poster_object_key})
- * @param genres        genre names ordered by genre slug
+ * @param genres        genre references for admin or names for viewers, ordered by slug
  * @param videoStatus   READY if a READY asset exists, otherwise the newest asset's status by
  *                      {@code (created_at, id)}; null when the movie has no video asset
  * @param people        credits in display order ({@code sort_order})
  * @param userRating    the caller's rating; null without a rating
  * @param libraryStatus the caller's tracking status, or null without an entry
  */
-public record MovieDetailResponse(
+public record MovieDetailResponse<G, F>(
         UUID id,
         String title,
         String slug,
         String description,
         Integer releaseYear,
         String posterUrl,
-        List<String> genres,
+        List<G> genres,
         MovieStatus status,
         ContentType contentType,
         String partLabel,
@@ -44,7 +44,7 @@ public record MovieDetailResponse(
         List<CreditedPerson> people,
         BigDecimal userRating,
         String libraryStatus,
-        @JsonInclude(JsonInclude.Include.NON_NULL) FranchiseReference franchise
+        @JsonInclude(JsonInclude.Include.NON_NULL) F franchise
 ) {
 
     public MovieDetailResponse {
@@ -53,35 +53,43 @@ public record MovieDetailResponse(
     }
 
     /** New or hidden titles have no visible tracking state. */
-    public static MovieDetailResponse of(MovieDetail detail) {
+    public static MovieDetailResponse<GenreResponse, AdminFranchise> of(MovieDetail detail) {
         return forAdmin(detail, new State(null, null));
     }
 
     /** Keep the administrative episode status and leave playback progress null. */
-    public static MovieDetailResponse forAdmin(MovieDetail detail, State state) {
+    public record AdminFranchise(UUID id, String name, int order, String orderVersion) {
+    }
+
+    public static MovieDetailResponse<GenreResponse, AdminFranchise> forAdmin(MovieDetail detail, State state) {
         Objects.requireNonNull(detail, "detail");
-        return of(detail, detail.episode(), state);
+        var member = detail.franchise();
+        var reference = member == null ? null : new AdminFranchise(
+                member.id(), member.name(), member.order(), member.orderVersion());
+        return of(detail, detail.episode(), state, detail.genreAssignments(), reference);
     }
 
     /** The viewer response: the film episode carries the caller's progress and no admin-only status. */
-    public static MovieDetailResponse of(MovieDetail detail, EpisodeSummary.Progress progress, State state) {
+    public static MovieDetailResponse<String, FranchiseReference> of(
+            MovieDetail detail, EpisodeSummary.Progress progress, State state) {
         Objects.requireNonNull(detail, "detail");
         var stored = detail.episode();
         var episode = stored == null ? null : new EpisodeSummary(stored.id(), stored.titleId(), stored.ordinal(),
                 stored.displayLabel(), stored.name(), stored.videoStatus(), progress);
-        return of(detail, episode, state);
+        return of(detail, episode, state, detail.genres(), detail.franchise());
     }
 
-    private static MovieDetailResponse of(MovieDetail detail, EpisodeSummary episode, State state) {
+    private static <G, F> MovieDetailResponse<G, F> of(MovieDetail detail, EpisodeSummary episode, State state,
+                                                        List<G> genres, F franchise) {
         var availability = detail.availability();
-        return new MovieDetailResponse(
+        return new MovieDetailResponse<>(
                 detail.id(),
                 detail.title(),
                 detail.slug(),
                 detail.description(),
                 detail.releaseYear(),
                 null,
-                detail.genres(),
+                genres,
                 detail.status(),
                 detail.contentType(),
                 detail.partLabel(),
@@ -94,7 +102,7 @@ public record MovieDetailResponse(
                 detail.people(),
                 state.rating(),
                 state.status(),
-                detail.franchise()
+                franchise
         );
     }
 }

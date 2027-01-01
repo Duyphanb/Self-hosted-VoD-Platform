@@ -12,10 +12,15 @@ import { GenreEditor } from './GenreEditor';
 
 const fetchMock = vi.fn<typeof fetch>();
 
+function entry(name: string, index: number) {
+  return { id: '26ccfbce-e5c8-4c7d-a1a8-fc98a744137' + index, name, slug: name.toLowerCase() };
+}
+
 describe('GenreEditor', () => {
   beforeEach(() => {
     fetchMock.mockReset();
-    fetchMock.mockResolvedValue(jsonResponse([{ id: '26ccfbce-e5c8-4c7d-a1a8-fc98a7441371', name: 'Drama', slug: 'drama' }]));
+    fetchMock.mockResolvedValue(jsonResponse(['Drama', 'Comedy', 'Action Thriller',
+      'a'.repeat(49) + ' ' + 'b'.repeat(50)].map(entry)));
     vi.stubGlobal('fetch', fetchMock);
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -64,6 +69,7 @@ describe('GenreEditor', () => {
   it('accepts whitespace-padded genre names when their normalized payload is within the limit', async () => {
     renderEditor();
     const input = await screen.findByLabelText(strings.catalog.addGenre);
+    await waitFor(() => expect(document.querySelector('datalist option')).toBeTruthy());
     fireEvent.change(input, { target: { value: `  ${'a'.repeat(49)}   ${'b'.repeat(50)}  ` } });
     fireEvent.click(screen.getByRole('button', { name: strings.catalog.addGenre }));
     expect(screen.getByTestId('genres-value')).toHaveTextContent(JSON.stringify([`${'a'.repeat(49)} ${'b'.repeat(50)}`]));
@@ -72,7 +78,7 @@ describe('GenreEditor', () => {
   });
 
   it('rejects slug duplicates, empty slugs, controls, oversize names and an eleventh chip', async () => {
-    renderEditor({ initial: ['Hai', ...Array.from({ length: 9 }, (_, index) => `Genre ${index}`)] });
+    renderEditor({ initial: ['Drama', ...Array.from({ length: 9 }, (_, index) => `Genre ${index}`)] });
     const input = await screen.findByLabelText(strings.catalog.addGenre);
     const add = screen.getByRole('button', { name: strings.catalog.addGenre });
     for (const name of ['!!!', 'Bad\u0000Name', 'a'.repeat(101), 'Another']) {
@@ -81,7 +87,7 @@ describe('GenreEditor', () => {
       expect(input).toHaveAttribute('aria-invalid', 'true');
     }
     fireEvent.click(screen.getByRole('button', { name: strings.catalog.removeGenre("Genre 0") }));
-    fireEvent.change(input, { target: { value: 'Hài' } });
+    fireEvent.change(input, { target: { value: 'Drama' } });
     fireEvent.click(add);
     expect(screen.getByRole('alert')).toHaveTextContent(strings.catalog.existingGenre);
     expect(JSON.parse(screen.getByTestId('genres-value').textContent ?? '[]')).toHaveLength(9);
@@ -112,8 +118,9 @@ function renderEditor({ initial = [], errors = {}, draftChanged = vi.fn(), forbi
     accessToken: 'access-token', expiresInSeconds: 900
   }), window.localStorage);
   function ControlledEditor() {
-    const [value, setValue] = useState(initial);
-    return <><GenreEditor errors={errors} onChange={setValue} onDraftChange={draftChanged} onForbidden={forbidden} value={value} /><output data-testid="genres-value">{JSON.stringify(value)}</output></>;
+    const [value, setValue] = useState(initial.map((name, index) =>
+      entry(name, name === 'Drama' ? 0 : name === 'Comedy' ? 1 : index + 4)));
+    return <><GenreEditor errors={errors} onChange={setValue} onDraftChange={draft => draftChanged(!!draft)} onForbidden={forbidden} value={value} /><output data-testid="genres-value">{JSON.stringify(value.map(row => row.name))}</output></>;
   }
   return renderWithQueryClient(<AuthenticatedTestProvider><ControlledEditor /></AuthenticatedTestProvider>);
 }

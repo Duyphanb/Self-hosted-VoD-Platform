@@ -2,6 +2,9 @@ import { vietnameseStrings as strings } from '../../strings/vi';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { LoadingState } from '../../components/StateViews';
 import { useAuth } from './AuthContext';
+import { useContext } from 'react';
+import { DraftAccess } from '../admin/drafts';
+import { ForbiddenPage } from '../../pages/AccessPages';
 
 const ADMIN_ROLE = 'ROLE_ADMIN';
 
@@ -27,7 +30,8 @@ export function GuestRoute({ signedInPath }: { signedInPath: string }) {
 }
 
 function AuthRouteGuard({ requireAdmin }: { requireAdmin: boolean }) {
-  const { isAuthenticated, isInitializing, user } = useAuth();
+  const { isAuthenticated, isInitializing, user, generation, adminAccessRevision } = useAuth();
+  const accessBlocked = useContext(DraftAccess);
   const location = useLocation();
 
   if (isInitializing) {
@@ -50,7 +54,9 @@ function AuthRouteGuard({ requireAdmin }: { requireAdmin: boolean }) {
 
   // A different user's session remounts the protected page: AuthProvider has cleared the query cache,
   // so the page fetches again as the new user and keeps nothing of the previous user's state.
-  return <Outlet key={user?.id} />;
+  if (requireAdmin && accessBlocked) return <ForbiddenPage />;
+  const key = requireAdmin ? [user?.id, generation, adminAccessRevision].join('-') : user?.id;
+  return <Outlet key={key} />;
 }
 
 function intendedPath(pathname: string, search: string, hash: string): string {

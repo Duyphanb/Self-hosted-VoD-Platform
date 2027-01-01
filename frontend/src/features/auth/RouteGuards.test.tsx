@@ -12,7 +12,7 @@ import {
 } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthResponse, UserProfile } from '../../lib/api/types';
-import { AuthProvider } from './AuthContext';
+import { AuthProvider, useApiClient, useAuth } from './AuthContext';
 import { AdminRoute, GuestRoute, ProtectedRoute } from './RouteGuards';
 import { createAuthSession} from './authStorage';
 import { installCookieSession as writeAuthSession } from '../../test/cookieSession';
@@ -87,6 +87,40 @@ describe('route guards', () => {
     renderGuardRoutes('/admin', <AdminRoute />);
 
     expect(await screen.findByText('Admin content')).toBeInTheDocument();
+  });
+
+  it('drops the editor on a 403 even if the same session regains admin access', async () => {
+    const admin: AuthResponse = { ...authResponse, user: { ...regularUser, roles: ['ROLE_ADMIN'] } };
+    persistSession(admin);
+    function SessionControls() {
+      const client = useApiClient();
+      const auth = useAuth();
+      return <>
+        <button onClick={() => void client.request('/admin/editor-drafts?slot=title%2Fnew', {
+          authenticated: true
+        }).catch(() => undefined)}>Check access</button>
+        <button onClick={() => void auth.refreshTokens()}>Refresh session</button>
+      </>;
+    }
+    render(<MemoryRouter initialEntries={['/admin']}>
+      <TestProviders>
+        <SessionControls />
+        <Routes>
+          <Route element={<AdminRoute />}>
+            <Route path="/admin" element={<Counter />} />
+          </Route>
+        </Routes>
+      </TestProviders>
+    </MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Count 0' }));
+    expect(screen.getByText('Count 1')).toBeVisible();
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    fireEvent.click(screen.getByText('Check access'));
+    expect(await screen.findByText(strings.layout.accessForbidden)).toBeVisible();
+    expect(screen.queryByText('Count 1')).toBeNull();
+    vi.spyOn(authApi, 'refresh').mockResolvedValueOnce(admin);
+    fireEvent.click(screen.getByText('Refresh session'));
+    expect(await screen.findByText('Count 0')).toBeVisible();
   });
 
   it('redirects an unauthenticated admin route to login', async () => {

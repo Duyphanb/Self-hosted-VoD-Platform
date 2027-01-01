@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.vodplatform.catalog.service.FranchiseService;
-import com.vodplatform.catalog.service.MovieVisibility;
 import com.vodplatform.common.storage.ImageReads;
 import com.vodplatform.common.support.BearerSessionFixture;
 import com.vodplatform.common.support.DatabaseFixtures;
@@ -307,7 +306,7 @@ class ImageServingIntegrationTests implements PostgresTestDatabase {
                     // All pages start cold even though the rollback fixture shares one transaction.
                     persistence.clear();
                     long before = stats.getPrepareStatementCount();
-                    var page = franchises.get(franchise, 0, size, MovieVisibility.PUBLISHED_ONLY);
+                    var page = franchises.get(franchise, 0, size, "viewing");
                     long statements = stats.getPrepareStatementCount() - before;
                     if (baseline == null) baseline = statements;
                     assertThat(statements).isBetween(5L, 6L).isEqualTo(baseline);
@@ -316,7 +315,9 @@ class ImageServingIntegrationTests implements PostgresTestDatabase {
                                     .containsExactly(192, 384));
                     persistence.clear();
                     long start = stats.getPrepareStatementCount();
-                    var admin = franchises.get(franchise, 0, size, MovieVisibility.ANY_STATUS);
+                    var admin = franchises.getAdmin(franchise, 0, size, null);
+                    assertThat(admin.orderVersion()).isEqualTo("0");
+                    assertThat(admin.items()).allSatisfy(item -> assertThat(item.version()).isEqualTo("0"));
                     long adminSql = stats.getPrepareStatementCount() - start;
                     if (adminBaseline == null) adminBaseline = adminSql;
                     assertThat(adminSql).isBetween(5L, 6L).isEqualTo(adminBaseline);

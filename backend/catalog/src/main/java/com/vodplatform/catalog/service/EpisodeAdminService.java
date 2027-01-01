@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -53,16 +54,18 @@ public class EpisodeAdminService {
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public EpisodePage list(UUID titleId, int page, int size) {
+    public EpisodePage list(UUID titleId, int page, int size, String expectedOrderVersion) {
         // Load the parent once for every revision on this page, in place of a separate existence check.
-        if (titles.findById(titleId).isEmpty()) {
-            throw new MovieNotFoundException();
+        Movie title = titles.findById(titleId).orElseThrow(MovieNotFoundException::new);
+        String orderVersion = Long.toString(title.getEpisodeOrderVersion());
+        if (expectedOrderVersion != null && !orderVersion.equals(expectedOrderVersion)) {
+            throw orderConflict();
         }
         var selected = episodes.findByTitleIdOrderByOrdinal(titleId,
                 CatalogPaging.pageRequest(page, size, Sort.unsorted()));
         var statuses = videos.adminEpisodeVideos(selected.map(Episode::getId).getContent());
         return new EpisodePage(selected.map(episode -> EpisodeData.of(episode, statuses.get(episode.getId())))
-                .getContent(), PageMeta.of(selected));
+                .getContent(), PageMeta.of(selected), orderVersion);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -80,26 +83,30 @@ public class EpisodeAdminService {
 
     public EpisodeData create(UUID titleId, Upsert request) {
         var input = validate(request);
-        return writes.execute(() -> createInTransaction(titleId, input));
+        long expected = CatalogVersions.parse(input.expectedOrderVersion(), "expectedOrderVersion");
+        return writes.execute(() -> createInTransaction(titleId, input, expected));
     }
 
-    private EpisodeData createInTransaction(UUID titleId, Upsert input) {
+    private EpisodeData createInTransaction(UUID titleId, Upsert input, long expected) {
         Movie title = lockTitle(titleId);
         if (title.getContentType() == ContentType.MOVIE) {
             throw filmConflict();
         }
+        requireOrder(title, expected);
         int highest = episodes.maxOrdinal(titleId).orElse(0);
         if (highest == Integer.MAX_VALUE) {
             throw orderConflict();
         }
         var episode = new Episode(title, highest + 1, input.displayLabel(), input.name(), input.synopsis(),
                 input.status(), clock.instant());
+        title.advanceEpisodeOrderVersion();
         return EpisodeData.of(episodes.save(episode), null);
     }
 
     @Transactional
     public BulkEpisodeCreateResponse bulkCreate(UUID titleId, BulkEpisodeCreateRequest request) {
         var batch = BulkEpisodeInput.validate(request);
+        long expected = CatalogVersions.parse(request.expectedOrderVersion, "expectedOrderVersion");
         Movie title = lockTitle(titleId);
         if (title.getContentType() == ContentType.MOVIE) {
             throw filmConflict();
@@ -116,6 +123,7 @@ public class EpisodeAdminService {
             highest = Math.max(highest, existing.ordinal());
         }
         BulkEpisodeInput.checkConflicts(batch, labels);
+        requireOrder(title, expected);
         if ((long) highest + batch.size() > Integer.MAX_VALUE) {
             throw new ApiException(HttpStatus.CONFLICT, "EPISODE_ORDER_CONFLICT",
                     "Not enough ordinal space to append this batch.");
@@ -128,6 +136,7 @@ public class EpisodeAdminService {
             entities.persist(draft);
             created.add(EpisodeData.of(draft, null));
         }
+        title.advanceEpisodeOrderVersion();
         return new BulkEpisodeCreateResponse(created);
     }
 
@@ -139,21 +148,28 @@ public class EpisodeAdminService {
 
     public EpisodeData update(UUID episodeId, Upsert request) {
         var input = validate(request);
+        CatalogVersions.parse(input.expectedVersion(), "expectedVersion");
         return writes.execute(() -> updateInTransaction(episodeId, input));
     }
 
     private EpisodeData updateInTransaction(UUID episodeId, Upsert input) {
         var episode = lockEpisode(episodeId);
+        CatalogVersions.require(episode.getEditVersion(), input.expectedVersion());
         if (episode.getTitle().getContentType() == ContentType.MOVIE && input.status() != MovieStatus.PUBLISHED) {
             throw filmConflict();
         }
-        episode.update(input.displayLabel(), input.name(), input.synopsis(), input.status(), clock.instant());
+        if (!Objects.equals(episode.getStoredDisplayLabel(), input.displayLabel())
+                || !Objects.equals(episode.getName(), input.name())
+                || !Objects.equals(episode.getSynopsis(), input.synopsis()) || episode.getStatus() != input.status()) {
+            episode.update(input.displayLabel(), input.name(), input.synopsis(), input.status(), clock.instant());
+        }
         return withVideo(episode);
     }
 
     @Transactional
-    public void archive(UUID episodeId) {
+    public void archive(UUID episodeId, String expectedVersion) {
         var episode = lockEpisode(episodeId);
+        CatalogVersions.require(episode.getEditVersion(), expectedVersion);
         if (episode.getTitle().getContentType() == ContentType.MOVIE) {
             throw filmConflict();
         }
@@ -161,11 +177,13 @@ public class EpisodeAdminService {
     }
 
     @Transactional
-    public void reorder(UUID titleId, List<UUID> order) {
+    public void reorder(UUID titleId, List<UUID> order, String expectedVersion) {
+        long expected = CatalogVersions.parse(expectedVersion, "expectedVersion");
         Movie title = lockTitle(titleId);
-        var members = episodes.findByTitleIdOrderByOrdinal(titleId);
+        requireOrder(title, expected);
+        var members = episodes.lockTitleEpisodes(titleId);
         var byId = CatalogOrder.index(members, Episode::getId, order, EpisodeAdminService::orderConflict);
-        if (title.getContentType() == ContentType.MOVIE) {
+        if (title.getContentType() == ContentType.MOVIE || CatalogOrder.unchanged(byId, order, Episode::getOrdinal)) {
             return;
         }
         jdbc.sql("SET CONSTRAINTS ux_episodes_title_ordinal DEFERRED").update();
@@ -173,7 +191,14 @@ public class EpisodeAdminService {
         for (int position = 0; position < order.size(); position++) {
             byId.get(order.get(position)).reorder(position + 1, now);
         }
+        title.advanceEpisodeOrderVersion();
         episodes.flush();
+    }
+
+    private static void requireOrder(Movie title, long expected) {
+        if (title.getEpisodeOrderVersion() != expected) {
+            throw orderConflict();
+        }
     }
 
     private Movie lockTitle(UUID titleId) {
@@ -197,7 +222,7 @@ public class EpisodeAdminService {
 
     private static ApiException orderConflict() {
         return new ApiException(HttpStatus.CONFLICT, "EPISODE_ORDER_CONFLICT",
-                "The order must contain each episode of this title exactly once.");
+                "Review the episode list and include each episode exactly once.");
     }
 
     private static Upsert validate(Upsert input) {
@@ -214,22 +239,24 @@ public class EpisodeAdminService {
         if (!errors.isEmpty()) {
             throw new CatalogValidationException(errors);
         }
-        return new Upsert(label, name, synopsis, input.status());
+        return new Upsert(label, name, synopsis, input.status(), input.expectedVersion(), input.expectedOrderVersion());
     }
 
-    public record Upsert(String displayLabel, String name, String synopsis, MovieStatus status) {
+    public record Upsert(String displayLabel, String name, String synopsis, MovieStatus status,
+                         String expectedVersion, String expectedOrderVersion) {
     }
 
     public record EpisodeData(UUID id, UUID titleId, int ordinal, String displayLabel, String name, String synopsis,
                               String videoStatus, MovieStatus status,
                               List<VideoStatusLookup.SourceStream> sourceStreams, UUID currentReadyAssetId,
-                              String uploadTargetRevision) {
+                              String uploadTargetRevision, String version) {
         static EpisodeData of(Episode episode, VideoStatusLookup.AdminVideo video) {
             return new EpisodeData(episode.getId(), episode.getTitle().getId(), episode.getOrdinal(),
                     episode.getStoredDisplayLabel(), episode.getName(), episode.getSynopsis(),
                     video == null ? null : video.status(), episode.getStatus(),
                     video == null ? null : video.sourceStreams(),
-                    video == null ? null : video.currentReadyAssetId(), revision(episode, video));
+                    video == null ? null : video.currentReadyAssetId(), revision(episode, video),
+                    Long.toString(episode.getEditVersion()));
         }
 
         private static String revision(Episode episode, VideoStatusLookup.AdminVideo video) {
@@ -258,6 +285,6 @@ public class EpisodeAdminService {
         }
     }
 
-    public record EpisodePage(List<EpisodeData> items, PageMeta page) {
+    public record EpisodePage(List<EpisodeData> items, PageMeta page, String orderVersion) {
     }
 }

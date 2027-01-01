@@ -38,6 +38,13 @@ info:
     and serialize with pending work. From P26 apply ADR-021 editorial visibility and budgets.
     ADR-013 D11 lists every
     planned path, schema and error code; info.version stays 1.0.0-frozen.
+    ADR-009 and ADR-013 D4 (#288) require stable genre IDs and independent catalog and
+    order conditions for admin writes. A stale version returns 409 even for a no-op.
+    A matching no-op preserves versions, timestamps, indexes and events. Missing or
+    invalid conditions and repeated version parameters return 400 VALIDATION_ERROR.
+    An unknown write outcome requires readback and explicit review. Never auto-resubmit.
+    ADR-013 D19 protects private editing drafts. Draft versions, catalog versions, order versions
+    and ADR-021 editorial revisions are independent. Saving a draft never changes the catalog.
     ADR-015 SR-1 serves GET and PUT /api/v1/admin/titles/{titleId}/aliases.
     SR-2 serves POST /api/v1/search, whose JSON
     body carries q and the filters, so the search text never travels in a
@@ -407,6 +414,82 @@ paths:
         "404": {"$ref": "#/components/responses/NotFound"}
         "409": {"$ref": "#/components/responses/Conflict"}
         "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/editor-drafts:
+    parameters:
+      - name: slot
+        in: query
+        required: true
+        description: >
+          One URL-encoded key per signed-in admin and editing target. Use a lowercase canonical UUID
+          for each ID. Accepted keys are title/{id|new}, franchise/{id|new}, episode/{titleId}/{id|new},
+          bulk/{titleId}, order/episodes/{titleId}, order/titles/{franchiseId} and editorial/{home|id|new}.
+          Check each target, including the episode's parent. A missing or mismatched target returns 404.
+        schema:
+          type: string
+          maxLength: 128
+          oneOf:
+            - pattern: '^(title|franchise|editorial)/(new|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$'
+            - pattern: '^episode/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/(new|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$'
+            - pattern: '^(bulk|order/episodes|order/titles)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            - enum: [editorial/home]
+    get:
+      tags: [Admin]
+      operationId: getEditorDraft
+      summary: Read the current admin's draft or its empty version
+      description: >
+        Require a valid session, current epoch, active account and live ROLE_ADMIN. Scope by principal and
+        slot. Never list drafts. Cache-Control no-store on success and error.
+      responses:
+        "200": { $ref: "#/components/responses/EditorDraftState" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/AuthStateUnavailable" }
+    put:
+      tags: [Admin]
+      operationId: saveEditorDraft
+      summary: Save one private editing draft conditionally
+      description: >
+        Check fresh ROLE_ADMIN and session state under lock. Cache-Control no-store on success and error.
+        The entire UTF-8 JSON request, including the draft payload, must fit in 1 MiB (1048576 bytes).
+        Accept only the form matching the slot. Check the condition before comparing JSON values.
+        An unchanged payload keeps both version and savedAt. Never change published or draft catalog data.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SaveEditorDraft" }
+      responses:
+        "200": { $ref: "#/components/responses/EditorDraftState" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/EditorDraftConflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "503": { $ref: "#/components/responses/AuthStateUnavailable" }
+    delete:
+      tags: [Admin]
+      operationId: discardEditorDraft
+      summary: Clear one exact draft and advance its version even when empty
+      description: >
+        Check fresh ROLE_ADMIN and session state under lock. Cache-Control no-store on success and error.
+        Preserve the new empty version so a delayed autosave cannot undo the discard.
+      parameters:
+        - name: expectedVersion
+          in: query
+          required: true
+          description: Supply the observed draft version exactly once.
+          schema: { $ref: "#/components/schemas/CatalogVersion" }
+      responses:
+        "200": { $ref: "#/components/responses/EditorDraftState" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/EditorDraftConflict" }
+        "503": { $ref: "#/components/responses/AuthStateUnavailable" }
   /api/v1/admin/collections:
     get:
       operationId: "listAdminCollections"
@@ -463,7 +546,9 @@ paths:
     put:
       operationId: "editCollection"
       summary: "Replace editable fields and all members atomically"
-      description: "ROLE_ADMIN with fresh database authorization. ADR-021 D2–D4. Cache-Control no-store on success and error."
+      description: >
+        ROLE_ADMIN with fresh database authorization. ADR-021 D2–D4. Cache-Control no-store on success and error.
+        Check revisions and eligibility before comparing values. Unchanged data keeps its revision.
       parameters:
         - {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
       requestBody:
@@ -585,7 +670,10 @@ paths:
     put:
       operationId: "saveEditorialHome"
       summary: "Replace supplied arrays only, including explicit empty arrays"
-      description: "ROLE_ADMIN with fresh database authorization. ADR-021 D2–D4. Cache-Control no-store on success and error."
+      description: >
+        ROLE_ADMIN with fresh database authorization. ADR-021 D2–D4. Cache-Control no-store on success and error.
+        Check revisions and eligibility before comparing values. Unchanged data keeps its revision.
+        The first explicit pin save consumes the default even when the list is empty.
       requestBody:
         required: true
         content:
@@ -1364,7 +1452,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TitlePageResponse"
+                $ref: "#/components/schemas/AdminTitlePageResponse"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -1376,7 +1464,9 @@ paths:
     post:
       tags: [Movies, Admin]
       summary: Create title metadata
-      description: Requires ROLE_ADMIN. From P17, revalidate ADR-019 D1 before any visibility transition. Return 409 VIETSUB_REQUIRED for missing or stale release evidence.
+      description: >
+        Requires ROLE_ADMIN. Select existing genre IDs and supply the target franchise order condition
+        for membership. Revalidate ADR-019 D1 before any visibility transition.
       requestBody:
         required: true
         content:
@@ -1402,7 +1492,7 @@ paths:
           description: >
             From P17, VIETSUB_REQUIRED for a visibility transition without current release evidence.
             TITLE_SLUG_CONFLICT for a taken slug, FRANCHISE_ORDER_CONFLICT for an occupied franchise
-            position.
+            position or stale order.
           content:
             application/json:
               schema:
@@ -1440,10 +1530,13 @@ paths:
       summary: Update movie metadata
       description: >
         From P17, revalidate ADR-019 D1 before any visibility transition. Return 409 VIETSUB_REQUIRED for missing or stale release evidence.
-        Requires ROLE_ADMIN. Full replacement except for franchiseRole on unchanged membership (see UpsertTitleRequest),
-        and genres and people replace the existing assignments. Any MovieStatus is
+        Requires ROLE_ADMIN. Replace metadata, genreIds and credits. UpsertTitleRequest defines omission
+        rules for franchiseRole on unchanged membership and expectedEpisodeCount. Any MovieStatus is
         accepted; an archived movie is restored by setting DRAFT or PUBLISHED.
         contentType is required (ADR-013 D13, S3).
+        Compare expectedVersion and the order version of every source and destination franchise
+        under lock, including unchanged membership. A stale title takes precedence over a missing
+        condition for a source that changed. Missing genre IDs return 404 GENRE_NOT_FOUND.
       requestBody:
         required: true
         content:
@@ -1469,7 +1562,7 @@ paths:
           description: >
             From P17, VIETSUB_REQUIRED for a visibility transition without current release evidence.
             TITLE_SLUG_CONFLICT for a taken slug, FRANCHISE_ORDER_CONFLICT for an occupied franchise
-            position, or TITLE_CONTENT_TYPE_CONFLICT
+            position or stale order, CATALOG_VERSION_CONFLICT for a stale title, or TITLE_CONTENT_TYPE_CONFLICT
             when converting to MOVIE without exactly one published episode at ordinal 1.
           content:
             application/json:
@@ -1482,8 +1575,10 @@ paths:
       summary: Archive movie metadata
       description: >
         Requires ROLE_ADMIN. Archive-only; sets status to ARCHIVED. No hard delete
-        endpoint is exposed. Idempotent: archiving an already archived movie
+        endpoint is exposed. Archiving an already archived title with the current version
         returns 204.
+      parameters:
+        - $ref: "#/components/parameters/ExpectedCatalogVersion"
       responses:
         "204":
           description: Archived
@@ -1495,6 +1590,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/CatalogVersionConflict"
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
 
@@ -1604,7 +1701,7 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/GenreResponse"
+                  $ref: "#/components/schemas/AdminGenreResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1627,7 +1724,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GenreResponse"
+                $ref: "#/components/schemas/AdminGenreResponse"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -1655,14 +1752,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpsertGenreRequest"
+              $ref: "#/components/schemas/ReplaceGenreRequest"
       responses:
         "200":
           description: Updated genre
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GenreResponse"
+                $ref: "#/components/schemas/AdminGenreResponse"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -1672,7 +1769,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: GENRE_CONFLICT when another genre has the same name or slug
+          description: CATALOG_VERSION_CONFLICT for a stale genre or GENRE_CONFLICT for a name or slug collision
           content:
             application/json:
               schema:
@@ -1759,7 +1856,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpsertPersonRequest"
+              $ref: "#/components/schemas/ReplacePersonRequest"
       responses:
         "200":
           description: Updated person
@@ -1775,6 +1872,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/CatalogVersionConflict"
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
 
@@ -1842,7 +1941,7 @@ paths:
               schema: { type: string }
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/FranchiseData" }
+              schema: { $ref: "#/components/schemas/AdminFranchiseData" }
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -1860,6 +1959,7 @@ paths:
       operationId: getFranchiseForAdmin
       summary: Get a franchise and its titles in all statuses
       parameters:
+        - $ref: "#/components/parameters/ExpectedOrderVersion"
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
       responses:
@@ -1867,7 +1967,7 @@ paths:
           description: Get a franchise and its titles in all statuses
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/FranchiseDetail" }
+              schema: { $ref: "#/components/schemas/AdminFranchiseDetail" }
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -1876,22 +1976,28 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: FRANCHISE_ORDER_CONFLICT when the supplied order version is stale
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
     put:
       operationId: updateFranchise
       summary: Replace franchise metadata
+      description: A stale franchise returns 409 CATALOG_VERSION_CONFLICT.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/UpsertFranchiseRequest" }
+            schema: { $ref: "#/components/schemas/ReplaceFranchiseRequest" }
       responses:
         "200":
           description: Replace franchise metadata
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/FranchiseData" }
+              schema: { $ref: "#/components/schemas/AdminFranchiseData" }
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -1907,6 +2013,8 @@ paths:
     delete:
       operationId: archiveFranchise
       summary: Archive a franchise and retain its titles
+      parameters:
+        - $ref: "#/components/parameters/ExpectedCatalogVersion"
       responses:
         "204":
           description: Archive a franchise and retain its titles
@@ -1918,6 +2026,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/CatalogVersionConflict"
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
   /api/v1/admin/franchises/{franchiseId}/titles/order:
@@ -1926,7 +2036,7 @@ paths:
     put:
       operationId: reorderFranchiseTitles
       summary: Reorder all titles in a franchise
-      description: The list contains every current member exactly once, including hidden titles. Otherwise returns FRANCHISE_ORDER_CONFLICT.
+      description: The list contains every current member exactly once, including hidden titles. Stale order or invalid membership returns FRANCHISE_ORDER_CONFLICT.
       requestBody:
         required: true
         content:
@@ -1954,6 +2064,7 @@ paths:
       operationId: listEpisodesForAdmin
       summary: List all episodes of a title by ordinal
       parameters:
+        - $ref: "#/components/parameters/ExpectedOrderVersion"
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
       responses:
@@ -1970,6 +2081,11 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: EPISODE_ORDER_CONFLICT when the supplied order version is stale
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
     post:
@@ -1979,9 +2095,10 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/UpsertEpisodeRequest" }
+            schema: { $ref: "#/components/schemas/AppendEpisodeRequest" }
       description: >
         From P17, revalidate ADR-019 D1 before any visibility transition. Return 409 VIETSUB_REQUIRED for missing or stale release evidence.
+        A stale expectedOrderVersion returns 409 EPISODE_ORDER_CONFLICT. Read the new list after a 201.
       responses:
         "201":
           description: Append an episode to a non-MOVIE title
@@ -2016,8 +2133,9 @@ paths:
         Compare trimmed labels exactly, using the current ordinal for a null stored label.
         Invalid fields and repeated input labels return VALIDATION_ERROR with zero-based paths
         (episodes[0].displayLabel). Incompatible JSON returns MALFORMED_REQUEST.
-        Conflicts return TITLE_CONTENT_TYPE_CONFLICT (MOVIE), EPISODE_ORDER_CONFLICT (overflow)
+        Conflicts return TITLE_CONTENT_TYPE_CONFLICT (MOVIE), EPISODE_ORDER_CONFLICT (overflow or stale order)
         or EPISODE_LABEL_CONFLICT with every conflicting input path in fieldErrors.
+        Retained label conflicts take precedence over a stale order. Read the new list after a 201.
         No automatic retry after an unknown result. Refresh the list before resubmitting.
       requestBody:
         required: true
@@ -2048,7 +2166,7 @@ paths:
     put:
       operationId: reorderEpisodes
       summary: Reorder all episodes of a title
-      description: The list contains every episode exactly once, including hidden episodes. Otherwise returns EPISODE_ORDER_CONFLICT.
+      description: The list contains every episode exactly once, including hidden episodes. Stale order or invalid membership returns EPISODE_ORDER_CONFLICT.
       requestBody:
         required: true
         content:
@@ -2098,9 +2216,10 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/UpsertEpisodeRequest" }
+            schema: { $ref: "#/components/schemas/ReplaceEpisodeRequest" }
       description: >
         From P17, revalidate ADR-019 D1 before any visibility transition. Return 409 VIETSUB_REQUIRED for missing or stale release evidence.
+        A stale episode returns 409 CATALOG_VERSION_CONFLICT.
       responses:
         "200":
           description: Replace episode metadata and status
@@ -2122,6 +2241,9 @@ paths:
     delete:
       operationId: archiveEpisode
       summary: Archive an episode and retain its assets
+      description: A stale episode returns 409 CATALOG_VERSION_CONFLICT. A matching archive is idempotent.
+      parameters:
+        - $ref: "#/components/parameters/ExpectedCatalogVersion"
       responses:
         "204":
           description: Archive an episode and retain its assets
@@ -3662,6 +3784,20 @@ components:
       schema:
         type: string
         format: uuid
+    ExpectedCatalogVersion:
+      name: expectedVersion
+      in: query
+      required: true
+      description: Supply the entity version once, including on a repeated archive.
+      schema: { $ref: "#/components/schemas/CatalogVersion" }
+    ExpectedOrderVersion:
+      name: expectedOrderVersion
+      in: query
+      required: false
+      description: >
+        Supply the first page's orderVersion once on every subsequent page used to assemble a list.
+        On a mismatch discard the partial list and start a fresh read.
+      schema: { $ref: "#/components/schemas/CatalogVersion" }
     FranchiseId:
       name: franchiseId
       in: path
@@ -3737,6 +3873,25 @@ components:
         default: 20
 
   responses:
+    EditorDraftState:
+      description: Current private state. Never cache. A new slot starts empty at version "0".
+      headers:
+        Cache-Control: { schema: { type: string, example: no-store } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/EditorDraftState" }
+    EditorDraftConflict:
+      description: >
+        EDITOR_DRAFT_CONFLICT. Preserve local edits, suspend autosave and read the slot again.
+        No payload in the error. Resolve the two drafts explicitly before sending another write.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    CatalogVersionConflict:
+      description: CATALOG_VERSION_CONFLICT. Preserve the draft and compare with an authorized fresh read.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
     TitleAliases:
       description: Aliases ordered by name, then id
       content:
@@ -3784,8 +3939,8 @@ components:
             $ref: "#/components/schemas/ApiError"
     PayloadTooLarge:
       description: >
-        PAYLOAD_TOO_LARGE. File or total multipart request exceeds the configured
-        ceiling. May originate at Nginx or the backend; both return ApiError JSON.
+        PAYLOAD_TOO_LARGE. A file, multipart request or JSON request exceeds its configured ceiling.
+        Both Nginx and the backend return ApiError JSON.
         Edge errors include requestId matching the forwarded X-Request-ID.
       content:
         application/json:
@@ -4350,6 +4505,257 @@ components:
       type: string
       enum: [UPLOADED, QUEUED, PROCESSING, READY, FAILED]
 
+    SaveEditorDraft:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, payload]
+      properties:
+        expectedVersion: { $ref: "#/components/schemas/CatalogVersion" }
+        payload: { $ref: "#/components/schemas/EditorDraftPayload" }
+    EditorDraftState:
+      type: object
+      additionalProperties: false
+      required: [version, savedAt, payload]
+      properties:
+        version: { $ref: "#/components/schemas/CatalogVersion" }
+        savedAt:
+          description: Database time in UTC (RFC 3339) while a payload exists.
+          type: string
+          format: date-time
+          nullable: true
+        payload:
+          oneOf:
+            - $ref: "#/components/schemas/EditorDraftPayload"
+            - { type: object, nullable: true, enum: [null] }
+      oneOf:
+        - properties:
+            savedAt: { enum: [null] }
+            payload: { enum: [null] }
+        - properties:
+            savedAt: { type: string }
+            payload: { type: object }
+    EditorDraftPayload:
+      description: >
+        Match the form to the slot. Reject extra properties at every level. Keep incomplete form inputs
+        as text, including numeric inputs. Validate again on explicit Save. No files, media URLs,
+        authentication material, QA data or moderation actions. The optional review flag records the need
+        to reconcile a conflict or an uncertain outcome. An old list holds UUIDs only.
+      oneOf:
+        - $ref: "#/components/schemas/TitleEditorDraft"
+        - $ref: "#/components/schemas/FranchiseOrEpisodeEditorDraft"
+        - $ref: "#/components/schemas/BulkEditorDraft"
+        - $ref: "#/components/schemas/OrderEditorDraft"
+        - $ref: "#/components/schemas/HomeEditorDraft"
+        - $ref: "#/components/schemas/CollectionEditorDraft"
+    DraftIds:
+      type: array
+      items: { type: string, format: uuid }
+    DraftReview:
+      type: string
+      enum: [unknown, conflict]
+    DraftSelection:
+      oneOf:
+        - { type: string, format: uuid }
+        - { type: string, enum: [""] }
+    TitleEditorDraft:
+      type: object
+      additionalProperties: false
+      required: [base, values, slugEdited, genreDraft, genreUnknown]
+      properties:
+        base: { $ref: "#/components/schemas/TitleDraftFields" }
+        values: { $ref: "#/components/schemas/TitleDraftFields" }
+        slugEdited: { type: boolean }
+        genreDraft: { type: string }
+        genreUnknown: { type: boolean }
+        review: { $ref: "#/components/schemas/DraftReview" }
+    TitleDraftFields:
+      type: object
+      additionalProperties: false
+      required: [title, slug, description, releaseYear, maturityRating, genres, people, status, partLabel]
+      properties:
+        title: { type: string }
+        slug: { type: string }
+        description: { type: string }
+        releaseYear: { type: string }
+        maturityRating: { type: string }
+        genres:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, slug]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              slug: { type: string }
+        people:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [key, personId, name, role]
+            properties:
+              key: { type: string }
+              personId: { $ref: "#/components/schemas/DraftSelection" }
+              createUnknown:
+                type: boolean
+                description: A person creation for this credit needs reconciliation before another attempt.
+              name: { type: string }
+              role: { type: string }
+        status: { type: string }
+        partLabel: { type: string, nullable: true }
+        version: { $ref: "#/components/schemas/CatalogVersion" }
+        contentType: { type: string }
+        expectedEpisodeCount: { type: string }
+        expectationChanged: { type: boolean }
+        franchiseId: { $ref: "#/components/schemas/DraftSelection" }
+        franchiseOrder: { type: string }
+        franchiseOrderVersion: { $ref: "#/components/schemas/CatalogVersion" }
+        franchiseRole: { type: string, nullable: true }
+        roleChanged: { type: boolean }
+    FranchiseOrEpisodeEditorDraft:
+      type: object
+      additionalProperties: false
+      required: [base, values, slugEdited]
+      properties:
+        base: { $ref: "#/components/schemas/FranchiseOrEpisodeDraftFields" }
+        values: { $ref: "#/components/schemas/FranchiseOrEpisodeDraftFields" }
+        version: { $ref: "#/components/schemas/CatalogVersion" }
+        orderVersion: { $ref: "#/components/schemas/CatalogVersion" }
+        slugEdited: { type: boolean }
+        review: { $ref: "#/components/schemas/DraftReview" }
+    FranchiseOrEpisodeDraftFields:
+      description: Use empty strings for the fields of the other form.
+      type: object
+      additionalProperties: false
+      required: [name, slug, description, displayLabel, synopsis, status]
+      properties:
+        name: { type: string }
+        slug: { type: string }
+        description: { type: string }
+        displayLabel: { type: string }
+        synopsis: { type: string }
+        status: { type: string }
+    BulkEditorDraft:
+      type: object
+      additionalProperties: false
+      required: [base, draft, preset]
+      properties:
+        base: { $ref: "#/components/schemas/CatalogVersion" }
+        draft:
+          type: object
+          additionalProperties: false
+          required: [from, to, paste, names, pattern]
+          properties:
+            from: { type: string }
+            to: { type: string }
+            paste: { type: boolean }
+            names: { type: string }
+            pattern: { type: string }
+        preset: { type: string }
+        review: { $ref: "#/components/schemas/DraftReview" }
+    OrderEditorDraft:
+      description: Both order/episodes and order/titles use the parent's complete membership.
+      type: object
+      additionalProperties: false
+      required: [base, ids]
+      properties:
+        base:
+          type: object
+          additionalProperties: false
+          required: [items, orderVersion]
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [id, label]
+                properties:
+                  id: { type: string, format: uuid }
+                  label: { type: string }
+            orderVersion: { $ref: "#/components/schemas/CatalogVersion" }
+        ids: { $ref: "#/components/schemas/DraftIds" }
+        old: { $ref: "#/components/schemas/DraftIds" }
+        review: { $ref: "#/components/schemas/DraftReview" }
+    HomeEditorDraft:
+      type: object
+      additionalProperties: false
+      required: [home, pinIds, heroTitleIds, optOut]
+      properties:
+        home:
+          type: object
+          additionalProperties: false
+          required: [pinIds, heroTitleIds, defaultConsumed, revision]
+          properties:
+            pinIds: { $ref: "#/components/schemas/DraftIds" }
+            heroTitleIds: { $ref: "#/components/schemas/DraftIds" }
+            defaultConsumed: { type: boolean }
+            revision: { $ref: "#/components/schemas/CatalogVersion" }
+        pinIds: { $ref: "#/components/schemas/DraftIds" }
+        heroTitleIds: { $ref: "#/components/schemas/DraftIds" }
+        optOut: { type: boolean }
+        old: { $ref: "#/components/schemas/DraftIds" }
+        review: { $ref: "#/components/schemas/DraftReview" }
+    CollectionEditorDraft:
+      type: object
+      additionalProperties: false
+      required: [item, name, description, titleIds]
+      properties:
+        item:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [id, name, description, titleIds, status, revision, homeRevision]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            description: { type: string }
+            titleIds: { $ref: "#/components/schemas/DraftIds" }
+            status: { type: string }
+            revision: { $ref: "#/components/schemas/CatalogVersion" }
+            homeRevision: { $ref: "#/components/schemas/CatalogVersion" }
+        name: { type: string }
+        description: { type: string }
+        titleIds: { $ref: "#/components/schemas/DraftIds" }
+        old: { $ref: "#/components/schemas/DraftIds" }
+        review: { $ref: "#/components/schemas/DraftReview" }
+    CatalogVersion:
+      type: string
+      description: Canonical nonnegative bigint decimal, at most 9223372036854775807. Compare as a string.
+      maxLength: 19
+      pattern: '^(0|[1-9][0-9]*)$'
+    CatalogVersioned:
+      type: object
+      required: [version]
+      properties:
+        version: { $ref: "#/components/schemas/CatalogVersion" }
+    CatalogPrecondition:
+      type: object
+      required: [expectedVersion]
+      properties:
+        expectedVersion: { $ref: "#/components/schemas/CatalogVersion" }
+    ReplaceFranchiseRequest:
+      allOf:
+        - $ref: "#/components/schemas/UpsertFranchiseRequest"
+        - $ref: "#/components/schemas/CatalogPrecondition"
+    AdminFranchiseData:
+      allOf:
+        - $ref: "#/components/schemas/FranchiseData"
+        - $ref: "#/components/schemas/CatalogVersioned"
+    AdminFranchiseDetail:
+      type: object
+      required: [franchise, items, page, orderVersion]
+      properties:
+        franchise: { $ref: "#/components/schemas/AdminFranchiseData" }
+        items:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/FranchisePartSummary"
+              - $ref: "#/components/schemas/CatalogVersioned"
+        page: { $ref: "#/components/schemas/PageMeta" }
+        orderVersion: { $ref: "#/components/schemas/CatalogVersion" }
     FranchiseReference:
       type: object
       required: [id, name, order]
@@ -4382,7 +4788,7 @@ components:
       properties:
         items:
           type: array
-          items: { $ref: "#/components/schemas/FranchiseData" }
+          items: { $ref: "#/components/schemas/AdminFranchiseData" }
         page: { $ref: "#/components/schemas/PageMeta" }
     FranchisePartSummary:
       allOf:
@@ -4396,10 +4802,22 @@ components:
               description: Effective role of this visible part or admin item. Defaults to MAIN.
     AdminTitleDetail:
       allOf:
-        - $ref: "#/components/schemas/TitleDetail"
+        - $ref: "#/components/schemas/TitleSummaryFields"
+        - $ref: "#/components/schemas/TitleDetailFields"
+        - $ref: "#/components/schemas/CatalogVersioned"
         - type: object
-          required: [franchiseRole]
+          required: [franchiseRole, genres]
           properties:
+            genres:
+              type: array
+              items: { $ref: "#/components/schemas/GenreResponse" }
+            franchise:
+              allOf:
+                - $ref: "#/components/schemas/FranchiseReference"
+                - type: object
+                  required: [orderVersion]
+                  properties:
+                    orderVersion: { $ref: "#/components/schemas/CatalogVersion" }
             franchiseRole:
               type: string
               nullable: true
@@ -4416,16 +4834,21 @@ components:
         page: { $ref: "#/components/schemas/PageMeta" }
     CatalogOrderRequest:
       type: object
-      required: [ids]
+      required: [ids, expectedVersion]
       properties:
+        expectedVersion:
+          description: The orderVersion of this parent and complete membership, including hidden members.
+          allOf:
+            - $ref: "#/components/schemas/CatalogVersion"
         ids:
           type: array
           items: { type: string, format: uuid }
     BulkEpisodeCreateRequest:
       type: object
       additionalProperties: false
-      required: [episodes]
+      required: [episodes, expectedOrderVersion]
       properties:
+        expectedOrderVersion: { $ref: "#/components/schemas/CatalogVersion" }
         episodes:
           type: array
           minItems: 1
@@ -4447,6 +4870,17 @@ components:
           minItems: 1
           maxItems: 200
           items: { $ref: "#/components/schemas/AdminEpisode" }
+    AppendEpisodeRequest:
+      allOf:
+        - $ref: "#/components/schemas/UpsertEpisodeRequest"
+        - type: object
+          required: [expectedOrderVersion]
+          properties:
+            expectedOrderVersion: { $ref: "#/components/schemas/CatalogVersion" }
+    ReplaceEpisodeRequest:
+      allOf:
+        - $ref: "#/components/schemas/UpsertEpisodeRequest"
+        - $ref: "#/components/schemas/CatalogPrecondition"
     UpsertEpisodeRequest:
       type: object
       required: [status]
@@ -4457,8 +4891,9 @@ components:
         status: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED] }
     AdminEpisode:
       type: object
-      required: [id, titleId, ordinal, displayLabel, name, synopsis, videoStatus, status, currentReadyAssetId, uploadTargetRevision]
+      required: [version, id, titleId, ordinal, displayLabel, name, synopsis, videoStatus, status, currentReadyAssetId, uploadTargetRevision]
       properties:
+        version: { $ref: "#/components/schemas/CatalogVersion" }
         uploadTargetRevision:
           type: string
           pattern: '^[0-9a-f]{64}$'
@@ -4524,8 +4959,9 @@ components:
             cause. Null for every other outcome.
     AdminEpisodePage:
       type: object
-      required: [items, page]
+      required: [items, page, orderVersion]
       properties:
+        orderVersion: { $ref: "#/components/schemas/CatalogVersion" }
         items:
           type: array
           items: { $ref: "#/components/schemas/AdminEpisode" }
@@ -4553,8 +4989,18 @@ components:
               byteLength: {type: integer, minimum: 1, maximum: 460800}
               path: {type: string, pattern: '^/(titles|episodes|admin/titles)/[0-9a-f-]+/images/(poster|backdrop|frame)/[0-9a-f-]+/[pw][0-9]+$'}
     TitleSummary:
+      allOf:
+        - $ref: "#/components/schemas/TitleSummaryFields"
+        - type: object
+          required: [genres]
+          properties:
+            genres:
+              type: array
+              items: { type: string }
+            franchise: { $ref: "#/components/schemas/FranchiseReference" }
+    TitleSummaryFields:
       type: object
-      required: [id, title, slug, description, releaseYear, posterUrl, genres, status,
+      required: [id, title, slug, description, releaseYear, posterUrl, status,
                  contentType, partLabel, episodeCount, playableEpisodeCount, availability]
       description: >
         Ratings are private to the viewer.
@@ -4580,16 +5026,10 @@ components:
         posterUrl:
           type: string
           nullable: true
-        genres:
-          type: array
-          items:
-            type: string
         status:
           $ref: "#/components/schemas/MovieStatus"
         contentType:
           $ref: "#/components/schemas/ContentType"
-        franchise:
-          $ref: "#/components/schemas/FranchiseReference"
         partLabel:
           type: string
           nullable: true
@@ -4625,39 +5065,41 @@ components:
     TitleDetail:
       allOf:
         - $ref: "#/components/schemas/TitleSummary"
-        - type: object
-          required: [maturityRating, people, userRating, libraryStatus, expectedEpisodeCount]
-          properties:
-            expectedEpisodeCount:
-              type: integer
-              format: int32
-              minimum: 1
-              maximum: 2147483647
-              nullable: true
-            maturityRating:
-              $ref: "#/components/schemas/MaturityRating"
-            people:
-              description: Credits in display order (sort_order).
-              type: array
-              items:
-                $ref: "#/components/schemas/MovieCredit"
-            userRating:
-              description: The caller's personal rating, or null without a rating.
-              type: number
-              nullable: true
-              minimum: 1
-              maximum: 10
-              multipleOf: 0.1
-            libraryStatus:
-              type: string
-              nullable: true
-              enum: [PLANNING, WATCHING, COMPLETED, PAUSED, DROPPED, REWATCHING, null]
-              description: >
-                The caller's tracking status (a LibraryStatus), or null without a
-                library entry (ADR-022 D1).
-            episode:
-              description: The single playable unit for a MOVIE title.
-              $ref: "#/components/schemas/EpisodeSummary"
+        - $ref: "#/components/schemas/TitleDetailFields"
+    TitleDetailFields:
+      type: object
+      required: [maturityRating, people, userRating, libraryStatus, expectedEpisodeCount]
+      properties:
+        expectedEpisodeCount:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 2147483647
+          nullable: true
+        maturityRating:
+          $ref: "#/components/schemas/MaturityRating"
+        people:
+          description: Credits in display order (sort_order).
+          type: array
+          items:
+            $ref: "#/components/schemas/MovieCredit"
+        userRating:
+          description: The caller's personal rating, or null without a rating.
+          type: number
+          nullable: true
+          minimum: 1
+          maximum: 10
+          multipleOf: 0.1
+        libraryStatus:
+          type: string
+          nullable: true
+          enum: [PLANNING, WATCHING, COMPLETED, PAUSED, DROPPED, REWATCHING, null]
+          description: >
+            The caller's tracking status (a LibraryStatus), or null without a
+            library entry (ADR-022 D1).
+        episode:
+          description: The single playable unit for a MOVIE title.
+          $ref: "#/components/schemas/EpisodeSummary"
 
     MovieCredit:
       type: object
@@ -4758,6 +5200,7 @@ components:
         client built before franchise membership existed is refused instead of clearing it (ADR-013 D13, S3).
       allOf:
         - $ref: "#/components/schemas/UpsertTitleRequest"
+        - $ref: "#/components/schemas/CatalogPrecondition"
         - type: object
           required: [contentType]
           properties:
@@ -4767,19 +5210,36 @@ components:
 
     UpsertTitleRequest:
       description: >
-        Admin movie metadata payload. PUT is a full replacement except for franchiseRole: omitted optional
-        fields become null, and genres and people replace existing assignments.
-        All strings are trimmed; blank values and NUL or other control characters
+        PUT replaces title metadata except for the omission rules on franchiseRole and expectedEpisodeCount.
+        Both operations require genreIds. Reject the legacy genres field even when genreIds is present.
+        Trim metadata text only. Blank values and NUL or other control characters
         (except line breaks and tabs in description) return 400 VALIDATION_ERROR.
-        Genre names are matched by genre slug and reused when a genre with that
-        slug exists (keeping its stored name); otherwise a genre is created. A genre
-        name whose slug is empty, or two genres with the same slug in one request,
-        return 400 VALIDATION_ERROR. The order of people
+        Create new genres separately with POST /admin/genres. Only a successful creation or explicit
+        selection of an existing genre supplies its ID. Renaming a genre preserves every assignment.
+        Duplicate genre IDs return 400 VALIDATION_ERROR. Missing referenced genres return 404 GENRE_NOT_FOUND.
+        The order of people
         defines credit display order. PUT also requires contentType (ADR-013 D13, S3), so a client
         built before franchise membership existed is refused instead of clearing it.
       type: object
-      required: [title, slug, description, genres, people, status]
+      required: [title, slug, description, genreIds, people, status]
+      not:
+        type: object
+        required: [genres]
       properties:
+        expectedFranchiseOrders:
+          description: >
+            One entry per distinct source and destination franchise, even for an unchanged link.
+            Omit or send [] without membership. Each expectedVersion is that franchise's orderVersion.
+            Duplicate, missing or extraneous conditions return 400 VALIDATION_ERROR after checking
+            the original title version. A stale order returns 409 FRANCHISE_ORDER_CONFLICT.
+          type: array
+          maxItems: 2
+          items:
+            type: object
+            required: [franchiseId, expectedVersion]
+            properties:
+              franchiseId: { type: string, format: uuid }
+              expectedVersion: { $ref: "#/components/schemas/CatalogVersion" }
         expectedEpisodeCount:
           description: >
             Optional plan for non-MOVIE titles only. Omission preserves the plan on PUT except when converting
@@ -4842,15 +5302,14 @@ components:
           nullable: true
         maturityRating:
           $ref: "#/components/schemas/MaturityRating"
-        genres:
-          description: Genre names, not genre IDs.
+        genreIds:
+          uniqueItems: true
           type: array
           minItems: 1
           maxItems: 10
           items:
             type: string
-            minLength: 1
-            maxLength: 100
+            format: uuid
         people:
           description: May be empty. Omitting it is a validation error so credits are never cleared by accident.
           type: array
@@ -4860,6 +5319,18 @@ components:
         status:
           $ref: "#/components/schemas/MovieStatus"
 
+    AdminGenreResponse:
+      allOf:
+        - $ref: "#/components/schemas/GenreResponse"
+        - $ref: "#/components/schemas/CatalogVersioned"
+    ReplaceGenreRequest:
+      allOf:
+        - $ref: "#/components/schemas/UpsertGenreRequest"
+        - $ref: "#/components/schemas/CatalogPrecondition"
+    ReplacePersonRequest:
+      allOf:
+        - $ref: "#/components/schemas/UpsertPersonRequest"
+        - $ref: "#/components/schemas/CatalogPrecondition"
     GenreResponse:
       type: object
       required: [id, name, slug]
@@ -4891,8 +5362,9 @@ components:
 
     PersonResponse:
       type: object
-      required: [id, name, slug]
+      required: [id, name, slug, version]
       properties:
+        version: { $ref: "#/components/schemas/CatalogVersion" }
         id:
           type: string
           format: uuid
@@ -4925,6 +5397,18 @@ components:
             $ref: "#/components/schemas/PersonResponse"
         page:
           $ref: "#/components/schemas/PageMeta"
+
+    AdminTitlePageResponse:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/TitleSummary"
+              - $ref: "#/components/schemas/CatalogVersioned"
+        page: { $ref: "#/components/schemas/PageMeta" }
 
     TitlePageResponse:
       type: object

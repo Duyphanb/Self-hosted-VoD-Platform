@@ -26,7 +26,8 @@ public record MovieSummary(
         String partLabel,
         Availability availability,
         FranchiseReference franchise,
-        Artwork artwork
+        Artwork artwork,
+        long editVersion
 ) {
     /** A projected poster may be null in either scope. Omit the wrapper only for unprojected artwork. */
     public record Artwork(ImageDescriptor posterImage) {}
@@ -35,7 +36,7 @@ public record MovieSummary(
                         List<String> genres, MovieStatus status, ContentType contentType, String partLabel,
                         Availability availability) {
         this(id, title, slug, description, releaseYear, genres, status, contentType, partLabel,
-                availability, null, new Artwork(availability.poster()));
+                availability, null, new Artwork(availability.poster()), 0);
     }
 
     public MovieSummary {

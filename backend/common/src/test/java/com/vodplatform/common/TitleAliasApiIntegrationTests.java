@@ -12,6 +12,7 @@ import com.vodplatform.catalog.dto.UpsertMovieRequest;
 import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.service.MovieService;
 import com.vodplatform.common.support.BearerSessionFixture;
+import com.vodplatform.common.support.CatalogInputs;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
@@ -49,7 +50,8 @@ class TitleAliasApiIntegrationTests implements PostgresTestDatabase {
     @BeforeEach
     void seed() {
         titleId = titles.create(new UpsertMovieRequest("Alias fixture", "alias-" + UUID.randomUUID(),
-                "Synopsis", null, null, List.of(GENRE), List.of(), MovieStatus.DRAFT)).id();
+                "Synopsis", null, null, List.of(new CatalogInputs(jdbc).genre(GENRE)),
+                List.of(), MovieStatus.DRAFT)).id();
         path = TITLES + titleId + "/aliases";
         administrator = "Bearer " + sessions.token("ROLE_ADMIN");
     }
@@ -85,7 +87,7 @@ class TitleAliasApiIntegrationTests implements PostgresTestDatabase {
                 SELECT folded_key FROM title_search_names WHERE title_id = ? AND source = 'ALIAS'
                 """, String.class, titleId)).containsExactly("dien anh");
 
-        titles.archive(titleId);
+        titles.archive(titleId, "0");
         replace("{\"aliases\":[]}").andExpect(status().isOk()).andExpect(content().json("[]"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM title_search_names WHERE title_id = ?",
                 Integer.class, titleId)).isEqualTo(1);

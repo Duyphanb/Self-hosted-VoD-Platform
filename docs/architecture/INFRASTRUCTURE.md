@@ -186,7 +186,7 @@ Issue #106 extends the #169 storage split to PostgreSQL and RabbitMQ, and splits
 |---|---|---|---|
 | PostgreSQL bootstrap superuser | `POSTGRES_USER`, `POSTGRES_PASSWORD` | `postgres` (cluster creation), `postgres-init`, operator maintenance through the container's local socket | Superuser. Never given to Flyway or an application |
 | Schema owner | `POSTGRES_OWNER_USER`, `POSTGRES_OWNER_PASSWORD` | `flyway` | Owns every relation in `public`; `USAGE, CREATE` on `public` |
-| Backend role | `POSTGRES_BACKEND_USER`, `POSTGRES_BACKEND_PASSWORD` | `backend` | `SELECT, INSERT, UPDATE, DELETE` on every application table and `USAGE, SELECT` on their sequences. No DDL, `TRUNCATE`, temporary table or `flyway_schema_history` access |
+| Backend role | `POSTGRES_BACKEND_USER`, `POSTGRES_BACKEND_PASSWORD` | `backend` | `SELECT, INSERT, UPDATE, DELETE` by default on application tables and `USAGE, SELECT` on their sequences. Restrict [private drafts](SECURITY.md#private-editor-drafts) to `SELECT, INSERT, UPDATE`. No DDL, `TRUNCATE`, temporary table or `flyway_schema_history` access |
 | Worker role | `POSTGRES_WORKER_USER`, `POSTGRES_WORKER_PASSWORD` | `worker` | `SELECT` and column-scoped `UPDATE` on `encoding_jobs` and `video_assets`, `EXECUTE` on `public.finish_ready` before S5, disk-ledger privileges per ADR-016 |
 | RabbitMQ bootstrap administrator | `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD` | broker definitions, operator maintenance | `administrator` tag, full access to vhost `/` |
 | Backend broker user | `RABBITMQ_BACKEND_USERNAME`, `RABBITMQ_BACKEND_PASSWORD` | `backend` | No tag. On `/`: configure `<queue>`, `<queue>.dlx`, `<queue>.dlq`; write `amq.default`, `<queue>.dlx`, `<queue>.dlq`; read `<queue>`, `<queue>.dlx` |

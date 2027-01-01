@@ -71,3 +71,21 @@ export function episodeJsonResponse(body: unknown, status = 200): Response {
     && !('episodeCount' in body);
   return jsonResponse(isFilmDetail ? episodeFixture(body as MovieDetail) : body, status);
 }
+
+export const adminGenres = ['Drama', 'Mystery', 'Comedy'].map((name, index) => ({
+  name, id: '27047da8-dad6-4e4d-99de-7275705abec' + index, slug: name.toLowerCase()
+}));
+
+export function adminTitleJsonResponse(body: unknown, status = 200): Response {
+  const data = titlePayloadFixture(body);
+  if (!data || typeof data !== 'object') return jsonResponse(data, status);
+  if ('items' in data && Array.isArray(data.items)) {
+    return jsonResponse({ ...data, items: data.items.map(row => ({ version: '4', ...row })) }, status);
+  }
+  if ('genres' in data && Array.isArray(data.genres)) {
+    const franchise = 'franchise' in data && data.franchise ? { orderVersion: '8', ...data.franchise } : undefined;
+    return jsonResponse({ version: '4', ...data, franchise,
+      genres: data.genres.map(name => adminGenres.find(row => row.name === name) ?? name) }, status);
+  }
+  return jsonResponse(data, status);
+}

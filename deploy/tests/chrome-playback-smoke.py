@@ -165,6 +165,12 @@ def seed(project, base_url, env, worker_image, group, series, episodes):
 
     token = login_admin()
 
+    def read_admin(path):
+        code, response = stack.request("/api/v1/admin/" + path, token)
+        if code != 200:
+            raise SmokeFailure(f"GET {path} rejected (HTTP {code})")
+        return response
+
     def write(path, payload, method="POST"):
         code, response = stack.request("/api/v1/admin/" + path, token, json.dumps(payload).encode(),
                                        "application/json", method=method)
@@ -252,26 +258,39 @@ def seed(project, base_url, env, worker_image, group, series, episodes):
         title = uuid.UUID(created["id"])
         episode = uuid.UUID(created["episode"]["id"])
         asset = prepare(episode, media, retry=payload["slug"] == "chrome-playback-smoke")
-        write(f"titles/{title}", dict(payload, status="PUBLISHED"), "PUT")
+        publish = dict(payload, status="PUBLISHED", expectedVersion=created["version"])
+        if "franchise" in created:
+            publish["expectedFranchiseOrders"] = [group_condition(created["franchise"]["orderVersion"])]
+        write(f"titles/{title}", publish, "PUT")
         return title, episode, asset
 
+    def group_condition(version):
+        return {"franchiseId": str(group), "expectedVersion": version}
+
+    genre = write("genres", {"name": "Smoke"})
     movie = {"title": "Chrome playback smoke", "slug": "chrome-playback-smoke",
              "description": "Generated browser smoke fixture.", "releaseYear": 2024,
-             "contentType": "MOVIE", "maturityRating": "T13", "genres": ["Smoke"], "people": [], "status": "DRAFT"}
+             "contentType": "MOVIE", "maturityRating": "T13", "genreIds": [genre["id"]], "people": [], "status": "DRAFT"}
     movie_id, episode_id, asset = publish_movie(movie, clip)
     short = create_clip(project, worker_image, seconds=18)
-    publish_movie(dict(movie, title="Sân ga cũ", slug="san-ga", franchiseId=str(group), franchiseOrder=2,
+    order = read_admin(f"franchises/{group}")["orderVersion"]
+    publish_movie(dict(movie, expectedFranchiseOrders=[group_condition(order)],
+                       title="Sân ga cũ", slug="san-ga", franchiseId=str(group), franchiseOrder=2,
                        franchiseRole="SIDE_STORY", releaseYear=2020), short)
 
     # Editing a pre-upgrade public title keeps its visibility and its blocked successor.
-    write(f"titles/{series}", dict(movie, title="Chuyến tàu mùa hạ", slug="chuyen-tau",
+    current = read_admin(f"titles/{series}")
+    condition = group_condition(current["franchise"]["orderVersion"])
+    write(f"titles/{series}", dict(movie, expectedFranchiseOrders=[condition], expectedVersion=current["version"],
+                                   title="Chuyến tàu mùa hạ", slug="chuyen-tau",
                                    description="Hành trình xuyên Việt.", contentType="TV_SEASON",
                                    expectedEpisodeCount=6, franchiseId=str(group), franchiseOrder=1,
                                    status="PUBLISHED"), "PUT")
 
     # A grandfathered sibling must neither authorize a fresh release nor block a reviewed one.
-    code, error = stack.request(f"/api/v1/admin/episodes/{episodes[0]}", token,
-                                json.dumps({"name": "Khởi hành", "status": "PUBLISHED"}).encode(),
+    version = read_admin(f"episodes/{episodes[0]}")["version"]
+    attempted = {"name": "Khởi hành", "status": "PUBLISHED", "expectedVersion": version}
+    code, error = stack.request(f"/api/v1/admin/episodes/{episodes[0]}", token, json.dumps(attempted).encode(),
                                 "application/json", method="PUT")
     if code != 409 or error.get("code") != "VIETSUB_REQUIRED":
         raise SmokeFailure(f"expected VIETSUB_REQUIRED for unreviewed episode (HTTP {code})")
@@ -279,10 +298,13 @@ def seed(project, base_url, env, worker_image, group, series, episodes):
     # Keep the browser's publication test on a new season with a reviewed episode.
     draft = write("titles", dict(movie, title="Mùa mới", slug="mua-moi", contentType="TV_SEASON",
                                  expectedEpisodeCount=6))["id"]
-    opening = write(f"titles/{draft}/episodes", {"name": "Mở đầu", "status": "DRAFT"})["id"]
+    order = read_admin(f"titles/{draft}/episodes")["orderVersion"]
+    opening = write(f"titles/{draft}/episodes", {"name": "Mở đầu", "status": "DRAFT",
+                                                 "expectedOrderVersion": order})["id"]
     for item, name in zip([opening, *episodes[:2]], ["Mở đầu", "Khởi hành", "Qua đèo"], strict=True):
+        version = read_admin(f"episodes/{item}")["version"]
         prepare(item, short)
-        write(f"episodes/{item}", {"name": name, "status": "PUBLISHED",
+        write(f"episodes/{item}", {"name": name, "status": "PUBLISHED", "expectedVersion": version,
                                    "synopsis": "Một chuyến đi xuyên Việt."}, "PUT")
     return movie_id, episode_id, asset, draft
 

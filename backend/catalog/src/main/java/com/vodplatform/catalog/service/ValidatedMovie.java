@@ -19,7 +19,7 @@ record ValidatedMovie(
         Integer releaseYear,
         MaturityRating maturityRating,
         MovieStatus status,
-        List<GenreInput> genres,
+        List<UUID> genreIds,
         List<CreditInput> people,
         String partLabel,
         ContentType contentType,
@@ -32,14 +32,8 @@ record ValidatedMovie(
 ) {
 
     ValidatedMovie {
-        genres = List.copyOf(genres);
+        genreIds = List.copyOf(genreIds);
         people = List.copyOf(people);
-    }
-
-    /**
-     * A requested genre: the normalized name and its non-empty slug, unique within the request.
-     */
-    record GenreInput(String name, String slug) {
     }
 
     /**

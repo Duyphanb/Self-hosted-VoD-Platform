@@ -69,6 +69,12 @@ allow backend-dml backend "BEGIN;
   DELETE FROM genres WHERE slug = 'audit-106';
   SELECT count(*) FROM users; SELECT count(*) FROM video_assets; ROLLBACK;"
 allow backend-row-locks backend "BEGIN; SELECT id FROM titles FOR UPDATE; SELECT id FROM refresh_tokens FOR UPDATE; ROLLBACK;"
+allow backend-draft-writes backend "BEGIN;
+  INSERT INTO studio_editor_drafts (user_id, slot, version) SELECT id, 'title/new', 0 FROM users WHERE false;
+  UPDATE studio_editor_drafts SET version = version + 1 WHERE false;
+  SELECT version FROM studio_editor_drafts WHERE false FOR UPDATE; ROLLBACK;"
+deny backend-cannot-delete-draft-versions backend -c "DELETE FROM studio_editor_drafts WHERE false"
+deny worker-cannot-read-drafts worker -c "SELECT payload FROM studio_editor_drafts WHERE false"
 allow backend-sequences backend "SELECT last_value FROM roles_id_seq"
 deny backend-cannot-create-tables backend -c "CREATE TABLE audit_probe (id int)"
 deny backend-cannot-alter-tables backend -c "ALTER TABLE titles ADD COLUMN audit_probe int"
@@ -220,7 +226,7 @@ class Smoke:
         rows = dict(line.split(":", 1) for line in self._psql(OWNERSHIP_QUERY, "ownership query").splitlines())
         image_tables = {"title_image_sets", "title_image_variants", "asset_frame_sets", "asset_frame_variants",
                         "image_version_history", "image_promotions", "title_image_sources"}
-        required = {"flyway_schema_history", "encoding_jobs", "viewer_image_variants",
+        required = {"flyway_schema_history", "encoding_jobs", "studio_editor_drafts", "viewer_image_variants",
                     "admin_image_variants", "image_jobs", "encoding_queue_control", "encoding_waiting"} | image_tables
         if not required.issubset(rows):
             raise SmokeError("Check failed: migrated-schema-present")
@@ -234,6 +240,8 @@ class Smoke:
             elif relation in ("viewer_image_variants", "admin_image_variants", "image_jobs",
                               "encoding_queue_control", "encoding_waiting"):
                 expected = backend + "=SELECT"
+            elif relation == "studio_editor_drafts":
+                expected = backend + "=INSERT+SELECT+UPDATE"
             elif relation == "roles_id_seq":
                 expected = backend + "=SELECT+USAGE"
             elif relation == "disk_domains":
@@ -252,6 +260,16 @@ class Smoke:
                 expected = ",".join(sorted([*expected.split(","), "vod_frame_writer=SELECT"]))
             if grants != expected:
                 raise SmokeError("Check failed: exact-application-grants")
+
+        # Relation ACLs alone miss column grants such as SELECT (payload) to the worker or PUBLIC.
+        draft_columns = """
+            SELECT NOT EXISTS (
+                SELECT FROM pg_attribute c CROSS JOIN LATERAL aclexplode(c.attacl) a
+                WHERE c.attrelid = 'public.studio_editor_drafts'::regclass AND NOT c.attisdropped
+                  AND a.grantee <> (SELECT relowner FROM pg_class WHERE oid = c.attrelid));
+        """
+        if self._psql(draft_columns, "draft columns").strip() != "t":
+            raise SmokeError("Check failed: unexpected-draft-column-grants")
 
         trigger = f"""
             SELECT proowner = '{owner}'::regrole AND NOT prosecdef

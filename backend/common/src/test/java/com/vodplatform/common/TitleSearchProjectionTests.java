@@ -102,8 +102,9 @@ class TitleSearchProjectionTests implements PostgresTestDatabase {
                 .containsEntry("folded_key", "phap su").containsEntry("compact_key", "phapsu");
 
         genreName = "Newgenre " + UUID.randomUUID();
-        genres.rename(genreId, new UpsertGenreRequest(genreName));
-        people.rename(director, new UpsertPersonRequest("Newdirector"));
+        genres.rename(genreId, new UpsertGenreRequest(genreName, "0"));
+        people.rename(director, new UpsertPersonRequest("Newdirector", "0"));
+        assertThat(jdbc.queryForObject("SELECT edit_version FROM titles WHERE id = ?", Long.class, titleId)).isZero();
         assertThat(matches(titleId, "newgenre newdirector")).isTrue();
         assertThat(matches(titleId, "earlygenre")).isFalse();
         assertThat(matches(titleId, "firstdirector")).isFalse();
@@ -116,12 +117,12 @@ class TitleSearchProjectionTests implements PostgresTestDatabase {
         DatabaseFixtures.insertApproved(jdbc, UUID.randomUUID(), EpisodeFixtures.episode(jdbc, titleId),
                 90, java.sql.Timestamp.from(java.time.Instant.now()), titleId);
         var rowIds = projectionRowIds(titleId);
-        titles.archive(titleId);
+        titles.archive(titleId, "1");
         assertThat(projectionRowIds(titleId)).isEqualTo(rowIds);
         assertThat(matches(titleId, "revisedtitle")).isTrue();
         titles.update(titleId, new UpsertMovieRequest("Revisedtitle", "search-" + UUID.randomUUID(),
-                DESCRIPTION, 2026, null, List.of(genreName), List.of(), MovieStatus.PUBLISHED,
-                ContentType.MOVIE, "Labelonly"));
+                DESCRIPTION, 2026, null, List.of(genreId.toString()), List.of(), MovieStatus.PUBLISHED,
+                ContentType.MOVIE, "Labelonly").withConditions("2", List.of()));
         assertThat(projectionRowIds(titleId)).isEqualTo(rowIds);
     }
 
@@ -134,7 +135,7 @@ class TitleSearchProjectionTests implements PostgresTestDatabase {
         UUID original = create("Firsttitle", credit);
         UUID other = create("Othertitle", adding ? List.of() : credit);
 
-        race(() -> people.rename(personId, new UpsertPersonRequest("Renamedcredit")),
+        race(() -> people.rename(personId, new UpsertPersonRequest("Renamedcredit", "0")),
                 () -> update(other, "Othertitle", adding ? credit : List.of()));
 
         assertThat(matches(original, "renamedcredit")).isTrue();
@@ -247,12 +248,12 @@ class TitleSearchProjectionTests implements PostgresTestDatabase {
     }
 
     private void update(UUID titleId, String name, List<MovieCreditInput> credits) {
-        titles.update(titleId, request(name, credits));
+        titles.update(titleId, request(name, credits).withConditions("0", List.of()));
     }
 
     private UpsertMovieRequest request(String name, List<MovieCreditInput> credits) {
         return new UpsertMovieRequest(name, "search-" + UUID.randomUUID(), DESCRIPTION, 2026,
-                null, List.of(genreName), credits, MovieStatus.DRAFT, ContentType.MOVIE, "Labelonly");
+                null, List.of(genreId.toString()), credits, MovieStatus.DRAFT, ContentType.MOVIE, "Labelonly");
     }
 
     private void replaceAlias(UUID titleId, String name) {

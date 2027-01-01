@@ -12,6 +12,7 @@ export interface AuthRequestController {
   getAuthenticationSnapshot(): AuthenticationSnapshot | null;
   refreshAccessToken(): Promise<string>;
   onAuthenticationFailure(error: unknown): void;
+  onAdminDenied?(): void;
 }
 
 export interface ApiRequestOptions extends Omit<RequestInit, 'body'> {
@@ -184,6 +185,7 @@ export class ApiClient {
       const error = await responseError(response);
       if (authenticated) {
         this.assertCurrentIdentity(initialAuthentication);
+        if (response.status === 403 && path.startsWith('/admin/')) this.authController.onAdminDenied?.();
       }
       throw error;
     }

@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.fail;
 import static org.assertj.core.api.Assertions.tuple;
 
 import com.vodplatform.catalog.config.CatalogConfiguration;
-import com.vodplatform.catalog.dto.GenreResponse;
+import com.vodplatform.catalog.dto.AdminGenreResponse;
 import com.vodplatform.catalog.dto.MovieCreditInput;
 import com.vodplatform.catalog.dto.MovieDetail;
 import com.vodplatform.catalog.dto.PersonResponse;
@@ -18,6 +18,7 @@ import com.vodplatform.catalog.persistence.Genre;
 import com.vodplatform.catalog.persistence.GenreRepository;
 import com.vodplatform.catalog.persistence.Person;
 import com.vodplatform.catalog.persistence.PersonRepository;
+import com.vodplatform.shared.error.ApiException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -53,7 +54,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * transaction as blocked on the holder's row, so every test exercises the wait and its outcome.
  *
  * <p>Renames of the same genre or person race the same way on the row itself: the holder renames
- * it, and the rename under test waits for the row lock and then works on the committed row.
+ * it, and the rename under test waits for the row lock and then rejects the stale revision.
  *
  * <p>H2 reproduces the PostgreSQL behavior these writes rely on: an {@code ON CONFLICT DO NOTHING}
  * insert waits for the uncommitted conflicting row, then skips after a commit or inserts after a
@@ -121,19 +122,24 @@ class CatalogConcurrencyTest {
     }
 
     @Test
-    void aMovieReusesTheGenreAnotherTransactionCreatedWhileItWaited() throws Exception {
+    void aMovieAssignsTheSameIdWithTheNameAnotherTransactionCommittedWhileItWaited() throws Exception {
+        new TransactionTemplate(transactionManager).executeWithoutResult(
+                status -> genreRepository.insertIfAbsent(uuid(1), "Hài", "hai"));
+        var request = new MovieRequestBuilder().slug("phim-2").genres(List.of(uuid(1).toString())).build();
         CountDownLatch release = new CountDownLatch(1);
         Future<?> holder = holdUncommitted(
-                () -> genreRepository.insertIfAbsent(uuid(1), "Kinh Dị", "kinh-di"), release, true);
+                () -> genreService.rename(uuid(1), new UpsertGenreRequest("Kinh Dị", "0")), release, true);
 
-        Future<MovieDetail> racing = executor.submit(() -> movieService.create(
-                new MovieRequestBuilder().slug("phim-2").genres(List.of("kinh di")).build()));
-        awaitBlocked("insert into genres ");
+        Future<MovieDetail> racing = executor.submit(() -> movieService.create(request));
+        awaitLockedReadBlocked("genres");
         release.countDown();
 
         holder.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         MovieDetail created = racing.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         assertThat(created.genres()).containsExactly("Kinh Dị");
+        assertThat(created.genreAssignments().getFirst().id()).isEqualTo(uuid(1));
+        assertThat(created.editVersion()).isZero();
+        assertThat(genreService.list()).containsExactly(new AdminGenreResponse(uuid(1), "Kinh Dị", "kinh-di", "1"));
         assertThat(genreRepository.findAll()).extracting(genre -> genre.getId()).containsExactly(uuid(1));
         assertThat(jdbc.queryForObject("select count(*) from title_genres", Long.class)).isEqualTo(1);
     }
@@ -144,7 +150,7 @@ class CatalogConcurrencyTest {
         Future<?> holder = holdUncommitted(
                 () -> genreRepository.insertIfAbsent(uuid(1), "Kinh Dị", "kinh-di"), release, true);
 
-        Future<GenreResponse> racing = executor.submit(() -> genreService.create(new UpsertGenreRequest("KINH DỊ")));
+        var racing = executor.submit(() -> genreService.create(new UpsertGenreRequest("KINH DỊ")));
         awaitBlocked("insert into genres ");
         release.countDown();
 
@@ -160,12 +166,12 @@ class CatalogConcurrencyTest {
         Future<?> holder = holdUncommitted(
                 () -> genreRepository.insertIfAbsent(uuid(1), "Kinh Dị", "kinh-di"), release, false);
 
-        Future<GenreResponse> racing = executor.submit(() -> genreService.create(new UpsertGenreRequest("Kinh dị")));
+        var racing = executor.submit(() -> genreService.create(new UpsertGenreRequest("Kinh dị")));
         awaitBlocked("insert into genres ");
         release.countDown();
 
         holder.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        GenreResponse created = racing.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        AdminGenreResponse created = racing.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         assertThat(created.name()).isEqualTo("Kinh dị");
         assertThat(genreRepository.findAll()).extracting(genre -> genre.getId()).containsExactly(created.id());
     }
@@ -188,6 +194,8 @@ class CatalogConcurrencyTest {
 
     @Test
     void aNameOnlyCreditRacingWithTheSameNewPersonGetsTheNextSuffix() throws Exception {
+        new TransactionTemplate(transactionManager).executeWithoutResult(
+                status -> genreRepository.insertIfAbsent(uuid(101), "Hài", "hai"));
         CountDownLatch release = new CountDownLatch(1);
         Future<?> holder = holdUncommitted(
                 () -> personRepository.insertIfSlugFree(uuid(1), "Lý Hải", "ly-hai"), release, true);
@@ -217,13 +225,13 @@ class CatalogConcurrencyTest {
                 () -> personRepository.insertIfSlugFree(uuid(1), "Trấn Thành", "tran-thanh"), release, true);
 
         Future<PersonResponse> racing = executor.submit(
-                () -> personService.rename(uuid(2), new UpsertPersonRequest("Trấn Thành")));
+                () -> personService.rename(uuid(2), new UpsertPersonRequest("Trấn Thành", "0")));
         awaitBlocked("update people ");
         release.countDown();
 
         holder.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         assertThat(racing.get(TIMEOUT_SECONDS, TimeUnit.SECONDS))
-                .isEqualTo(new PersonResponse(uuid(2), "Trấn Thành", "tran-thanh-2"));
+                .isEqualTo(new PersonResponse(uuid(2), "Trấn Thành", "tran-thanh-2", "1"));
         assertThat(personRepository.findAll()).extracting(Person::getId, Person::getSlug)
                 .containsExactlyInAnyOrder(tuple(uuid(1), "tran-thanh"), tuple(uuid(2), "tran-thanh-2"));
     }
@@ -233,60 +241,64 @@ class CatalogConcurrencyTest {
     /**
      * Another transaction renames person "Lý Hải" (slug {@code ly-hai}) to "Trấn Thành" and creates
      * a new "Lý Hải", which reclaims {@code ly-hai}, and keeps both uncommitted. A rename of the
-     * first person to "LÝ HẢI" waits for the person's row lock and then decides on the committed
-     * row: the slug base changes from {@code tran-thanh} to {@code ly-hai}, which the new person
-     * has, so the rename takes {@code ly-hai-2}. Read without the lock, the person still looked
-     * like "Lý Hải": the rename kept {@code ly-hai} for the unchanged base and failed on
-     * {@code ux_people_slug} once the other transaction committed.
+     * first person to "LÝ HẢI" waits for the person's row lock and then sees a stale revision.
+     * A new edit using the committed revision must account for the reclaimed slug.
      */
     @Test
-    void aPersonRenameWaitingForAnotherRenameOfThePersonDecidesOnTheCommittedRow() throws Exception {
+    void aWaitingPersonRenameRejectsTheStaleRevisionBeforeChoosingASlug() throws Exception {
         new TransactionTemplate(transactionManager).executeWithoutResult(
                 status -> personRepository.insertIfSlugFree(uuid(1), "Lý Hải", "ly-hai"));
         CountDownLatch release = new CountDownLatch(1);
         Future<?> holder = holdUncommitted(() -> {
-            personService.rename(uuid(1), new UpsertPersonRequest("Trấn Thành"));
+            personService.rename(uuid(1), new UpsertPersonRequest("Trấn Thành", "0"));
             personService.create(new UpsertPersonRequest("Lý Hải"));
         }, release, true);
 
         Future<PersonResponse> racing = executor.submit(
-                () -> personService.rename(uuid(1), new UpsertPersonRequest("LÝ HẢI")));
+                () -> personService.rename(uuid(1), new UpsertPersonRequest("LÝ HẢI", "0")));
         awaitLockedReadBlocked("people");
         release.countDown();
 
         holder.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        assertThat(racing.get(TIMEOUT_SECONDS, TimeUnit.SECONDS))
-                .isEqualTo(new PersonResponse(uuid(1), "LÝ HẢI", "ly-hai-2"));
+        assertStale(racing);
+        assertThat(personService.rename(uuid(1), new UpsertPersonRequest("LÝ HẢI", "1")))
+                .isEqualTo(new PersonResponse(uuid(1), "LÝ HẢI", "ly-hai-2", "2"));
         assertThat(personRepository.findAll()).extracting(Person::getName, Person::getSlug)
                 .containsExactlyInAnyOrder(tuple("LÝ HẢI", "ly-hai-2"), tuple("Lý Hải", "ly-hai"));
     }
 
     /**
      * Another transaction renames genre "Hài" to "Hài Hước" and keeps it uncommitted. A rename of
-     * the genre back to "Hài" waits for the genre's row lock and then renames the committed row.
-     * Read without the lock, the genre still looked like "Hài": the rename found nothing to change,
-     * reported "Hài", and the genre kept the other transaction's name.
+     * the genre back to "Hài" must wait even when the unlocked row would look unchanged.
      */
     @Test
-    void aGenreRenameWaitingForAnotherRenameOfTheGenreAppliesToTheCommittedRow() throws Exception {
+    void aWaitingGenreRenameRejectsTheStaleRevisionBeforeCheckingForANoOp() throws Exception {
         new TransactionTemplate(transactionManager).executeWithoutResult(
                 status -> genreRepository.insertIfAbsent(uuid(1), "Hài", "hai"));
         CountDownLatch release = new CountDownLatch(1);
         Future<?> holder = holdUncommitted(
-                () -> genreService.rename(uuid(1), new UpsertGenreRequest("Hài Hước")), release, true);
+                () -> genreService.rename(uuid(1), new UpsertGenreRequest("Hài Hước", "0")), release, true);
 
-        Future<GenreResponse> racing = executor.submit(
-                () -> genreService.rename(uuid(1), new UpsertGenreRequest("Hài")));
+        var racing = executor.submit(
+                () -> genreService.rename(uuid(1), new UpsertGenreRequest("Hài", "0")));
         awaitLockedReadBlocked("genres");
         release.countDown();
 
         holder.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        assertThat(racing.get(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isEqualTo(new GenreResponse(uuid(1), "Hài", "hai"));
+        assertStale(racing);
+        assertThat(genreService.rename(uuid(1), new UpsertGenreRequest("Hài", "1")))
+                .isEqualTo(new AdminGenreResponse(uuid(1), "Hài", "hai", "2"));
         assertThat(genreRepository.findAll()).extracting(Genre::getId, Genre::getName, Genre::getSlug)
                 .containsExactly(tuple(uuid(1), "Hài", "hai"));
     }
 
     // ---- helpers ----
+
+    private static void assertStale(Future<?> waiting) {
+        Throwable failure = catchThrowable(() -> waiting.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertThat(failure).isInstanceOf(ExecutionException.class).hasCauseInstanceOf(ApiException.class);
+        assertThat(((ApiException) failure.getCause()).getCode()).isEqualTo("CATALOG_VERSION_CONFLICT");
+    }
 
     /**
      * Runs the write in a transaction on another thread and returns once it is written; the

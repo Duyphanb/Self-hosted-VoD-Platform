@@ -5,6 +5,9 @@ import com.vodplatform.catalog.dto.ImageDescriptor;
 import com.vodplatform.catalog.service.ImageCatalog;
 import com.vodplatform.catalog.dto.GenreResponse;
 import com.vodplatform.catalog.dto.MovieDetail;
+import com.vodplatform.catalog.dto.FranchiseReference;
+import com.vodplatform.catalog.dto.MovieDetailResponse.AdminFranchise;
+import com.vodplatform.catalog.service.CatalogVersions;
 import com.vodplatform.catalog.dto.MovieDetailResponse;
 import com.vodplatform.catalog.dto.MoviePageResponse;
 import com.vodplatform.catalog.dto.UpsertMovieRequest;
@@ -124,11 +127,13 @@ public class MovieController {
         return adminDetail(movieService.getMovie(titleId, MovieVisibility.ANY_STATUS), authentication);
     }
 
-    public record ViewerTitleDetail(@JsonUnwrapped MovieDetailResponse detail, int completedPlayableEpisodeCount,
+    public record ViewerTitleDetail(@JsonUnwrapped MovieDetailResponse<String, FranchiseReference> detail,
+                                    int completedPlayableEpisodeCount,
                                     ImageDescriptor posterImage, ImageDescriptor backdropImage) {
     }
 
-    public record AdminTitleDetail(@JsonUnwrapped MovieDetailResponse detail, FranchiseRole franchiseRole,
+    public record AdminTitleDetail(@JsonUnwrapped MovieDetailResponse<GenreResponse, AdminFranchise> detail,
+                                   String version, FranchiseRole franchiseRole,
                                    ImageDescriptor posterImage, ImageDescriptor backdropImage) {
     }
 
@@ -138,7 +143,7 @@ public class MovieController {
                         library.find(UUID.fromString(authentication.getName()), detail.id()))
                 : MovieDetailResponse.of(detail);
         var art = images.adminArtwork(detail.id());
-        return new AdminTitleDetail(response, detail.franchiseRole(),
+        return new AdminTitleDetail(response, Long.toString(detail.editVersion()), detail.franchiseRole(),
                 art.get(new ImageCatalog.Slot(detail.id(), "poster")),
                 art.get(new ImageCatalog.Slot(detail.id(), "backdrop")));
     }
@@ -147,7 +152,8 @@ public class MovieController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<AdminTitleDetail> create(@RequestBody UpsertMovieRequest request) {
         var detail = movieService.create(request);
-        var response = new AdminTitleDetail(MovieDetailResponse.of(detail), detail.franchiseRole(), null, null);
+        var response = new AdminTitleDetail(MovieDetailResponse.of(detail), Long.toString(detail.editVersion()),
+                detail.franchiseRole(), null, null);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -168,7 +174,7 @@ public class MovieController {
     @DeleteMapping("/api/v1/admin/titles/{titleId}")
     @PreAuthorize("hasRole('ADMIN')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void archive(@PathVariable UUID titleId) {
-        movieService.archive(titleId);
+    public void archive(@PathVariable UUID titleId, jakarta.servlet.http.HttpServletRequest request) {
+        movieService.archive(titleId, CatalogVersions.query(request, "expectedVersion", true));
     }
 }
