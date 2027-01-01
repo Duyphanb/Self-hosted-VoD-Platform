@@ -11,6 +11,7 @@ import uuid
 
 SCHEMA = runpy.run_path(str(Path(__file__).with_name("schema-snapshot.py")))
 DEPLOY = SCHEMA["ROOT"] / "deploy"
+FLYWAY_IMAGE = "flyway/flyway:12.10.0"
 TABLES = ("franchises", "titles", "episodes", "genres", "people", "title_credits", "title_genres",
           "title_search_names", "video_assets", "encoding_jobs", "subtitle_sets", "subtitle_tracks",
           "subtitle_payloads", "vietsub_history", "editorial_home", "users", "user_roles")
@@ -84,7 +85,7 @@ class Fixture:
                         "-v", f"{SCHEMA['MIGRATIONS']}:/flyway/sql:ro", "-v", f"{DEPLOY / 'flyway'}:/flyway/callbacks:ro",
                         "-e", f"FLYWAY_URL=jdbc:postgresql://localhost:5432/{database}",
                         "-e", "FLYWAY_USER=fixture_owner", "-e", "FLYWAY_PASSWORD=owner-fixture-only",
-                        SCHEMA["FLYWAY_IMAGE"], "-locations=filesystem:/flyway/sql,filesystem:/flyway/callbacks",
+                        FLYWAY_IMAGE, "-locations=filesystem:/flyway/sql,filesystem:/flyway/callbacks",
                         "-placeholders.backend_role=fixture_backend", "-placeholders.worker_role=fixture_worker",
                         "-validateMigrationNaming=true", f"-target={target}", "migrate", check=False)
         output = result.stdout + result.stderr
