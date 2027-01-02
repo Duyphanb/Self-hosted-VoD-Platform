@@ -13,7 +13,7 @@ import './vietsub.css';
 
 const t = vietnameseStrings.vietsubAdmin;
 
-type Mode = 'preview' | 'review';
+type Mode = 'preview' | 'review' | 'markers';
 
 function routeKey({ pathname, search }: { pathname: string; search: string }) {
   return pathname + '/' + (new URLSearchParams(search).get('episode') ?? '');
@@ -22,6 +22,7 @@ function routeKey({ pathname, search }: { pathname: string; search: string }) {
 interface Props {
   versions?: {
     current: string;
+    episodes?: AdminEpisode[];
     retired?: boolean;
     options: { id: string; name: string; summary: string; active: boolean }[];
     switchTo: (id: string) => void;
@@ -235,13 +236,14 @@ export default function VietsubPanel({
             .filter(Boolean).join(' · ')}
         </h2>
         {!versions?.retired && <div className="mode-switch" role="group" aria-label={copy.mode}>
-          {(['preview', 'review'] as const).map(option =>
+          {(['preview', 'review', ...(versions?.episodes ? ['markers' as const] : [])] as const).map(option =>
             <Button variant={activeMode === option ? 'primary' : 'ghost'} key={option}
-              aria-pressed={activeMode === option} disabled={busy} onClick={() => {
+              aria-pressed={activeMode === option}
+              disabled={busy || (dirty && (activeMode === 'markers' || option === 'markers'))} onClick={() => {
                 if (activeMode === option) return;
                 setLocalMode(option);
                 onModeChange?.(option);
-              }}>{copy[option]}</Button>)}
+              }}>{option === 'markers' ? 'Mốc và chương' : copy[option]}</Button>)}
         </div>}
       </div>
       {versions && !versions.retired && <p className="rounded-panel border border-accent/50 bg-accent/5 p-3">
@@ -253,6 +255,7 @@ export default function VietsubPanel({
         managementOnly={versions?.retired} episode={episode} row={active}
         busy={busy} setBusy={setBusy} refresh={refreshPreview}
         editable={(movieStatus ?? latest?.status) === 'DRAFT'}
+        markerEpisodes={activeMode === 'markers' ? versions?.episodes : undefined}
         reviewing={activeMode === 'review'} onDirty={setDirty} report={report} />
       {versions && activeMode === 'preview' && <aside className="grid min-w-0 gap-3 rounded-panel border border-line p-4">
         <h3 className="text-lg font-semibold">So sánh phiên bản</h3>

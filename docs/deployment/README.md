@@ -962,6 +962,31 @@ COMMIT;
 
 Restore backend/relay and the one worker, then edge only after health/status/queue checks. Relay republishes the same job ID; conditional claim makes duplicates safe. Recovery from an incorrect repair is a reviewed DB backup restore, never a blanket status update. On the #74 baseline (RabbitMQ 4.4 classic queues) no consumer timeout is evaluated; a DB outage at claim/finish retries in-process with capped backoff and must not become FAILED or DLQ.
 
+## Marker and chapter cutover (V38)
+
+Treat the schema, Compose callback and matching API, worker and frontend as one release.
+Use [ADR-019 D6](../architecture/adr/ADR-019.md#d6-sprint-9-markers-and-chapters)
+and the [9D checks](../testing/SPRINT-9D.md). Rehearse on isolated copies before maintenance.
+
+1. Block ingress and writes, including activation, review and dispatch. Drain deliveries and wait for
+   the worker and sandbox to stop writing. Check claims, reservations and the exchange. Resolve
+   ambiguous completions and dispatch fences using the existing recovery procedure first.
+2. Capture matching V37 binaries, migration history, role assignments and a consistent database backup.
+   Record the active and retained asset, timeline, generation and attempt inventory. Cover referenced HLS,
+   RAW and PGS keys in the protected object manifest. Verify byte lengths and hashes on the restore copy.
+3. Apply Flyway through V38 as the schema owner and run the callback. Verify marker and chapter triggers
+   and runtime roles. Unedited assets have no marker row and historical assets have null chapter output.
+   Compare active pointers, generations and VOD keys before starting matching services behind the closed edge.
+4. On the isolated restore, check an active A and retained B with fresh admin authorization. Compare exact
+   attempts and confirmed revisions, including an explicit empty set. Verify private Preview, viewer denial
+   for B, no draft disclosure and unchanged QA. Keep writes closed on any mismatch.
+5. Before accepting writes, restore the synchronized V37 snapshot and matching binaries if validation
+   fails. After accepting writes, stop affected writers, preserve V38 and roll forward through a reviewed
+   repair. Never drop drafts, confirmations or generation changes to return to V37.
+
+Include both marker sets and chapter candidates in protected database backups. Retire media before purge.
+Carry snapshots survive retirement of their source. Never resolve provenance using the newest encode.
+
 ## Media Purge and Orphan Audit
 
 Use [ADR-013 D7](../architecture/adr/ADR-013.md) and the [cutover rehearsal](../testing/SPRINT-9C.md).

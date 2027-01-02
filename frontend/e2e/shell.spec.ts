@@ -4249,6 +4249,74 @@ test('9C Studio checks a previously opened episode list again on resume and keep
     expect(reads).toBe(2);
   });
 
+test('M16 keeps the selected cut and protects unsaved Vietnamese markers across layouts', async ({ page }) => {
+  await fixtures(page);
+  const path = '/admin/titles/' + titleId;
+  const videoAssetId = batchId(51);
+  const base = '**/api/v1/admin/video-assets/' + videoAssetId;
+  const hlsManifestUrl = '/hls/admin/video-assets/' + videoAssetId + '/master.m3u8';
+  const binding = { videoAssetId, titleId, episodeId, ordinal: 1, activationGeneration: '2', attempt: '1',
+    setRevision: '0', reviewRevision: '0', status: 'PENDING', tracks: [] };
+  const asset = { id: videoAssetId, titleId, episodeId, status: 'READY', durationSeconds: 24,
+    active: true, retired: false, candidate: false, createdAt: '2026-12-12T07:00:00Z' };
+  let opened = 0;
+  let writes = 0;
+  await page.route('**/api/v1' + path, route => route.fulfill({ json: {
+    ...detail, genres: adminGenres, contentType: 'TV_SEASON', episode: null, episodeCount: 1, franchiseRole: null
+  } }));
+  await page.route('**/api/v1' + path + '/episodes?*', route => route.fulfill({ json: {
+    items: [{ ...adminEpisode, currentReadyAssetId: videoAssetId, activationGeneration: '2', candidateCount: 0 }],
+    orderVersion: '8', page: onePage
+  } }));
+  await page.route('**/api/v1/admin/video-assets?*', route => route.fulfill({ json: { items: [asset], page: onePage } }));
+  await page.route(base + '/subtitles', route => route.fulfill({ json: {
+    ...binding, hardCleanupRequired: false, previewTrackIds: []
+  } }));
+  await page.route(base + '/vietsub-review', route => route.fulfill({ json: binding }));
+  await page.route(base + '/preview', route => {
+    opened++;
+    return route.fulfill({ json: { ...binding, hlsManifestUrl, durationSeconds: 24 } });
+  });
+  await page.route(base + '/markers', route => {
+    if (route.request().method() !== 'GET') {
+      writes++;
+      return route.fulfill({ status: 409, json: { code: 'MARKER_CONFLICT', message: 'Conflict' } });
+    }
+    return route.fulfill({ json: { ...binding, orderVersion: '8', active: true, playableEndMs: 24100,
+      revision: '0', confirmedRevision: '0', sourceStreams: [] } });
+  });
+  // Leave media pending for manual entry. Chrome stack coverage checks actual frame presentation separately.
+  await page.route('**' + hlsManifestUrl, () => {});
+  await page.goto(path + '/episodes');
+  await page.locator('#versions-' + episodeId).press('Enter');
+  await page.getByRole('button', { name: 'Mốc và chương · Bản A' }).press('Enter');
+  const editor = page.getByRole('region', { name: 'Mốc và chương' });
+  await editor.getByRole('button', { name: 'Thêm chương' }).press('Enter');
+  const name = editor.getByLabel('Tên chương 1');
+  await name.focus();
+  await name.dispatchEvent('compositionstart');
+  await page.keyboard.insertText('Đường về phía biển');
+  await name.dispatchEvent('compositionend', { data: 'Đường về phía biển' });
+  await editor.getByLabel('Mốc chương 1', { exact: true }).fill('00:24.099');
+  const save = editor.getByRole('button', { name: 'Lưu nháp mốc' });
+  await expect(save).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Mốc và chương', exact: true })).toBeDisabled();
+  await scan(page);
+  await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' });
+  for (const width of [320, 390, 768, 1024, 1440, 720]) {
+    await page.setViewportSize({ width, height: width === 720 ? 480 : 880 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  }
+  await page.addStyleTag({ content: 'html { font-size: 200% }' });
+  await save.press('Enter');
+  await expect(editor.getByText(/Nội dung đang sửa vẫn được giữ/)).toBeVisible();
+  await expect(name).toHaveValue('Đường về phía biển');
+  await editor.getByRole('button', { name: 'Tải lại mốc' }).click();
+  await editor.getByRole('button', { name: 'Quay lại', exact: true }).press('Enter');
+  await expect(name).toHaveValue('Đường về phía biển');
+  expect({ opened, writes }).toEqual({ opened: 1, writes: 1 });
+});
+
 test('S5 confirms the checked pages once, separates a lost response and keeps keyboard access', async ({ page }) => {
   await fixtures(page);
   await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' });

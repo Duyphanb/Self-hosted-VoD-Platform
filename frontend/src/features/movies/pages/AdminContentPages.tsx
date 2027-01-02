@@ -262,7 +262,7 @@ function Episodes({ titleId }: { titleId: string }) {
         episode={versions} refresh={refresh} close={close} /> : <VietsubPanel key={active?.id ?? 'batch'} movieStatus={film ? title.data.status : undefined}
         title={parentTitle} titleCode={title.data.slug} releaseYear={title.data.releaseYear}
         episodes={items} refresh={refresh} mode={active ? mode : undefined}
-        onModeChange={active ? next => show(active.id, next) : undefined}
+        onModeChange={active ? next => show(active.id, next === 'markers' ? 'versions' : next) : undefined}
         initial={active} close={close} />}
     </Suspense>;
   }

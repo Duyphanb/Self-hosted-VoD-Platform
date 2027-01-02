@@ -433,6 +433,57 @@ test('Chrome publishes a series and checks the immediate successor before starti
     await page.getByRole('button', { name: 'Xác nhận công khai' }).click();
     expect((await saved).status()).toBe(200);
   });
+  await checkpoint('M16 uses the presented frame on authenticated Admin HLS', async () => {
+    let opens = 0;
+    const count = (request: { url(): string }) => {
+      if (request.url().endsWith('/preview')) opens++;
+    };
+    page.on('request', count);
+    await page.goto('/admin/titles/' + title + '/episodes');
+    await page.locator('#versions-' + first).press('Enter');
+    await page.getByRole('button', { name: 'Mốc và chương · Bản A' }).press('Enter');
+    const markers = page.getByRole('region', { name: 'Mốc và chương' });
+    const input = markers.getByLabel('Bắt đầu mở đầu', { exact: true });
+    await expect(input).toBeVisible();
+    await readyPaused();
+    await input.fill('00:02.000');
+    await markers.getByRole('button', { name: 'Tua đến Bắt đầu mở đầu' }).click();
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) =>
+      !v.seeking && Math.abs(v.currentTime - 2) < 0.05)).toBe(true);
+    const shown = await video.evaluate(async (v: HTMLVideoElement) => {
+      v.muted = true;
+      const sample = new Promise<number>(resolve => {
+        const next: VideoFrameRequestCallback = (_, frame) => {
+          if (frame.mediaTime < 2.2) v.requestVideoFrameCallback(next);
+          else {
+            v.pause();
+            resolve(Math.round(frame.mediaTime * 1000));
+          }
+        };
+        v.requestVideoFrameCallback(next);
+      });
+      await v.play();
+      return sample;
+    });
+    await markers.getByRole('button', { name: 'Lấy mốc đang xem cho Bắt đầu mở đầu' }).click();
+    const value = await input.inputValue();
+    expect(value).toMatch(/^00:0[2-9]\.\d{3}$/);
+    const observed = Number(value.substring(3)) * 1000;
+    expect(Math.abs(observed - shown)).toBeLessThanOrEqual(1);
+    report({ markerPresentedMs: shown, capturedMs: observed, previewOpens: opens });
+    await markers.getByLabel('Kết thúc mở đầu', { exact: true }).fill('00:12.000');
+    await capture('M16-admin-markers');
+    await markers.getByRole('button', { name: 'Lưu nháp mốc' }).press('Enter');
+    await expect(markers.getByText(/Đã lưu nháp\./)).toBeVisible();
+    await markers.getByRole('button', { name: 'Tải lại mốc' }).click();
+    await expect(markers.getByText('Đã tải lại mốc.')).toBeVisible();
+    await expect(input).toHaveValue(value);
+    await markers.getByRole('button', { name: 'Bỏ nháp đã lưu' }).click();
+    await markers.getByRole('button', { name: 'Đồng ý' }).press('Enter');
+    await expect(markers.getByText(/Đã bỏ nháp\./)).toBeVisible();
+    expect(opens).toBe(1);
+    page.off('request', count);
+  });
   await checkpoint('M6 orders, M4-B grid, synopsis and keyboard', async () => {
     await page.goto('/franchises/' + group);
     const release = page.getByRole('button', { name: strings.series.release, exact: true });

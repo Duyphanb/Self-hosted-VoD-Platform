@@ -6,6 +6,7 @@ import { vietsubReview as copy } from '../../../strings/vietsubReview';
 import { mediaTimeMs, plainText } from '../../player/compositeCues';
 import type { AdminEpisode } from '../catalogAdminApi';
 import type { Change, Sample, Snapshot, Timeline } from './adminApi';
+import { MarkerEditor } from '../markers/MarkerEditor';
 import { Preview } from './Preview';
 import { ReviewDecision, type Attestations } from './ReviewDecision';
 import { SampleForm } from './SampleForm';
@@ -20,6 +21,8 @@ interface Props {
   episode: AdminEpisode;
   editable: boolean;
   reviewing?: boolean;
+  markerEpisodes?: AdminEpisode[];
+  setBusy?: (busy: boolean) => void;
   onDirty?: (dirty: boolean) => void;
   timeline: Timeline;
   identity: AuthenticationSnapshot;
@@ -33,7 +36,8 @@ type SampleRange = Pick<Sample, 'startMs' | 'endMs'>;
 type Selection = SampleRange & { label: string; suggestedMs: number };
 
 export function Review({
-  editable, reviewing = true, onDirty, episode, snapshot, timeline, identity, undo, save, onInvalid
+  editable, reviewing = true, onDirty, episode, snapshot, timeline, identity, undo, save, onInvalid,
+  markerEpisodes, setBusy
 }: Props) {
   const media = useRef<HTMLVideoElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -186,13 +190,16 @@ export function Review({
   };
   const edit = reviewing && editable;
   const keepDraft = edit || !!rights || !!sources.length || !!cut || Object.keys(sections).length > 0;
-  return <div className={edit ? 'review-workspace' : 'preview-only'}>
+  return <div className={edit || markerEpisodes ? 'review-workspace' : 'preview-only'}>
     <div className="review-media">
       <Preview episode={episode} media={media} snapshot={snapshot} identity={identity} reviewing={reviewing}
         timeline={edit && inRange ? shifted : timeline}
         onTime={setTime} onDuration={setDuration} onInvalid={onInvalid} />
       {edit && inRange && delta !== 0 && <p>{copy.pendingShift(delta)}</p>}
     </div>
+    {markerEpisodes && setBusy && <MarkerEditor media={media} episodes={markerEpisodes} snapshot={snapshot}
+      identity={identity} onInvalid={onInvalid} setBusy={setBusy} onDirty={onDirty}
+      onSeek={ms => { if (media.current) media.current.currentTime = ms / 1000; }} />}
     {keepDraft && <div hidden={!edit}>
       <div className="review-card">
         <div role="group" aria-label={copy.controls} className="review-steps">
