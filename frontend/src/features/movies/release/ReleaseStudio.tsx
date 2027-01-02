@@ -7,6 +7,7 @@ import { useApiClient } from '../../auth/AuthContext';
 import type { AdminEpisode } from '../catalogAdminApi';
 import { AdminPoster } from '../components/AdminPoster';
 import VietsubPanel from '../vietsub/VietsubPanel';
+import { PreviewComparison, createComparison } from '../vietsub/comparison';
 import Confirmation from './Confirmation';
 import { canConvert, lostAccess, ReleaseApi, type Action, type Asset, type Catalog, type Timeline } from './releaseApi';
 
@@ -38,6 +39,7 @@ function Versions({ catalog, episode, refresh, close }: Props & { episode: Admin
   const { title } = catalog;
   const client = useApiClient();
   const [view, open] = useState<{ asset: Asset; mode: Mode }>();
+  const [comparison] = useState(createComparison);
   const [target, select] = useState<string>();
   const [actions, review] = useState<Action[]>();
   const [locked, lock] = useState(false);
@@ -73,18 +75,26 @@ function Versions({ catalog, episode, refresh, close }: Props & { episode: Admin
   if (view) {
     const assetId = view.asset.id;
     const selected = { ...episode, currentReadyAssetId: assetId };
-    return <VietsubPanel key={assetId} title={title.title} titleCode={title.slug} releaseYear={title.releaseYear}
-      episodes={[selected]} initial={selected} mode={view.mode} onModeChange={mode => open({ ...view, mode })}
-      movieStatus={assetId === active ? (film ? title.status : episode.status) : 'DRAFT'}
-      versions={{ current: assetId, retired: view.asset.retired,
-        options: (view.asset.retired ? [view.asset] : ready).map(asset => ({
-          id: asset.id, name: name(ordered.indexOf(asset)), summary: description(asset), active: asset.active
-        })), switchTo: id => {
-        const asset = ready.find(item => item.id === id);
-        if (asset) open({ asset, mode: 'preview' });
-      } }}
-      refresh={reopen => refresh(items => reopen?.(items.map(item => item.id === episode.id
-        ? { ...item, currentReadyAssetId: assetId } : item)))} close={() => open(undefined)} />;
+    return <PreviewComparison.Provider value={comparison}>
+      <VietsubPanel key={assetId} title={title.title} titleCode={title.slug} releaseYear={title.releaseYear}
+        episodes={[selected]} initial={selected} mode={view.mode} onModeChange={mode => open({ ...view, mode })}
+        movieStatus={assetId === active ? (film ? title.status : episode.status) : 'DRAFT'}
+        versions={{ current: assetId, retired: view.asset.retired,
+          options: (view.asset.retired ? [view.asset] : ready).map(asset => ({
+            id: asset.id, name: name(ordered.indexOf(asset)), summary: description(asset), active: asset.active
+          })),
+          switchTo: id => {
+            const asset = ready.find(item => item.id === id);
+            if (!asset) return;
+            comparison.switchTo(id);
+            open({ asset, mode: 'preview' });
+          } }}
+        refresh={reopen => refresh(items => reopen?.(items.map(item => item.id === episode.id
+          ? { ...item, currentReadyAssetId: assetId } : item)))} close={() => {
+            comparison.clear();
+            open(undefined);
+          }} />
+    </PreviewComparison.Provider>;
   }
 
   const activate = (row: Asset, timeline: Timeline) =>

@@ -83,7 +83,9 @@ Browser protocol tests use controlled responses. They supplement the real video 
 - Upload A, wait for worker READY, review it, explicitly select NEW, confirm the draft stays hidden,
   then publish. Verify the authenticated playlists, all segments, a real progress save and Home.
   Upload and review B while A remains active. Compare versions, Preview and review against Studio
-  screens 13–15. Seek and switch A/B, exit and reload. Require one video, no Viewer requests or
+  screens 13–15. Pause A at seven seconds and switch to B. Read B's actual media time before
+  seeking again. Check the reverse switch at four seconds, clamp A's 22 seconds inside the shorter
+  B, then exit and verify a new Preview starts at zero. Require one video, no Viewer requests or
   writes from Preview, no layout overflow at 320, 390, 768, 1024 and 1440 CSS pixels.
 - With A public, open B directly. Import dialogue from SRT and signs from VTT with explicit rights
   and cut confirmation. Check the binding, file and cue readback for B and unchanged Viewer state
