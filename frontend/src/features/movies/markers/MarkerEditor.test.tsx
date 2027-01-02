@@ -83,6 +83,54 @@ it('requires an explicit empty confirmation on a published cut even after a lost
   }]);
 });
 
+it('keeps valid drafts independent when another destination already has its own set', async () => {
+  const ids = [1, 2, 3].map(i => '00000000-0000-4000-a000-' + String(i).padStart(12, '0'));
+  const source = { ...empty, revision: '2', confirmedRevision: '1', origin: 'OWN',
+    confirmed: { chapters: [{ label: 'Ga cuối', timeMs: 600 }], revision: '1' } };
+  const states = ids.map((asset, i) => ({ ...i === 1 ? source : empty, videoAssetId: asset, active: false }));
+  const assets = ids.map(asset => ({ id: asset, titleId: episode.titleId, episodeId: episode.id,
+    active: false, candidate: true, retired: false, status: 'READY' }));
+  const saved = new Set<string>();
+  const preview = (ms: number) => ({ ...draft, revision: '0', chapters: [{ label: 'Ga cuối', timeMs: ms }] });
+  const normal = request.getMockImplementation()!;
+  request.mockImplementation(async (path, options) => {
+    if (path === base + '/markers') return source;
+    if (path.startsWith('/admin/video-assets?')) return { items: assets,
+      page: { page: 0, size: 100, totalElements: 3, totalPages: 1 } };
+    const index = ids.findIndex(asset => path.includes(asset));
+    if (index < 0) return normal(path, options);
+    const state = states[index];
+    const plan = preview(600 + (index === 0 ? -300 : 300));
+    const result = { ...state, revision: '1', draft: { ...plan, revision: '1' } };
+    if (path.endsWith('/copy-plan')) return plan;
+    if (path.endsWith('/copy')) {
+      saved.add(ids[index]);
+      if (index === 2) throw new Error('response lost');
+      return result;
+    }
+    return saved.has(ids[index]) ? result : state;
+  });
+  read();
+  fireEvent.click(await screen.findByText('Sao chép mốc đã xác nhận'));
+  fireEvent.change(screen.getByLabelText('Tập đích'), { target: { value: episode.id } });
+  click('Tìm bản đích');
+  for (const asset of ids) fireEvent.click(await screen.findByText('Thêm bản có sẵn · ' + asset));
+  const offsets = screen.getAllByLabelText(/Độ lệch \(ms\)/);
+  fireEvent.change(offsets[0], { target: { value: '-300' } });
+  fireEvent.change(offsets[2], { target: { value: '+300' } });
+  click('Xem trước từng bản');
+  const send = await screen.findByRole('button', { name: 'Tạo nháp cho 2 bản đã xem trước' });
+  expect(screen.getByText(/Kiểm tra độ lệch/)).toBeVisible();
+  expect(saved.size).toBe(0);
+  fireEvent.click(send);
+  await screen.findByText(/Đã xử lý các dòng/);
+  expect(screen.getAllByText(/Đã tạo nháp/)).toHaveLength(2);
+  const posts = request.mock.calls.filter(([path]) => path.endsWith('/copy'));
+  expect(posts.map(([, options]) => options.json.offsetMs)).toEqual([-300, 300]);
+  expect([...saved]).toEqual([ids[0], ids[2]]);
+  expect(request.mock.calls.some(([path]) => path.endsWith('/confirm'))).toBe(false);
+});
+
 it('blocks edits without a verified HLS end and stops on revoked access', async () => {
   read();
   await screen.findByRole('button', { name: 'Tạo nháp rỗng' });

@@ -134,7 +134,8 @@ class ActivationIntegrationTests implements PostgresTestDatabase {
                 .andExpect(jsonPath("$.confirmed.chapters").isEmpty());
     }
 
-    private org.springframework.test.web.servlet.ResultActions submitMarkers(String path, String body) throws Exception {
+    private org.springframework.test.web.servlet.ResultActions submitMarkers(String path, String body)
+            throws Exception {
         return mvc.perform(post(path).header("Authorization", admin).contentType("application/json").content(body));
     }
 
@@ -281,6 +282,28 @@ class ActivationIntegrationTests implements PostgresTestDatabase {
                 .andExpect(jsonPath("$.draft.chapters[0].timeMs").value(0))
                 .andExpect(jsonPath("$.confirmed").doesNotExist());
         submitMarkers(markers(other) + "/copy", body).andExpect(status().isConflict());
+        String currentDraft = body.replace("\"revision\":\"0\"", "\"revision\":\"1\"");
+        submitMarkers(markers(other) + "/copy-plan", currentDraft).andExpect(status().isConflict());
+        submitMarkers(markers(other) + "/confirm", binding(0, 1)).andExpect(status().isOk());
+        String own = body.replace("\"revision\":\"0\"", "\"revision\":\"2\"");
+        submitMarkers(markers(other) + "/copy-plan", own).andExpect(status().isConflict());
+        submitMarkers(markers(other) + "/copy", own).andExpect(status().isConflict());
+        mvc.perform(get(markers(other)).header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.origin").value("OWN")).andExpect(jsonPath("$.draft").doesNotExist());
+    }
+
+    @Test
+    void unreadablePlaylistAllowsReadingAndDiscardingButNeverPublishingOrSavingTimes() throws Exception {
+        draft(id, 0, 0, "[]");
+        when(storage.get(anyString(), anyString())).thenThrow(new java.io.IOException());
+        mvc.perform(get(markers(id)).header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.playableEndMs").doesNotExist()).andExpect(jsonPath("$.draft").exists());
+        submitMarkers(markers(id) + "/confirm", binding(0, 1)).andExpect(status().isConflict());
+        String body = binding(0, 1).replace("}", ",\"chapters\":[]}");
+        mvc.perform(put(markers(id)).header("Authorization", admin).contentType("application/json").content(body))
+                .andExpect(status().isConflict());
+        submitMarkers(markers(id) + "/discard", binding(0, 1)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.confirmed").doesNotExist()).andExpect(jsonPath("$.draft").doesNotExist());
     }
 
     @Test

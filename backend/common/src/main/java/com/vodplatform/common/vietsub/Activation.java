@@ -43,7 +43,8 @@ final class Activation {
 
         void validate(UUID asset) {
             if (titleId == null || episodeId == null || timeline == null || expectedEffect == null
-                    || expectedMarkerEffect == null || expectedVisibility == null || target == null || !asset.equals(target.videoAssetId())) {
+                    || expectedMarkerEffect == null || expectedVisibility == null || target == null
+                    || !asset.equals(target.videoAssetId())) {
                 throw invalid("activation");
             }
             if (active != null) active.validate();

@@ -813,6 +813,28 @@ BEGIN
     RETURN NEW;
 END $$;
 
+CREATE FUNCTION public.guard_chapter_output() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' AND OLD.chapter_candidates IS NOT DISTINCT FROM NEW.chapter_candidates THEN
+        RETURN NEW;
+    END IF;
+    IF TG_OP = 'INSERT' AND NEW.chapter_candidates IS NULL THEN RETURN NEW; END IF;
+    IF TG_OP <> 'UPDATE' OR OLD.status <> 'PROCESSING' OR NEW.status <> 'READY'
+       OR has_table_privilege(current_user, TG_RELID, 'INSERT')
+       OR NOT EXISTS (
+           SELECT FROM public.encoding_jobs j WHERE j.video_asset_id = NEW.id
+             AND j.id::text = NEW.chapter_candidates->>'jobId'
+             AND j.attempt::text = NEW.chapter_candidates->>'attempt'
+             AND NEW.hls_master_object_key = 'video-assets/' || NEW.id || '/attempt-' || j.attempt || '/master.m3u8'
+       ) THEN
+        RAISE EXCEPTION 'Invalid chapter output binding' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+END $$;
+
 CREATE FUNCTION public.guard_encoding_transition() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -859,6 +881,47 @@ BEGIN
     END IF;
     RETURN NEW;
 END $$;
+
+CREATE FUNCTION public.guard_marker_edit() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT FROM public.video_assets a JOIN public.encoding_jobs j ON j.video_asset_id = a.id
+        WHERE a.id = NEW.asset_id AND a.status = 'READY' AND a.retired_at IS NULL AND j.status = 'READY'
+          AND j.attempt = NEW.attempt
+          AND a.hls_master_object_key = 'video-assets/' || a.id || '/attempt-' || j.attempt || '/master.m3u8'
+        FOR UPDATE OF a
+    ) THEN
+        RAISE EXCEPTION 'Invalid marker attempt' USING ERRCODE = '23514';
+    END IF;
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.revision <> 1 OR NEW.confirmed_revision <> (CASE
+                WHEN COALESCE(NEW.own, NEW.carried) IS NULL THEN 0 ELSE 1 END) THEN
+            RAISE EXCEPTION 'Invalid initial revision' USING ERRCODE = '23514';
+        END IF;
+    ELSIF (NEW.asset_id, NEW.attempt) IS DISTINCT FROM (OLD.asset_id, OLD.attempt)
+        OR NEW.revision <> OLD.revision + 1 OR NEW.confirmed_revision <> OLD.confirmed_revision +
+            (CASE WHEN COALESCE(NEW.own, NEW.carried) IS DISTINCT FROM COALESCE(OLD.own, OLD.carried)
+                THEN 1 ELSE 0 END) THEN
+        RAISE EXCEPTION 'Invalid marker revision' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE FUNCTION public.marker_snapshot_valid(value jsonb) RETURNS boolean
+    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+    SELECT octet_length(value::text) <= 131072 AND jsonb_typeof(value) = 'object'
+        AND CASE WHEN jsonb_typeof(value->'chapters') = 'array' THEN
+            jsonb_array_length(value->'chapters') <= 200
+            AND value - ARRAY['opening','ending','chapters'] = '{}'::jsonb
+            AND (NOT value ? 'opening' OR jsonb_typeof(value->'opening') = 'object')
+            AND (NOT value ? 'ending' OR jsonb_typeof(value->'ending') = 'object')
+            ELSE false END
+$$;
 
 CREATE FUNCTION public.publish_frame(asset uuid, job uuid, n integer, token uuid, manifest jsonb) RETURNS void
     LANGUAGE plpgsql
@@ -1167,12 +1230,22 @@ CREATE TABLE public.video_assets (
     timeline_id uuid,
     retired_at timestamp with time zone,
     hard_cleanup_required boolean DEFAULT false NOT NULL,
+    chapter_candidates jsonb,
     CONSTRAINT asset_activation_status CHECK ((((status)::text = 'READY'::text) OR ((timeline_id IS NULL) AND (retired_at IS NULL) AND (NOT hard_cleanup_required)))),
     CONSTRAINT ck_video_assets_source_streams CHECK (((source_streams IS NULL) OR
 CASE
     WHEN (jsonb_typeof(source_streams) = 'array'::text) THEN (jsonb_array_length(source_streams) <= 32)
     ELSE false
 END)),
+    CONSTRAINT video_assets_check CHECK (((chapter_candidates IS NULL) OR (((status)::text = 'READY'::text) AND (octet_length((chapter_candidates)::text) <= 131072) AND (jsonb_typeof(chapter_candidates) = 'object'::text) AND (chapter_candidates ?& ARRAY['status'::text, 'chapters'::text, 'jobId'::text, 'attempt'::text]) AND ((chapter_candidates ->> 'status'::text) IS NOT NULL) AND ((chapter_candidates ->> 'status'::text) = ANY (ARRAY['FOUND'::text, 'NONE'::text, 'UNAVAILABLE'::text, 'LIMIT'::text, 'TIMEOUT'::text, 'INVALID'::text, 'UNMAPPED'::text])) AND
+CASE
+    WHEN (jsonb_typeof((chapter_candidates -> 'chapters'::text)) = 'array'::text) THEN
+    CASE
+        WHEN ((chapter_candidates ->> 'status'::text) = 'FOUND'::text) THEN ((jsonb_array_length((chapter_candidates -> 'chapters'::text)) >= 1) AND (jsonb_array_length((chapter_candidates -> 'chapters'::text)) <= 200))
+        ELSE (jsonb_array_length((chapter_candidates -> 'chapters'::text)) = 0)
+    END
+    ELSE false
+END))),
     CONSTRAINT video_assets_status_check CHECK (((status)::text = ANY ((ARRAY['UPLOADED'::character varying, 'QUEUED'::character varying, 'PROCESSING'::character varying, 'READY'::character varying, 'FAILED'::character varying, 'CANCELLED'::character varying])::text[])))
 );
 
@@ -1785,6 +1858,27 @@ CREATE TABLE public.video_admissions (
     episode_id uuid NOT NULL
 );
 
+CREATE TABLE public.video_marker_sets (
+    asset_id uuid NOT NULL,
+    attempt integer NOT NULL,
+    revision bigint NOT NULL,
+    confirmed_revision bigint NOT NULL,
+    draft jsonb,
+    own jsonb,
+    carried jsonb,
+    source_asset_id uuid,
+    source_attempt integer,
+    source_revision bigint,
+    CONSTRAINT video_marker_sets_attempt_check CHECK ((attempt > 0)),
+    CONSTRAINT video_marker_sets_carried_check CHECK (public.marker_snapshot_valid(carried)),
+    CONSTRAINT video_marker_sets_check CHECK (((confirmed_revision >= 0) AND (confirmed_revision <= revision))),
+    CONSTRAINT video_marker_sets_check1 CHECK (((confirmed_revision > 0) OR ((own IS NULL) AND (carried IS NULL)))),
+    CONSTRAINT video_marker_sets_check2 CHECK ((((carried IS NULL) AND (source_asset_id IS NULL) AND (source_attempt IS NULL) AND (source_revision IS NULL)) OR ((carried IS NOT NULL) AND (source_asset_id IS NOT NULL) AND (source_asset_id <> asset_id) AND (source_attempt IS NOT NULL) AND (source_attempt > 0) AND (source_revision IS NOT NULL) AND (source_revision > 0)))),
+    CONSTRAINT video_marker_sets_draft_check CHECK (public.marker_snapshot_valid(draft)),
+    CONSTRAINT video_marker_sets_own_check CHECK (public.marker_snapshot_valid(own)),
+    CONSTRAINT video_marker_sets_revision_check CHECK ((revision > 0))
+);
+
 CREATE VIEW public.viewer_image_variants AS
  SELECT t.id AS owner_id,
     v.kind,
@@ -2070,6 +2164,9 @@ ALTER TABLE ONLY public.video_admissions
 ALTER TABLE ONLY public.video_assets
     ADD CONSTRAINT video_assets_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.video_marker_sets
+    ADD CONSTRAINT video_marker_sets_pkey PRIMARY KEY (asset_id);
+
 ALTER TABLE ONLY public.vietsub_history
     ADD CONSTRAINT vietsub_history_pkey PRIMARY KEY (asset_id, revision);
 
@@ -2170,6 +2267,8 @@ CREATE TRIGGER asset_transition BEFORE INSERT OR UPDATE ON public.video_assets F
 
 CREATE CONSTRAINT TRIGGER assigned_timeline AFTER UPDATE OF timeline_id ON public.video_assets DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.timeline_id IS DISTINCT FROM old.timeline_id)) EXECUTE FUNCTION public.check_assigned_timeline();
 
+CREATE TRIGGER chapter_output BEFORE INSERT OR UPDATE OF chapter_candidates ON public.video_assets FOR EACH ROW EXECUTE FUNCTION public.guard_chapter_output();
+
 CREATE CONSTRAINT TRIGGER check_payload_loss AFTER DELETE ON public.subtitle_payloads DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.reconcile_subtitle_loss();
 
 CREATE CONSTRAINT TRIGGER check_track_loss AFTER DELETE ON public.subtitle_tracks DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.reconcile_subtitle_loss();
@@ -2203,6 +2302,8 @@ CREATE CONSTRAINT TRIGGER frame_completeness AFTER INSERT OR DELETE OR UPDATE ON
 CREATE CONSTRAINT TRIGGER frame_selection AFTER INSERT OR UPDATE ON public.asset_frame_sets DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_image_selection();
 
 CREATE TRIGGER job_transition BEFORE INSERT OR UPDATE ON public.encoding_jobs FOR EACH ROW EXECUTE FUNCTION public.guard_encoding_transition();
+
+CREATE TRIGGER marker_edit BEFORE INSERT OR UPDATE ON public.video_marker_sets FOR EACH ROW EXECUTE FUNCTION public.guard_marker_edit();
 
 CREATE TRIGGER remember_frame BEFORE INSERT ON public.asset_frame_sets FOR EACH ROW EXECUTE FUNCTION public.remember_image_version();
 
@@ -2399,6 +2500,12 @@ ALTER TABLE ONLY public.video_admissions
 
 ALTER TABLE ONLY public.video_assets
     ADD CONSTRAINT video_assets_episode_id_fkey FOREIGN KEY (episode_id) REFERENCES public.episodes(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY public.video_marker_sets
+    ADD CONSTRAINT video_marker_sets_asset_id_attempt_fkey FOREIGN KEY (asset_id, attempt) REFERENCES public.encoding_jobs(video_asset_id, attempt) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.video_marker_sets
+    ADD CONSTRAINT video_marker_sets_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.video_assets(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.vietsub_history
     ADD CONSTRAINT vietsub_history_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.video_assets(id);

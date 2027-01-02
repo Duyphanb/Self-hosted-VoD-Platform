@@ -31,7 +31,8 @@ record ChapterClock(long rawVideoUs, long inputOriginUs, long inputVideoUs, long
             // Encoded AAC may add one frame of priming at 48 kHz. Do not adjust chapter zero for it.
             if (Math.abs(shift) > 1000 && Math.abs(shift - 21_333) > 1000) return null;
         }
-        return new ChapterClock(first.startUs(), media.inputStartUs(), media.videoStartUs(), stamps.video, stamps.audio);
+        return new ChapterClock(first.startUs(), media.inputStartUs(), media.videoStartUs(),
+                stamps.video, stamps.audio);
     }
 
     record Stamps(long video, Long audio) {}

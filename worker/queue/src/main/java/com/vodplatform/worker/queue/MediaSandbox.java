@@ -151,7 +151,8 @@ final class MediaSandbox implements HealthIndicator, AutoCloseable {
             if (deadline - System.nanoTime() <= CHAPTER_CANCEL_RESERVE) return ChapterData.absent("TIMEOUT");
             try (var armed = files.reserveFence()) {
                 return runArmed(job, input, armed, SandboxOperation.CHAPTERS,
-                        () -> ChapterData.collect(files.read(job, OUTPUT, ChapterData.OUTPUT_LIMIT)), deadline, stopped);
+                        () -> ChapterData.collect(files.read(job, OUTPUT, ChapterData.OUTPUT_LIMIT)),
+                        deadline, stopped);
             } catch (java.io.InterruptedIOException timeout) {
                 return ChapterData.absent("TIMEOUT");
             }
