@@ -26,7 +26,7 @@ function interval(info: PlaybackInfo, at: number) {
 }
 
 export function MarkerControls({ info, identity, update }: Props) {
-  const { videoRef, announce } = useContext(FrameContext)!;
+  const { videoRef, announce, inDocumentPip } = useContext(FrameContext)!;
   const client = useApiClient();
   const choose = useRef<(target: Target) => void>();
   const skip = useRef<HTMLButtonElement>(null);
@@ -37,6 +37,10 @@ export function MarkerControls({ info, identity, update }: Props) {
   useLayoutEffect(() => {
     const video = videoRef.current!;
     const root = video.parentElement!;
+    // Document PiP adopts the existing frame. Keep visibility, focus and animation on its owner.
+    const doc = video.ownerDocument;
+    const view = doc.defaultView;
+    if (!view || inDocumentPip !== (doc !== document)) return;
     let pending: AbortController | undefined;
     let frame = 0;
     const now = () => mediaTimeMs(video.currentTime);
@@ -52,10 +56,10 @@ export function MarkerControls({ info, identity, update }: Props) {
     };
     // timeupdate alone can lag by several frames. Only sample while a range can change.
     const follow = () => {
-      cancelAnimationFrame(frame);
+      view.cancelAnimationFrame(frame);
       sync();
       if (!video.paused && !video.ended && (markers?.opening || markers?.ending)) {
-        frame = requestAnimationFrame(follow);
+        frame = view.requestAnimationFrame(follow);
       }
     };
     const cancel = () => {
@@ -63,15 +67,17 @@ export function MarkerControls({ info, identity, update }: Props) {
       pending = undefined;
     };
     async function check(target?: Target) {
-      if (target === undefined && pending) return;
+      // A visible window can lose focus without becoming hidden. Even then a new focus
+      // must supersede the old click and fetch the latest confirmed revision.
       cancel();
-      if (document.visibilityState === 'hidden') return;
+      if (video.ownerDocument !== doc || doc.visibilityState === 'hidden') return;
       const controller = new AbortController();
       pending = controller;
       const current = () => {
         const session = client.getAuthenticationSnapshot();
         return !controller.signal.aborted && session?.userId === identity.userId
-          && session.generation === identity.generation && document.visibilityState !== 'hidden';
+          && session.generation === identity.generation && video.ownerDocument === doc
+          && doc.visibilityState !== 'hidden';
       };
       try {
         const fresh = await fetchPlaybackInfo(client, info.episodeId, controller.signal, identity);
@@ -96,31 +102,30 @@ export function MarkerControls({ info, identity, update }: Props) {
       }
     }
     choose.current = target => void check(target);
-    const refresh = () => {
-      if (document.visibilityState === 'hidden') cancel();
-      else void check();
-    };
+    const refresh = () => void check();
     const events = ['timeupdate', 'seeking', 'seeked', 'playing', 'pause', 'ended', 'ratechange'];
-    const invalidations = ['seeking', 'ended', 'vod-source-check', 'vod-switch-check'];
+    const invalidations = ['seeking', 'ended', 'vod-source-check', 'vod-switch-check', 'vod-pip-change'];
     invalidations.forEach(type => video.addEventListener(type, cancel));
     events.forEach(type => video.addEventListener(type, follow));
-    window.addEventListener('focus', refresh);
-    window.addEventListener('pagehide', cancel);
-    document.addEventListener('visibilitychange', refresh);
+    view.addEventListener('focus', refresh);
+    view.addEventListener('blur', cancel);
+    view.addEventListener('pagehide', cancel);
+    doc.addEventListener('visibilitychange', refresh);
     follow();
     return () => {
       cancel();
-      cancelAnimationFrame(frame);
+      view.cancelAnimationFrame(frame);
       invalidations.forEach(type => video.removeEventListener(type, cancel));
       events.forEach(type => video.removeEventListener(type, follow));
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('pagehide', cancel);
-      document.removeEventListener('visibilitychange', refresh);
+      view.removeEventListener('focus', refresh);
+      view.removeEventListener('blur', cancel);
+      view.removeEventListener('pagehide', cancel);
+      doc.removeEventListener('visibilitychange', refresh);
       if (root.querySelector('.vod-markers')?.contains(video.ownerDocument.activeElement)) {
         root.focus({ preventScroll: true });
       }
     };
-  }, [client, info, identity, markers, videoRef, announce, update]);
+  }, [client, info, identity, markers, videoRef, announce, update, inDocumentPip]);
 
   if (!markers || (!markers.chapters.length && !action)) return null;
   const options = markers.chapters.map(point => formatTime(point.timeMs) + ' · ' + point.label);

@@ -204,6 +204,83 @@ describe('HlsPlayer', () => {
       expect(location()).toBe('/');
     });
 
+    it('retires an in-flight skip when a visible window regains focus', async () => {
+      const { video } = await renderPlayer({ start: false, playbackInfo: marked });
+      startPlaying(video, 540);
+      const pending = deferredResponse();
+      fetchMock.mockReturnValueOnce(pending.promise);
+      fireEvent.click(button(c.ending));
+      const action = fetchMock.mock.calls.at(-1)![1]!.signal!;
+      fetchMock.mockResolvedValueOnce(jsonResponse({ ...marked, markerRevision: '5',
+        markers: { revision: '5', chapters: [] } }));
+      fireEvent(window, new Event('focus'));
+      pending.resolve(jsonResponse(marked));
+      await settle();
+      expect(video.currentTime).toBe(540);
+      expect(action.aborted).toBe(true);
+      expect(screen.queryByText(c.ending)).toBeNull();
+    });
+
+    it('checks marker actions in the visible Document PiP window and retires them on return', async () => {
+      vi.stubGlobal('ResizeObserver', class {
+        observe() {}
+        disconnect() {}
+      });
+      const frame = document.createElement('iframe');
+      document.body.append(frame);
+      const child = frame.contentWindow!;
+      child.document.body.style.setProperty('--vod-pip-ready', '1');
+      Object.defineProperty(child.document, 'visibilityState', { value: 'visible', configurable: true });
+      vi.spyOn(child, 'close').mockImplementation(() => {});
+      vi.stubGlobal('documentPictureInPicture', { requestWindow: vi.fn().mockResolvedValue(child) });
+      const text = 'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nFirst\n\n';
+      const path = '/video-assets/' + ASSET_ID + '/subtitles/7/' + NEW_ASSET_ID;
+      const tracks = [{ id: NEW_ASSET_ID, forced: false, path, byteLength: text.length }];
+      const fresh = { ...marked, vietsubMode: 'SIDECAR', vietsubRevision: '7',
+        subtitles: [{ ...tracks[0], language: 'vi', label: 'Tiếng Việt', default: true }] };
+      fetchMock.mockResolvedValueOnce(new Response(text, {
+        headers: { 'Content-Type': 'text/vtt', 'Content-Length': String(text.length) }
+      }));
+      const { video, unmount } = await renderPlayer({
+        playbackInfo: { ...marked, vietsub: { mode: 'SIDECAR', revision: '7', tracks } }
+      });
+      try {
+        startPlaying(video, 540);
+        await settle();
+        fireEvent.click(button(c.pip));
+        await settle();
+        expect(video.ownerDocument).toBe(child.document);
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        const pip = within(child.document.body);
+        fetchMock.mockResolvedValueOnce(jsonResponse(fresh));
+        fireEvent.click(pip.getByRole('button', { name: c.ending }));
+        await settle();
+        expect(video.currentTime).toBe(575);
+        const pending = deferredResponse();
+        fetchMock.mockReturnValueOnce(pending.promise);
+        fireEvent.click(pip.getByRole('button', { name: /Chương/ }));
+        fireEvent.click(pip.getByRole('menuitemradio', { name: /Khởi hành/ }));
+        const action = fetchMock.mock.calls.at(-1)![1]!.signal!;
+        act(() => {
+          child.dispatchEvent(new Event('pagehide'));
+        });
+        pending.resolve(jsonResponse(fresh));
+        await settle();
+        expect(action.aborted).toBe(true);
+        expect(video.ownerDocument).toBe(document);
+        expect(video.currentTime).toBe(575);
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        fetchMock.mockResolvedValueOnce(jsonResponse({ ...fresh, markerRevision: '5',
+          markers: { revision: '5', chapters: [] } }));
+        fireEvent(window, new Event('focus'));
+        await settle();
+        expect(screen.queryByRole('button', { name: /Chương/ })).toBeNull();
+      } finally {
+        unmount();
+        frame.remove();
+      }
+    });
+
     it('withdraws a countdown and all actions after a confirmed empty set on return', async () => {
       const { video } = await renderPlayer({ start: false, playbackInfo: marked });
       startPlaying(video, 540);
