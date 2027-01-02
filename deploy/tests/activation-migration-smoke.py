@@ -5,6 +5,8 @@ import runpy
 import time
 
 catalog = runpy.run_path(str(Path(__file__).with_name("catalog-revisions-migration-smoke.py")))
+if catalog["FLYWAY_IMAGE"] != "flyway/flyway:12.10.0":
+    raise RuntimeError("S5 and the catalog fixture must use the same pinned Flyway image")
 docker = catalog["docker"]
 
 
@@ -46,6 +48,27 @@ def exercise_guards(fixture, database):
     fixture.sql(database, "SET ROLE fixture_worker; UPDATE video_assets SET hard_cleanup_required=true", "42501")
     fixture.sql(database, "SET ROLE fixture_worker; UPDATE episodes SET activation_generation=5", "42501")
     print("PASS immutable retirement, active selection, timeline, rights and worker/API write boundaries", flush=True)
+
+
+def verify_retention_query(sql):
+    guide = (Path(__file__).resolve().parents[2] / "docs/deployment/README.md").read_text(encoding="utf-8")
+    query = guide.split("## Media Purge and Orphan Audit", 1)[1].split("```sql", 1)[1].split("```", 1)[0].strip()
+    assert query.startswith("SELECT ") and query.endswith(";")
+    title, episode, asset = sql("SELECT title_id,id,active_video_asset_id FROM episodes ORDER BY id LIMIT 1").split("|")
+    for parameter, value in (("title_id", title), ("episode_id", episode), ("asset_id", asset)):
+        query = query.replace(":" + parameter, f"'{value}'::uuid")
+    assert sql(query) == ""
+    # Keep the migrated rows intact. Model a missing pointer, then a different selection,
+    # using an isolated projection over the same episode and the actual READY job.
+    def projected(pointer):
+        return sql(f"WITH episodes AS (SELECT id,title_id,status,{pointer} AS active_video_asset_id "
+                   "FROM public.episodes) " + query)
+
+    assert projected("NULL::uuid") == ""
+    retained = projected("gen_random_uuid()")
+    assert retained.startswith(asset + "|hls|video-assets/" + asset + "/attempt-1/master.m3u8|")
+    assert projected("gen_random_uuid()") == retained
+    print("PASS S5 runbook excludes active and missing pointer, selects only the retained attempt", flush=True)
 
 
 def upgrade(fixture):
@@ -124,6 +147,7 @@ def upgrade(fixture):
     print("PASS V36 transaction rollback, V33 to S5 winners, visibility, markers, progress and drafts", flush=True)
     assert_runtime(fixture, database)
     exercise_guards(fixture, database)
+    verify_retention_query(sql)
     fixture.init(database)
     fixture.migrate(database, 37)
     assert_runtime(fixture, database)

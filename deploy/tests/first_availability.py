@@ -345,9 +345,26 @@ def verify_availability(container, sql, migrate, docker, verify_expected_count):
         assert sql(f"""SELECT t.first_playable_at IS NULL AND e.first_playable_at IS NULL
             FROM titles t JOIN episodes e ON t.id=e.title_id WHERE e.id='{episode}';""") == "t"
 
-    # Fenced purge review: run the actual read-only candidate query twice, without removing objects.
-    guide = (ROOT / "docs/deployment/README.md").read_text(encoding="utf-8")
-    query = guide.split("For an authorized purge,", 1)[1].split("```sql", 1)[1].split("```", 1)[0]
+    # Freeze the historical V18 audit here. The live runbook requires the V36 activation
+    # pointer and retirement fields and must never recommend this legacy classification.
+    query = """
+        WITH ranked AS (
+            SELECT a.*, row_number() OVER (
+                PARTITION BY episode_id ORDER BY created_at DESC, id DESC
+            ) AS newest_rank
+            FROM video_assets a
+        )
+        SELECT a.id, e.title_id, a.episode_id, a.status, a.raw_bucket, a.raw_object_key,
+               a.hls_bucket, a.hls_master_object_key
+        FROM ranked a
+        JOIN episodes e ON e.id = a.episode_id
+        JOIN titles t ON t.id = e.title_id
+        LEFT JOIN current_episode_assets c ON c.episode_id = a.episode_id
+        WHERE t.status <> 'ARCHIVED' AND e.status <> 'ARCHIVED'
+          AND ((a.status = 'READY' AND a.id IS DISTINCT FROM c.asset_id)
+               OR (a.status = 'FAILED' AND a.newest_rank > 1))
+        ORDER BY a.episode_id, a.created_at, a.id;
+    """
     candidates = sql(query)
     assert candidates == sql(query) and "7fffffff-ffff-ffff-ffff-ffffffffffff" in candidates
     assert str(old[2]) not in candidates and "80000000-0000-0000-0000-000000000000" not in candidates
