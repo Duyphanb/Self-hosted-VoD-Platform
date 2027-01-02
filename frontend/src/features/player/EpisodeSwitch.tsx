@@ -13,7 +13,7 @@ import { getMovie } from '../movies/moviesApi';
 import { refreshEpisodes } from '../movies/seriesApi';
 import { grantStart } from './episodeStart';
 import { FrameContext } from './frameContext';
-import { fetchPlaybackInfo, type PlaybackInfo } from './playbackApi';
+import { fetchPlaybackInfo, samePlayback, type PlaybackInfo } from './playbackApi';
 import type { ProgressSaver } from './progressSaver';
 
 const t = strings.series;
@@ -37,6 +37,7 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
   const [next, setNext] = useState(info.nextEpisode);
   const [unavailable, setUnavailable] = useState(info.nextEpisodeUnavailable);
   const [ended, setEnded] = useState(false);
+  const [manualEnd, setManualEnd] = useState(false);
   const [startedAuto, setStartedAuto] = useState(false);
   const [finished, setFinished] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -156,13 +157,15 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
 
   useLayoutEffect(() => {
     const video = videoRef.current!;
-    function end() {
+    function end(event: Event) {
       if (atEnd.current) return;
+      const natural = (event as CustomEvent<{ natural: boolean }>).detail?.natural;
+      setManualEnd(!natural);
       atEnd.current = true;
       followAction.current = !!card.current?.contains(card.current.ownerDocument.activeElement);
       setEnded(true);
       setStartedAuto(prefs.current.autoNext);
-      if (!next || !prefs.current.autoNext || request.current || failed) return;
+      if (!natural || !next || !prefs.current.autoNext || request.current || failed) return;
       tick(3);
       setMode(advancesRef.current >= 3 ? 'question' : 'countdown');
     }
@@ -221,7 +224,7 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
         setUnavailable(fresh.nextEpisodeUnavailable);
         return;
       }
-      if (canSwitch && fresh.videoAssetId !== info.videoAssetId) {
+      if (canSwitch && (!samePlayback(fresh, info) || fresh.markerRevision !== info.markerRevision)) {
         updateVietsub(fresh);
         return;
       }
@@ -312,6 +315,12 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
       {!failed && <span className="text-sm">{!autoNext ? c.disabled : startedAuto ? c.cancelled : c.enabledLater}</span>}
       {custom && <AutoNextToggle future />}
     </>}
+    {ended && manualEnd && <button type="button" className={secondaryButtonClass} onClick={() => {
+      const video = videoRef.current!;
+      video.parentElement?.focus({ preventScroll: true });
+      video.currentTime = 0;
+      void video.play().catch(() => setBlocked(true));
+    }}>{c.replay}</button>}
     {ended && !custom && <AutoNextToggle />}
   </div>;
   // In normal view the manual action follows the title in tab order. Fullscreen and end cards

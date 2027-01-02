@@ -6,7 +6,7 @@ import { editorial } from '../src/strings/editorial';
 import { workspace } from '../src/strings/adminWorkspace';
 import { controls } from '../src/strings/playerControls';
 import { vietnameseStrings as strings } from '../src/strings/vi';
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import axe from 'axe-core';
 
 test.use({ extraHTTPHeaders: { 'X-Fixture-App': '1' } });
@@ -2289,6 +2289,24 @@ test('S4 loads parts and episodes independently, retries and keeps hidden gaps o
   await expect(page.locator('main a[href^="/watch/"]')).toHaveCount(0);
 });
 
+// The shell fixture deliberately holds the media segment. Supply the full event order
+// including advancement after a seek. Chrome smoke covers decoded HLS.
+async function simulateNaturalEnd(video: Locator) {
+  await video.evaluate(element => {
+    const media = element as HTMLVideoElement;
+    Object.defineProperties(media, {
+      currentTime: { configurable: true, writable: true, value: 4 },
+      paused: { configurable: true, value: false }
+    });
+    media.dispatchEvent(new Event('seeked'));
+    media.dispatchEvent(new Event('playing'));
+    media.currentTime = 5;
+    media.dispatchEvent(new Event('timeupdate'));
+    Object.defineProperty(media, 'paused', { configurable: true, value: true });
+    media.dispatchEvent(new Event('ended'));
+  });
+}
+
 async function seriesFixture(page: Page) {
   await signIn(page);
   const items = Array.from({ length: 40 }, (_, index) => ({
@@ -2366,7 +2384,7 @@ test('P22 end card holds, cancels once and respects the device preference', asyn
   const now = card.getByRole('button', { name: controls.now });
   const next = card.getByRole('button', { name: strings.series.next, exact: true });
   await expect(page.locator('.vod-next button')).toBeVisible();
-  await video.dispatchEvent('ended');
+  await simulateNaturalEnd(video);
   await expect(now).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await now.focus();
@@ -2383,13 +2401,13 @@ test('P22 end card holds, cancels once and respects the device preference', asyn
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await page.reload();
   await expect(page.locator('.vod-next button')).toBeVisible();
-  await video.dispatchEvent('ended');
+  await simulateNaturalEnd(video);
   await expect(next).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await toggle.press('Enter');
   await expect(now).toHaveCount(0);
   await video.dispatchEvent('seeking');
-  await video.dispatchEvent('ended');
+  await simulateNaturalEnd(video);
   await expect(now).toBeVisible();
   await now.press('Enter');
   await expect(page).toHaveURL(new RegExp('/watch/' + items[1].id + '$'), { timeout: 8000 });
@@ -2646,13 +2664,13 @@ test('M7 panel fits the player with long lists and stacks on narrow screens or i
     await expect(panel.locator(':focus')).toHaveCount(1);
     const first = list.getByRole('link').first();
     await first.focus();
-    await frame.locator('video').dispatchEvent('ended');
+    await simulateNaturalEnd(frame.locator('video'));
     await expect(frame.locator('.vod-end')).toBeVisible();
     await expect(first).toBeFocused();
     await frame.locator('video').dispatchEvent('seeking');
     await expect(frame.locator('.vod-end')).toHaveCount(0);
     await next.focus();
-    await frame.locator('video').dispatchEvent('ended');
+    await simulateNaturalEnd(frame.locator('video'));
     await expect(frame.getByRole('button', { name: controls.now })).toBeFocused();
     await frame.locator('video').dispatchEvent('seeking');
     await expect(page.locator('.vod-next button')).toBeFocused();
@@ -3066,7 +3084,7 @@ test('M11 disables the running countdown from another tab', async ({ page }) => 
   await page.bringToFront();
   await page.goto('/watch/' + episodeId);
   await expect(page.locator('.vod-next button')).toBeVisible();
-  await page.locator('.vod-frame video').dispatchEvent('ended');
+  await simulateNaturalEnd(page.locator('.vod-frame video'));
   await expect(page.getByRole('button', { name: controls.now })).toBeVisible();
   await settings.getByRole('switch').press('Enter');
   await expect(page.locator('.vod-end').getByRole('button', { name: strings.series.next, exact: true })).toBeVisible();

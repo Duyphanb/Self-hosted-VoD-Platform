@@ -112,11 +112,56 @@ describe('HlsPlayer', () => {
       return { read, signal };
     }
 
+    it.each([true, false])('shows manual actions after seeking to EOF from pause=%s', async paused => {
+      const { video } = await run();
+      Object.defineProperty(video, 'duration', { configurable: true, value: 600 });
+      setPlayback(video, { time: 600, paused });
+      fireEvent.seeking(video);
+      fireEvent.seeked(video);
+      await settle();
+      expect(button(strings.series.next)).toBeVisible();
+      expect(progressSaves()).not.toContainEqual(save(600, true));
+      await end(video);
+      await end(video);
+      await elapse(4000);
+      expect(progressSaves().filter(value => (value as ReturnType<typeof save>).finished))
+        .toEqual([save(600, true)]);
+      expect(screen.queryByText(c.now)).toBeNull();
+      expect(location()).toBe('/');
+    });
+
+    it('does not complete a run that never played or start a countdown on its last frame', async () => {
+      const { video } = await renderPlayer({ start: false, playbackInfo: info });
+      fireEvent.canPlay(video);
+      fireEvent.seeking(video);
+      await end(video);
+      expect(progressSaves()).toHaveLength(0);
+      expect(screen.queryByText(c.now)).toBeNull();
+      expect(button(strings.series.next)).toBeVisible();
+    });
+
+    it('requires forward playback after the last seek and allows replay', async () => {
+      const { video } = await run();
+      fireEvent.seeking(video);
+      await end(video);
+      expect(screen.queryByText(c.now)).toBeNull();
+      fireEvent.seeking(video);
+      setPlayback(video, { time: 598 });
+      fireEvent.seeked(video);
+      fireEvent.playing(video);
+      setPlayback(video, { time: 599 });
+      fireEvent.timeUpdate(video);
+      await end(video);
+      expect(button(c.now)).toBeVisible();
+    });
+
     it('waits past 90%, saves first and checks once at 3 seconds even with a simultaneous play-now click', async () => {
       const { video } = await run();
       fireEvent.seeked(video);
       await elapse(4000);
       expect(screen.queryByText(c.now)).toBeNull();
+      setPlayback(video, { time: 595 });
+      fireEvent.timeUpdate(video);
       await end(video);
       expect(progressSaves().at(-1)).toEqual(save(600, true));
       expect(screen.getByRole('status')).toHaveTextContent(c.countdown('2'));
