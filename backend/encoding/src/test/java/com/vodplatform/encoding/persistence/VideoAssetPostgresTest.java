@@ -41,6 +41,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -120,6 +121,8 @@ class VideoAssetPostgresTest {
     void cleanUp() throws InterruptedException {
         executor.shutdownNow();
         assertThat(executor.awaitTermination(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
+        // The selected fixtures include append-only QA history and roll back with their test transaction.
+        if (TestTransaction.isActive()) return;
         for (UUID title : movies) {
             jdbc.update("delete from video_assets where episode_id in "
                     + "(select id from episodes where title_id=?)", title);
@@ -186,7 +189,8 @@ class VideoAssetPostgresTest {
     }
 
     @Test
-    void tiesUseUnsignedDatabaseOrderingForNewestCurrentAndStatus() {
+    @Transactional
+    void tiesUseUnsignedOrderingForNewestButOnlyExplicitSelectionForCurrent() {
         UUID movie = movie();
         UUID low = UUID.fromString("7fffffff-ffff-ffff-ffff-ffffffffffff");
         UUID high = UUID.fromString("80000000-0000-0000-0000-000000000000");
@@ -196,21 +200,33 @@ class VideoAssetPostgresTest {
 
         assertThat(assets.findNewestByEpisodeId(movie)).get().extracting(VideoAsset::getId).isEqualTo(high);
         assertThat(lookup.videoStatus(titleId(movie))).isEqualTo("QUEUED");
-        jdbc.update("update video_assets set status = 'READY' where episode_id = ?", movie);
-        assertThat(assets.findCurrentReadyByEpisodeId(movie)).get().extracting(VideoAsset::getId).isEqualTo(high);
+        jdbc.update("delete from video_assets where episode_id=?", movie);
+        fixture(movie, low, "READY", T0);
+        fixture(movie, high, "READY", T0);
+        assertThat(assets.findCurrentReadyByEpisodeId(movie)).isEmpty();
+        assertThat(lookup.videoStatus(titleId(movie))).isEqualTo("PROCESSING");
+        assertThat(lookup.adminEpisodeVideos(List.of(movie)).get(movie).candidateCount()).isEqualTo(2);
+        selectFirst(movie, low);
+        assertThat(assets.findCurrentReadyByEpisodeId(movie)).get().extracting(VideoAsset::getId).isEqualTo(low);
+        assertThat(assets.findNewestByEpisodeId(movie)).get().extracting(VideoAsset::getId).isEqualTo(high);
+        var selected = lookup.adminEpisodeVideos(List.of(movie)).get(movie);
+        assertThat(selected.currentReadyAssetId()).isEqualTo(low);
+        assertThat(selected.candidateCount()).isOne();
+        assertThat(selected.activationGeneration()).isOne();
         assertThat(lookup.videoStatus(titleId(movie))).isEqualTo("READY");
     }
 
     @Test
+    @Transactional
     void setBasedAvailabilityCoversEmptyReadyReplacementAndNewestOnlySelection() {
         UUID empty = movie();
         UUID ready = movie();
-        fixture(ready, UUID.randomUUID(), "READY", T0);
+        activeFixture(ready);
         List<UUID> requested = new ArrayList<>(List.of(empty, ready));
-        for (String replacement : List.of("UPLOADED", "QUEUED", "PROCESSING", "FAILED")) {
+        for (String replacement : List.of("UPLOADED", "QUEUED", "PROCESSING", "FAILED", "READY")) {
             UUID movie = movie();
             requested.add(movie);
-            fixture(movie, UUID.randomUUID(), "READY", T0);
+            activeFixture(movie);
             fixture(movie, UUID.randomUUID(), replacement, T0.plusSeconds(1));
         }
         UUID newestFailed = movie();
@@ -233,10 +249,49 @@ class VideoAssetPostgresTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"UPLOADED", "QUEUED", "PROCESSING", "READY", "FAILED"})
-    void aSingleAssetHasTheSameAvailabilityOnPostgres(String status) {
+    @Transactional
+    void aSingleAssetRequiresSelectionBeforeItIsAvailableOnPostgres(String status) {
         UUID movie = movie();
-        fixture(movie, UUID.randomUUID(), status, T0);
-        assertThat(lookup.videoStatus(titleId(movie))).isEqualTo(status);
+        UUID id = UUID.randomUUID();
+        fixture(movie, id, status, T0);
+        assertThat(lookup.videoStatus(titleId(movie))).isEqualTo(status.equals("READY") ? "PROCESSING" : status);
+        assertThat(assets.findCurrentReadyByEpisodeId(movie)).isEmpty();
+        if (status.equals("READY")) {
+            selectFirst(movie, id);
+            assertThat(lookup.videoStatus(titleId(movie))).isEqualTo("READY");
+            assertThat(lookup.viewerVideoStatus(titleId(movie))).isEqualTo("READY");
+        }
+    }
+
+    private void activeFixture(UUID episode) {
+        UUID asset = UUID.randomUUID();
+        fixture(episode, asset, "READY", T0);
+        selectFirst(episode, asset);
+    }
+
+    private void selectFirst(UUID episode, UUID asset) {
+        UUID reviewer = UUID.randomUUID();
+        jdbc.update("""
+                insert into users(id,email,password_hash,display_name,status,created_at,updated_at)
+                values (?,?,'unused','Test','ACTIVE',now(),now())
+                """, reviewer, reviewer + "@example.test");
+        jdbc.update("""
+                insert into encoding_jobs(id,video_asset_id,status,attempt,queued_at,finished_at)
+                values (?,?,'READY',1,now(),now())
+                """, UUID.randomUUID(), asset);
+        jdbc.update("insert into subtitle_sets values (?,0)", asset);
+        jdbc.update("""
+                insert into vietsub_history(asset_id,revision,episode_id,attempt,set_revision,status,mode,
+                    digests,reviewer,evidence)
+                values (?,1,?,'1',0,'APPROVED','HARD','{}',?,'{"decision":"APPROVE","mode":"HARD"}')
+                """, asset, episode, reviewer);
+        assertThat(jdbc.update("update video_assets set timeline_id=? where episode_id=? and id=?",
+                UUID.randomUUID(), episode, asset)).isOne();
+        assertThat(jdbc.update("update episodes set active_video_asset_id=?,activation_generation=1 where id=?",
+                asset, episode)).isOne();
+        // Exercise the deferred release guard even though the test transaction will be rolled back.
+        jdbc.execute("set constraints all immediate");
+        jdbc.execute("set constraints all deferred");
     }
 
     @Test
@@ -328,9 +383,14 @@ class VideoAssetPostgresTest {
     }
 
     private void fixture(UUID movie, UUID id, String status, Instant created) {
-        jdbc.update("insert into video_assets (id,episode_id,raw_bucket,raw_object_key,status,created_at,updated_at) "
-                        + "values (?,?,'raw-fixture',?,?,?,?)", id, movie, id.toString(), status,
-                Timestamp.from(created), Timestamp.from(created));
+        boolean ready = status.equals("READY");
+        jdbc.update("""
+                insert into video_assets (id,episode_id,raw_bucket,raw_object_key,status,created_at,updated_at,
+                    hls_bucket,hls_master_object_key,duration_seconds)
+                values (?,?,'raw-fixture',?,?,?,?,?,?,?)
+                """, id, movie, id.toString(), status, Timestamp.from(created), Timestamp.from(created),
+                ready ? "hls" : null, ready ? "video-assets/" + id + "/attempt-1/master.m3u8" : null,
+                ready ? 60 : null);
     }
 
     private VideoAsset queued(UUID movie, String key) {
