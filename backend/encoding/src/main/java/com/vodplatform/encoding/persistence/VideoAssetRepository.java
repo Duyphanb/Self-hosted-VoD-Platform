@@ -36,9 +36,7 @@ public interface VideoAssetRepository extends JpaRepository<VideoAsset, UUID> {
     Optional<VideoAsset> findReleasedByEpisodeId(UUID episodeId);
 
     /**
-     * The asset only while it is its episode's current asset; HLS checks this on every request. The view is
-     * filtered by the asset's own episode, its {@code DISTINCT ON} key, so PostgreSQL reads that episode's index
-     * entries instead of ranking every READY asset.
+     * Every Viewer HLS request checks the selected version and its current release decision.
      */
     @Query(value = """
             SELECT asset.* FROM video_assets asset
@@ -51,13 +49,19 @@ public interface VideoAssetRepository extends JpaRepository<VideoAsset, UUID> {
     Optional<VideoAsset> findCurrentReadyById(UUID assetId);
 
     @Query(value = """
-            SELECT a.* FROM video_assets a JOIN current_episode_assets c ON a.id=c.asset_id WHERE a.id=:assetId
+            SELECT a.* FROM video_assets a JOIN encoding_jobs j ON j.video_asset_id = a.id
+            WHERE a.id = :assetId AND a.status = 'READY' AND a.retired_at IS NULL AND j.status = 'READY'
+              AND j.attempt = (SELECT max(attempt) FROM encoding_jobs WHERE video_asset_id = a.id)
+              AND a.hls_master_object_key = 'video-assets/' || a.id || '/attempt-' || j.attempt || '/master.m3u8'
             """, nativeQuery = true)
     Optional<VideoAsset> findPreviewById(UUID assetId);
 
     @Query(value = """
-            select r.mode,cast(r.revision as text),cast(t.id as text),t.language,t.label,t.is_default,t.forced,t.byte_length
-            from vietsub_reviews r left join subtitle_tracks t on r.asset_id=t.asset_id and r.mode='SIDECAR'
+            select r.mode,cast(r.revision as text),cast(t.id as text),t.language,t.label,t.is_default,t.forced,
+                   t.byte_length,a.timeline_id,cast(e.activation_generation as text)
+            from vietsub_reviews r join video_assets a on a.id=r.asset_id
+            join episodes e on e.id=a.episode_id and e.active_video_asset_id=a.id
+            left join subtitle_tracks t on r.asset_id=t.asset_id and r.mode='SIDECAR'
             where r.asset_id=:assetId and r.status='APPROVED' order by t.forced desc,t.language
             """, nativeQuery = true)
     List<Object[]> releaseRows(UUID assetId);
@@ -71,7 +75,9 @@ public interface VideoAssetRepository extends JpaRepository<VideoAsset, UUID> {
 
     String EPISODE_VIDEO_STATUS = """
             CASE WHEN current_asset.asset_id IS NOT NULL THEN 'READY' ELSE (
-                SELECT nullif(nullif(asset.status, 'READY'), 'CANCELLED')
+                SELECT CASE WHEN asset.status = 'READY' AND asset.timeline_id IS NULL
+                                  AND asset.retired_at IS NULL AND episode.active_video_asset_id IS NULL
+                            THEN 'PROCESSING' ELSE nullif(nullif(asset.status, 'READY'), 'CANCELLED') END
                 FROM video_assets asset
                 WHERE asset.episode_id = episode.id
                 ORDER BY asset.created_at DESC, asset.id DESC LIMIT 1
@@ -100,7 +106,10 @@ public interface VideoAssetRepository extends JpaRepository<VideoAsset, UUID> {
             SELECT CAST(episode.id AS varchar(36)),
             """ + EPISODE_VIDEO_STATUS + """
             , (SELECT CAST(asset.source_streams AS text) FROM video_assets asset
-               WHERE asset.episode_id = episode.id ORDER BY asset.created_at DESC, asset.id DESC LIMIT 1), CAST(current_asset.asset_id AS varchar(36))
+               WHERE asset.episode_id = episode.id ORDER BY asset.created_at DESC, asset.id DESC LIMIT 1),
+               CAST(current_asset.asset_id AS varchar(36)), episode.activation_generation,
+               (SELECT count(*) FROM video_assets candidate WHERE candidate.episode_id = episode.id
+                    AND candidate.status = 'READY' AND candidate.retired_at IS NULL AND candidate.timeline_id IS NULL)
             FROM episodes episode
             LEFT JOIN current_episode_assets current_asset ON current_asset.episode_id = episode.id
             WHERE episode.id IN (:episodeIds)

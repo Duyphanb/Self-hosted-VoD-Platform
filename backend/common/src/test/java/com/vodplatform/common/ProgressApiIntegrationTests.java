@@ -208,7 +208,10 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         asset=asset(movie,"READY",50,1);
         mvc.perform(get(path(movie)).header("Authorization",token)).andExpect(jsonPath("$.currentSeconds").value(50))
             .andExpect(jsonPath("$.durationSeconds").value(50));
-        var putResult=save(movie,asset,999,false,token).andReturn();
+        var putResult=mvc.perform(put(path(movie)).header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content(body(asset,999,false)
+                        .replace("\"activationGeneration\":\"1\"", "\"activationGeneration\":\"2\"")))
+                .andExpect(status().isOk()).andReturn();
         var getResult=mvc.perform(get(path(movie)).header("Authorization",token)).andReturn();
         assertThat(mapper.readTree(putResult.getResponse().getContentAsString()))
                 .isEqualTo(mapper.readTree(getResult.getResponse().getContentAsString()));
@@ -229,7 +232,7 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         var otherHistoryBefore = history(other, movie);
         doThrow(new DataIntegrityViolationException("injected history failure")).when(history).record(any(),any(),anyBoolean(),any());
         now.set(T0.plusSeconds(10));
-        assertThatThrownBy(() -> service.save(user,movie,new ProgressRequest(asset, 99, null, false, 0L)))
+        assertThatThrownBy(() -> service.save(user,movie,new ProgressRequest(asset, 99, null, false, 0L, "1")))
             .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(progress(user, movie)).isEqualTo(progressBefore);
         assertThat(history(user, movie)).isEqualTo(historyBefore);
@@ -241,7 +244,7 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
     void clientDurationIsNullableIgnoredAndValidatedWithoutWrites() throws Exception {
         for (String duration : List.of("", ",\"durationSeconds\":null", ",\"durationSeconds\":999")) {
             mvc.perform(put(path(movie)).header("Authorization",token).contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"videoAssetId\":\"" + asset + "\",\"currentSeconds\":40,\"finished\":false,\"progressGeneration\":0" + duration + "}"))
+                    .content("{\"videoAssetId\":\"" + asset + "\",\"currentSeconds\":40,\"finished\":false,\"activationGeneration\":\"1\",\"progressGeneration\":0" + duration + "}"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.durationSeconds").value(100));
         }
         var progressBefore = progress(user,movie);
@@ -309,7 +312,8 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
             assertThat(progress(user,movie)).containsExactlyInAnyOrderEntriesOf(Map.of(
                     "user_id",user, "episode_id",movie, "current_seconds",finalPosition, "duration_seconds",100,
                     "finished",holderLater, "last_played_at",Timestamp.from(finalTime),
-                    "created_at",Timestamp.from(created), "updated_at",Timestamp.from(finalTime)));
+                    "created_at",Timestamp.from(created), "updated_at",Timestamp.from(finalTime),
+                    "timeline_id",jdbc.queryForObject("select timeline_id from video_assets where id=?", UUID.class, asset)));
             var historyRow = history(user,movie);
             assertThat(historyRow.get("id")).isInstanceOf(UUID.class);
             if (existing) assertThat(historyRow.get("id")).isEqualTo(originalHistoryId);
@@ -597,7 +601,6 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         var finishedProgress = progress(user, first);
         var finishedHistory = history(user, first);
         DatabaseFixtures.removeRelease(jdbc, firstAsset);
-        jdbc.update("delete from video_assets where id=?", firstAsset);
         markWatched(first).andExpect(status().isOk()).andExpect(jsonPath("$.finished").value(true));
         assertThat(generation(user)).isEqualTo(3);
         assertThat(progress(user, first)).isEqualTo(finishedProgress);
@@ -621,7 +624,6 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         var before = progress(user, movie);
         var historyBefore = history(user, movie);
         DatabaseFixtures.removeRelease(jdbc, asset);
-        jdbc.update("delete from video_assets where id=?", asset);
 
         markWatched(movie).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VIDEO_NOT_READY"));
 
@@ -666,7 +668,6 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
         mvc.perform(get("/api/v1/me/library").header("Authorization", token))
                 .andExpect(jsonPath("$.items[0].watchedEpisodeCount").value(1));
         DatabaseFixtures.removeRelease(jdbc, asset);
-        jdbc.update("delete from video_assets where id=?", asset);
 
         mvc.perform(get("/api/v1/me/library").header("Authorization", token))
                 .andExpect(status().isOk())
@@ -1291,7 +1292,7 @@ class ProgressApiIntegrationTests implements PostgresTestDatabase {
 
     private String body(UUID assetId, int position, boolean finished, long generation) {
         return """
-                {"videoAssetId":"%s","currentSeconds":%d,"durationSeconds":999,"finished":%s,"progressGeneration":%d}
+                {"videoAssetId":"%s","currentSeconds":%d,"durationSeconds":999,"finished":%s,"activationGeneration":"1","progressGeneration":%d}
                 """.formatted(assetId, position, finished, generation);
     }
     private String path(Object id) {

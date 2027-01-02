@@ -32,6 +32,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
     @Autowired JdbcTemplate db;
     @Autowired MockMvc mvc;
     @Autowired SubtitleService service;
+    @Autowired ActivationService selections;
     @Autowired SubtitleController controller;
     @MockitoBean ObjectStorage storage;
     @RegisterExtension final BearerSessionFixture sessions = new BearerSessionFixture();
@@ -41,6 +42,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
     com.vodplatform.auth.service.SessionStateReader reader;
     final UUID adminId = UUID.randomUUID();
     String admin;
+    org.springframework.security.core.Authentication adminSession;
     UUID episode;
 
     @BeforeEach
@@ -50,10 +52,17 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
         episode = EpisodeFixtures.addFilmEpisode(db, title);
         DatabaseFixtures.insertAsset(db, id, episode, "READY", 7, "vod-raw", id.toString(), "vod-hls",
                 "video-assets/" + id + "/attempt-2/master.m3u8", now, now);
+        DatabaseFixtures.readyJob(db, id, 2);
         String email = adminId + "@example.test";
         DatabaseFixtures.insertUser(db, adminId, email, "unused", "fixture", now);
         db.update("insert into user_roles select ?,id from roles where name='ROLE_ADMIN'", adminId);
         admin = "Bearer " + sessions.tokenFor(adminId, email, "ROLE_ADMIN");
+        var principal = new com.vodplatform.auth.security.AuthenticatedUserPrincipal(adminId, email, List.of("ROLE_ADMIN"));
+        var token = org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(
+                principal, null, List.of());
+        token.setDetails(new com.vodplatform.auth.security.AccessTokenAuthenticationConverter.AdminSession(
+                db.queryForObject("select id from auth_sessions where user_id=?", UUID.class, adminId), 0));
+        adminSession = token;
         byte[] playlist = "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:6.000,\nsegments/seg_00000.ts\n#EXT-X-ENDLIST\n".getBytes();
         String sample = System.getenv("P17_HLS_FIXTURE");
         when(storage.get(anyString(), anyString())).thenAnswer(call -> {
@@ -73,8 +82,15 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
     }
 
     Map<String,Object> binding() {
-        var data = new HashMap<>(service.snapshot(id, "list"));
+        return binding(id);
+    }
+
+    Map<String,Object> binding(UUID asset) {
+        var data = new HashMap<>(service.snapshot(asset, "list"));
         data.remove("tracks");
+        data.remove("hardCleanupRequired");
+        data.remove("previewTrackIds");
+        data.put("expectedActivationGeneration", data.remove("activationGeneration"));
         data.remove("videoAssetId");
         return data;
     }
@@ -148,7 +164,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
         fields.putAll(Map.of("mode", "SIDECAR", "decision", "APPROVE", "rightsReference", "fixture",
                 "qaScope", "test", "cutIdentity", "attempt-2", "sourceMethods", List.of("HUMAN"),
                 "flagDispositions", List.of(), "hardsubConfirmed", false,
-                "samples", List.of(Map.of("startMs", 0, "endMs", 6000, "disposition", "checked"))));
+                "samples", samples(0,6000), "checks", checks()));
         try (var pool = java.util.concurrent.Executors.newSingleThreadExecutor()) {
             var tx = new org.springframework.transaction.support.TransactionTemplate(manager);
             var approval = tx.execute(status -> {
@@ -188,7 +204,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
         fields.putAll(Map.of("mode", "SIDECAR", "decision", "APPROVE", "rightsReference", "fixture",
                 "qaScope", "test", "cutIdentity", "attempt-2", "sourceMethods", List.of("HUMAN"),
                 "flagDispositions", List.of(), "hardsubConfirmed", false,
-                "samples", List.of(Map.of("startMs", 0, "endMs", 6000, "disposition", "checked"))));
+                "samples", samples(0,6000), "checks", checks()));
         send(fields, 409);
         shift(binding(), 100, 409);
         assertThat(binding()).containsEntry("setRevision", "3")
@@ -204,7 +220,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
                 "sourceFormat","SRT","rightsNote","test"));
         var input = new SubtitleUpload("vi.srt","1\n00:00:01,000 --> 00:00:02,000\nA\n".getBytes(),
                 SubtitleService.JSON.writeValueAsString(fields));
-        service.write(id,null,"upload",input.metadata(),input,adminId);
+        service.write(id,null,"upload",input.metadata(),input,adminSession);
         decide("SIDECAR");
         publish();
         db.update("delete from subtitle_payloads where id=?",ids().getFirst());
@@ -217,6 +233,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
     @Test
     void publishAndFirstTrackCannotBothCommit() throws Exception {
         decide("HARD");
+        DatabaseFixtures.selectApproved(db, id);
         var fields = binding();
         fields.putAll(Map.of("label","vi","language","vi","default",true,"forced",false,
                 "sourceFormat","SRT","rightsNote","test"));
@@ -237,7 +254,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
             var edit = pool.submit(() -> {
                 barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
                 try {
-                    service.write(id,null,"upload",input.metadata(),input,adminId);
+                    service.write(id,null,"upload",input.metadata(),input,adminSession);
                     return true;
                 } catch (com.vodplatform.shared.error.ApiException stale) {
                     assertThat(stale.getStatus().value()).isEqualTo(409);
@@ -252,10 +269,11 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
     }
 
     @Test
-    void rejectedAttemptAndAdmissionLeaveNoLaunchMarker() throws Exception {
+    void invalidAttemptBlocksReleaseButReplacementAdmissionDoesNotDisplaceTheSelection() throws Exception {
         decide("HARD");
         var stale = binding();
         stale.put("decision","REVOKE");
+        stale.put("scope", "ASSET");
         stale.put("reason","stale");
         db.update("update video_assets set hls_master_object_key=? where id=?",
                 "video-assets/"+id+"/attempt-3/master.m3u8",id);
@@ -271,9 +289,11 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
                 """,reservation);
         try {
             db.update("insert into video_admissions values(?,?)", reservation,episode);
-            assertThatThrownBy(this::publish).hasStackTraceContaining("VIETSUB_REQUIRED");
-            assertThat(db.queryForObject("select first_playable_at is null from titles where id=?",
+            publish();
+            assertThat(db.queryForObject("select first_playable_at is not null from titles where id=?",
                     Boolean.class,title)).isTrue();
+            assertThat(db.queryForObject("select asset_id from released_episode_assets where episode_id=?",
+                    UUID.class, episode)).isEqualTo(id);
         } finally {
             db.update("delete from disk_reservations where id=?",reservation);
         }
@@ -288,7 +308,24 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
     }
 
     void publish() {
+        if ("0".equals(binding().get("expectedActivationGeneration"))
+                && "APPROVED".equals(service.snapshot(id, "review").get("status"))) {
+            DatabaseFixtures.selectApproved(db, id);
+        }
         db.update("update titles set status='PUBLISHED' where id=?", title);
+    }
+
+    static List<Map<String,Object>> checks() {
+        return List.of(Map.of("point", "START", "sampleIndex", 0),
+                Map.of("point", "MIDDLE", "sampleIndex", 1), Map.of("point", "END", "sampleIndex", 2),
+                Map.of("point", "AFTER_OP", "notApplicableReason", "no opening"),
+                Map.of("point", "AFTER_ED", "notApplicableReason", "no ending"));
+    }
+
+    static List<Map<String,Object>> samples(int start, int end) {
+        return List.of(Map.of("startMs", start, "endMs", end, "disposition", "checked"),
+                Map.of("startMs", 2000, "endMs", 3000, "disposition", "checked"),
+                Map.of("startMs", 4000, "endMs", 5000, "disposition", "checked"));
     }
 
     void decide(String mode) throws Exception {
@@ -297,7 +334,8 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
                 "cutIdentity","test","sourceMethods",List.of("HUMAN"),"flagDispositions",List.of(),
                 "hardsubConfirmed",mode.equals("HARD")));
         for (int[] range : List.of(new int[]{0,0}, new int[]{5000,1000}, new int[]{0,6001}, new int[]{0,6000})) {
-            fields.put("samples",List.of(Map.of("startMs",range[0],"endMs",range[1],"disposition","checked")));
+            fields.put("samples", samples(range[0],range[1]));
+            fields.put("checks", checks());
             send(fields, range[1] == 6000 ? 200 : 400);
         }
     }
@@ -330,7 +368,8 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
         request.put("qaScope", "test");
         request.put("sourceMethods", List.of("HUMAN"));
         request.put("flagDispositions", List.of());
-        request.put("samples", List.of(Map.of("startMs", 0, "endMs", 6000, "disposition", "checked")));
+        request.put("samples", samples(0,6000));
+        request.put("checks", checks());
         for (var bad : List.of(Map.of("rightsReference", 123), Map.of("flagDispositions", List.of(false)),
                 Map.of("samples", List.of(Map.of("startMs", 0, "endMs", 6000, "disposition", true))))) {
             var malformed = new HashMap<String, Object>(request);
@@ -367,6 +406,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
         decide("HARD");
         var request = binding();
         request.put("decision", "REVOKE");
+        request.put("scope", "ASSET");
         request.put("reason", "withdraw");
         request.put("mode", "HARD");
         request.put("qaScope", " ");
@@ -393,6 +433,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
         db.update("update titles set content_type='TV_SEASON' where id=?", title);
         db.update("update episodes set status='DRAFT' where id=?", episode);
         decide("HARD");
+        DatabaseFixtures.selectApproved(db, id);
         db.update("update episodes set status='PUBLISHED' where id=?", episode);
         publish();
         db.update("update episodes set status='ARCHIVED' where id=?", episode);
@@ -408,6 +449,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
         db.update("update titles set content_type='TV_SEASON' where id=?", title);
         db.update("update episodes set status='DRAFT' where id=?", episode);
         decide("HARD");
+        DatabaseFixtures.selectApproved(db, id);
         db.update("update episodes set status='PUBLISHED' where id=?", episode);
         publish();
         revokeReview();
@@ -426,6 +468,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
     void revokeReview() throws Exception {
         var fields = binding();
         fields.put("decision","REVOKE");
+        fields.put("scope", "ASSET");
         fields.put("reason"," ");
         send(fields,400);
         fields.put("reason","withdraw");
@@ -444,7 +487,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
         var fields = binding();
         fields.putAll(Map.of("label","vi","language","vi","default",true,"forced",false,
                 "sourceFormat","SRT","rightsNote","test"));
-        UUID actor = adminId;
+        var actor = adminSession;
         var input = new SubtitleUpload("vi.srt", "1\n00:00:01,000 --> 00:00:02,000\nA\n".getBytes(),
                 SubtitleService.JSON.writeValueAsString(fields));
         var barrier = new java.util.concurrent.CyclicBarrier(2);
@@ -645,7 +688,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
                     "sourceFormat","SRT","rightsNote","fixture"));
             var input = new SubtitleUpload("vi.srt","1\n00:00:01,000 --> 00:00:02,000\n<i>A</i>\n".getBytes(),
                     SubtitleService.JSON.writeValueAsString(fields));
-            service.write(id,null,"upload",input.metadata(),input,adminId);
+            service.write(id,null,"upload",input.metadata(),input,adminSession);
         }
         String vod = "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:5.000,\nsegments/intro-1.ts\n"
                 + "#EXTINF:1.000000,closing title\nsegments/final.cut.ts\n#EXT-X-ENDLIST\n";
@@ -693,7 +736,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
                 "sourceFormat","SRT","rightsNote","fixture"));
         var bad = new SubtitleUpload("vi.srt","1\n00:00:00,000 --> 00:00:01,000\nA\n\n2\nbroken".getBytes(),
                 SubtitleService.JSON.writeValueAsString(fields));
-        assertThatThrownBy(() -> service.write(id,latest.getFirst(),"upload",bad.metadata(),bad,adminId))
+        assertThatThrownBy(() -> service.write(id,latest.getFirst(),"upload",bad.metadata(),bad,adminSession))
                 .isInstanceOf(com.vodplatform.shared.error.ApiException.class);
         assertThat(ids()).isEqualTo(latest);
         assertThat(binding()).containsEntry("setRevision","5");
@@ -714,7 +757,7 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
         var fields = binding();
         fields.putAll(Map.of("mode","HARD","decision","APPROVE","rightsReference","test","qaScope","test",
                 "cutIdentity","test","sourceMethods",List.of("AI"),"flagDispositions",List.of(),
-                "hardsubConfirmed",true,"samples",List.of(Map.of("startMs",0,"endMs",6000,"disposition","ok"))));
+                "hardsubConfirmed",true,"samples",samples(0,6000),"checks",checks()));
         send(fields,400);
         fields.put("aiAttested",true);
         fields.put("qaScope","  ");
@@ -772,7 +815,225 @@ class VietsubIntegrationTests implements PostgresTestDatabase {
         String text = previous == null ? "A" : "B";
         var input = new SubtitleUpload("vi.srt",("1\n00:00:01,000 --> 00:00:02,000\n" + text).getBytes(),
                 SubtitleService.JSON.writeValueAsString(fields));
-        service.write(id,previous,"upload",input.metadata(),input,adminId);
+        service.write(id,previous,"upload",input.metadata(),input,adminSession);
     }
 
+    @Test
+    void thirdsRequireRealDistinctIndicesAndOnlyBoundaryChecksMayBeOmitted() throws Exception {
+        var fields = binding();
+        fields.putAll(Map.of("mode","HARD","decision","APPROVE","rightsReference","licensed","qaScope","whole",
+                "cutIdentity","cut","sourceMethods",List.of("HUMAN"),"flagDispositions",List.of(),
+                "hardsubConfirmed",true,"samples", samples(0, 6000)));
+        send(fields,400);
+        var checks = new ArrayList<>(checks());
+        fields.put("checks", checks);
+        for (var invalid : List.of(Map.<String,Object>of("point", "START", "notApplicableReason", "skip"),
+                Map.<String,Object>of("point", "START", "sampleIndex", 1),
+                Map.<String,Object>of("point", "MIDDLE", "sampleIndex", 0),
+                Map.<String,Object>of("point", "START", "sampleIndex", -1))) {
+            checks.set(0, invalid);
+            send(fields,400);
+        }
+        checks.set(0, checks().getFirst());
+        fields.put("samples", samples(2000, 6000));
+        send(fields,400);
+        fields.put("samples", samples(1999, 6000));
+        checks.set(3, Map.of("point", "AFTER_OP", "notApplicableReason", " "));
+        send(fields,400);
+        checks.set(3, Map.of("point", "AFTER_OP", "boundaryMs", 2001, "sampleIndex", 1));
+        send(fields,400);
+        checks.set(3, Map.of("point", "AFTER_OP", "boundaryMs", 2000, "sampleIndex", 1,
+                "notApplicableReason", "ambiguous"));
+        send(fields,400);
+        assertThat(binding()).containsEntry("reviewRevision","0");
+        checks.set(3, Map.of("point", "AFTER_OP", "boundaryMs", 2000, "sampleIndex", 1));
+        send(fields,200);
+        assertThat(binding()).containsEntry("reviewRevision","1");
+    }
+
+    @Test
+    void revokedDuringPlaylistReadCannotCommit() throws Exception {
+        var input = binding();
+        input.putAll(Map.of("mode","HARD","decision","APPROVE","rightsReference","licensed","qaScope","whole",
+                "cutIdentity","cut","sourceMethods",List.of("HUMAN"),"flagDispositions",List.of(),
+                "hardsubConfirmed",true,"samples", samples(0, 6000),"checks",checks()));
+        when(storage.get(anyString(), anyString())).thenAnswer(call -> {
+            db.update("delete from user_roles where user_id=?",adminId);
+            byte[] bytes = "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:6.000,\nsegments/seg_00000.ts\n#EXT-X-ENDLIST\n".getBytes();
+            return new StoredObject(new ByteArrayInputStream(bytes), bytes.length);
+        });
+        send(input,403);
+        assertThat(binding()).containsEntry("reviewRevision","0");
+    }
+
+    @Test
+    void carriedIntoHardIsPrivateAndBlockedAcrossReloadsAndSharedWithdrawal() throws Exception {
+        uploadTrack(null, false);
+        decide("SIDECAR");
+        DatabaseFixtures.selectApproved(db, id);
+        UUID other = UUID.randomUUID();
+        DatabaseFixtures.insertAsset(db, other, episode, "READY", 6, "fixture", other.toString(), "vod-hls",
+                "video-assets/" + other + "/attempt-1/master.m3u8", null, null);
+        DatabaseFixtures.approveCandidate(db, other, adminId, 1);
+        String route = "/api/v1/admin/video-assets/" + other;
+        var response = mvc.perform(get(route + "/activation").param("timeline", "SAME").header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.confirmation.expectedEffect").value("COPY"))
+                .andExpect(jsonPath("$.hardCleanupRequired").value(true)).andReturn().getResponse();
+        var input = SubtitleService.JSON.readTree(response.getContentAsByteArray()).get("confirmation");
+        mvc.perform(post(route + "/activation").header("Authorization", admin).contentType("application/json")
+                .content(input.toString())).andExpect(status().isOk());
+        var row = db.queryForMap("select id, rights_root_id from subtitle_tracks where asset_id=?", other);
+        var track = row.get("id");
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(get(route + "/subtitles").header("Authorization",admin))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.tracks[0].blockedReason").value("HARD_OVERLAY"))
+                    .andExpect(jsonPath("$.previewTrackIds").isEmpty()).andExpect(jsonPath("$.hardCleanupRequired").value(true));
+            mvc.perform(get(route + "/preview").header("Authorization",admin))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.tracks").isEmpty());
+            mvc.perform(get(route + "/subtitles/preview/1/" + track).header("Authorization",admin))
+                    .andExpect(status().isNotFound());
+        }
+        var fields = binding();
+        fields.putAll(Map.of("decision", "REVOKE", "scope", "SHARED_RIGHTS", "reason", "expired",
+                "rightsRootIds", List.of(UUID.randomUUID())));
+        send(fields,409);
+        fields.put("rightsRootIds", List.of(row.get("rights_root_id")));
+        send(fields,200);
+        assertThat(service.snapshot(other,"review")).containsEntry("status","REVOKED").containsEntry("setRevision","1");
+        mvc.perform(get(route + "/subtitles").header("Authorization",admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.tracks[0].blockedReason").value("RIGHTS_REVOKED"));
+        mvc.perform(get(base + "/subtitles/preview/1/" + ids().getFirst()).header("Authorization",admin))
+                .andExpect(status().isNotFound());
+        var query = delete(route + "/subtitles/" + track).header("Authorization",admin);
+        var mapping = new HashMap<>(service.snapshot(other, "list"));
+        for (String key : List.of("titleId","episodeId","ordinal","attempt","setRevision","reviewRevision")) {
+            query.param(key, mapping.get(key).toString());
+        }
+        query.param("expectedActivationGeneration", mapping.get("activationGeneration").toString());
+        mvc.perform(query).andExpect(status().isNoContent());
+        assertThat(service.snapshot(other,"list")).containsEntry("hardCleanupRequired", true);
+        var reapprove = binding();
+        reapprove.put("attempt","1");
+        reapprove.put("setRevision","2");
+        reapprove.put("reviewRevision","4");
+        reapprove.putAll(Map.of("decision","APPROVE","mode","HARD","rightsReference","independent",
+                "qaScope","whole","cutIdentity","B","sourceMethods",List.of("HUMAN"),"flagDispositions",List.of(),
+                "hardsubConfirmed",true,"samples",samples(0,6000),"checks",checks()));
+        mvc.perform(put(route + "/vietsub-review").header("Authorization",admin)
+                .contentType("application/json").content(SubtitleService.JSON.writeValueAsBytes(reapprove)))
+                .andExpect(status().isOk());
+        assertThat(service.snapshot(other,"list")).containsEntry("hardCleanupRequired", false);
+    }
+
+    private UUID candidate(int seconds) {
+        UUID asset = UUID.randomUUID();
+        DatabaseFixtures.insertAsset(db, asset, episode, "READY", seconds, "fixture", asset.toString(), "vod-hls",
+                "video-assets/" + asset + "/attempt-1/master.m3u8", null, null);
+        DatabaseFixtures.readyJob(db, asset, 1);
+        return asset;
+    }
+
+    private void switchTo(UUID asset, Activation.Timeline cut, Activation.Effect effect) {
+        var plan = selections.plan(asset, cut);
+        assertThat(plan.reasons()).isEmpty();
+        assertThat(plan.confirmation().expectedEffect()).isEqualTo(effect);
+        selections.activate(asset, plan.confirmation(), adminSession);
+    }
+
+    private void approveSidecar(UUID asset) {
+        var fields = binding(asset);
+        fields.putAll(Map.of("mode", "SIDECAR", "decision", "APPROVE", "rightsReference", "test", "qaScope", "test",
+                "cutIdentity", "test", "sourceMethods", List.of("HUMAN"), "flagDispositions", List.of(),
+                "hardsubConfirmed", false, "samples", samples(0,6000), "checks", checks()));
+        service.write(asset, null, "review", SubtitleService.JSON.writeValueAsString(fields), null, adminSession);
+    }
+
+    @Test
+    void unconfirmedOwnIsFencedOnBothCutsAndCandidateRejectionLeavesThePublicSelectionAlone() throws Exception {
+        UUID live = candidate(6);
+        DatabaseFixtures.approveHard(db, live, adminId, 1);
+        publish();
+        uploadTrack(null, false);
+        for (var cut : Activation.Timeline.values()) {
+            assertThat(selections.plan(id, cut).reasons()).contains(Activation.Block.ACTIVATION_CONFLICT);
+        }
+        var rejection = binding();
+        rejection.putAll(Map.of("decision", "REVOKE", "scope", "ASSET", "reason", "fix dialogue timing"));
+        send(rejection, 200);
+        assertThat(db.queryForObject("select asset_id from released_episode_assets where episode_id=?",
+                UUID.class, episode)).isEqualTo(live);
+        assertThat(db.queryForObject("select status from titles where id=?", String.class, title)).isEqualTo("PUBLISHED");
+        assertThat(db.queryForObject("select reason from vietsub_reviews where asset_id=?", String.class, id))
+                .isEqualTo("fix dialogue timing");
+        var own = ids();
+        decide("SIDECAR");
+        switchTo(id, Activation.Timeline.SAME, Activation.Effect.KEEP);
+        assertThat(ids()).isEqualTo(own);
+        switchTo(live, Activation.Timeline.NEW, Activation.Effect.KEEP);
+        switchTo(id, Activation.Timeline.NEW, Activation.Effect.KEEP);
+        assertThat(ids()).isEqualTo(own);
+    }
+
+    @Test
+    void carryKeepsEqualTrackAndApprovalThenNewDropsOnlyInheritedTracks() throws Exception {
+        uploadTrack(null, false);
+        decide("SIDECAR");
+        DatabaseFixtures.selectApproved(db, id);
+        var same = Activation.Timeline.SAME;
+        UUID target = candidate(6);
+        UUID shorter = candidate(1);
+        assertThat(selections.plan(shorter, same).reasons()).contains(Activation.Block.ACTIVATION_CARRY_INVALID);
+        publish();
+        assertThat(selections.plan(target, same).reasons()).contains(Activation.Block.VIETSUB_REQUIRED);
+        db.update("update titles set status='DRAFT' where id=?", title);
+        switchTo(target, same, Activation.Effect.COPY);
+        approveSidecar(target);
+        var copy = db.queryForMap("select id, rights_root_id, origin from subtitle_tracks where asset_id=?", target);
+        assertThat(copy.get("origin")).isEqualTo("CARRIED");
+        assertThat(copy.get("rights_root_id")).isEqualTo(ids().getFirst());
+        var approved = service.snapshot(target, "review");
+        switchTo(id, same, Activation.Effect.KEEP);
+        switchTo(target, same, Activation.Effect.KEEP);
+        assertThat(service.snapshot(target, "review")).containsEntry("status","APPROVED")
+                .containsEntry("reviewRevision",approved.get("reviewRevision")).containsEntry("setRevision","1");
+        assertThat(db.queryForObject("select id from subtitle_tracks where asset_id=?", UUID.class, target))
+                .isEqualTo(copy.get("id"));
+        switchTo(id, same, Activation.Effect.KEEP);
+        switchTo(target, Activation.Timeline.NEW, Activation.Effect.DROP);
+        assertThat(service.snapshot(target,"review")).containsEntry("setRevision","2").containsEntry("status","PENDING");
+        assertThat(db.queryForObject("select count(*) from subtitle_tracks where asset_id=?", Integer.class, target))
+                .isZero();
+        assertThat(ids()).hasSize(1);
+    }
+
+    @Test
+    void editedRightsSurviveTwoCopiesAndSharedRevocationEvenWithoutStorage() throws Exception {
+        uploadTrack(null, false);
+        decide("SIDECAR");
+        DatabaseFixtures.selectApproved(db, id);
+        UUID second = candidate(6);
+        UUID third = candidate(6);
+        switchTo(second, Activation.Timeline.SAME, Activation.Effect.COPY);
+        var shift = binding(second);
+        shift.put("offsetMs", 25);
+        service.write(second, null, "offset", SubtitleService.JSON.writeValueAsString(shift), null, adminSession);
+        assertThat(db.queryForObject("select origin from subtitle_tracks where asset_id=?", String.class, second))
+                .isEqualTo("OWN");
+        approveSidecar(second);
+        switchTo(third, Activation.Timeline.SAME, Activation.Effect.COPY);
+        approveSidecar(third);
+        publish();
+        when(storage.get(anyString(), anyString())).thenThrow(new java.io.IOException("fixture offline"));
+        var input = binding();
+        input.putAll(Map.of("decision", "REVOKE", "scope", "SHARED_RIGHTS", "reason", "expired",
+                "rightsRootIds", List.of(ids().getFirst())));
+        send(input,200);
+        for (UUID asset : List.of(id, second, third)) {
+            assertThat(service.snapshot(asset,"review")).containsEntry("status","REVOKED");
+            assertThat((List<?>) service.snapshot(asset,"list").get("previewTrackIds")).isEmpty();
+        }
+        assertThat(db.queryForObject("select status from titles where id=?", String.class, title)).isEqualTo("DRAFT");
+        assertThat(db.queryForObject("select active_video_asset_id from episodes where id=?", UUID.class, episode))
+                .isEqualTo(third);
+    }
 }

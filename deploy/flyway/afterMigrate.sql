@@ -58,10 +58,57 @@ BEGIN
         GRANT EXECUTE ON FUNCTION public.reserve_frame(uuid,uuid,integer,uuid),
             public.publish_frame(uuid,uuid,integer,uuid,jsonb), public.frame_discardable(uuid,uuid) TO vod_frame_writer;
     END IF;
-    IF ready IS NULL THEN
+    IF to_regclass('public.subtitle_rights_roots') IS NOT NULL THEN
+        -- S5 changes READY authority at the same writer fence as the pointer view.
+        -- A broken hybrid must never reach the legacy table-wide UPDATE grant.
+        IF ready IS NOT NULL OR to_regprocedure('public.encoding_ready_pair()') IS NULL
+           OR to_regprocedure('public.guard_activation()') IS NULL
+           OR EXISTS (SELECT FROM pg_trigger WHERE tgrelid = 'public.encoding_jobs'::regclass
+                      AND tgname = 'job_ready')
+           OR (SELECT count(*) FROM pg_trigger WHERE tgenabled IN ('O','A') AND NOT tgisinternal AND (
+               (tgrelid = 'public.episodes'::regclass AND tgname = 'episode_activation'
+                    AND tgfoid = to_regprocedure('public.guard_activation()'))
+               OR (tgrelid = 'public.video_assets'::regclass AND tgname = 'encoding_ready_asset'
+                    AND tgfoid = to_regprocedure('public.encoding_ready_pair()') AND tginitdeferred)
+               OR (tgrelid = 'public.encoding_jobs'::regclass AND tgname = 'encoding_ready_job'
+                    AND tgfoid = to_regprocedure('public.encoding_ready_pair()') AND tginitdeferred)
+               OR (tgrelid = 'public.encoding_jobs'::regclass AND tgname = 'job_transition'
+                    AND tgfoid = to_regprocedure('public.guard_encoding_transition()'))
+               OR (tgrelid = 'public.video_assets'::regclass AND tgname = 'asset_transition'
+                    AND tgfoid = to_regprocedure('public.guard_encoding_transition()'))
+               OR (tgrelid = 'public.encoding_jobs'::regclass AND tgname = 'encoding_end'
+                    AND tgfoid = to_regprocedure('public.encoding_finish_guard()')))) <> 6
+           OR (EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'public.episodes'::regclass
+                       AND attname = 'first_playable_at' AND NOT attisdropped)
+               AND NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid = 'public.episodes'::regclass
+                               AND tgname = 'episode_activated' AND tgenabled IN ('O','A')
+                               AND tgfoid = to_regprocedure('public.record_first_playable()'))) THEN
+            RAISE EXCEPTION 'Missing S5 activation or READY guard';
+        END IF;
+        REVOKE ALL ON TABLE public.video_assets, public.encoding_jobs, public.subtitle_rights_roots FROM PUBLIC;
+        REVOKE ALL ON public.effective_playback_progress FROM PUBLIC, "${backend_role}", "${worker_role}";
+        GRANT SELECT ON public.effective_playback_progress TO "${backend_role}";
+        REVOKE ALL ON public.subtitle_rights_roots FROM "${backend_role}", "${worker_role}";
+        GRANT SELECT, INSERT, UPDATE (revoked_by, revoked_at, reason)
+            ON public.subtitle_rights_roots TO "${backend_role}";
+        GRANT UPDATE (status, failure_reason, updated_at, hls_bucket, hls_master_object_key, duration_seconds,
+                      width, height, codec, bitrate, source_streams) ON public.video_assets TO "${worker_role}";
+        GRANT UPDATE (status, started_at, finished_at, error_message) ON public.encoding_jobs TO "${worker_role}";
+        IF has_table_privilege('${worker_role}', 'public.video_assets', 'UPDATE,INSERT,DELETE')
+           OR has_table_privilege('${worker_role}', 'public.encoding_jobs', 'UPDATE,INSERT,DELETE')
+           OR has_column_privilege('${worker_role}', 'public.video_assets', 'episode_id', 'UPDATE')
+           OR has_column_privilege('${worker_role}', 'public.encoding_jobs', 'claim_id', 'UPDATE')
+           OR has_any_column_privilege('${worker_role}', 'public.episodes', 'UPDATE')
+           OR has_any_column_privilege('${worker_role}', 'public.subtitle_rights_roots', 'SELECT,UPDATE') THEN
+            RAISE EXCEPTION 'Excessive S5 worker privileges';
+        END IF;
+    ELSIF ready IS NULL THEN
         -- Historical targets through V17 only. Never silently widen rights on an incomplete V18.
         IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('public.titles')
-                   AND attname = 'first_playable_at' AND NOT attisdropped) THEN
+                   AND attname = 'first_playable_at' AND NOT attisdropped)
+           OR EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('public.episodes')
+                      AND attname = 'activation_generation' AND NOT attisdropped)
+           OR to_regprocedure('public.encoding_ready_pair()') IS NOT NULL THEN
             RAISE EXCEPTION 'Missing fenced READY function';
         END IF;
         GRANT UPDATE ON TABLE encoding_jobs, video_assets TO "${worker_role}";

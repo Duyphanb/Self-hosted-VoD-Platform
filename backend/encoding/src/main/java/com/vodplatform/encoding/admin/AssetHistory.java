@@ -20,12 +20,14 @@ public class AssetHistory {
     private static final String ROWS = """
             SELECT a.id, a.episode_id, a.title_id, a.title, a.episode_label, a.status, a.created_at, a.updated_at,
                    a.duration_seconds, a.width, a.height, a.codec, a.failure_reason,
+                   a.timeline_id IS NOT NULL AS has_timeline, a.retired_at IS NOT NULL AS retired,
                    j.attempt, j.queued_at, j.started_at, j.finished_at, c.asset_id = a.id AS is_current,
                    a.id = (SELECT v.id FROM video_assets v WHERE v.episode_id = a.episode_id
                            ORDER BY v.created_at DESC, v.id DESC LIMIT 1) AS newest
             FROM (
                 SELECT a.id, a.episode_id, e.title_id, t.title, coalesce(e.display_label, e.ordinal::text) AS episode_label,
-                       a.status, a.created_at, a.updated_at, a.duration_seconds, a.width, a.height, a.codec, a.failure_reason
+                       a.timeline_id, a.retired_at, a.status, a.created_at, a.updated_at,
+                       a.duration_seconds, a.width, a.height, a.codec, a.failure_reason
             """ + SCOPE + """
                 %s ORDER BY a.created_at DESC, a.id DESC LIMIT :size OFFSET :offset
             ) a

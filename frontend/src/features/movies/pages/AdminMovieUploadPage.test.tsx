@@ -284,23 +284,22 @@ describe('AdminMovieUploadPage through the data router', () => {
     expect(FakeXhr.instances).toHaveLength(0);
   });
 
-  it.each(['PUBLISHED', 'ARCHIVED'] as const)('requires withdrawal of a %s movie before upload', async status => {
+  it.each(['PUBLISHED', 'ARCHIVED'] as const)('can prepare another encode for a %s movie', async status => {
     serve(() => json(detail({ status })));
     renderUpload();
-    expect(await screen.findByLabelText(strings.upload.file)).toBeDisabled();
-    expect(uploadButton()).toBeDisabled();
-    expect(FakeXhr.instances).toHaveLength(0);
+    expect(await screen.findByLabelText(strings.upload.file)).toBeEnabled();
+    await start();
+    expect(FakeXhr.instances).toHaveLength(1);
   });
 
-  it('rechecks movie draft status after the click before sending any multipart data', async () => {
+  it('rechecks movie identity but allows a published target before sending multipart data', async () => {
     let requests = 0;
     serve(() => json(detail({ status: ++requests === 1 ? 'DRAFT' : 'PUBLISHED' })));
     renderUpload();
     await screen.findByLabelText(strings.upload.file);
-    choose();
-    fireEvent.click(uploadButton());
-    await outcome(studio.mustWithdraw);
-    expect(FakeXhr.instances).toHaveLength(0);
+    await start();
+    expect(requests).toBeGreaterThanOrEqual(2);
+    expect(FakeXhr.instances).toHaveLength(1);
   });
 
   it.each(['QUEUED', 'PROCESSING', 'READY', 'FAILED', null] as const)('never gates upload on videoStatus %s', async (videoStatus) => {

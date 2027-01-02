@@ -1,6 +1,7 @@
 
 package com.vodplatform.progress.service;
 
+import com.vodplatform.catalog.exception.EpisodeNotFoundException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.UUID;
@@ -23,6 +24,22 @@ public class ProgressGenerations {
     public long read(UUID userId) {
         return jdbc.query("SELECT generation FROM progress_generations WHERE user_id = ?",
                 (row, index) -> row.getLong(1), userId).stream().findFirst().orElse(0L);
+    }
+
+    public record Activation(String generation, UUID timelineId) {}
+
+    /** Lock the episode before touching the per-viewer generation, including on the very first save. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Activation lockEpisode(UUID episodeId) {
+        String generation = jdbc.query("SELECT activation_generation FROM episodes WHERE id=? FOR SHARE",
+                (row, index) -> row.getString(1), episodeId).stream().findFirst()
+                .orElseThrow(EpisodeNotFoundException::new);
+        // A separate READ COMMITTED statement observes the assignment after a concurrent switch commits.
+        UUID timeline = jdbc.queryForObject("""
+                SELECT a.timeline_id FROM episodes e LEFT JOIN video_assets a ON a.id=e.active_video_asset_id
+                WHERE e.id=?
+                """, UUID.class, episodeId);
+        return new Activation(generation, timeline);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

@@ -230,9 +230,9 @@ class RequestTextValidationIntegrationTests implements PostgresTestDatabase {
         String admin = "Bearer " + sessions.token("ROLE_ADMIN");
         String slug = "fixture-282-" + UUID.randomUUID();
         String genre = create(GENRES, nameBody(GOOD), admin);
-        String body = titleBody(slug, "TV_SEASON", genre).replace("Original title", GOOD)
-                .replace("DRAFT", "PUBLISHED");
+        String body = titleBody(slug, "TV_SEASON", genre).replace("Original title", GOOD);
         String title = create(TITLES, body, admin);
+        jdbc.update("update titles set status='PUBLISHED' where id=?", UUID.fromString(title));
         String search = mapper.writeValueAsString(Map.of("q", GOOD, "genre", GOOD));
         call("POST", "/api/v1/search", search, admin).andExpect(status().isOk())
                 .andExpect(jsonPath("$.query").value(GOOD)).andExpect(jsonPath("$.items[0].title.id").value(title));

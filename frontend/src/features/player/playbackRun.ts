@@ -40,9 +40,11 @@ export type PlayerStatus =
 export interface PlayerSource {
   videoAssetId: string;
   manifestUrl: string;
+  timelineId: string;
   /** Where loading starts, in seconds; 0 starts from the beginning. */
   startSeconds: number;
   progressGeneration: number;
+  activationGeneration: string;
   /** Counts reloads, so the same asset can be loaded again. */
   attempt: number;
 }
@@ -52,6 +54,7 @@ export interface PlayerMemory {
   /** No save happens before playback first started. */
   hasPlayed: boolean;
   progressGeneration: number;
+  activationGeneration: string;
   /** The last known position, kept when hls.js detaches the video. */
   lastPosition: number;
   /** The position where playback reached the end; saves report `finished` until the viewer leaves it. */
@@ -68,7 +71,7 @@ export interface PlaybackRunOptions {
   /** The player's one progress saver, shared by all runs so that saves stay in order. */
   saver: ProgressSaver;
   /** Set by the run: what to do when a save of `videoAssetId` answers 409 VIDEO_ASSET_NOT_CURRENT. */
-  assetNotCurrentHandler: { current: (videoAssetId: string) => void };
+  assetNotCurrentHandler: { current: (snapshot: ProgressSave) => void };
   progressSupersededHandler: { current: (snapshot: ProgressSave) => void };
   setStatus(status: PlayerStatus): void;
   setBuffering(buffering: boolean): void;
@@ -87,6 +90,7 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
   // The previous run's cleanup may have recorded its own position; this run starts at its start position.
   memory.lastPosition = source.startSeconds;
   memory.progressGeneration = source.progressGeneration;
+  memory.activationGeneration = source.activationGeneration;
   const authentication = new HlsAuthentication(options.client, options.identity, {
     asset: options.source.videoAssetId, preview: false
   });
@@ -96,13 +100,13 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
   let mediaRecoveryUsed = false;
   let mediaRecoveryRefused = false;
   let positionBeforeRecovery: number | null = null;
-  let assetCheck: Promise<AssetCheckResult> | null = null;
+  let assetCheck: Promise<void> | null = null;
   let reloadRequested = false;
   let networkFailureActive = false;
   let saveTimer: ReturnType<typeof setInterval> | null = null;
   let awaitingGeneration = saver.isSuperseded(source.videoAssetId, source.progressGeneration);
   let playedSinceConflict = false;
-  let checkingGeneration = false;
+  let awaitingActivation = false;
   // Until hls.js has moved the video to its start position, `video.currentTime` is still 0, so the last
   // known position (the resume position at first) stays authoritative for a reload.
   let mediaPositionKnown = false;
@@ -117,13 +121,15 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
   const snapshot = (): ProgressSave => ({
     videoAssetId: source.videoAssetId,
     progressGeneration: memory.progressGeneration,
+    activationGeneration: memory.activationGeneration,
     currentSeconds: Math.floor(currentPosition()),
     finished: memory.endedAt !== null
   });
 
   const save = () => {
-    if (awaitingGeneration) {
-      void recoverGeneration();
+    if (disposed || reloadRequested) return;
+    if (awaitingGeneration || awaitingActivation) {
+      if (!hlsDestroyed) void checkCurrentAsset();
       return;
     }
     if (memory.hasPlayed) {
@@ -158,9 +164,9 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
     playing: () => {
       mediaPositionKnown = true;
       memory.hasPlayed = true;
-      if (awaitingGeneration) {
-        playedSinceConflict = true;
-        void recoverGeneration();
+      if (assetCheck || awaitingGeneration || awaitingActivation) playedSinceConflict = true;
+      if (awaitingGeneration || awaitingActivation) {
+        void checkCurrentAsset();
       }
       memory.endedAt = null;
       options.setBuffering(false);
@@ -199,7 +205,7 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
   };
 
   const onPageHide = () => {
-    if (memory.hasPlayed && !awaitingGeneration) {
+    if (memory.hasPlayed && !awaitingGeneration && !awaitingActivation && !reloadRequested) {
       saver.requestOnUnload(snapshot());
     }
   };
@@ -229,72 +235,56 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
    * ADR-011 D7 (HLS 404) and D13 (progress 409 VIDEO_ASSET_NOT_CURRENT) share a refetch while it runs; a
    * later trigger fetches again, so it never acts on an answer that the server has since changed.
    */
-  const checkCurrentAsset = (): Promise<AssetCheckResult> => {
-    if (!assetCheck) {
-      // A progress reply still owns its generation, even if its subtitle binding has since changed.
-      const updateVietsub = options.beginVietsubCheck();
-      const check = fetchCurrentAsset(options.reloadPlaybackInfo, source.videoAssetId);
-      assetCheck = check;
-      void check.then(result => {
-        if (!disposed && !reloadRequested && result.kind === 'sameAsset') updateVietsub(result.playbackInfo);
-        if (assetCheck === check) {
-          assetCheck = null;
-        }
-      });
-    }
+  const checkCurrentAsset = (): Promise<void> => {
+    if (assetCheck) return assetCheck;
+    const updateVietsub = options.beginVietsubCheck();
+    playedSinceConflict = !video.paused && !video.ended;
+    assetCheck = fetchCurrentAsset(options.reloadPlaybackInfo, source.videoAssetId).then(result => {
+      assetCheck = null;
+      if (disposed || reloadRequested || result.kind === 'superseded') return;
+      if (result.kind === 'unavailable') {
+        saver.stop();
+        fail('unavailable');
+        return;
+      }
+      if (result.kind === 'failed') {
+        if (hlsDestroyed) fail('networkError');
+        return;
+      }
+      const fresh = result.playbackInfo;
+      const switched = result.kind === 'newAsset' || fresh.activationGeneration !== memory.activationGeneration;
+      const reset = fresh.progressGeneration > memory.progressGeneration;
+      const sameCut = source.timelineId === fresh.timelineId;
+      if (fresh.progressGeneration < memory.progressGeneration
+        || BigInt(fresh.activationGeneration) < BigInt(memory.activationGeneration)) {
+        if (hlsDestroyed) fail('networkError');
+        return;
+      }
+      if (result.kind === 'newAsset' || !sameCut || (switched && hlsDestroyed)) {
+        reloadRequested = true;
+        saver.detach();
+        const start = sameCut ? startOnReplacement(currentPosition(), fresh) : fresh.resumeSeconds;
+        memory.lastPosition = start;
+        memory.endedAt = null;
+        memory.hasPlayed = sameCut && !reset && memory.hasPlayed;
+        options.reload(start, fresh);
+        return;
+      }
+      updateVietsub(fresh);
+      if (hlsDestroyed) {
+        fail('networkError');
+        return;
+      }
+      if (!switched && !reset) return;
+      saver.detach();
+      memory.activationGeneration = fresh.activationGeneration;
+      memory.progressGeneration = fresh.progressGeneration;
+      awaitingActivation = false;
+      awaitingGeneration = saver.isSuperseded(source.videoAssetId, fresh.progressGeneration);
+      if (reset) memory.hasPlayed = playedSinceConflict;
+      if (!awaitingGeneration && memory.hasPlayed) save();
+    });
     return assetCheck;
-  };
-
-  /**
-   * After an HLS 404 the stream is gone, so a failed refetch shows Retry. After a progress 409 the stream
-   * still plays from its buffer, so only a new asset or a final "no longer available" changes the player.
-   */
-  const applyAssetCheck = (result: AssetCheckResult, trigger: 'hls' | 'progress') => {
-    if (disposed || reloadRequested || result.kind === 'superseded') {
-      return;
-    }
-    if (result.kind === 'newAsset') {
-      reloadRequested = true;
-      const startSeconds = startOnReplacement(currentPosition(), result.playbackInfo);
-      memory.lastPosition = startSeconds;
-      // Reaching the end of the old asset says nothing about the replacement.
-      memory.endedAt = null;
-      options.reload(startSeconds, result.playbackInfo);
-      return;
-    }
-    if (result.kind === 'unavailable') {
-      fail('unavailable');
-      return;
-    }
-    if (trigger === 'hls') {
-      fail('networkError');
-    }
-  };
-
-  const recoverGeneration = async () => {
-    if (checkingGeneration || disposed || hlsDestroyed || reloadRequested) {
-      return;
-    }
-    checkingGeneration = true;
-    const result = await checkCurrentAsset();
-    checkingGeneration = false;
-    if (disposed || hlsDestroyed || reloadRequested) {
-      return;
-    }
-    if (result.kind !== 'sameAsset') {
-      applyAssetCheck(result, 'progress');
-      return;
-    }
-    if (result.playbackInfo.progressGeneration <= memory.progressGeneration) {
-      // An HLS refetch already in flight may have read the generation before the explicit action.
-      return;
-    }
-    memory.progressGeneration = result.playbackInfo.progressGeneration;
-    awaitingGeneration = false;
-    memory.hasPlayed = playedSinceConflict;
-    if (playedSinceConflict) {
-      save();
-    }
   };
 
   /**
@@ -310,7 +300,7 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
     }
     if (request.status === 404) {
       destroyHls();
-      applyAssetCheck(await checkCurrentAsset(), 'hls');
+      await checkCurrentAsset();
       return;
     }
     fail('networkError');
@@ -401,28 +391,26 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
   }
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('pagehide', onPageHide);
-  options.assetNotCurrentHandler.current = (videoAssetId) => {
-    // A late answer to a save of an earlier asset says nothing about the asset this run plays.
-    if (videoAssetId !== source.videoAssetId) {
-      return;
-    }
-    void checkCurrentAsset().then((result) => applyAssetCheck(result, 'progress'));
+  const currentBinding = (rejected: ProgressSave) => !disposed && !reloadRequested
+    && rejected.videoAssetId === source.videoAssetId
+    && rejected.activationGeneration === memory.activationGeneration
+    && rejected.progressGeneration === memory.progressGeneration;
+  options.assetNotCurrentHandler.current = rejected => {
+    if (!currentBinding(rejected)) return;
+    awaitingActivation = true;
+    void checkCurrentAsset();
   };
-  options.progressSupersededHandler.current = (rejected) => {
-    if (rejected.videoAssetId !== source.videoAssetId || rejected.progressGeneration !== memory.progressGeneration
-      || awaitingGeneration) {
-      return;
-    }
+  options.progressSupersededHandler.current = rejected => {
+    if (!currentBinding(rejected)) return;
     awaitingGeneration = true;
-    playedSinceConflict = !video.paused && !video.ended;
-    void recoverGeneration();
+    void checkCurrentAsset();
   };
   hls.on(Hls.Events.ERROR, onHlsError);
   hls.attachMedia(video);
   hls.loadSource(source.manifestUrl);
 
   return () => {
-    save();
+    if (!awaitingActivation && !awaitingGeneration) save();
     disposed = true;
     options.assetNotCurrentHandler.current = () => undefined;
     options.progressSupersededHandler.current = () => undefined;
@@ -466,7 +454,7 @@ async function fetchCurrentAsset(
  */
 function startOnReplacement(position: number, playbackInfo: PlaybackInfo): number {
   const duration = playbackInfo.durationSeconds;
-  if (duration !== null && position >= duration) {
+  if (!Number.isFinite(position) || position < 0 || (duration !== null && position >= duration)) {
     return playbackInfo.resumeSeconds;
   }
   return position;

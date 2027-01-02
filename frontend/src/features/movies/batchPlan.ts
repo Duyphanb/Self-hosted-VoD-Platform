@@ -1,5 +1,4 @@
 import { batchText as t } from '../../strings/batch';
-import { studio } from '../../strings/encodingStudio';
 import { isCanonicalUuid } from '../../lib/uuid';
 import type { AdminEpisode } from './catalogAdminApi';
 import { checkVideoFile } from './videoUpload';
@@ -51,7 +50,7 @@ export function evaluate(matches: Match[], title: BatchTitle, episodes: AdminEpi
     const episode = byId.get(match.episodeId);
     const issue = match.excluded ? null : !file.valid ? file.message : !match.episodeId ? t.mismatch
       : !episode || episode.titleId !== title.id || !isCanonicalUuid(episode.id) ? t.noTarget
-      : count.get(episode.id) !== 1 ? t.duplicate : episode.status !== 'DRAFT' ? studio.episodeWithdraw
+      : count.get(episode.id) !== 1 ? t.duplicate
       : busy.has(episode.id) || ['UPLOADED', 'QUEUED', 'PROCESSING'].includes(episode.videoStatus ?? '')
         ? t.busy : null;
     return { ...match, issue, episode, eligible: !issue && !match.excluded && !!episode };
@@ -68,6 +67,6 @@ export function sameTarget(old: AdminEpisode, row: AdminEpisode) {
   return typeof old.uploadTargetRevision === 'string' && /^[0-9a-f]{64}$/.test(old.uploadTargetRevision)
     && old.uploadTargetRevision === row.uploadTargetRevision
     && old.id === row.id && old.titleId === row.titleId && old.ordinal === row.ordinal
-    && old.name === row.name && old.displayLabel === row.displayLabel && row.status === 'DRAFT'
+    && old.name === row.name && old.displayLabel === row.displayLabel && row.status === old.status
     && row.currentReadyAssetId === old.currentReadyAssetId && row.videoStatus === old.videoStatus;
 }

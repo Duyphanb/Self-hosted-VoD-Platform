@@ -19,7 +19,7 @@ final class MovieRequestBuilder {
     private MaturityRating maturityRating = MaturityRating.T13;
     private List<String> genres = List.of(new java.util.UUID(0, 101).toString());
     private List<MovieCreditInput> people = List.of();
-    private MovieStatus status = MovieStatus.PUBLISHED;
+    private MovieStatus status = MovieStatus.DRAFT;
 
     MovieRequestBuilder title(String value) {
         title = value;

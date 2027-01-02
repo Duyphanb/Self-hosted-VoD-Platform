@@ -227,7 +227,7 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(mutations()).toHaveLength(0);
   });
 
-  it.each(['DRAFT', 'PUBLISHED'])('prefills every edit field and restores an archived movie to %s', async (status) => {
+  it.each(['DRAFT'])('prefills every edit field and restores an archived movie to %s', async (status) => {
     serve((url, init) => url.pathname === `/api/v1/admin/titles/${movieId}` && !init?.method
       ? json(movieDetail({ status: 'ARCHIVED' })) : undefined);
     const { router } = renderForm({ path: `/admin/titles/${movieId.toUpperCase()}/edit` });
@@ -238,6 +238,7 @@ describe('AdminMovieFormPage through the data router', () => {
     expect(screen.getByLabelText(strings.catalog.optionalYear)).toHaveValue('2020');
     expect(screen.getByLabelText(strings.catalog.maturity)).toHaveValue('T16');
     expect(screen.getByLabelText(strings.catalog.status)).toHaveValue('ARCHIVED');
+    expect(screen.queryByRole('option', { name: strings.catalog.published })).toBeNull();
     expect(screen.getByText(strings.catalog.archivedHelp)).toBeInTheDocument();
     expect(screen.getByLabelText(strings.credits.personAt(1))).toHaveValue('Existing actor');
     expect(screen.getByLabelText(strings.credits.roleAt(1))).toHaveValue('ACTOR');

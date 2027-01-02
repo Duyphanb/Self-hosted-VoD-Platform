@@ -29,6 +29,7 @@ import com.vodplatform.catalog.persistence.PersonRepository;
 import com.vodplatform.catalog.web.MovieController;
 import com.vodplatform.common.support.MovieVisibilityRule;
 import com.vodplatform.common.support.BearerSessionFixture;
+import com.vodplatform.common.support.DatabaseFixtures;
 import com.vodplatform.common.support.PostgresTestDatabase;
 import jakarta.persistence.EntityManager;
 import java.nio.charset.StandardCharsets;
@@ -66,6 +67,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -123,12 +125,15 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
             {
               "title": "Mắt Biếc", "slug": "mat-biec", "description": "A story of first love.",
               "releaseYear": 2019, "maturityRating": "T13", "genreIds": ["%s"],
-              "people": [{"name": "Trúc Anh", "role": "ACTOR"}], "status": "PUBLISHED", "contentType": "MOVIE"
+              "people": [{"name": "Trúc Anh", "role": "ACTOR"}], "status": "DRAFT", "contentType": "MOVIE"
             }
             """.formatted(ROMANCE);
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @RegisterExtension
     final BearerSessionFixture bearerSessions = new BearerSessionFixture();
@@ -252,19 +257,19 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                     {"name": "  Trúc   Anh ", "role": "ACTOR"},
                     {"name": "VICTOR VŨ", "role": "ACTOR"}
                   ],
-                  "status": "PUBLISHED"
+                  "status": "DRAFT"
                 }
                 """.formatted(ROMANCE, ACTION, DIRECTOR)), admin)
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         UUID movieId = UUID.fromString(JsonPath.read(created, "$.id"));
         UUID newPerson = UUID.fromString(JsonPath.read(created, "$.people[1].personId"));
-        String viewerShape = """
+        String privateShape = """
                 {
                   "id": "%s", "title": "Mắt Biếc", "slug": "mat-biec", "description": "Line one\\n\\tLine two",
                   "releaseYear": 2019, "posterUrl": null, "posterImage": null, "backdropImage": null,
                   "genres": ["Hành Động", "Tình Cảm"],
-                  "status": "PUBLISHED", "maturityRating": "T13",
+                  "status": "DRAFT", "maturityRating": "T13",
                   "contentType": "MOVIE", "partLabel": null, "episodeCount": 1,
                   "playableEpisodeCount": 0, "availability": "UNAVAILABLE",
                   "episode": {
@@ -279,20 +284,26 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                   "userRating": null, "expectedEpisodeCount": null, "libraryStatus": null, "franchiseRole": null
                 }
                 """.formatted(movieId, episodeId(movieId), movieId, DIRECTOR, newPerson, DIRECTOR);
-        String expected = adminShape(viewerShape, "0", ACTION, ROMANCE);
+        String expected = adminShape(privateShape, "0", ACTION, ROMANCE);
         JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch(expected, created);
 
         clearPersistenceContext();
         perform(get(MOVIES + "/" + movieId), admin)
                 .andExpect(status().isOk())
                 .andExpect(content().json(expected, JsonCompareMode.STRICT));
-        // Episode status and the admin detail's role are absent on the viewer route (ADR-013 D11).
-        String viewerExpected = viewerShape
-                .replace(", \"franchiseRole\": null", ", \"completedPlayableEpisodeCount\": 0")
-                .replace("\"progress\": null, \"status\": \"PUBLISHED\"", "\"progress\": null");
+        perform(get(VIEWER_TITLES + "/" + movieId), bearerToken("ROLE_USER"))
+                .andExpect(status().isNotFound());
+        publishedFixture(movieId);
+        var viewer = (ObjectNode) JSON.readTree(privateShape);
+        viewer.put("status", "PUBLISHED").put("playableEpisodeCount", 1)
+                .put("availability", "PLAYABLE").put("completedPlayableEpisodeCount", 0);
+        viewer.remove("franchiseRole");
+        var episode = (ObjectNode) viewer.get("episode");
+        episode.remove("status");
+        episode.put("videoStatus", "READY");
         perform(get(VIEWER_TITLES + "/" + movieId), bearerToken("ROLE_USER"))
                 .andExpect(status().isOk())
-                .andExpect(content().json(viewerExpected, JsonCompareMode.STRICT));
+                .andExpect(content().json(JSON.writeValueAsString(viewer), JsonCompareMode.STRICT));
         assertThat(genreRepository.findAll()).extracting(Genre::getSlug).containsExactlyInAnyOrder("hanh-dong", "tinh-cam");
         assertThat(personRepository.findById(newPerson)).get().extracting(Person::getName, Person::getSlug)
                 .containsExactly("Trúc Anh", "truc-anh");
@@ -353,6 +364,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
     void adminDetailAndUpdateReturnOnlyTheCallersStateOnPublishedTitles() throws Exception {
         String admin = bearerToken("ROLE_ADMIN");
         UUID title = create(admin, VALID_BODY);
+        publishedFixture(title);
         String path = MOVIES + "/" + title;
         clearPersistenceContext();
         perform(json(put(VIEWER_TITLES + "/" + title + "/rating"), "{\"rating\":8.7}"), admin)
@@ -375,7 +387,10 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         perform(get(path), admin).andExpect(status().isOk())
                 .andExpect(jsonPath("$.userRating").isEmpty())
                 .andExpect(jsonPath("$.libraryStatus").isEmpty());
-        perform(json(put(path), replacement("1")), admin).andExpect(status().isOk())
+        perform(json(put(path), body(movie -> movie.put("expectedVersion", "1").put("status", "PUBLISHED"))), admin)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PUBLICATION_CONFLICT"));
+        publishedFixture(title);
+        perform(get(path), admin).andExpect(status().isOk())
                 .andExpect(jsonPath("$.userRating").value(8.7))
                 .andExpect(jsonPath("$.libraryStatus").value("PAUSED"))
                 .andExpect(jsonPath("$.episode.status").value("PUBLISHED"));
@@ -436,7 +451,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.slug").value("mat-biec-ban-dac-biet"))
                 .andExpect(jsonPath("$.people").isEmpty())
-                .andExpect(jsonPath("$.status").value("PUBLISHED"));
+                .andExpect(jsonPath("$.status").value("DRAFT"));
     }
 
     // ---- validation ----
@@ -746,6 +761,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
         String admin = bearerToken("ROLE_ADMIN");
         String user = bearerToken("ROLE_USER");
         UUID movieId = create(admin, VALID_BODY);
+        publishedFixture(movieId);
         perform(get(VIEWER_TITLES + "/" + movieId), user).andExpect(status().isOk());
 
         perform(delete(MOVIES + "/" + movieId).param("expectedVersion", "0"), admin).andExpect(status().isNoContent());
@@ -767,7 +783,7 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
     }
 
     @Test
-    void aMovieWrittenAsDraftOrArchivedThroughPutIsHiddenAndPublishingRestoresIt() throws Exception {
+    void putRestoresAnArchiveToDraftAndOnlyPublicationMakesItVisible() throws Exception {
         MovieVisibilityRule.Fixtures fixtures = MovieVisibilityRule.persistFixtures(movieRepository);
         String admin = bearerToken("ROLE_ADMIN");
         String user = bearerToken("ROLE_USER");
@@ -791,8 +807,10 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
 
         perform(json(put(MOVIES + "/" + movieId), replacement("1")), admin)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("PUBLISHED"));
+                .andExpect(jsonPath("$.status").value("DRAFT"));
         clearPersistenceContext();
+        perform(get(VIEWER_TITLES + "/" + movieId), user).andExpect(status().isNotFound());
+        publishedFixture(movieId);
         perform(get(VIEWER_TITLES + "/" + movieId), user)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PUBLISHED"));
@@ -823,6 +841,18 @@ class MovieAdminApiIntegrationTests implements PostgresTestDatabase {
     private void clearPersistenceContext() {
         entityManager.flush();
         entityManager.clear();
+    }
+
+    // Seed the state used by read and withdrawal tests. The release API has its own confirmation tests.
+    private void publishedFixture(UUID movie) {
+        UUID episode = episodeId(movie);
+        clearPersistenceContext();
+        if (jdbc.queryForObject("select active_video_asset_id from episodes where id=?", UUID.class, episode) == null) {
+            UUID reviewer = UUID.randomUUID();
+            DatabaseFixtures.insertUser(jdbc, reviewer, reviewer + "@example.test", "unused", "Reviewer", null);
+            DatabaseFixtures.insertApproved(jdbc, UUID.randomUUID(), episode, 60, null, reviewer);
+        }
+        jdbc.update("update titles set status='PUBLISHED' where id=?", movie);
     }
 
     private UUID create(String admin, String body) throws Exception {

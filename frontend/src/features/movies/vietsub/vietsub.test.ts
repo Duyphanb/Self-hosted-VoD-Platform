@@ -41,9 +41,9 @@ describe('season matching', () => {
 });
 
 it('counts UTF-8 and JSON escaping against the entire bound review before submitting', () => {
-  const binding = { titleId: 't', episodeId: 'e', ordinal: 1, attempt: '1', setRevision: '2', reviewRevision: '3' };
-  const value = { decision: 'REVOKE' as const, reason: 'Đã kiểm tra "mốc"' };
-  const remaining = 1_048_576 - new TextEncoder().encode(JSON.stringify({ ...binding, ...value })).length;
+  const binding = { titleId: 't', episodeId: 'e', ordinal: 1, attempt: '1', setRevision: '2', reviewRevision: '3', activationGeneration: '0' };
+  const value = { decision: 'REVOKE' as const, scope: 'ASSET' as const, reason: 'Đã kiểm tra "mốc"' };
+  const remaining = 1_048_576 - new TextEncoder().encode(JSON.stringify({ ...binding, activationGeneration: undefined, expectedActivationGeneration: '0', ...value })).length;
   const reason = value.reason + 'a'.repeat(remaining);
   expect(fitsReviewBody(binding, { ...value, reason })).toBe(true);
   expect(fitsReviewBody(binding, { ...value, reason: reason + 'a' })).toBe(false);
@@ -86,9 +86,9 @@ it('fits both full layers with a gap and a text finding per cue, even when check
   expect(evidence.samples[0]).toEqual(anchor);
   expect(evidence.samples[2]).toEqual({ startMs: 100, endMs: 3201, disposition: 'Thoại 2 · #2 | 3101 ms | #3' });
   expect(evidence.samples[5002]).toEqual({ startMs: 100, endMs: 3201, disposition: 'Chữ 2 · #2 | 3101 ms | #3' });
-  const binding = { titleId: 't', episodeId: 'e', ordinal: 1, attempt: '1', setRevision: '2', reviewRevision: '3' };
+  const binding = { titleId: 't', episodeId: 'e', ordinal: 1, attempt: '1', setRevision: '2', reviewRevision: '3', activationGeneration: '0' };
   expect(fitsReviewBody(binding, {
-    ...evidence, decision: 'APPROVE', mode: 'SIDECAR', rightsReference: 'Fixture', cutIdentity: 'A',
+    ...evidence, checks: [], decision: 'APPROVE', mode: 'SIDECAR', rightsReference: 'Fixture', cutIdentity: 'A',
     qaScope: 'Đã kiểm tra', sourceMethods: ['EXISTING'], aiAttested: false, hardsubConfirmed: false
   })).toBe(true);
 });

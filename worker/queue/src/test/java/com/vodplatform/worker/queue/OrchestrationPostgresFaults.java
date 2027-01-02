@@ -142,7 +142,7 @@ final class OrchestrationPostgresFaults implements AutoCloseable {
                             frameVersion = java.util.UUID.fromString(ids.group());
                         }
                     }
-                    if (sql.contains("public.finish_ready(")) {
+                    if (sql.contains("/* READY completion */")) {
                         readyCalls.incrementAndGet();
                         try {
                             if (!readyGate.await(8, TimeUnit.SECONDS)) return;
@@ -151,8 +151,7 @@ final class OrchestrationPostgresFaults implements AutoCloseable {
                             return;
                         }
                     }
-                    if (sql.contains("UPDATE encoding_jobs") || sql.contains("public.encoding_acquire(")
-                            || sql.contains("public.finish_ready(")) {
+                    if (sql.contains("UPDATE encoding_jobs") || sql.contains("public.encoding_acquire(")) {
                         statusWrite.set(true);
                     }
                 }

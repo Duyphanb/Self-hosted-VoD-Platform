@@ -271,6 +271,12 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
 
   const validateField = (field: string) => {
     const validation = validateMovieForm(values);
+    if (initialStatus !== 'PUBLISHED' && values.status === 'PUBLISHED') {
+      validation.status = 'Hãy lưu bản nháp và xác nhận công khai tại Tập phim.';
+    }
+    if (movieId && base.contentType !== 'MOVIE' && values.contentType === 'MOVIE') {
+      validation.contentType = 'Xác nhận chuyển thành phim lẻ tại Tập phim.';
+    }
     setClientErrors((current) => ({
       ...Object.fromEntries(Object.entries(current).filter(([key]) => key !== field && !key.startsWith(`${field}[`))),
       ...Object.fromEntries(Object.entries(validation).filter(([key]) => {
@@ -288,6 +294,12 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
       && (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'continue';
     setHasSubmitted(true);
     const validation = validateMovieForm(values);
+    if (initialStatus !== 'PUBLISHED' && values.status === 'PUBLISHED') {
+      validation.status = 'Hãy lưu bản nháp và xác nhận công khai tại Tập phim.';
+    }
+    if (movieId && base.contentType !== 'MOVIE' && values.contentType === 'MOVIE') {
+      validation.contentType = 'Xác nhận chuyển thành phim lẻ tại Tập phim.';
+    }
     if (values.franchiseId && !values.franchiseOrderVersion) validation.franchiseOrder = strings.admin.loading;
     values.genres.forEach((genre, index) => {
       if (catalog.data && !catalog.data.some(item => item.id === genre.id)) validation[`genres[${index}]`] = r.missingGenre;
@@ -482,7 +494,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
             // The status is never changed for the admin: switching the type back must not leave a film unpublished.
             <Select {...props} value={values.contentType ?? 'MOVIE'}
               onChange={event => update({ contentType: event.target.value })}>
-              {CONTENT_TYPES.map(type => <option key={type} value={type}>{strings.contentTypes[type]}</option>)}
+              {CONTENT_TYPES.filter(type => !movieId || type !== 'MOVIE' || base.contentType === 'MOVIE').map(type => <option key={type} value={type}>{strings.contentTypes[type]}</option>)}
               {values.contentType === 'UNKNOWN' && <option value="UNKNOWN">{strings.common.unknown}</option>}
             </Select>}
           </Field>
@@ -605,7 +617,7 @@ function MovieForm({ initialValues, movieId, initialFranchise }: {
             value={values.status}
           >
             <option value="DRAFT">{strings.catalog.draft}</option>
-            <option value="PUBLISHED">{strings.catalog.published}</option>
+            {initialStatus === 'PUBLISHED' && <option value="PUBLISHED">{strings.catalog.published}</option>}
             {initialStatus === 'ARCHIVED' ? <option value="ARCHIVED">{strings.catalog.archivedCurrent}</option> : null}
             {values.status === 'UNKNOWN' ? <option value="UNKNOWN">{strings.catalog.unknownStatus}</option> : null}
           </Select>)}

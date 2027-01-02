@@ -222,12 +222,14 @@ def main():
     comedy = create_genre("Hài")
     payload = movie("smoke-published", genreIds=[action, comedy], people=[
         {"name": "Victor Vũ", "role": "DIRECTOR"}, {"name": "Kaity Nguyễn", "role": "ACTOR"}])
-    assert is_api_error(call(ADMIN_TITLES, payload, admin), 409, "VIETSUB_REQUIRED")
+    assert is_api_error(call(ADMIN_TITLES, payload, admin), 409, "PUBLICATION_CONFLICT")
     private = create(dict(payload, status="DRAFT"), admin)
     worker["encode_fixture"](stack, admin, private["episode"]["id"])
     publish = dict(payload, expectedVersion=private["version"])
-    status, published = call(f"{ADMIN_TITLES}/{private['id']}", publish, admin, "PUT")
-    assert status == 200 and published["id"] == private["id"]
+    assert is_api_error(call(f"{ADMIN_TITLES}/{private['id']}", publish, admin, "PUT"), 409, "PUBLICATION_CONFLICT")
+    worker["publish_fixture"](stack, admin, private["id"])
+    published = current_title(private["id"])
+    assert published["id"] == private["id"]
     assert published["version"] == "1" and published["status"] == "PUBLISHED"
     assert published["genres"] == [
         {"id": comedy, "name": "Hài", "slug": "hai"},
@@ -334,8 +336,12 @@ def main():
     assert list_ids("/api/v1/admin/titles?status=ARCHIVED", admin)[0] == [published_id]
 
     restore = movie("smoke-published", genreIds=[comedy], expectedVersion=archived["version"])
-    status, restored = call(f"{ADMIN_TITLES}/{published_id}", restore, admin, "PUT")
-    assert status == 200 and restored["status"] == "PUBLISHED" and restored["genres"] == published["genres"][:1]
+    assert is_api_error(call(f"{ADMIN_TITLES}/{published_id}", restore, admin, "PUT"), 409, "PUBLICATION_CONFLICT")
+    status, restored = call(f"{ADMIN_TITLES}/{published_id}", dict(restore, status="DRAFT"), admin, "PUT")
+    assert status == 200 and restored["status"] == "DRAFT" and hidden_like_missing(published_id, viewer)
+    worker["publish_fixture"](stack, admin, published_id)
+    restored = current_title(published_id)
+    assert restored["status"] == "PUBLISHED" and restored["genres"] == published["genres"][:1]
     assert call(f"{VIEWER_TITLES}/{published_id}", token=viewer) == (200, as_viewer_sees(restored))
     archive = movie("smoke-draft", status="ARCHIVED", expectedVersion=draft["version"])
     status, archived_by_put = call(f"{ADMIN_TITLES}/{draft_id}", archive, admin, "PUT")
@@ -347,8 +353,8 @@ def main():
     print("PASS admin versus user visibility, idempotent soft archive and restore")
 
     # ---- slug conflicts, including writes racing on ux_titles_slug ----
-    assert is_api_error(call(ADMIN_TITLES, movie("smoke-published"), admin), 409, "TITLE_SLUG_CONFLICT")
-    collision = movie("smoke-published", expectedVersion=archived_by_put["version"])
+    assert is_api_error(call(ADMIN_TITLES, movie("smoke-published", status="DRAFT"), admin), 409, "TITLE_SLUG_CONFLICT")
+    collision = movie("smoke-published", status="DRAFT", expectedVersion=archived_by_put["version"])
     assert is_api_error(call(f"{ADMIN_TITLES}/{draft_id}", collision, admin, "PUT"), 409, "TITLE_SLUG_CONFLICT")
     for round_number in range(3):
         slug = f"smoke-race-{round_number}"
@@ -429,9 +435,12 @@ def main():
         genre_id = source["id"]
         base = current_title(published_id)
         if base["status"] == "ARCHIVED":
-            status, base = call(f"{ADMIN_TITLES}/{published_id}", dict(restore, expectedVersion=base["version"]),
+            status, base = call(f"{ADMIN_TITLES}/{published_id}", dict(restore, status="DRAFT", expectedVersion=base["version"]),
                                 admin, "PUT")
-            assert status == 200 and base["status"] == "PUBLISHED"
+            assert status == 200 and base["status"] == "DRAFT"
+            worker["publish_fixture"](stack, admin, published_id)
+            base = current_title(published_id)
+            assert base["status"] == "PUBLISHED"
         published_body = movie("smoke-published", expectedVersion=base["version"], genreIds=[genre_id, comedy],
                                people=[{"personId": person_id, "role": "DIRECTOR"},
                                        {"name": new_person, "role": "ACTOR"}])

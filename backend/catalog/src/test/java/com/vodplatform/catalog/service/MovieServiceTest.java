@@ -174,7 +174,7 @@ class MovieServiceTest {
                 .maturityRating(MaturityRating.T13)
                 .genres(List.of(uuid(102).toString(), uuid(101).toString()))
                 .people(List.of(credit(actor, ACTOR), credit(director, DIRECTOR), credit(director, ACTOR)))
-                .status(PUBLISHED)
+                .status(DRAFT)
                 .build());
 
         assertThat(created.id()).isNotNull();
@@ -183,7 +183,7 @@ class MovieServiceTest {
         assertThat(created.description()).isEqualTo("Dòng 1\n\tDòng 2");
         assertThat(created.releaseYear()).isEqualTo(2023);
         assertThat(created.maturityRating()).isEqualTo(MaturityRating.T13);
-        assertThat(created.status()).isEqualTo(PUBLISHED);
+        assertThat(created.status()).isEqualTo(DRAFT);
         // Both labels come from the stored assignments, ordered by slug.
         assertThat(created.genres()).containsExactly("Hành Động", "tâm lý");
         assertThat(created.people()).containsExactly(
@@ -840,11 +840,14 @@ class MovieServiceTest {
         persist(movie(1, "phim", ARCHIVED));
         flushAndClear();
 
-        movieService.update(uuid(1), new MovieRequestBuilder().slug("phim").status(PUBLISHED).build()
+        assertThat(catchThrowableOfType(com.vodplatform.catalog.exception.PublicationConflictException.class,
+                () -> movieService.update(uuid(1), new MovieRequestBuilder().slug("phim").status(PUBLISHED).build()
+                        .withConditions("0", List.of())))).isNotNull();
+        movieService.update(uuid(1), new MovieRequestBuilder().slug("phim").status(DRAFT).build()
                 .withConditions("0", List.of()));
         flushAndClear();
 
-        assertThat(movieService.getMovie(uuid(1), MovieVisibility.PUBLISHED_ONLY).status()).isEqualTo(PUBLISHED);
+        assertThat(movieService.getMovie(uuid(1), MovieVisibility.ANY_STATUS).status()).isEqualTo(DRAFT);
     }
 
     // ---- archive ----

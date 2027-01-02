@@ -72,7 +72,9 @@ class PlaybackServiceTest {
         when(episode.getTitle()).thenReturn(title);
         when(assets.findReleasedByEpisodeId(movieId)).thenReturn(Optional.of(asset));
         UUID assetId = UUID.randomUUID();
-        when(assets.releaseRows(assetId)).thenReturn(java.util.List.<Object[]>of(new Object[]{"HARD", "1", null}));
+        UUID timeline = UUID.randomUUID();
+        when(assets.releaseRows(assetId)).thenReturn(java.util.List.<Object[]>of(
+                new Object[]{"HARD", "1", null, null, null, null, null, null, timeline, "9007199254740993"}));
         when(asset.getId()).thenReturn(assetId);
         when(asset.getDurationSeconds()).thenReturn(100);
         when(progress.find(userId, movieId)).thenReturn(Optional.of(
@@ -84,6 +86,8 @@ class PlaybackServiceTest {
         order.verify(progress).find(userId, movieId);
         order.verify(movies).immediateSuccessor(episode);
         order.verify(assets).releaseRows(assetId);
+        assertThat(result.timelineId()).isEqualTo(timeline);
+        assertThat(result.activationGeneration()).isEqualTo("9007199254740993");
         assertThat(result.vietsubMode()).isEqualTo("HARD");
         assertThat(result.subtitles()).isEmpty();
         assertThat(result.nextEpisode()).isNull();

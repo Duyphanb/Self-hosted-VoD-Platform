@@ -1,7 +1,7 @@
 import { vietnameseStrings } from '../../../strings/vi';
 import Hls from 'hls.js';
 import { vietsubReview as copy } from '../../../strings/vietsubReview';
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { ApiRequestError, type AuthenticationSnapshot } from '../../../lib/api/client';
 import { useApiClient } from '../../auth/AuthContext';
 import { compositeCues, mediaTimeMs } from '../../player/compositeCues';
@@ -10,6 +10,7 @@ import { createHlsConfig } from '../../player/playbackRun';
 import { SubtitleDisplay } from '../../player/SubtitleDisplay';
 import { previewStop, readSnapshot, unchanged, type Snapshot, type Timeline } from './adminApi';
 import { Waveform } from './Waveform';
+import { comparisonScope, comparisonStart, PreviewComparison } from './comparison';
 import { clock } from './timing';
 import type { AdminEpisode } from '../catalogAdminApi';
 
@@ -31,18 +32,35 @@ export function Preview({
   media, identity, snapshot, episode, timeline, onInvalid, onDuration, onTime, reviewing
 }: Props) {
   const client = useApiClient();
+  const comparison = useContext(PreviewComparison);
   const [time, setTime] = useState(0);
   const [end, setEnd] = useState(0);
   const cues = useMemo(() => compositeCues(timeline.dialogue, timeline.signs), [timeline]);
   useEffect(() => {
     const video = media.current!;
     const auth = new HlsAuthentication(client, identity, { asset: snapshot.videoAssetId, preview: true });
-    const hls = new Hls(createHlsConfig(auth, 0));
+    const scope = comparisonScope(identity, snapshot);
+    const pending = comparison?.peek();
+    const start = (duration: number) => comparisonStart(pending, snapshot.videoAssetId, scope, duration);
+    const hls = new Hls(createHlsConfig(auth, start(snapshot.durationSeconds)));
     const controller = new AbortController();
     let active = true;
+    // Capture only on an explicit A/B switch. Never persist or forward a Viewer position.
+    const capture = () => active && !video.error && video.readyState >= 1
+      ? { seconds: video.currentTime, scope } : undefined;
+    const detach = comparison?.attach(capture);
+    const restore = () => {
+      if (!active || !comparison || comparison.peek() !== pending) return;
+      comparison.clear();
+      const seconds = start(video.duration);
+      if (seconds > 0) video.currentTime = seconds;
+    };
+    if (pending) video.addEventListener('loadedmetadata', restore, { once: true });
     const close = () => {
       if (!active) return;
       active = false;
+      video.removeEventListener('loadedmetadata', restore);
+      detach?.();
       controller.abort();
       auth.dispose();
       hls.destroy();
@@ -52,6 +70,7 @@ export function Preview({
     };
     const invalidate = (reason?: unknown) => {
       if (!active) return;
+      if (comparison) comparison.clear();
       close();
       onInvalid(reason);
     };
@@ -80,7 +99,7 @@ export function Preview({
       window.removeEventListener('pagehide', invalidate);
       close();
     };
-  }, [client, episode, identity, media, onDuration, onInvalid, snapshot]);
+  }, [client, comparison, episode, identity, media, onDuration, onInvalid, snapshot]);
 
   const sync = () => {
     const ms = mediaTimeMs(media.current!.currentTime);

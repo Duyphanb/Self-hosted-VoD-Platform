@@ -246,21 +246,26 @@ class VideoAssetAdminIntegrationTests implements PostgresTestDatabase {
 
     @ParameterizedTest
     @ValueSource(strings = {"QUEUED", "PROCESSING", "FAILED", "READY"})
-    void onlyANewerReadySupersedesCurrentPlayback(String replacement) throws Exception {
+    void aNewerUploadDoesNotSupersedeACandidate(String replacement) throws Exception {
         asset(OLDER, episode, "READY");
         asset(NEWER, episode, replacement);
         mvc.perform(get(ASSETS).param("episodeId", episode.toString()).param("page", "1").param("size", "1")
                         .header("Authorization", admin)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].id").value(OLDER.toString()))
-                .andExpect(jsonPath("$.items[0].superseded").value("READY".equals(replacement)));
+                .andExpect(jsonPath("$.items[0].candidate").value(true))
+                .andExpect(jsonPath("$.items[0].active").value(false))
+                .andExpect(jsonPath("$.items[0].retired").value(false))
+                .andExpect(jsonPath("$.items[0].superseded").value(false));
     }
 
     @Test
-    void requiresWithdrawalOfTheEpisodeEvenUnderADraftSeries() throws Exception {
+    void retryDoesNotRequireWithdrawingTheEpisode() throws Exception {
         asset(OLDER, episode, "FAILED");
         jdbc.update("UPDATE episodes SET status='PUBLISHED' WHERE id=?", episode);
-        retry(OLDER).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VIDEO_DRAFT_REQUIRED"));
-        verifyNoInteractions(publisher);
+        when(publisher.publish(any(), any())).thenReturn(new PublishOutcome.Confirmed());
+        retry(OLDER).andExpect(status().isAccepted());
+        assertThat(jdbc.queryForObject("SELECT status FROM episodes WHERE id=?", String.class, episode))
+                .isEqualTo("PUBLISHED");
     }
 
     @Test

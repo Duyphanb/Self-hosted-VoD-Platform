@@ -198,6 +198,7 @@ function playback(request, response, episodeId) {
     hlsManifestUrl: `/hls/video-assets/${videoAssetId}/master.m3u8`,
     // The replacement asset has no saved position, so a reload that keeps 12 s took it from the player.
     resumeSeconds: videoAssetId === ASSET_B ? 0 : 12,
+    activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
     progressGeneration: 0,
     nextEpisode: null, nextEpisodeUnavailable: false,
     durationSeconds: SEGMENT_COUNT * 6

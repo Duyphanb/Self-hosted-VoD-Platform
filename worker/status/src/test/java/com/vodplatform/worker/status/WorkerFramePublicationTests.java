@@ -44,10 +44,14 @@ class WorkerFramePublicationTests {
         var pair = mock(PreparedStatement.class);
         var rows = mock(ResultSet.class);
         when(source.getConnection()).thenReturn(connection);
-        when(connection.prepareStatement(contains("finish_ready"))).thenReturn(pair);
+        when(connection.prepareStatement(contains("FROM video_assets WHERE"))).thenReturn(pair);
+        when(connection.prepareStatement(contains("FROM encoding_jobs job"))).thenReturn(pair);
+        when(connection.prepareStatement(contains("UPDATE video_assets"))).thenReturn(pair);
+        when(connection.prepareStatement(contains("UPDATE encoding_jobs"))).thenReturn(pair);
+        when(pair.executeUpdate()).thenReturn(1);
         when(pair.executeQuery()).thenReturn(rows);
         when(rows.next()).thenReturn(true);
-        when(rows.getString(1)).thenReturn("COMPLETED");
+        when(rows.getString("status")).thenReturn("PROCESSING");
         when(connection.setSavepoint()).thenReturn(point);
         when(connection.prepareStatement(contains("publish_frame"))).thenReturn(publish);
     }

@@ -39,7 +39,16 @@ public final class EpisodeFixtures {
             jdbc.update("delete from " + table + " where episode_id in (select id from episodes where title_id=?)",
                     title);
         }
-        jdbc.update("delete from episodes where title_id=?", title);
+        jdbc.update("""
+                delete from subtitle_rights_roots where episode_id in (select id from episodes where title_id=?)
+                """, title);
+        // Remove both sides of the episode/active-asset foreign keys in the same statement.
+        jdbc.update("""
+                with removed as (
+                    delete from video_assets where episode_id in (select id from episodes where title_id=?)
+                )
+                delete from episodes where title_id=?
+                """, title, title);
         jdbc.update("delete from titles where id=?", title);
     }
 }

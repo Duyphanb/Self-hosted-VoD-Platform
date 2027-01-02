@@ -206,18 +206,9 @@ class VideoUploadApiIntegrationTests implements PostgresTestDatabase, UploadFixt
 
     @ParameterizedTest
     @ValueSource(strings = {"DRAFT", "PUBLISHED", "ARCHIVED"})
-    void onlyDraftAcceptsUploadEvenWhileBrokerPublicationIsPending(String movieStatus) throws Exception {
+    void uploadCanPrepareACandidateWithoutWithdrawal(String movieStatus) throws Exception {
         when(publisher.publish(any(), any())).thenReturn(new PublishOutcome.TimedOut());
         UUID movieId = movie(movieStatus);
-        if (!"DRAFT".equals(movieStatus)) {
-            upload(movieId, "video/mp4", "upload.pending_1")
-                    .andExpect(status().isConflict())
-                    .andExpect(jsonPath("$.code").value("VIDEO_DRAFT_REQUIRED"));
-            assertThat(pendingJobs(movieId)).isZero();
-            verify(storage, never()).put(anyString(), anyString(), any(), anyLong(), anyString());
-            return;
-        }
-
         upload(movieId, "video/mp4", "upload.pending_1")
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("QUEUED"))

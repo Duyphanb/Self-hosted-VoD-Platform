@@ -33,7 +33,7 @@ export const vietsubReview = {
   cutHelp: 'Ghi rõ phiên bản phim và âm thanh bạn đã đối chiếu để tránh dùng nhầm bản có cảnh cắt khác.',
   invalidate: 'Đổi bản dựng hoặc thời gian phụ đề sẽ xóa các mốc đã kiểm tra. Bạn cần kiểm tra lại.',
   sections: 'Sau nhạc mở đầu hoặc kết phim còn cảnh cần kiểm tra không?',
-  sectionsHint: 'Chọn cho từng phần. Nếu không có, hãy giải thích trong phạm vi kiểm tra ở bước cuối.',
+  sectionsHint: 'Chọn cho từng phần. Nếu không áp dụng, hãy ghi lý do ngay dưới lựa chọn.',
   sectionsLabel: ['Sau nhạc mở đầu', 'Sau phần kết phim'],
   applicable: 'Có cảnh cần kiểm tra',
   omitted: 'Không áp dụng',

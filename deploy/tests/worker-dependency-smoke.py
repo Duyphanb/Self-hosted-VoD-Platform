@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import secrets
 import shutil
 import subprocess
@@ -63,6 +64,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True)
     parser.add_argument("--maven-repository")
+    parser.add_argument("--before-p24a", action="store_true",
+                        help="Test the hypothetical S5-first history in this disposable project only")
     args = parser.parse_args()
     if not re.fullmatch(r"s5w[67]-[a-z0-9][a-z0-9-]*", args.project):
         raise SmokeError("Use a disposable s5w6-* or s5w7-* project")
@@ -98,12 +101,24 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="s5w6-worker-dependencies-") as directory:
         overlay = Path(directory) / "ports.json"
-        overlay.write_text(json.dumps({
+        config_overlay = {
             "services": {name: {"ports": [{"target": port, "host_ip": "127.0.0.1"}],
                                 "networks": ["vod_internal", "audit_published"]}
                          for name, port in (("postgres", 5432), ("minio", 9000))},
             "networks": {"audit_published": {}},
-        }), encoding="utf-8")
+        }
+        if args.before_p24a:
+            migrations = Path(directory) / "pre-p24a"
+            migrations.mkdir()
+            source = ROOT / "backend/common/src/main/resources/db/migration"
+            for path in source.glob("V*__*.sql"):
+                version = int(path.name[1:].split("__")[0])
+                if version <= 37 and version not in (18, 28):
+                    shutil.copyfile(path, migrations / path.name)
+            config_overlay["services"]["flyway"] = {"volumes": [{
+                "type": "bind", "source": str(migrations), "target": "/flyway/sql", "read_only": True
+            }]}
+        overlay.write_text(json.dumps(config_overlay), encoding="utf-8")
         compose = ["docker", "compose", "-p", args.project, "--env-file", os.devnull,
                    "-f", "deploy/docker-compose.yml", "-f", str(overlay)]
 
@@ -125,7 +140,27 @@ def main():
                 if worker[target] != env[source]:
                     raise SmokeError("Compose must map the scoped worker identity")
             run(compose + ["up", "-d", "--wait", "--wait-timeout", "120", "postgres", "minio"], "dependencies-up")
-            run(compose + ["run", "--rm", "flyway"], "migrate-schema")
+            def sql(statement, label):
+                return run(compose + ["exec", "-T", "postgres", "psql", "-XqAt", "-v", "ON_ERROR_STOP=1",
+                                      "-U", "vod_app", "-d", env["POSTGRES_DB"], "-c", statement], label).strip()
+
+            if args.before_p24a:
+                # No runtime roles, historical callback or application process until the V36 fence is installed.
+                run(compose + ["run", "--rm", "-e", "FLYWAY_LOCATIONS=filesystem:/flyway/sql",
+                               "flyway", "-target=35", "migrate"], "history-before-p24a")
+                seed = runpy.run_path(str(ROOT / "deploy/tests/catalog-revisions-migration-smoke.py"))["SEED"]
+                sql(seed.replace("SET LOCAL ROLE fixture_backend", "SET LOCAL ROLE vod_owner"), "seed-before-p24a")
+                run(compose + ["run", "--rm", "--no-deps", "flyway", "-target=36", "migrate"], "migrate-to-36")
+                if sql("""SELECT NOT EXISTS (SELECT FROM flyway_schema_history WHERE version IN ('18','28'))
+                         AND (SELECT count(*)=2 FROM released_episode_assets)
+                         AND (SELECT count(*)=2 FROM pg_trigger WHERE tgname IN ('asset_transition','job_transition'))
+                         AND to_regprocedure('public.record_first_playable()') IS NULL
+                         AND NOT has_table_privilege('s5w6_worker','video_assets','UPDATE')
+                         AND NOT has_database_privilege('vod_owner',current_database(),'TEMP')""",
+                       "verify-intermediate") != "t":
+                    raise SmokeError("Unexpected intermediate history or worker grants")
+            else:
+                run(compose + ["run", "--rm", "flyway"], "migrate-schema")
             run(compose + ["run", "--rm", "--no-deps", "minio-init"], "provision-storage")
             test_env = dict(env)
             test_env.update({name: value for name, value in worker.items()
@@ -146,6 +181,23 @@ def main():
                 maven.insert(5, "-Dmaven.repo.local=" + args.maven_repository)
             run(maven, "worker-boundary-tests", timeout=600, child_env=test_env)
             require_reports(reports)
+            if args.before_p24a:
+                if sql("""SELECT NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='episodes'::regclass
+                                          AND attname='first_playable_at')""", "jdbc-ready-no-marker") != "t":
+                    raise SmokeError("Markers installed before worker tests finished")
+                run(compose + ["run", "--rm", "--no-deps", "flyway", "-target=37", "migrate"], "install-markers")
+                if sql("""SELECT (SELECT count(*)=2 AND count(DISTINCT first_playable_at)=1
+                                  AND bool_and(first_playable_kind='LEGACY') FROM episodes
+                                  WHERE first_playable_at IS NOT NULL)
+                          AND (SELECT count(*)=2 AND bool_and(t.first_playable_source='LEGACY'
+                                  AND t.first_playable_at=e.first_playable_at)
+                               FROM titles t JOIN episodes e ON e.title_id=t.id WHERE t.first_playable_at IS NOT NULL)
+                          AND NOT EXISTS (SELECT FROM episodes e LEFT JOIN released_episode_assets r ON r.episode_id=e.id
+                                          WHERE e.first_playable_at IS NOT NULL AND r.asset_id IS NULL)
+                          AND (SELECT count(*)=35 AND bool_and(success) FROM flyway_schema_history
+                               WHERE version IS NOT NULL)""", "verify-legacy-markers") != "t":
+                    raise SmokeError("Unexpected LEGACY observation")
+                print("PASS S5-first lab, V36 JDBC READY without marker, V37 single LEGACY observation", flush=True)
         except BaseException:
             try:
                 run(compose + ["down", "--volumes", "--remove-orphans"], "cleanup")

@@ -354,6 +354,54 @@ test('a 404 after the asset was replaced reloads the new asset at the current po
   expect(await serverCount(request, 'playback')).toBe(2);
 });
 
+for (const cut of ['SAME', 'NEW'] as const) {
+  test('S5 ' + cut + ' shares one playback read across overlapping progress 409 and HLS 404', async ({
+    page, request
+  }) => {
+    await signIn(page);
+    await openPlayerAndWaitForSegment(page, request);
+    const saves: unknown[] = [];
+    await page.route('**/episodes/*/progress', route => {
+      saves.push(route.request().postDataJSON());
+      return route.fulfill({ status: 409, json: { status: 409, code: 'VIDEO_ASSET_NOT_CURRENT',
+        message: 'Selection changed', timestamp: new Date().toISOString() } });
+    });
+    let reads = 0;
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await page.route('**/episodes/*/playback', async route => {
+      reads += 1;
+      await wait;
+      const response = await route.fetch();
+      const fresh = await response.json();
+      return route.fulfill({ response, json: { ...fresh, activationGeneration: '2',
+        timelineId: cut === 'SAME' ? fresh.timelineId : '13826e87-54c5-44ee-8f38-42376e777c21' } });
+    });
+    // The fixture deliberately holds actual hls.js segment requests. Supply only the media clock events.
+    await page.locator('video').evaluate(video => {
+      Object.defineProperty(video, 'currentTime', { configurable: true, value: 12, writable: true });
+      video.dispatchEvent(new Event('playing'));
+      video.dispatchEvent(new Event('pause'));
+    });
+    try {
+      await expect.poll(() => reads).toBe(1);
+      await control(request, { currentAsset: ASSET_B, releaseSegments: true });
+      await expect.poll(() => attempts(request, SEGMENT_A)).toEqual(['alice-1 -> 404']);
+      await expect.poll(() => page.locator('video').evaluate(node => node.getAttribute('src'))).toBeFalsy();
+    } finally {
+      release();
+    }
+    const segment = cut === 'SAME' ? SEGMENT_B : SEGMENT_B.replace('00002', '00000');
+    await expect.poll(() => allAttempts(request, segment)).toEqual(['alice-1 -> held']);
+    expect(reads).toBe(1);
+    expect(await serverCount(request, 'playback')).toBe(2);
+    expect(saves).toEqual([expect.objectContaining({ activationGeneration: '1', currentSeconds: 12 })]);
+    await expect(playerAlert(page)).toHaveCount(0);
+  });
+}
+
 test('a 404 without a current asset shows that the video is no longer available', async ({
   page,
   request

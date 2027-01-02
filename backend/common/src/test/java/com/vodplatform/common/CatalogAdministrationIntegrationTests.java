@@ -113,7 +113,7 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
         UUID title = createTitle(input);
         UUID episode = EpisodeFixtures.episode(jdbc, title);
         seedReady(episode);
-        var published = body(replaceTitle(title, input, ContentType.MOVIE, MovieStatus.PUBLISHED)
+        var published = body(publish(title, null)
                 .andExpect(status().isOk()));
         assertThat(published.has("firstPlayableAt")).isFalse();
         String query = """
@@ -124,7 +124,8 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
         var launch = jdbc.queryForObject(query, java.sql.Timestamp.class, title);
         assertThat(launch).isNotNull();
         archiveTitle(title);
-        replaceTitle(title, input, ContentType.MOVIE, MovieStatus.PUBLISHED).andExpect(status().isOk());
+        replaceTitle(title, input, ContentType.MOVIE, MovieStatus.DRAFT).andExpect(status().isOk());
+        publish(title, null).andExpect(status().isOk());
         assertThat(jdbc.queryForObject(query, java.sql.Timestamp.class, title)).isEqualTo(launch);
     }
 
@@ -133,13 +134,13 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
         var input = titleInput("Unreviewed", ContentType.TV_SEASON, MovieStatus.DRAFT, null, null);
         UUID title = createTitle(input);
         UUID draft = episode(title, "Private", "DRAFT");
-        replaceTitle(title, input, ContentType.TV_SEASON, MovieStatus.PUBLISHED).andExpect(status().isOk());
+        publish(title, null).andExpect(status().isOk());
         mvc.perform(post(TITLES + SERIES, title).header("Authorization", admin).contentType("application/json")
                         .content(json(Map.of("status", "PUBLISHED", "name", "Rejected", "expectedOrderVersion", "1"))))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VIETSUB_REQUIRED"));
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PUBLICATION_CONFLICT"));
         mvc.perform(put(EPISODES + "/{id}", draft).header("Authorization", admin).contentType("application/json")
                         .content(json(Map.of("status", "PUBLISHED", "name", "Rejected", "expectedVersion", "0"))))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VIETSUB_REQUIRED"));
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PUBLICATION_CONFLICT"));
         assertThat(episodeService.get(draft).version()).isEqualTo("0");
         assertThat(episodeService.list(title, 0, 1, null).orderVersion()).isEqualTo("1");
         assertThat(jdbc.queryForList("SELECT id FROM episodes WHERE title_id=?", UUID.class, title))
@@ -155,11 +156,8 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
         seedReady(episode(title, "First", "PUBLISHED"));
         UUID next = episode(title, "Second", "DRAFT");
         seedReady(next);
-        replaceTitle(title, input, ContentType.TV_SEASON, MovieStatus.PUBLISHED).andExpect(status().isOk());
-        mvc.perform(put(EPISODES + "/{id}", next).header("Authorization", admin)
-                        .contentType("application/json")
-                        .content(json(Map.of("status", "PUBLISHED", "expectedVersion", "0"))))
-                .andExpect(status().isOk());
+        publish(title, null).andExpect(status().isOk());
+        publish(title, next).andExpect(status().isOk());
         assertThat(jdbc.queryForObject("""
                 SELECT first_playable_group_id FROM episodes
                 WHERE id=? AND first_playable_kind='UPDATE' AND first_playable_at IS NOT NULL
@@ -244,7 +242,7 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
                 .andExpect(jsonPath("$.sourceStreams[1].reason").value("PGS_NOT_PRESERVED"));
         mvc.perform(get(EPISODES + "/{id}", episode).header("Authorization", viewer))
                 .andExpect(status().isForbidden());
-        jdbc.update("UPDATE titles SET status = 'PUBLISHED' WHERE id = ?", title);
+        publish(title, null).andExpect(status().isOk());
         mvc.perform(get("/api/v1/titles/{id}/episodes", title).header("Authorization", viewer))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(episode.toString()))
                 .andExpect(jsonPath("$.items[0].version").doesNotHaveJsonPath())
@@ -270,13 +268,14 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
                 .andExpect(jsonPath("$.items[0].status").value("PUBLISHED"));
         mvc.perform(get(TITLES + SERIES, title).header("Authorization", viewer)).andExpect(status().isForbidden());
         replaceTitle(title, input, ContentType.MOVIE, MovieStatus.DRAFT)
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TITLE_CONTENT_TYPE_CONFLICT"));
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PUBLICATION_CONFLICT"));
 
-        replaceTitle(title, input, ContentType.TV_SEASON, MovieStatus.PUBLISHED).andExpect(status().isOk());
+        publish(title, null).andExpect(status().isOk());
         archiveTitle(title);
         mvc.perform(get("/api/v1/titles/{id}/episodes", title).header("Authorization", viewer))
                 .andExpect(status().isNotFound());
-        jdbc.update("UPDATE titles SET status = 'PUBLISHED' WHERE id = ?", title);
+        replaceTitle(title, input, ContentType.TV_SEASON, MovieStatus.DRAFT).andExpect(status().isOk());
+        publish(title, null).andExpect(status().isOk());
         mvc.perform(get("/api/v1/titles/{id}/episodes", title).header("Authorization", viewer))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.page.totalElements").value(1))
                 .andExpect(jsonPath("$.items[0].name").value("Prepared"));
@@ -290,7 +289,7 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
         UUID second = episode(title, "Next", "PUBLISHED");
         seedReady(first);
         seedReady(second);
-        replaceTitle(title, input, ContentType.TV_SEASON, MovieStatus.PUBLISHED)
+        publish(title, null)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.completedPlayableEpisodeCount").doesNotHaveJsonPath());
         mvc.perform(get("/api/v1/episodes/{id}", first).header("Authorization", viewer))
@@ -391,7 +390,10 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
         putMember(title, payload.put("expectedEpisodeCount", 1)).andExpect(status().isOk());
         putMember(title, payload.put("contentType", "MOVIE")).andExpect(status().isBadRequest());
         payload.remove("expectedEpisodeCount");
-        putMember(title, payload).andExpect(status().isOk()).andExpect(jsonPath("$.expectedEpisodeCount").isEmpty());
+        putMember(title, payload).andExpect(status().isConflict());
+        convert(title);
+        mvc.perform(get(TITLES + "/{id}", title).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.expectedEpisodeCount").isEmpty());
         putMember(title, payload.put("contentType", "OVA").put("expectedEpisodeCount", 1))
                 .andExpect(status().isOk());
         episode(title, "More", "PUBLISHED");
@@ -415,18 +417,25 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
                         .content(json(Map.of("status", "DRAFT", "expectedOrderVersion", "0"))))
                 .andExpect(status().isConflict());
 
-        replaceTitle(title, input, ContentType.TV_SEASON, MovieStatus.ARCHIVED).andExpect(status().isOk());
+        replaceTitle(title, input, ContentType.TV_SEASON, MovieStatus.ARCHIVED).andExpect(status().isConflict());
+        replaceTitle(title, input, ContentType.TV_SEASON, MovieStatus.DRAFT).andExpect(status().isOk());
         mvc.perform(delete(EPISODES + "/{id}", episode).param("expectedVersion", "0").header("Authorization", admin))
                 .andExpect(status().isNoContent());
         replaceTitle(title, input, ContentType.MOVIE, MovieStatus.DRAFT).andExpect(status().isConflict());
         mvc.perform(put(EPISODES + "/{id}", episode).header("Authorization", admin)
                         .contentType("application/json")
                         .content(json(Map.of("status", "PUBLISHED", "expectedVersion", "1"))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PUBLISHED"));
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PUBLICATION_CONFLICT"));
+        mvc.perform(put(EPISODES + "/{id}", episode).header("Authorization", admin)
+                        .contentType("application/json")
+                        .content(json(Map.of("status", "DRAFT", "expectedVersion", "1"))))
+                .andExpect(status().isOk());
+        convert(title);
         replaceTitle(title, input, ContentType.MOVIE, MovieStatus.PUBLISHED)
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VIETSUB_REQUIRED"));
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PUBLICATION_CONFLICT"));
         seedReady(episode);
-        replaceTitle(title, input, ContentType.MOVIE, MovieStatus.PUBLISHED)
+        publish(title, null).andExpect(status().isOk());
+        mvc.perform(get(TITLES + "/{id}", title).header("Authorization", admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.episode.id").value(episode.toString()));
     }
 
@@ -687,7 +696,7 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
         UUID first = createTitle(titleInput("First", ContentType.OVA, MovieStatus.PUBLISHED, group, 2));
         UUID second = createTitle(titleInput("Hidden", ContentType.OVA, MovieStatus.ARCHIVED, group, 4));
         mvc.perform(get(FRANCHISES + "/{id}", group).header("Authorization", admin).param("size", "1"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].version").value("0"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].version").value("1"))
                 .andExpect(jsonPath("$.items[0].franchise.order").value(2))
                 .andExpect(jsonPath("$.orderVersion").value("2"));
         franchiseService.reorder(group, List.of(first, second), "2");
@@ -1015,10 +1024,7 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
         var input = titleInput("Switch", ContentType.OVA, MovieStatus.DRAFT, null, null);
         UUID title = createTitle(input);
         episode(title, "Only", "PUBLISHED");
-        var film = new UpsertMovieRequest(input.title(), input.slug(), input.description(), input.releaseYear(),
-                null, input.genreIds(), input.people(), input.status(), ContentType.MOVIE, null);
-        var edit = new CatalogInputs(jdbc).bind(film, title);
-        afterWriter(title, () -> movieService.update(title, edit), batchAt("1", 1))
+        afterWriter(title, () -> convert(title), batchAt("1", 1))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TITLE_CONTENT_TYPE_CONFLICT"));
         assertThat(count(title)).isOne();
     }
@@ -1100,12 +1106,12 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
     }
 
     private UUID createTitle(UpsertMovieRequest input) throws Exception {
-        if (input.status() == MovieStatus.PUBLISHED && input.contentType() == ContentType.MOVIE) {
+        if (input.status() == MovieStatus.PUBLISHED) {
             UUID title = createTitle(new UpsertMovieRequest(input.title(), input.slug(), input.description(),
                     input.releaseYear(), input.maturityRating(), input.genreIds(), input.people(), MovieStatus.DRAFT,
                     input.contentType(), input.partLabel(), input.franchiseId(), input.franchiseOrder()));
-            seedReady(EpisodeFixtures.episode(jdbc, title));
-            replaceTitle(title, input, ContentType.MOVIE, MovieStatus.PUBLISHED).andExpect(status().isOk());
+            if (input.contentType() == ContentType.MOVIE) seedReady(EpisodeFixtures.episode(jdbc, title));
+            publish(title, null).andExpect(status().isOk());
             return title;
         }
         UUID id = id(body(mvc.perform(post(TITLES).header("Authorization", admin)
@@ -1132,10 +1138,45 @@ class CatalogAdministrationIntegrationTests implements PostgresTestDatabase {
 
     private UUID episode(UUID title, String name, String state) throws Exception {
         var version = episodeService.list(title, 0, 1, null).orderVersion();
-        return id(body(mvc.perform(post(TITLES + SERIES, title).header("Authorization", admin)
+        UUID id = id(body(mvc.perform(post(TITLES + SERIES, title).header("Authorization", admin)
                 .contentType("application/json")
-                .content(json(Map.of("name", name, "status", state, "expectedOrderVersion", version))))
+                .content(json(Map.of("name", name, "status", "DRAFT", "expectedOrderVersion", version))))
                 .andExpect(status().isCreated())));
+        // Legacy private parents can already contain PUBLISHED children. Only the isolated fixture seeds that state.
+        if (!state.equals("DRAFT")) jdbc.update("update episodes set status=? where id=?", state, id);
+        return id;
+    }
+
+    private ResultActions publish(UUID title, UUID episode) throws Exception {
+        String path = TITLES + "/" + title;
+        String scope = episode == null ? "TITLE" : "EPISODE";
+        var request = get(path + "/publication").param("scope", scope).header("Authorization", admin);
+        if (episode != null) request.param("episodeId", episode.toString());
+        var plan = body(mvc.perform(request).andExpect(status().isOk()));
+        var confirmation = mapper.createObjectNode().put("scope", scope).put("expectedStatus", "DRAFT")
+                .put("expectedTitleVersion", plan.get("titleVersion").asString())
+                .put("expectedOrderVersion", plan.get("orderVersion").asString())
+                .put("publicationSnapshot", plan.get("publicationSnapshot").asString());
+        if (episode != null || "MOVIE".equals(plan.get("type").asString())) {
+            var row = plan.get("episodes").get(0).asObject();
+            for (String name : List.of("reviewStatus", "mode", "eligible", "reasons")) row.remove(name);
+            confirmation.set("episode", row);
+        }
+        return mvc.perform(post(path + "/publish").header("Authorization", admin)
+                .contentType("application/json").content(json(confirmation)));
+    }
+
+    private void convert(UUID title) {
+        try {
+            var child = episodeService.list(title, 0, 1, null).items().getFirst();
+            var input = Map.of("confirmed", true, "expectedTitleVersion", new CatalogInputs(jdbc).version(title),
+                    "expectedOrderVersion", episodeService.list(title, 0, 1, null).orderVersion(),
+                    "episodeId", child.id(), "expectedEpisodeVersion", child.version(), "expectedEpisodeStatus", child.status());
+            mvc.perform(post(TITLES + "/{id}/convert-to-movie", title).header("Authorization", admin)
+                    .contentType("application/json").content(json(input))).andExpect(status().isNoContent());
+        } catch (Exception error) {
+            throw new AssertionError(error);
+        }
     }
 
     private List<UUID> searchIds(String query) throws Exception {

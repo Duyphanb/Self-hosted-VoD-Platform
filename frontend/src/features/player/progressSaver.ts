@@ -7,7 +7,7 @@ export interface ProgressSaverOptions {
   /** A best-effort `keepalive` save at page unload. */
   saveOnUnload(snapshot: ProgressSave): void;
   /** A save of `videoAssetId` answered 409 VIDEO_ASSET_NOT_CURRENT: fetch the playback info again. */
-  onAssetNotCurrent(videoAssetId: string): void;
+  onAssetNotCurrent(snapshot: ProgressSave): void;
   onProgressSuperseded(snapshot: ProgressSave): void;
 }
 
@@ -29,6 +29,7 @@ export interface ProgressSaverOptions {
 export class ProgressSaver {
   private lastSaved: ProgressSave | null = null;
   private inFlight = false;
+  private binding = 0;
   private pending: ProgressSave | null = null;
   private stopped = false;
   private readonly stoppedAssets = new Set<string>();
@@ -36,6 +37,12 @@ export class ProgressSaver {
   private idleWaiters: Array<() => void> = [];
 
   constructor(private readonly options: ProgressSaverOptions) {}
+
+  /** Invalidate queued work and late replies before switching the player binding. */
+  detach(): void {
+    this.binding++;
+    this.pending = null;
+  }
 
   /** A regular save trigger: the 10-second tick, pause, seek, `ended`, page hide or unmount. */
   request(snapshot: ProgressSave): void {
@@ -82,7 +89,7 @@ export class ProgressSaver {
   }
 
   private accepts(snapshot: ProgressSave): boolean {
-    return !this.stopped && !this.stoppedAssets.has(snapshot.videoAssetId)
+    return !this.stopped && !this.stoppedAssets.has(activationKey(snapshot))
       && !this.isSuperseded(snapshot.videoAssetId, snapshot.progressGeneration);
   }
 
@@ -90,12 +97,13 @@ export class ProgressSaver {
     if (sameSave(snapshot, this.lastSaved)) {
       return;
     }
+    const binding = this.binding;
     this.inFlight = true;
     try {
       await this.options.save(snapshot);
-      this.lastSaved = snapshot;
+      if (binding === this.binding) this.lastSaved = snapshot;
     } catch (failure) {
-      this.handleFailure(failure, snapshot);
+      if (binding === this.binding) this.handleFailure(failure, snapshot);
     } finally {
       this.inFlight = false;
     }
@@ -135,17 +143,22 @@ export class ProgressSaver {
       return;
     }
     if (failure.status === 404 || failure.status === 409) {
-      this.stoppedAssets.add(snapshot.videoAssetId);
+      this.stoppedAssets.add(activationKey(snapshot));
     }
     if (failure.status === 409 && failure.apiError?.code === 'VIDEO_ASSET_NOT_CURRENT') {
-      this.options.onAssetNotCurrent(snapshot.videoAssetId);
+      this.options.onAssetNotCurrent(snapshot);
     }
   }
+}
+
+function activationKey(snapshot: ProgressSave): string {
+  return snapshot.videoAssetId + '/' + snapshot.activationGeneration;
 }
 
 function sameSave(left: ProgressSave, right: ProgressSave | null): boolean {
   return right !== null
     && left.videoAssetId === right.videoAssetId
+    && left.activationGeneration === right.activationGeneration
     && left.progressGeneration === right.progressGeneration
     && left.currentSeconds === right.currentSeconds
     && left.finished === right.finished;

@@ -121,7 +121,7 @@ class TitleSearchProjectionTests implements PostgresTestDatabase {
         assertThat(projectionRowIds(titleId)).isEqualTo(rowIds);
         assertThat(matches(titleId, "revisedtitle")).isTrue();
         titles.update(titleId, new UpsertMovieRequest("Revisedtitle", "search-" + UUID.randomUUID(),
-                DESCRIPTION, 2026, null, List.of(genreId.toString()), List.of(), MovieStatus.PUBLISHED,
+                DESCRIPTION, 2026, null, List.of(genreId.toString()), List.of(), MovieStatus.DRAFT,
                 ContentType.MOVIE, "Labelonly").withConditions("2", List.of()));
         assertThat(projectionRowIds(titleId)).isEqualTo(rowIds);
     }

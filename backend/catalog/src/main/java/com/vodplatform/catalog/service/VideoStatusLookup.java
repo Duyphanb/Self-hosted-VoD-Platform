@@ -7,9 +7,9 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Catalog-owned port for video availability (ADR-010). A movie is READY whenever a READY asset
- * exists; otherwise its newest asset by {@code (created_at, id)} supplies the status. Movies
- * without assets are absent from the map and have a null video status. Implementations resolve
+ * Catalog-owned port for video availability (ADR-010). A movie is READY only with an activated
+ * version. A candidate alone still awaits release. Operational status otherwise uses the newest
+ * upload, excluding cancelled and retired media. Implementations resolve
  * a non-empty collection in one statement, and an empty collection without querying.
  */
 public interface VideoStatusLookup {
@@ -21,7 +21,8 @@ public interface VideoStatusLookup {
     /** Current playback status and newest upload report can come from different assets. Admin only. */
     Map<UUID, AdminVideo> adminEpisodeVideos(Collection<UUID> episodeIds);
 
-    record AdminVideo(String status, List<SourceStream> sourceStreams, UUID currentReadyAssetId) {}
+    record AdminVideo(String status, List<SourceStream> sourceStreams, UUID currentReadyAssetId,
+                      long activationGeneration, int candidateCount) {}
 
     record SourceStream(int index, String type, String codec, String language, String outcome, String reason) {}
 

@@ -59,10 +59,8 @@ An outage alone retains the completion for retry. An uncertain COMMIT requires r
 
 ## S5 boundary
 
-The S5 SQL in `first_availability.py` is a test model only. It switches the view, seeds pointers, replaces
-worker rights and exercises expected-generation updates. For S5 first, it applies only the catalog portion
-of V18 against the active reader on populated and fresh fixtures. For P24a first, it retires the READY hook
-and verifies marker preservation. The injected activation aborts and discarded response model client behavior.
-The actual S5 migration, direct worker finish, activation endpoint, timeline carry, retirement, progress locks,
-preview readback and retry controller require their own release and tests. Rehearse both images together then.
+The simulations in `first_availability.py` cover the original P24a assumptions. For #371
+use the [S5 verification](SPRINT-9C.md) with actual V36/V37, permissions, the direct worker,
+private Preview, activation, progress locks and publication. The earlier V18 operator instructions
+apply only to the pre-S5 deployment. Never run an old writer against a switched schema.
 Production also requires the D25 follow-up (#358) and disk layout and headroom verification (#137).

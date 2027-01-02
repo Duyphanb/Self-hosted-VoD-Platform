@@ -35,7 +35,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * too, its failure propagates unchanged after a single warning, which names the SQLSTATE but no
  * request data.
  *
- * <p>The first statement of each attempt takes the PostgreSQL catalog-write lock through the
+ * <p>Except for S5 activation, the first statement of each attempt takes the PostgreSQL catalog-write lock through the
  * search port. This orders indexed source writes with one another and with startup reconciliation.
  * A caller already in a transaction gets a single attempt that joins it. Such a caller must
  * enter the write wrapper before reading or locking catalog rows.
@@ -76,16 +76,28 @@ public class CatalogWriteRetry {
     }
 
     <T> T execute(Function<TitleSearchIndex, T> write) {
+        return execute(write, false);
+    }
+
+    /** S5 selection mutates no indexed fields. Serialize on its title, with one deadlock budget per request. */
+    public <T> T activate(Supplier<T> write) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("Activation must own its transaction");
+        }
+        return execute(ignored -> write.get(), true);
+    }
+
+    private <T> T execute(Function<TitleSearchIndex, T> write, boolean activation) {
         Objects.requireNonNull(write, "write");
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            return attempt(write);
+            return attempt(write, activation);
         }
         for (int attempt = 1; ; attempt++) {
             try {
-                return attempt(write);
+                return attempt(write, activation);
             } catch (RuntimeException failure) {
                 String sqlState = retryableSqlState(failure);
-                if (sqlState == null) {
+                if (sqlState == null || (activation && !"40P01".equals(sqlState))) {
                     throw failure;
                 }
                 if (attempt == MAX_ATTEMPTS) {
@@ -104,9 +116,9 @@ public class CatalogWriteRetry {
         }
     }
 
-    private <T> T attempt(Function<TitleSearchIndex, T> write) {
+    private <T> T attempt(Function<TitleSearchIndex, T> write, boolean activation) {
         return transactionTemplate.execute(status -> {
-            searchIndex.lockCatalogWrites();
+            if (!activation) searchIndex.lockCatalogWrites();
             return write.apply(searchIndex);
         });
     }

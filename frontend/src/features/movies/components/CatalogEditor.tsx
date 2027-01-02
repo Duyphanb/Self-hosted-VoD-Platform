@@ -84,6 +84,10 @@ export function CatalogEditor({ titleId, current, orderVersion, film, mutate, ca
   }
   async function save() {
     if (sending.current || review) return;
+    if (episode && !film && base.status !== 'PUBLISHED' && values.status === 'PUBLISHED') {
+      setError('Hãy lưu bản nháp và xác nhận công khai tại Tập phim.');
+      return;
+    }
     sending.current = true;
     setPending(true);
     setError(undefined);
@@ -188,7 +192,8 @@ export function CatalogEditor({ titleId, current, orderVersion, film, mutate, ca
         {!film && <Field id="catalog-status" label={t.status}>
           {props => <Select {...props} name="status" value={values.status}
             onChange={event => change({ status: event.target.value as MovieStatus })}>
-            {Object.entries(strings.catalogStatuses).map(([status, title]) =>
+            {Object.entries(strings.catalogStatuses)
+              .filter(([status]) => !episode || status !== 'PUBLISHED' || base.status === 'PUBLISHED').map(([status, title]) =>
               <option key={status} value={status}>{title}</option>)}
           </Select>}
         </Field>}

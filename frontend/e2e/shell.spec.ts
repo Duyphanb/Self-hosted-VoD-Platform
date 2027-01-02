@@ -2151,7 +2151,7 @@ test('S4 loads parts and episodes independently, retries and keeps hidden gaps o
   let available = false;
   await page.route('**/api/v1/episodes/' + episodeId + '/playback', route => route.fulfill({ json: {
     episodeId, titleId, videoAssetId: episodeId, hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
-    status: 'READY', progressGeneration: 0, nextEpisodeUnavailable: !available,
+    status: 'READY', activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d', progressGeneration: 0, nextEpisodeUnavailable: !available,
     nextEpisode: available ? { episodeId: franchiseId, displayLabel: '3' } : null
   } }));
   await page.route('**/api/v1/titles/' + titleId, route => route.fulfill({ json: series }));
@@ -2213,6 +2213,7 @@ test('S4 loads parts and episodes independently, retries and keeps hidden gaps o
     return route.fulfill({ json: {
       episodeId: later.id, titleId, videoAssetId: episodeId,
       hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
+      activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
       progressGeneration: 0, nextEpisodeUnavailable: blocked, nextEpisode: null
     } });
   });
@@ -2303,6 +2304,7 @@ async function seriesFixture(page: Page) {
   await page.route('**/api/v1/episodes/' + episodeId + '/playback', route => route.fulfill({ json: {
     episodeId, titleId, videoAssetId: episodeId, hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
     vietsubMode: 'HARD', vietsubRevision: '1', subtitles: [],
+    activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
     progressGeneration: 0, nextEpisodeUnavailable: false, nextEpisode: { episodeId: items[1].id, displayLabel: '2' }
   } }));
   // Keep the first segment pending as in server.mjs. A terminal HLS error would
@@ -2324,6 +2326,7 @@ test('P22 blocked start places the manual play button over the video at 320 px',
   } }));
   await page.route('**/api/v1/episodes/' + second + '/playback', route => route.fulfill({ json: {
     episodeId: second, titleId, videoAssetId: second, hlsManifestUrl: '/hls/video-assets/' + second + '/master.m3u8',
+    activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
     progressGeneration: 0, nextEpisodeUnavailable: true, nextEpisode: null
   } }));
   await page.setViewportSize({ width: 320, height: 720 });
@@ -2476,6 +2479,7 @@ test('M7 keeps the status, first cue and controls separate while loading at 200%
     await pending;
     await route.fulfill({ json: {
       episodeId, titleId, videoAssetId: episodeId, hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
+      activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
       progressGeneration: 0, nextEpisodeUnavailable: true, nextEpisode: null,
       vietsubMode: 'SIDECAR', vietsubRevision: '1', subtitles: [track]
     } });
@@ -4244,3 +4248,70 @@ test('9C Studio checks a previously opened episode list again on resume and keep
     expect(writes).toEqual([]);
     expect(reads).toBe(2);
   });
+
+test('S5 confirms the checked pages once, separates a lost response and keeps keyboard access', async ({ page }) => {
+  await fixtures(page);
+  await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' });
+  const path = '/admin/titles/' + titleId;
+  const rows = Array.from({ length: 101 }, (_, i) => ({
+    ...adminEpisode, id: batchId(i + 1), ordinal: i + 1, displayLabel: String(i + 1),
+    name: 'Chuyến tàu băng qua đèo Hải Vân', status: i < 66 ? 'ARCHIVED' : 'DRAFT',
+    currentReadyAssetId: batchId(1000 + i), activationGeneration: '2', candidateCount: 0
+  }));
+  const checked: string[] = [];
+  const writes: string[] = [];
+  await page.route('**/api/v1' + path, route => route.fulfill({ json: {
+    ...detail, genres: adminGenres, contentType: 'TV_SEASON', episode: null, episodeCount: rows.length, franchiseRole: null
+  } }));
+  await page.route('**/api/v1' + path + '/episodes?*', route => {
+    const index = Number(new URL(route.request().url()).searchParams.get('page'));
+    return route.fulfill({ json: { orderVersion: '8', items: rows.slice(index * 100, (index + 1) * 100),
+      page: { ...onePage, page: index, totalPages: 2, totalElements: rows.length } } });
+  });
+  await page.route('**/api/v1' + path + '/publication?*', route => {
+    const id = new URL(route.request().url()).searchParams.get('episodeId');
+    const ep = rows.find(item => item.id === id)!;
+    checked.push(ep.id);
+    const eligible = ep.ordinal !== 68;
+    return route.fulfill({ json: {
+      titleId, type: 'TV_SEASON', titleStatus: title.status, titleVersion: title.version, orderVersion: '8',
+      scope: 'EPISODE', publicationSnapshot: 'a'.repeat(64), reasons: eligible ? [] : ['VIETSUB_REQUIRED'],
+      episodes: [{ episodeId: ep.id, episodeVersion: ep.version, ordinal: ep.ordinal, episodeStatus: ep.status,
+        activeVideoAssetId: ep.currentReadyAssetId, activationGeneration: '2', eligible, attempt: '1',
+        reviewRevision: '3', setRevision: '2', mode: 'SIDECAR' }]
+    } });
+  });
+  await page.route('**/api/v1' + path + '/publish', route => {
+    const ep = rows.find(item => item.id === route.request().postDataJSON().episode.episodeId)!;
+    writes.push(ep.id);
+    ep.status = 'PUBLISHED';
+    if (writes.length === 2) return route.abort();
+    return route.fulfill({ json: { scope: 'EPISODE', id: ep.id, status: 'PUBLISHED', version: '10' } });
+  });
+  await page.goto(path + '/episodes');
+  const launch = page.locator('#release-studio');
+  await launch.focus();
+  await launch.press('Enter');
+  await page.getByRole('button', { name: '2 · Công khai tập' }).click();
+  await page.getByRole('button', { name: 'Chọn tất cả trên mọi trang' }).click();
+  await page.getByRole('button', { name: 'Kiểm tra trước khi xác nhận · 35' }).click();
+  const submit = page.getByRole('button', { name: 'Xác nhận công khai · 34' });
+  await expect(submit).toBeEnabled({ timeout: 15000 });
+  expect(checked).toEqual(rows.slice(66).map(item => item.id));
+  expect(writes).toEqual([]);
+  await expect(page.getByRole('heading', { name: 'Xác nhận · Công khai' })).toBeFocused();
+  for (const width of [320, 390, 768, 1024, 1440, 720]) {
+    await page.setViewportSize({ width, height: width === 720 ? 480 : 880 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  }
+  await page.addStyleTag({ content: 'html { font-size: 200% }' });
+  await submit.focus();
+  await submit.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Kết quả · Công khai' })).toBeFocused();
+  await expect(page.getByText(/Thành công 1/)).toHaveText(/Bị chặn 1.*Chưa gửi 32.*Thành công 1.*Chưa xác định 1/);
+  expect(writes).toEqual([batchId(67), batchId(69)]);
+  expect(checked.slice(35)).toEqual([batchId(69)]);
+  await page.getByRole('button', { name: 'Đóng kết quả' }).click();
+  await page.getByRole('button', { name: 'Tập phim', exact: true }).click();
+  await expect(launch).toBeFocused();
+});

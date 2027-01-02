@@ -999,7 +999,7 @@
             }
           ]
         },
-        "method": "PUT",
+        "method": "POST",
         "header": [
           {
             "key": "Content-Type",
@@ -1007,22 +1007,10 @@
             "type": "text"
           }
         ],
-        "url": {
-          "raw": "{{baseUrl}}/api/v1/admin/titles/{{movieId}}",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "admin",
-            "titles",
-            "{{movieId}}"
-          ]
-        },
+        "url": "{{baseUrl}}/api/v1/admin/titles/{{movieId}}/publish",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"expectedVersion\": \"{{movieVersion}}\",\n  \"title\": \"{{title2}}\",\n  \"slug\": \"{{slug2}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genreIds\": [\n    \"{{genreId}}\"\n  ],\n  \"people\": [\n    {\n      \"personId\": \"{{personId}}\",\n      \"role\": \"DIRECTOR\"\n    }\n  ],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\"\n}",
+          "raw": "{{fixturePublication}}",
           "options": {
             "raw": {
               "language": "json"
@@ -1192,7 +1180,7 @@
             }
           ]
         },
-        "method": "PUT",
+        "method": "POST",
         "header": [
           {
             "key": "Content-Type",
@@ -1200,10 +1188,10 @@
             "type": "text"
           }
         ],
-        "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}",
+        "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}/publish",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"expectedVersion\": \"{{fixtureVersion}}\",\n  \"title\": \"{{title0}}\",\n  \"slug\": \"{{slug0}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genreIds\": [\n    \"{{genreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\"\n}",
+          "raw": "{{fixturePublication}}",
           "options": {
             "raw": {
               "language": "json"
@@ -1338,7 +1326,7 @@
             }
           ]
         },
-        "method": "PUT",
+        "method": "POST",
         "header": [
           {
             "key": "Content-Type",
@@ -1346,10 +1334,10 @@
             "type": "text"
           }
         ],
-        "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}",
+        "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}/publish",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"expectedVersion\": \"{{fixtureVersion}}\",\n  \"title\": \"{{title1}}\",\n  \"slug\": \"{{slug1}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genreIds\": [\n    \"{{genreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\"\n}",
+          "raw": "{{fixturePublication}}",
           "options": {
             "raw": {
               "language": "json"
@@ -1484,7 +1472,7 @@
             }
           ]
         },
-        "method": "PUT",
+        "method": "POST",
         "header": [
           {
             "key": "Content-Type",
@@ -1492,10 +1480,10 @@
             "type": "text"
           }
         ],
-        "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}",
+        "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}/publish",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"expectedVersion\": \"{{fixtureVersion}}\",\n  \"title\": \"{{title3}}\",\n  \"slug\": \"{{slug3}}\",\n  \"description\": \"Newman Sprint 3 catalog fixture.\",\n  \"releaseYear\": 2024,\n  \"maturityRating\": \"T13\",\n  \"genreIds\": [\n    \"{{genreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\"\n}",
+          "raw": "{{fixturePublication}}",
           "options": {
             "raw": {
               "language": "json"
@@ -1752,7 +1740,10 @@
             "{{movieId}}"
           ],
           "query": [
-            { "key": "expectedVersion", "value": "{{publishedVersion}}" }
+            {
+              "key": "expectedVersion",
+              "value": "{{publishedVersion}}"
+            }
           ]
         }
       }
@@ -1976,7 +1967,11 @@
         "auth": {
           "type": "bearer",
           "bearer": [
-            { "key": "token", "value": "{{adminAccessToken}}", "type": "string" }
+            {
+              "key": "token",
+              "value": "{{adminAccessToken}}",
+              "type": "string"
+            }
           ]
         },
         "url": "{{baseUrl}}/api/v1/admin/titles/{{movieId}}?expectedVersion={{publishedVersion}}"

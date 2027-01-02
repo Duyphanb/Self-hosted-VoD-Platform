@@ -186,7 +186,7 @@ class ContinueWatchingApiIntegrationTests implements PostgresTestDatabase {
                 case 0 -> jdbc.update("update titles set status='DRAFT' where id=?", id);
                 case 1 -> jdbc.update("update playback_progress set finished=true where episode_id=?",
                         EpisodeFixtures.episode(jdbc, id));
-                default -> jdbc.update("update video_assets set status='QUEUED' where episode_id=?",
+                default -> jdbc.update("delete from vietsub_history where episode_id=?",
                         EpisodeFixtures.episode(jdbc, id));
             }
         }
@@ -385,7 +385,7 @@ class ContinueWatchingApiIntegrationTests implements PostgresTestDatabase {
     private void saveSecondEpisode(UUID episode, UUID asset, int position) throws Exception {
         mvc.perform(put("/api/v1/episodes/{id}/progress", episode).header("Authorization", token)
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"videoAssetId":"%s","currentSeconds":%d,"finished":false,"progressGeneration":0}
+                                {"videoAssetId":"%s","currentSeconds":%d,"finished":false,"activationGeneration":"1","progressGeneration":0}
                                 """.formatted(asset, position)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentSeconds").value(position))

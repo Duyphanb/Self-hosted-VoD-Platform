@@ -114,7 +114,7 @@ class WorkerJdbcPostgresTest {
                     var connection = fixture.worker().getConnection()) {
                 var service = fixture.service();
                 var attempt = fixture.attempt();
-                try (var seed = fixture.backend().getConnection()) {
+                try (var seed = corruptionConnection(fixture.backend())) {
                     update(seed, "UPDATE video_assets SET source_streams = '[]' WHERE id = ?", attempt.assetId());
                 }
                 if (claim) assertEquals(ClaimOutcome.ACQUIRED, service.claim(attempt).outcome());
@@ -149,6 +149,19 @@ class WorkerJdbcPostgresTest {
             var ready = fixture.snapshot();
             assertEquals("READY", ready.assetState());
             assertEquals("READY", ready.jobState());
+            // The fixture deletes its media at close. Check this exact commit before cleanup,
+            // on both the normal schema and the isolated V36-before-P24a path.
+            try (var connection = fixture.backend().getConnection(); var query = connection.prepareStatement("""
+                    SELECT a.timeline_id IS NULL AND a.retired_at IS NULL AND e.active_video_asset_id IS NULL
+                           AND e.activation_generation = 0 AND (to_jsonb(e)->>'first_playable_at') IS NULL
+                    FROM video_assets a JOIN episodes e ON e.id = a.episode_id WHERE a.id = ?
+                    """)) {
+                query.setObject(1, fixture.attempt().assetId());
+                try (var rows = query.executeQuery()) {
+                    assertTrue(rows.next());
+                    assertTrue(rows.getBoolean(1));
+                }
+            }
             assertEquals(expected.hls().masterKey(), ready.masterKey());
             assertEquals(expected.hls().bucket(), ready.hlsBucket());
             assertEquals(2, ready.duration());
@@ -216,8 +229,10 @@ class WorkerJdbcPostgresTest {
 
     @Test
     void malformedTerminalHlsKeepsTheDeliveryUnresolvedOnReplayAndReadback() throws SQLException {
-        try (var fixture = fixture("READY", "READY"); var seed = fixture.backend().getConnection()) {
+        try (var fixture = fixture("QUEUED", "QUEUED"); var seed = corruptionConnection(fixture.backend())) {
             var status = fixture.service();
+            assertEquals(ClaimOutcome.ACQUIRED, status.claim(fixture.attempt()).outcome());
+            assertEquals(FinishOutcome.COMPLETED, status.finish(fixture.attempt(), fixture.ready()).outcome());
             for (String blank : List.of("\t", "\n", "\u2003", "\u001f")) {
                 for (boolean badBucket : List.of(false, true)) {
                     update(seed, "UPDATE video_assets SET hls_bucket=?, hls_master_object_key=? WHERE id=?",
@@ -235,8 +250,9 @@ class WorkerJdbcPostgresTest {
     @Test
     void onlyAConfirmedCommitDeadlockSpendsTheReadyBudget() throws SQLException {
         for (boolean committed : List.of(false, true)) {
-            try (var fixture = fixture("PROCESSING", "PROCESSING");
+            try (var fixture = fixture("QUEUED", "QUEUED");
                     var connection = fixture.worker().getConnection()) {
+                assertEquals(ClaimOutcome.ACQUIRED, fixture.service().claim(fixture.attempt()).outcome());
                 var fault = mock(Connection.class, delegatesTo(connection));
                 if (committed) {
                     doAnswer(invocation -> {
@@ -250,8 +266,9 @@ class WorkerJdbcPostgresTest {
                     }).when(fault).commit();
                 }
                 var source = mock(DataSource.class);
-                when(source.getConnection()).thenReturn(fault);
+                when(source.getConnection()).thenReturn(fixture.worker().getConnection(), fault);
                 var status = new WorkerJobStatus(source);
+                status.recoverOwner(fixture.attempt());
                 var error = assertThrows(SQLException.class, () -> status.finish(fixture.attempt(), fixture.ready()));
                 if (committed) {
                     assertEquals(WorkerJobStatus.CommitOutcomeUnknownException.class, error.getClass());
@@ -450,6 +467,13 @@ class WorkerJdbcPostgresTest {
         return new Fixture(worker, backend, movie, new Attempt(job, asset, 1), raw, holder);
     }
 
+    // Deliberately malformed persisted media cannot be manufactured with either runtime role.
+    private static Connection corruptionConnection(PGSimpleDataSource fixture) throws SQLException {
+        assertEquals("s5w6_fixture", fixture.getDatabaseName());
+        assertArrayEquals(new String[] {"127.0.0.1"}, fixture.getServerNames());
+        return fixture.getConnection("vod_owner", System.getenv("POSTGRES_OWNER_PASSWORD"));
+    }
+
     private static void update(Connection connection, String sql, Object... arguments) throws SQLException {
         try (var statement = connection.prepareStatement(sql)) {
             for (int i = 0; i < arguments.length; i++) statement.setObject(i + 1, arguments[i]);
@@ -457,7 +481,7 @@ class WorkerJdbcPostgresTest {
         }
     }
 
-    private record Fixture(PGSimpleDataSource worker, DataSource backend, UUID movie, Attempt attempt,
+    private record Fixture(PGSimpleDataSource worker, PGSimpleDataSource backend, UUID movie, Attempt attempt,
                            String rawKey, UUID holder) implements AutoCloseable {
         WorkerJobStatus service() {
             return service(worker);

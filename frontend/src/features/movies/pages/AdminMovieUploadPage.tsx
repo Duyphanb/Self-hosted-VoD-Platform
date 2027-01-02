@@ -111,7 +111,6 @@ function MovieUploadForm({ movieId, episode, movie, videoStatus, returnTo }: Mov
   const batch = useCoordinator()?.batch;
   const busy = batch?.state === 'running' || batch?.state === 'stopping';
   const film = movie.contentType === 'MOVIE';
-  const draft = (film ? movie.status : episode?.status) === 'DRAFT';
   const target = episode ?? movie.episode;
   const [checked, setChecked] = useState(false);
   const { phase, file, validation, percent, outcome, pending, canUpload, selectFile, submit, cancel,
@@ -141,11 +140,10 @@ function MovieUploadForm({ movieId, episode, movie, videoStatus, returnTo }: Mov
       {videoStatus === null ? strings.common.none : strings.videoStatuses[videoStatus]}
     </p>
     <LinkButton className="mt-4" variant="secondary" state={origin} to={returnTo}>{backLabel}</LinkButton>
-    {!draft && <div className="mt-3 grid gap-2">
-      <p className="text-amber-200">{film ? studio.movieWithdraw : studio.episodeWithdraw}</p>
-      <LinkButton variant="secondary" state={origin}
-        to={'/admin/titles/' + movieId + (film ? '/edit' : '/episodes')}>{film ? t.info : t.episodes}</LinkButton>
-    </div>}
+    {target && <LinkButton className="ml-2 mt-4" variant="secondary" state={origin}
+      to={'/admin/titles/' + movieId + '/episodes?episode=' + target.id + '&mode=versions'}>
+      Phiên bản của tập
+    </LinkButton>}
     {busy && <p role="status">{studio.busy}</p>}
     {videoStatus === 'READY' && <p>{studio.ready}</p>}
     {target && <p className="mt-3 text-sm text-text-muted [overflow-wrap:anywhere]">
@@ -153,14 +151,14 @@ function MovieUploadForm({ movieId, episode, movie, videoStatus, returnTo }: Mov
     </p>}
     <form className="mt-6 grid gap-4" onSubmit={(event) => {
       event.preventDefault();
-      if (!draft || busy || unresolved) return;
+      if (busy || unresolved) return;
       setChecked(false);
       void submit();
     }}>
       <Field id="movie-video-file" label={strings.upload.file} help={strings.upload.fileHelp(MAX_UPLOAD_SIZE_MB)}
         error={validation ?? undefined}>
         {attributes => <TextInput {...attributes} accept={VIDEO_FILE_ACCEPT}
-          disabled={pending || !draft || busy || unresolved}
+          disabled={pending || busy || unresolved}
           className="file:mr-3 file:min-h-6 file:rounded-control file:border-0 file:bg-raised file:px-2 file:text-text"
           onChange={event => selectFile(event.target.files?.[0] ?? null)} ref={fileInputRef} type="file" />}
       </Field>
@@ -171,7 +169,7 @@ function MovieUploadForm({ movieId, episode, movie, videoStatus, returnTo }: Mov
       </p>}
       <p className="text-sm text-text-muted">{studio.limits}</p>
       <div className="flex flex-wrap gap-3">
-        <Button disabled={!canUpload || busy || !draft || unresolved} type="submit">{strings.upload.button}</Button>
+        <Button disabled={!canUpload || busy || unresolved} type="submit">{strings.upload.button}</Button>
         {phase === 'sending' ? <Button id="cancel-video-upload" variant="secondary" onClick={cancel}>
           {strings.upload.cancelUpload}
         </Button> : null}
