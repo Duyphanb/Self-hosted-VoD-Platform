@@ -85,6 +85,11 @@ Browser protocol tests use controlled responses. They supplement the real video 
   Upload and review B while A remains active. Compare versions, Preview and review against Studio
   screens 13–15. Seek and switch A/B, exit and reload. Require one video, no Viewer requests or
   writes from Preview, no layout overflow at 320, 390, 768, 1024 and 1440 CSS pixels.
+- With A public, open B directly. Import dialogue from SRT and signs from VTT with explicit rights
+  and cut confirmation. Check the binding, file and cue readback for B and unchanged Viewer state
+  for A. Fail Preview and verify cleanup and shared withdrawal against fresh metadata, including
+  PENDING and blocked tracks. No media is needed. Reject changed revisions, generation or lost role.
+  A retired asset has management controls only. Recheck on a narrow viewport and at 200% zoom.
 - For RC-2, include three eligible similar movies so the row can appear. Complete A as another
   viewer. Compare the two callers' recommendation snapshots, progress and watch history before and
   after Admin Preview. Require a watched seed only for the completed viewer. Test 401 and 403 on
@@ -99,5 +104,5 @@ Browser protocol tests use controlled responses. They supplement the real video 
   objects from the approved fixture prefix. RAW, images, active and candidate hashes, metadata and
   QA survived. This result authorizes no cleanup elsewhere.
 
-Marker controls, source management, production rollout, device certification and the deferred Sprint 9
+Marker controls, external source ingestion, production rollout, device certification and the deferred Sprint 9
 performance and accessibility gates are outside this rehearsal. Record actual runs and limits on the PR.

@@ -8,7 +8,8 @@ import { useApiClient, useAuth } from '../../auth/AuthContext';
 import { inspectFile, InvalidSubtitleError, type SubtitleCue } from '../../player/subtitleCues';
 import type { AdminEpisode } from '../catalogAdminApi';
 import { canCheckDecision, conflict, fitsReviewBody, readSnapshot, readTimeline, StaleMapping, unchanged, writeChange,
-  readDecision, revokeDecision, withdrawal, type Change, type DecisionSnapshot, type Snapshot, type Timeline } from './adminApi';
+  readDecision, readManagement, removeWithoutPreview, revokeDecision, withdrawal,
+  type Change, type DecisionSnapshot, type Management, type Snapshot, type Timeline } from './adminApi';
 import type { Row } from './matching';
 import { Review } from './Review';
 import { sameTimeline, shift } from './timing';
@@ -20,6 +21,7 @@ interface Props {
   editable: boolean;
   row?: Row;
   reviewing?: boolean;
+  managementOnly?: boolean;
   onDirty?: (dirty: boolean) => void;
   report: (preview?: Snapshot, message?: string, cut?: string) => void;
   refresh: (reopen?: boolean) => Promise<void>;
@@ -55,15 +57,15 @@ function failureMessage(error: unknown) {
 }
 
 export function Editor({
-  episode, editable, row, report, refresh, busy, setBusy, reviewing = true, onDirty
+  episode, editable, row, report, refresh, busy, setBusy, reviewing = true, onDirty, managementOnly = false
 }: Props) {
   const client = useApiClient();
   useAuth();
   const [identity] = useState(() => client.getAuthenticationSnapshot()!);
   const [draft, show] = useState<Draft>();
-  const [notice, notify] = useState('');
-  const [stopped, setStopped] = useState(false);
-  const [approval, setApproval] = useState<DecisionSnapshot>();
+  const [notice, notify] = useState(managementOnly ? 'Bản đã ngừng sử dụng. Chỉ cho phép gỡ tệp và thu hồi.' : '');
+  const [stopped, setStopped] = useState(managementOnly);
+  const [approval, setApproval] = useState<DecisionSnapshot | Management>();
   const decisionRun = useRef<AbortController>();
   const status = useRef<HTMLParagraphElement>(null);
   const [round, reopen] = useState(0);
@@ -93,6 +95,7 @@ export function Editor({
 
   useEffect(() => {
     if (!valid) return;
+    if (managementOnly) return () => decisionRun.current?.abort();
     const run = new AbortController();
     controller.current = run;
     void load(run.signal).then(data => {
@@ -110,13 +113,18 @@ export function Editor({
       run.abort();
       decisionRun.current?.abort();
     };
-  }, [load, report, round, valid]);
+  }, [load, report, round, valid, managementOnly]);
 
   if (!valid) return null;
-  // Both entry points stop Preview before checking the independent decision endpoint.
-  const check = async (expected?: DecisionSnapshot, reason?: string, roots?: string[]) => {
+  const check = (expected: DecisionSnapshot, reason: string, roots?: string[]) =>
+    void resolve({ kind: 'revoke', expected, reason, roots });
+  // Stop Preview first. An asset withdrawal remains available even when inventory cannot be read.
+  const resolve = async (action: { kind: 'decision' } | { kind: 'manage' }
+    | { kind: 'remove'; expected: Management; id: string }
+    | { kind: 'revoke'; expected: DecisionSnapshot; reason: string; roots?: string[] }) => {
     if (!reviewing || busy || decisionRun.current) return;
-    if (expected && reason && !fitsReviewBody(expected, withdrawal(reason, roots))) {
+    if (action.kind === 'remove' && !editable) return;
+    if (action.kind === 'revoke' && !fitsReviewBody(action.expected, withdrawal(action.reason, action.roots))) {
       notify(t.evidenceLimit);
       return;
     }
@@ -129,16 +137,25 @@ export function Editor({
     show(undefined);
     notify(t.saving);
     try {
-      if (!expected || !reason) {
+      if (action.kind === 'manage' || action.kind === 'remove') {
+        const next = action.kind === 'manage' ? await readManagement(client, identity, episode, signal)
+          : await removeWithoutPreview(client, identity, episode, action.expected, action.id, signal);
+        signal.throwIfAborted();
+        setApproval(next);
+        notify(action.kind === 'remove' ? t.readBack(next.setRevision, next.reviewRevision)
+          : next.managed.length ? copy.uploaded : 'Bản này không có phụ đề rời.');
+        return;
+      }
+      if (action.kind === 'decision') {
         const decision = await readDecision(client, identity, episode, signal);
         signal.throwIfAborted();
         if (decision.status === 'APPROVED') setApproval(decision);
         notify(decision.status === 'APPROVED' ? t.status.APPROVED : t.noApproval);
         return;
       }
-      await revokeDecision(client, identity, episode, expected, reason, signal, roots);
+      await revokeDecision(client, identity, episode, action.expected, action.reason, signal, action.roots);
       signal.throwIfAborted();
-      setStopped(false);
+      setStopped(managementOnly);
       notify(t.withdrawn);
       report(undefined, t.withdrawn);
       await refresh().catch(() => notify(t.withdrawn + ' ' + t.readFailed));
@@ -157,7 +174,7 @@ export function Editor({
 
   if (!draft) return <div className="grid gap-3">
     <p role="status" ref={status} tabIndex={-1}>{notice || t.loading}</p>
-    {notice && <Button disabled={busy} onClick={() => {
+    {notice && !managementOnly && <Button disabled={busy} onClick={() => {
       setStopped(false);
       onDirty?.(false);
       setApproval(undefined);
@@ -166,13 +183,21 @@ export function Editor({
         notify(withRequestId(t.readFailed, error));
       });
     }}>{t.reopen}</Button>}
-    {reviewing && notice && stopped && <Button variant="secondary" disabled={busy} onClick={() => void check()}>
-      {t.checkApproval}
-    </Button>}
+    {reviewing && notice && stopped && <>
+      <Button variant="secondary" disabled={busy} onClick={() => void resolve({ kind: 'manage' })}>
+        Quản lý tệp và quyền nguồn
+      </Button>
+      <Button variant="secondary" disabled={busy} onClick={() => void resolve({ kind: 'decision' })}>
+        {t.checkApproval}
+      </Button>
+    </>}
     {approval && <div hidden={!reviewing} onChange={() => onDirty?.(true)}>
       <p>{t.episodeNumber(approval.episodeId)} · {t.confirmAsset(approval.videoAssetId, approval.attempt)}</p>
       <p>{t.revisions(approval.setRevision, approval.reviewRevision)} · {t.status[approval.status]}</p>
-      <Withdrawal approval={approval} busy={busy} confirm={check} />
+      {'managed' in approval
+        ? <ManagedTracks snapshot={approval} editable={editable} busy={busy} confirm={check}
+            remove={id => void resolve({ kind: 'remove', expected: approval, id })} />
+        : <Withdrawal approval={approval} busy={busy} confirm={check} />}
     </div>}
   </div>;
 
@@ -266,7 +291,7 @@ export function Editor({
     <fieldset disabled={busy} className="grid min-w-0 grid-cols-1 gap-4" key={snapshot.reviewRevision}
       onChange={() => onDirty?.(true)}>
       {reviewing && !editable && <p role="status">{t.requireDraft}</p>}
-      {editable && row && <div hidden={!reviewing}>
+      {editable && !snapshot.hardCleanupRequired && <div hidden={!reviewing}>
         <ImportTrack snapshot={snapshot} row={row} save={(change, cut) => void save(change, false, cut)} />
       </div>}
       {snapshot.hardCleanupRequired && <p role="alert">Bản này có chữ trong hình. Gỡ hết phụ đề rời, sau đó kiểm tra
@@ -285,22 +310,8 @@ export function Editor({
       {(!!snapshot.managed.length || snapshot.status === 'APPROVED') && <details hidden={!reviewing}>
         <summary>{snapshot.status === 'APPROVED' ? copy.managed : copy.uploaded}</summary>
         <div className="grid gap-3 py-2">
-          {!!snapshot.managed.length && <p className="text-sm text-text-muted">
-            {editable ? copy.editWarning : copy.manageHint}
-          </p>}
-          {snapshot.managed.map(track => <details key={track.id}>
-            <summary>{t.trackSize(track.label, track.byteLength)}</summary>
-            {track.blockedReason && <p>{track.blockedReason === 'HARD_OVERLAY'
-              ? 'Đã chặn phụ đề rời để tránh chồng lên chữ trong hình.'
-              : 'Quyền sử dụng đã bị thu hồi. Gỡ tệp này hoặc thay bằng nguồn độc lập.'}</p>}
-            <Button disabled={!editable} variant="secondary" onClick={() => void save({ kind: 'delete', id: track.id })}>
-              {t.confirmDelete(track.label)}
-            </Button>
-          </details>)}
-          {(snapshot.status === 'APPROVED' || snapshot.managed.some(track => track.blockedReason !== 'RIGHTS_REVOKED')) && <>
-            <p>{copy.withdrawalHint}</p>
-            <Withdrawal approval={snapshot} tracks={snapshot.managed} busy={busy} confirm={check} />
-          </>}
+          <ManagedTracks snapshot={snapshot} editable={editable} busy={busy} confirm={check}
+            remove={id => void save({ kind: 'delete', id })} />
         </div>
       </details>}
     </fieldset>
@@ -310,6 +321,33 @@ export function Editor({
       <p>{t.encode(snapshot.videoAssetId, snapshot.attempt, snapshot.durationSeconds)}</p>
       <p>{t.revisions(snapshot.setRevision, snapshot.reviewRevision)}</p>
     </details>
+  </div>;
+}
+
+function ManagedTracks({ snapshot, editable, busy, confirm, remove }: {
+  snapshot: Management;
+  editable: boolean;
+  busy: boolean;
+  confirm: (expected: DecisionSnapshot, reason: string, roots?: string[]) => void;
+  remove: (id: string) => void;
+}) {
+  return <div className="grid gap-3">
+    {!!snapshot.managed.length && <p className="text-sm text-text-muted">
+      {editable ? copy.editWarning : copy.manageHint}
+    </p>}
+    {snapshot.managed.map(track => <details key={track.id}>
+      <summary>{t.trackSize(track.label, track.byteLength)}</summary>
+      {track.blockedReason && <p>{track.blockedReason === 'HARD_OVERLAY'
+        ? 'Đã chặn phụ đề rời để tránh chồng lên chữ trong hình.'
+        : 'Quyền sử dụng đã bị thu hồi. Gỡ tệp này hoặc thay bằng nguồn độc lập.'}</p>}
+      <Button disabled={!editable} variant="secondary" onClick={() => remove(track.id)}>
+        {t.confirmDelete(track.label)}
+      </Button>
+    </details>)}
+    {(snapshot.status === 'APPROVED' || snapshot.managed.some(track => track.blockedReason !== 'RIGHTS_REVOKED')) && <>
+      <p>{copy.withdrawalHint}</p>
+      <Withdrawal approval={snapshot} tracks={snapshot.managed} busy={busy} confirm={confirm} />
+    </>}
   </div>;
 }
 
@@ -339,24 +377,39 @@ function Withdrawal({ approval, busy, confirm, tracks = [] }: {
 }
 
 function ImportTrack({ snapshot, row, save }: {
-  snapshot: Snapshot; row: Row; save: (change: Change, cut: string) => void;
+  snapshot: Snapshot; row?: Row; save: (change: Change, cut: string) => void;
 }) {
-  const existing = snapshot.managed.find(track => track.forced === row.forced);
+  const [picked, pick] = useState<File>();
+  const [signs, setSigns] = useState(false);
+  const file = row?.file ?? picked;
+  const forced = row?.forced ?? signs;
+  const existing = snapshot.managed.find(track => track.forced === forced);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     const rightsNote = String(values.get('rights')).trim();
     const cut = String(values.get('cut')).trim();
-    if (rightsNote && cut) {
-      save({ kind: 'upload', file: row.file, forced: row.forced, rightsNote }, cut);
+    if (file && rightsNote && cut) {
+      save({ kind: 'upload', file, forced, rightsNote }, cut);
     }
   };
-  return <form className="grid gap-3 rounded-panel border border-line p-4" onSubmit={submit}>
-    <p className="text-sm text-text-muted">{copy.editWarning}</p>
-    <div className="review-grid">
-      <label>{t.checkedCut}<input name="cut" required pattern=".*\S.*" /></label>
-      <label>{t.rights}<input name="rights" required maxLength={512} pattern=".*\S.*" /></label>
-    </div>
-    <Button type="submit">{t.confirmFile(!!existing, row.forced)}</Button>
-  </form>;
+  return <div className="grid min-w-0 gap-3 rounded-panel border border-line p-4">
+    {!row && <>
+      <label>Thêm phụ đề cho bản này (SRT/VTT)
+        <input className="w-full min-w-0" type="file" accept=".srt,.vtt"
+          onChange={event => pick(event.currentTarget.files?.[0])} />
+      </label>
+      <label><input type="checkbox" checked={signs} onChange={event => setSigns(event.target.checked)} />
+        {t.signs}
+      </label>
+    </>}
+    {file && <form className="grid gap-3" onSubmit={submit} key={JSON.stringify([file.name, file.lastModified, forced])}>
+      <p className="text-sm text-text-muted">{copy.editWarning}</p>
+      <div className="review-grid">
+        <label>{t.checkedCut}<input name="cut" required pattern=".*\S.*" /></label>
+        <label>{t.rights}<input name="rights" required maxLength={512} pattern=".*\S.*" /></label>
+      </div>
+      <Button type="submit">{t.confirmFile(!!existing, forced)}</Button>
+    </form>}
+  </div>;
 }

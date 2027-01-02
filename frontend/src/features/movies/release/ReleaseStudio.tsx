@@ -76,8 +76,10 @@ function Versions({ catalog, episode, refresh, close }: Props & { episode: Admin
     return <VietsubPanel key={assetId} title={title.title} titleCode={title.slug} releaseYear={title.releaseYear}
       episodes={[selected]} initial={selected} mode={view.mode} onModeChange={mode => open({ ...view, mode })}
       movieStatus={assetId === active ? (film ? title.status : episode.status) : 'DRAFT'}
-      versions={{ current: assetId, options: ready.map(asset => ({ id: asset.id, name: name(ordered.indexOf(asset)),
-        summary: description(asset), active: asset.active })), switchTo: id => {
+      versions={{ current: assetId, retired: view.asset.retired,
+        options: (view.asset.retired ? [view.asset] : ready).map(asset => ({
+          id: asset.id, name: name(ordered.indexOf(asset)), summary: description(asset), active: asset.active
+        })), switchTo: id => {
         const asset = ready.find(item => item.id === id);
         if (asset) open({ asset, mode: 'preview' });
       } }}
@@ -102,6 +104,9 @@ function Versions({ catalog, episode, refresh, close }: Props & { episode: Admin
       </div>
       <p className="text-text-muted">{description(asset)}</p>
       <p className="text-xs text-text-muted">Mã video · {asset.id}</p>
+      {asset.retired && <Button variant="secondary" onClick={() => open({ asset, mode: 'review' })}>
+        Quản lý phụ đề · {id}
+      </Button>}
       {playback && <div className="flex flex-wrap gap-2">
         <Button variant="secondary" onClick={() => open({ asset, mode: 'preview' })}>Xem thử {id}</Button>
         <Button variant="secondary" onClick={() => open({ asset, mode: 'review' })}>Vietsub · {id}</Button>
