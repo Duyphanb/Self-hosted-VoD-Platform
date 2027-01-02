@@ -54,6 +54,66 @@ class MediaSandboxTests {
     }
 
     @Test
+    void chapterDeadlineOrCancellationBeforeDispatchLeavesNoJob() throws Exception {
+        var client = new MediaSandbox(slot, files, SECONDS.toNanos(4), SECONDS.toNanos(1));
+        var input = "{}".getBytes(StandardCharsets.UTF_8);
+        assertThat(client.chapters(input, System.nanoTime(), () -> false).status()).isEqualTo("TIMEOUT");
+        assertThatThrownBy(() -> client.chapters(input, System.nanoTime() + SECONDS.toNanos(4), () -> true))
+                .isInstanceOf(java.util.concurrent.CancellationException.class);
+        assertThat(client.chapters(new byte[262145], Long.MAX_VALUE, () -> false).status()).isEqualTo("LIMIT");
+        assertThat(files.jobs()).isEmpty();
+        assertThat(files.exists(CONTROL, FENCE)).isFalse();
+    }
+
+    @Test
+    void chapterExchangeCleansTerminalAndHonoursCancellationDuringDispatch() throws Exception {
+        var client = new MediaSandbox(slot, files, SECONDS.toNanos(4), SECONDS.toNanos(3));
+        var supervisor = new SandboxSupervisor(files, mount);
+        var input = "{\"chapters\":[]}".getBytes(StandardCharsets.UTF_8);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            for (boolean cancel : new boolean[] {false, true}) {
+                var stopped = new java.util.concurrent.atomic.AtomicBoolean();
+                var result = pool.submit(() ->
+                        client.chapters(input, System.nanoTime() + SECONDS.toNanos(5), stopped::get));
+                UUID current;
+                do {
+                    Thread.sleep(5);
+                    current = files.jobs().stream().findFirst().orElse(null);
+                } while (current == null || !files.published(current, REQUEST));
+                assertThat(files.read(current, INPUT, 262144)).isEqualTo(input);
+                if (cancel) {
+                    stopped.set(true);
+                    while (!files.exists(current, CANCEL)) Thread.sleep(5);
+                }
+                supervisor.scan(false);
+                if (cancel) {
+                    assertThatThrownBy(() -> result.get(3, SECONDS))
+                            .hasCauseInstanceOf(java.util.concurrent.CancellationException.class);
+                } else {
+                    assertThat(result.get(3, SECONDS)).isEqualTo(ChapterData.absent("NONE"));
+                }
+                assertThat(files.jobs()).isEmpty();
+                assertThat(client.available()).isTrue();
+            }
+        }
+    }
+
+    @Test
+    void chapterTimeoutFencesUntilSupervisorRestartsAndReclaimsTheExactJob() throws Exception {
+        var client = new MediaSandbox(slot, files, 0, 0);
+        assertThat(client.chapters(new byte[16], System.nanoTime() + SECONDS.toNanos(5), () -> false).status())
+                .isEqualTo("TIMEOUT");
+        assertThat(client.available()).isFalse();
+        assertThat(files.jobs()).hasSize(1);
+        assertThat(client.chapters(new byte[16], System.nanoTime() + SECONDS.toNanos(5), () -> false).status())
+                .isEqualTo("UNAVAILABLE");
+        restart();
+        new SandboxSupervisor(files, mount).scan(true);
+        assertThat(client.available()).isTrue();
+        assertThat(files.jobs()).isEmpty();
+    }
+
+    @Test
     void startupCannotRecreateATerminalCollectedBetweenStatAndRead() throws Exception {
         files.create(job, CLAIM, new byte[0]);
         files.publish(job, STATUS, DONE.bytes());

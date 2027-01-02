@@ -150,8 +150,12 @@ public final class WorkerJobStatus {
     public record Manifest(UUID version, int segment, long anchor, long pts, long requestedUs, long actualUs,
                            List<Derivative> variants) {}
 
-    public record Ready(HlsObject hls, MediaMetadata metadata, List<SourceStream> streams, Manifest frame)
-            implements Completion {
+    public record Ready(HlsObject hls, MediaMetadata metadata, List<SourceStream> streams, Manifest frame,
+                        String chapterCandidates) implements Completion {
+        public Ready(HlsObject hls, MediaMetadata metadata, List<SourceStream> streams, Manifest frame) {
+            this(hls, metadata, streams, frame, null);
+        }
+
         public Ready(HlsObject hls, MediaMetadata metadata, List<SourceStream> streams) {
             this(hls, metadata, streams, null);
         }
@@ -304,13 +308,20 @@ public final class WorkerJobStatus {
     private static WorkResult<Finish> finishReady(Connection connection, Attempt attempt, Ready ready, String streams)
             throws SQLException {
         MediaMetadata media = ready.metadata();
+        // The historical S5 rehearsal has no chapter column. Runtime always supplies a bounded
+        // outcome, including UNAVAILABLE. Never retry a rejected V38 write without its binding.
+        var values = new java.util.ArrayList<Object>();
+        java.util.Collections.addAll(values, ready.hls().bucket(), ready.hls().masterKey(), media.durationSeconds(),
+                media.width(), media.height(), media.codec(), media.bitrate(), streams);
+        boolean chapters = ready.chapterCandidates() != null;
+        if (chapters) values.add(ready.chapterCandidates());
+        values.add(attempt.assetId());
         requireOne(update(connection, """
                 UPDATE video_assets SET status = 'READY', hls_bucket = ?, hls_master_object_key = ?,
                     duration_seconds = ?, width = ?, height = ?, codec = ?, bitrate = ?, source_streams = ?::jsonb,
-                    failure_reason = NULL, updated_at = CURRENT_TIMESTAMP
+                    %s failure_reason = NULL, updated_at = CURRENT_TIMESTAMP
                 WHERE id = ? AND status = 'PROCESSING'
-                """, ready.hls().bucket(), ready.hls().masterKey(), media.durationSeconds(), media.width(),
-                media.height(), media.codec(), media.bitrate(), streams, attempt.assetId()));
+                """.formatted(chapters ? "chapter_candidates = ?::jsonb," : ""), values.toArray()));
         requireOne(update(connection, """
                 UPDATE encoding_jobs SET status = 'READY', finished_at = CURRENT_TIMESTAMP, error_message = NULL
                 WHERE id = ? AND video_asset_id = ? AND attempt = ? AND status = 'PROCESSING'

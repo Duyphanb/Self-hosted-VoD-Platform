@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.health.contributor.Health;
@@ -24,6 +25,7 @@ final class MediaSandbox implements HealthIndicator, AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(MediaSandbox.class);
     private static final List<String> FILES = List.of(REQUEST, CANCEL, INPUT, OUTPUT, CLAIM, RERUN,
             REQUEST + ".tmp", STATUS + ".tmp", STATUS);
+    private static final long CHAPTER_CANCEL_RESERVE = MILLISECONDS.toNanos(650);
     private final MediaSlot slot;
     private final SandboxExchange files;
     private final long operationWait;
@@ -139,6 +141,23 @@ final class MediaSandbox implements HealthIndicator, AutoCloseable {
                 SandboxOperation.CHECK_FRAME.validate(files.read(job, OUTPUT, SandboxOperation.OUTPUT_BYTES))));
     }
 
+    ChapterData chapters(byte[] input, long deadline, BooleanSupplier stopped)
+            throws IOException, InterruptedException {
+        if (input.length > com.vodplatform.worker.probe.ChapterProbe.INPUT_LIMIT) return ChapterData.absent("LIMIT");
+        var job = UUID.randomUUID();
+        return slot.sandbox(() -> {
+            if (!available() || !files.jobs().isEmpty()) return ChapterData.absent("UNAVAILABLE");
+            if (stopped.getAsBoolean()) throw new java.util.concurrent.CancellationException();
+            if (deadline - System.nanoTime() <= CHAPTER_CANCEL_RESERVE) return ChapterData.absent("TIMEOUT");
+            try (var armed = files.reserveFence()) {
+                return runArmed(job, input, armed, SandboxOperation.CHAPTERS,
+                        () -> ChapterData.collect(files.read(job, OUTPUT, ChapterData.OUTPUT_LIMIT)), deadline, stopped);
+            } catch (java.io.InterruptedIOException timeout) {
+                return ChapterData.absent("TIMEOUT");
+            }
+        });
+    }
+
     record Artwork(int width, int height, int orientation, int cropWidth, int cropHeight,
                    List<WebpVariants.Image> images) {}
 
@@ -186,27 +205,35 @@ final class MediaSandbox implements HealthIndicator, AutoCloseable {
         if (!available()) throw new IOException("Media sandbox fenced");
         if (!files.jobs().isEmpty()) throw new IOException("Unexpected sandbox job");
         try (FileChannel armed = files.reserveFence()) {
-            return runArmed(job, rgb, armed, operation, collect);
+            return runArmed(job, rgb, armed, operation, collect, 0, () -> false);
         }
     }
 
     private <T> T runArmed(UUID job, byte[] rgb, FileChannel armed, SandboxOperation operation,
-                           MediaSlot.SandboxWork<T> collect) throws IOException, InterruptedException {
+                           MediaSlot.SandboxWork<T> collect, long deadline, BooleanSupplier stopped)
+            throws IOException, InterruptedException {
         boolean sent = false;
         boolean terminal = false;
         try {
             files.create(job, INPUT, rgb);
             files.publish(job, REQUEST, operation.request());
             sent = true;
-            SandboxStatus result = await(job, System.nanoTime(), operationWait);
-            if (result == null) throw new IOException("Sandbox deadline exceeded");
+            boolean limited = operation == SandboxOperation.CHAPTERS;
+            long start = System.nanoTime();
+            long budget = limited ? Math.min(operationWait, deadline - start - CHAPTER_CANCEL_RESERVE)
+                    : operationWait;
+            SandboxStatus result = await(job, start, budget, stopped);
+            if (result == null) {
+                if (stopped.getAsBoolean()) throw new java.util.concurrent.CancellationException();
+                throw new java.io.InterruptedIOException("Sandbox deadline exceeded");
+            }
             terminal = true;
             if (result != SandboxStatus.DONE) throw new IOException("Sandbox job failed");
             for (String name : files.entries()) {
                 if (!name.startsWith(job + ".")) continue;
                 String leaf = name.substring(37);
                 if (FILES.contains(leaf)) continue;
-                if (operation != SandboxOperation.CHECK_FRAME && (leaf.equals(SandboxArtwork.INFO)
+                if (!limited && operation != SandboxOperation.CHECK_FRAME && (leaf.equals(SandboxArtwork.INFO)
                         || leaf.matches(operation.kind() == WebpVariants.Kind.POSTER ? "out-[1-2]" : "out-[1-4]"))) {
                     continue;
                 }
@@ -215,7 +242,9 @@ final class MediaSandbox implements HealthIndicator, AutoCloseable {
             return collect.run();
         } finally {
             if (sent && !terminal) {
-                cancelAndWait(job, armed);
+                long grace = operation == SandboxOperation.CHAPTERS
+                        ? Math.min(terminalWait, deadline - System.nanoTime()) : terminalWait;
+                cancelAndWait(job, armed, grace);
             } else {
                 try {
                     clean(job);
@@ -228,10 +257,10 @@ final class MediaSandbox implements HealthIndicator, AutoCloseable {
         }
     }
 
-    private void cancelAndWait(UUID job, FileChannel armed) {
+    private void cancelAndWait(UUID job, FileChannel armed, long grace) {
         try {
             cancel(job);
-            if (await(job, System.nanoTime(), terminalWait) != null) {
+            if (await(job, System.nanoTime(), grace) != null) {
                 clean(job);
                 files.delete(CONTROL, FENCE);
                 return;
@@ -251,7 +280,13 @@ final class MediaSandbox implements HealthIndicator, AutoCloseable {
     }
 
     private SandboxStatus await(UUID job, long start, long budget) throws IOException, InterruptedException {
+        return await(job, start, budget, () -> false);
+    }
+
+    private SandboxStatus await(UUID job, long start, long budget, BooleanSupplier stopped)
+            throws IOException, InterruptedException {
         while (true) {
+            if (stopped.getAsBoolean()) return null;
             SandboxStatus result = status(job);
             if (result != null || System.nanoTime() - start >= budget) return result;
             MILLISECONDS.sleep(25);

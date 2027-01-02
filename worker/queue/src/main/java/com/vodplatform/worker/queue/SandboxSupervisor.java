@@ -44,6 +44,8 @@ final class SandboxSupervisor {
         try (FileChannel owner = files.open(CONTROL, BOOT);
              var lock = owner.tryLock()) {
             if (lock == null) throw new IOException("Another supervisor is running");
+            // Load the bounded parser before advertising readiness, outside the first job's deadline.
+            ChapterData.process("{\"chapters\":[]}".getBytes(StandardCharsets.US_ASCII));
             var generation = ByteBuffer.wrap(UUID.randomUUID().toString().getBytes(StandardCharsets.US_ASCII));
             while (generation.hasRemaining()) owner.write(generation);
             owner.truncate(36);
@@ -111,6 +113,12 @@ final class SandboxSupervisor {
         var operation = SandboxOperation.parse(files.read(job, REQUEST, 128));
         if (!files.exists(job, INPUT) || files.exists(job, OUTPUT)) return FAILED;
         guardDispatch();
+        if (operation == SandboxOperation.CHAPTERS) {
+            byte[] raw = files.read(job, INPUT, com.vodplatform.worker.probe.ChapterProbe.INPUT_LIMIT);
+            if (files.exists(job, CANCEL)) return CANCELLED;
+            files.create(job, OUTPUT, ChapterData.process(raw));
+            return files.exists(job, CANCEL) ? CANCELLED : DONE;
+        }
         if (operation != SandboxOperation.CHECK_FRAME) {
             try {
                 new SandboxArtwork(files, mount, job, operation, System.nanoTime()).produce();

@@ -258,6 +258,14 @@ Update procedure:
 4. Before the series leaves community support, upgrade along a supported path of the upgrade guide, enabling all stable feature flags before and after.
 5. Back up the `rabbitmq_data` volume before any upgrade. RabbitMQ does not support downgrades, and 4.4 classic-queue store files cannot be read by 4.3 or earlier; roll back by restoring the backup with the previous digest.
 
+### Optional chapter discovery
+
+[ADR-016 D8 and D9](adr/ADR-016.md#chapter-metadata-9d) keep the full seekable input in the existing
+worker. Only bounded demux metadata crosses the private exchange. No new mount, reader service, bucket
+or network route is required. With the overlay off, status is UNAVAILABLE and manual timing import
+remains available. Keep the upload envelope including multipart overhead. Follow the
+[V38 cutover](../deployment/README.md#marker-and-chapter-cutover-v38).
+
 ### Worker runtime image
 
 [ADR-010 D25](adr/ADR-010.md#sprint-5-worker-media-decisions-d25-d28) selects the worker image: `debian:trixie-slim` pinned by digest, Debian `ffmpeg` and `openjdk-21-jre-headless` from trixie and trixie-security, a non-root runtime user, for amd64 and arm64. The base and packages landed first, with the #123 harness: `worker/Dockerfile` pins the trixie-slim index digest in a `runtime-base` stage, so the 5.4/5.5 command tests and the #124 arm64 measurement all run the D25 binary. On 2026-11-03 it installed ffmpeg `7:7.1.5-0+deb13u1` and openjdk-21-jre-headless `21.0.13+9-1~deb13u2`. Its `ffmpeg-test` stage adds a JDK and Maven on top of `runtime-base` for the FFmpeg-tagged tests (`deploy/tests/worker-ffmpeg-tests.sh`) and is never deployed.

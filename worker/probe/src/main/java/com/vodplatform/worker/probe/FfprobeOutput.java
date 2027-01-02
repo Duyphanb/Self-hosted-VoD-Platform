@@ -88,7 +88,19 @@ final class FfprobeOutput {
         }
         return new MediaMetadata(toDuration(seconds), width, height, rotation.degrees(), rotation.fromLegacyTag(),
                 text(selected.path("codec_name")), bitrate(root.path("format").path("bit_rate")),
-                videoIndex, audioIndex, copy, copy && rotation.reflected());
+                videoIndex, audioIndex, copy, copy && rotation.reflected(),
+                start(root.path("format")), start(selected));
+    }
+
+    // Missing or malformed optional timing data must never fail the mandatory probe.
+    private static Long start(JsonNode node) {
+        JsonNode time = node.path("start_time");
+        if (!time.isString() || !SIGNED_DECIMAL.matcher(time.asString()).matches()) return null;
+        try {
+            return new BigDecimal(time.asString()).movePointRight(6).longValueExact();
+        } catch (ArithmeticException overflow) {
+            return null;
+        }
     }
 
     static JsonNode parse(byte[] json) {

@@ -11,13 +11,13 @@ import java.util.UUID;
 
 /** Closed operation names carry the requested slot and declared image format. */
 enum SandboxOperation {
-    CHECK_FRAME,
+    CHECK_FRAME, CHAPTERS,
     POSTER_JPEG, POSTER_PNG, POSTER_WEBP,
     BACKDROP_JPEG, BACKDROP_PNG, BACKDROP_WEBP;
 
     static SandboxOperation artwork(String kind, String type) throws IOException {
         for (var operation : values()) {
-            if (operation != CHECK_FRAME && operation.kind().name().equalsIgnoreCase(kind)
+            if (operation != CHECK_FRAME && operation != CHAPTERS && operation.kind().name().equalsIgnoreCase(kind)
                     && operation.type().equals(type)) return operation;
         }
         throw new IOException("Unsupported artwork operation");

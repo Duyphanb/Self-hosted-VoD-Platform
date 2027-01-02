@@ -73,6 +73,12 @@ public final class MediaProcessRunner {
         return run(command, timeout, stdout, stderr, cancelled, false);
     }
 
+    /** Optional chapters must never start a second operation with a live probe. */
+    public Result runExclusive(List<String> command, Duration timeout, OutputSink stdout, OutputSink stderr,
+                               BooleanSupplier cancelled) throws IOException, InterruptedException {
+        return run(command, timeout, stdout, stderr, cancelled, true);
+    }
+
     /** A direct file writer must stop before the caller can discard its workspace or shrink its reservation. */
     public Result runFileWriter(List<String> command, Duration timeout, BooleanSupplier cancelled)
             throws IOException, InterruptedException {

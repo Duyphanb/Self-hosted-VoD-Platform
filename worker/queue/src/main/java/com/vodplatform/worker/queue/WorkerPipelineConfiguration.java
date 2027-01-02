@@ -106,7 +106,7 @@ public class WorkerPipelineConfiguration {
     WorkerPipelineProcessor encodingJobProcessor(WorkerJobStatus status, JobWorkspace workspace,
             WorkerDiskBudget disk, WorkerObjectStorage storage, StreamSelector probe, FfmpegHlsService transcode,
             HlsUploadService upload, AttemptPrefixCleanup cleanup, Environment environment,
-            WorkerDiskAdmission admission, MediaSlot slot) {
+            WorkerDiskAdmission admission, MediaSlot slot, java.util.Optional<MediaSandbox> sandbox) {
         String thumbnails = required(environment, "MINIO_BUCKET_THUMBNAILS");
         if (thumbnails.equals(required(environment, "MINIO_BUCKET_RAW")) || thumbnails.equals(storage.hlsBucket())) {
             throw new IllegalArgumentException("The frame bucket must be separate from raw and HLS");
@@ -115,7 +115,7 @@ public class WorkerPipelineConfiguration {
                 required(environment, "MINIO_BUCKET_RAW"), admission, () -> Runtime.getRuntime().halt(1), slot,
                 new FramePublication(status, upload, disk, thumbnails,
                         positive(environment, "WORKER_POST_ENCODE_TIMEOUT_SECONDS")),
-                environment.getProperty("ENCODING_HEARTBEAT_SECONDS", Integer.class, 10));
+                environment.getProperty("ENCODING_HEARTBEAT_SECONDS", Integer.class, 10), sandbox.orElse(null));
     }
 
     private static int positive(Environment environment, String name) {

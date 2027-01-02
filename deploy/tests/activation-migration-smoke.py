@@ -179,6 +179,58 @@ def rotate(fixture, database):
     print("PASS worker role rotation, old column and function rights removed", flush=True)
 
 
+def markers(fixture):
+    # Both restores use distinct databases in this fixture's private tmpfs. No real bucket is contacted.
+    db = "fixture"
+    binding = """
+        SELECT e.id,e.active_video_asset_id,e.activation_generation,a.timeline_id,a.hls_master_object_key,j.attempt
+        FROM episodes e JOIN video_assets a ON a.id=e.active_video_asset_id
+        JOIN encoding_jobs j ON j.video_asset_id=a.id WHERE j.status='READY' ORDER BY e.id
+    """
+    original = fixture.sql(db, binding)
+    assert len(original.splitlines()) == 2
+    fixture.restore(db, "before_markers")
+    fixture.history("before_markers", 37)
+    assert fixture.sql("before_markers", binding) == original
+    # Provisioning grants CONNECT only to the one current database.
+    fixture.init(db)
+    fixture.migrate(db, 38)
+    fixture.history(db, 38)
+    assert_runtime(fixture, db)
+    assert fixture.sql(db, binding) == original
+    assert fixture.sql(db, """SELECT NOT EXISTS (SELECT FROM video_marker_sets)
+        AND NOT EXISTS (SELECT FROM video_assets WHERE chapter_candidates IS NOT NULL)""") == "t"
+    fixture.sql(db, "SET ROLE fixture_owner; ALTER TABLE video_marker_sets DISABLE TRIGGER marker_edit")
+    fixture.migrate(db, 38, "Missing chapter or marker guard")
+    fixture.sql(db, "SET ROLE fixture_owner; ALTER TABLE video_marker_sets ENABLE TRIGGER marker_edit")
+    fixture.migrate(db, 38)
+    fixture.sql(db, """SET ROLE fixture_backend;
+        INSERT INTO video_marker_sets(asset_id,attempt,revision,confirmed_revision,draft)
+        SELECT active_video_asset_id,1,1,0,'{"chapters":[]}' FROM episodes;
+        UPDATE video_marker_sets SET revision=2,confirmed_revision=1,own=draft,draft=NULL
+            WHERE asset_id=(SELECT active_video_asset_id FROM episodes ORDER BY id LIMIT 1);
+    """)
+    snapshot = "SELECT to_jsonb(m) FROM video_marker_sets m ORDER BY asset_id"
+    sets = fixture.sql(db, snapshot)
+    assert len(sets.splitlines()) == 2
+    fixture.restore(db, "after_markers")
+    fixture.migrate("after_markers", 38)
+    for target in (db, "after_markers"):
+        fixture.history(target, 38)
+        assert_runtime(fixture, target)
+        for stmt in ("SELECT * FROM video_marker_sets", "UPDATE video_marker_sets SET revision=revision+1"):
+            fixture.sql(target, "SET ROLE fixture_worker; " + stmt, "42501")
+        for role in ("fixture_backend", "fixture_worker"):
+            fixture.sql(target, f"SET ROLE {role}; UPDATE video_assets SET chapter_candidates='{{}}' "
+                                "WHERE status='READY'", "42501")
+        fixture.sql(target, "SET ROLE fixture_backend; DELETE FROM video_marker_sets", "42501")
+        fixture.sql(target, "SET ROLE fixture_backend; UPDATE video_marker_sets SET attempt=2", "42501")
+        fixture.sql(target, "SET ROLE fixture_backend; UPDATE video_marker_sets SET revision=revision+2", "23514")
+        assert fixture.sql(target, "SET ROLE fixture_backend; " + snapshot) == sets
+        assert fixture.sql(target, binding) == original
+    print("PASS V37 restore, V38 cutover, callback guard, least privilege, draft and confirmed empty restore", flush=True)
+
+
 def main():
     fixture = catalog["Fixture"]()
     try:
@@ -197,6 +249,11 @@ def main():
         fixture.history("fresh", 37)
         assert_runtime(fixture, "fresh")
         rotate(fixture, "fresh")
+        markers(fixture)
+        fixture.init("fresh")
+        fixture.migrate("fresh", 38)
+        fixture.history("fresh", 38)
+        assert_runtime(fixture, "fresh")
         print("PASS fresh S5 and repeated grants", flush=True)
     finally:
         docker("rm", "-f", "-v", fixture.container)

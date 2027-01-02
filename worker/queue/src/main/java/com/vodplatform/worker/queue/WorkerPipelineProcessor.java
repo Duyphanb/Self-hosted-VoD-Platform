@@ -63,6 +63,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
     private final Runnable haltWorker;
     private final MediaSlot slot;
     private final FramePublication frames;
+    private final MediaSandbox sandbox;
     private volatile boolean stopping;
     private volatile boolean stopRequested;
     private volatile boolean fenced;
@@ -98,6 +99,15 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             WorkerObjectStorage storage, StreamSelector probe, FfmpegHlsService transcode,
             HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket, WorkerDiskAdmission admission,
             Runnable haltWorker, MediaSlot slot, FramePublication frames, int heartbeatSeconds) {
+        this(status, workspace, disk, storage, probe, transcode, upload, cleanup, rawBucket, admission,
+                haltWorker, slot, frames, heartbeatSeconds, null);
+    }
+
+    WorkerPipelineProcessor(WorkerJobStatus status, JobWorkspace workspace, WorkerDiskBudget disk,
+            WorkerObjectStorage storage, StreamSelector probe, FfmpegHlsService transcode,
+            HlsUploadService upload, AttemptPrefixCleanup cleanup, String rawBucket, WorkerDiskAdmission admission,
+            Runnable haltWorker, MediaSlot slot, FramePublication frames, int heartbeatSeconds, MediaSandbox sandbox) {
+        this.sandbox = sandbox;
         if (heartbeatSeconds <= 0) throw new IllegalArgumentException("Heartbeat interval must be positive");
         this.heartbeatSeconds = heartbeatSeconds;
         this.frames = frames;
@@ -327,12 +337,16 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             int dot = raw.objectKey().lastIndexOf('.');
             String extension = dot < 0 ? "" : raw.objectKey().substring(dot + 1);
             StreamSelection selection;
+            ChapterData chapters;
             var inventoryWatch = disk.watchDownload(job);
             try (inventoryWatch) {
                 inventoryWatch.check();
                 selection = probe.inventory(input, extension, () -> cancelled() || inventoryWatch.failed());
                 report = selection.report(false);
                 selection.requireUsable();
+                chapters = ChapterStage.extract(sandbox, probe, input, extension,
+                        () -> cancelled() || inventoryWatch.failed());
+                if (cancelled()) throw new StopRequested();
             } finally {
                 inventoryWatch.check();
             }
@@ -390,6 +404,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
                 throw failure;
             }
             encode.check();
+            String candidates = ChapterStage.finish(attempt, chapters, selection, metadata, hls);
             long output = disk.beforeUpload(hls.directory(), metadata.duration());
             reservation.report(sourceBytes + output);
             reservation.report(sidecars + output);
@@ -424,7 +439,7 @@ final class WorkerPipelineProcessor implements EncodingJobProcessor {
             var frame = pending.store(winner, job, sidecars, metadata.duration(), reservation, this::cancelled);
             requireRunning();
             return new Ready(new HlsObject(result.bucket(), result.masterObjectKey()), metadata,
-                    selection.report(true), frame);
+                    selection.report(true), frame, candidates);
         } catch (FfmpegHlsService.SinkDidNotStop | StreamSelector.WriterDidNotStop fatal) {
             // An output writer may still own an open file. Leave the workspace for startup recovery.
             job = null;

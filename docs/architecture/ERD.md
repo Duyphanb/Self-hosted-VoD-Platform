@@ -176,6 +176,22 @@ Indexes:
 - `ix_refresh_tokens_expires_at` on `expires_at`
 - `ix_refresh_tokens_session_id` on `session_id`
 
+### video_assets.chapter_candidates
+
+V38 adds nullable JSONB of at most 128 KiB, written only on worker completion for the matching job and
+attempt. Null means no collection. The result records jobId, attempt, status, ordered chapters and timing
+provenance when mapped. Only FOUND has points. Other outcomes are NONE, UNAVAILABLE, LIMIT, TIMEOUT,
+INVALID or UNMAPPED. Keep until controlled asset purge. Never backfill or return raw probe output.
+
+### video_marker_sets
+
+V38 stores one optional row per video asset and READY attempt. A missing row has revision zero.
+The monotonically increasing edit revision protects writes and activation. A separate confirmed revision
+tracks the effective snapshot. A draft does not replace the last confirmed value. Bound each JSONB
+snapshot to 128 KiB. OWN wins over carried, including an empty object with an empty chapters array.
+A carry also records the immediate source asset, attempt and confirmed revision. Keep asset IDs immutable.
+Retention follows the asset. Restore these rows, the asset/job pair and the matching HLS manifest together.
+
 ### `studio_editor_drafts`
 
 V35, [ADR-013 D19](adr/ADR-013.md#d19-private-editor-drafts). One row per admin and canonical slot.

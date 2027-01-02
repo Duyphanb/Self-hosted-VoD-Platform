@@ -21,7 +21,14 @@ import java.util.Objects;
  */
 public record MediaMetadata(Duration duration, int width, int height, int rotation, boolean rotationFromLegacyTag,
                             String codec, Integer bitrate, int videoIndex, Integer audioIndex,
-                            boolean replaceMatrix, boolean reflected) {
+                            boolean replaceMatrix, boolean reflected, Long inputStartUs, Long videoStartUs) {
+    public MediaMetadata(Duration duration, int width, int height, int rotation, boolean rotationFromLegacyTag,
+                         String codec, Integer bitrate, int videoIndex, Integer audioIndex,
+                         boolean replaceMatrix, boolean reflected) {
+        this(duration, width, height, rotation, rotationFromLegacyTag, codec, bitrate, videoIndex,
+                audioIndex, replaceMatrix, reflected, null, null);
+    }
+
     public MediaMetadata(Duration duration, int width, int height, int rotation, boolean rotationFromLegacyTag,
                          String codec, Integer bitrate) {
         this(duration, width, height, rotation, rotationFromLegacyTag, codec, bitrate, 0, null, false, false);
