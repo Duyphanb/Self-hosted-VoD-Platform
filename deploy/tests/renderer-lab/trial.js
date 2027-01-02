@@ -1,9 +1,9 @@
 import JASSUB from 'jassub';
 import { PgsRenderer } from 'libpgs';
-const video = document.querySelector('video');
+let video = document.querySelector('video');
 const topLabel = document.querySelector('#top');
 const bottom = document.querySelector('#bottom');
-let instance, media, url, generation = 0;
+let instance, media, generation = 0;
 const remove = [];
 window.events = {};
 let start;
@@ -29,10 +29,13 @@ window.clearTrial = async () => {
   instance = undefined;
   media?.destroy();
   media = undefined;
-  if (url) URL.revokeObjectURL(url);
-  url = undefined;
+  video.onloadeddata=video.onplaying=video.onplay=null;
   video.removeAttribute('src');
   video.load();
+  // A pending library video-frame callback can keep a detached renderer alive.
+  const replacement=video.cloneNode(false);
+  video.replaceWith(replacement);
+  video=replacement;
   document.querySelectorAll('canvas').forEach(c=>c.remove());
   topLabel.textContent = bottom.textContent = '';
 };
@@ -79,15 +82,50 @@ async function subtitles(mode,run) {
     if (run!==generation) return;
     instance=new JASSUB({
       video, subContent:text(data), fonts:[font], defaultFont:'dejavu sans', queryFonts:false,
-      libassMemoryLimit:32, libassGlyphLimit:8, workerUrl:'/ass-worker.js',
-      wasmUrl:location.origin+'/jassub-worker.wasm', modernWasmUrl:location.origin+'/jassub-worker-modern.wasm',
-      wasmWorkerUrl:location.origin+'/jassub-worker.js',modernWasmWorkerUrl:location.origin+'/jassub-worker-modern.js'
+      libassMemoryLimit:16, libassGlyphLimit:4, workerUrl:'/ass-worker.js',
+      wasmUrl:location.origin+'/jassub-worker.wasm', modernWasmUrl:location.origin+'/jassub-worker.wasm',
+      wasmWorkerUrl:location.origin+'/jassub-worker.js',modernWasmWorkerUrl:location.origin+'/jassub-worker.js'
     });
   } else {
-    url=URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}));
-    instance=new PgsRenderer({video,workerUrl:'/pgs-worker.js',subUrl:url});
+    // This fixture authors PTS zero. Validate the demuxed PCS clock against every authored edge.
+    const view=new DataView(data);
+    const markers=[0,2750,3000,5700,6000,7500,9750,10000,13800,15000,18750,20000,23500];
+    const ticks=[];
+    for(let i=0;i<data.byteLength;i+=13+view.getUint16(i+11)){
+      if(view.getUint16(i)!==0x5047||i+13+view.getUint16(i+11)>data.byteLength)throw Error('invalid');
+      if(view.getUint8(i+10)===22)ticks.push(view.getUint32(i+2));
+    }
+    if(ticks.length!==markers.length||markers.some((ms,i)=>ticks[i]-ticks[0]!==90*ms))throw Error('invalid');
+    events.originTicks=ticks[0];
+    instance=new PgsRenderer({video,workerUrl:'/pgs-worker.js',timeOffset:ticks[0]/90000});
+    await instance.loadFromBuffer(data);
   }
-  await instance.ready;
+  const renderer=instance;
+  if(run!==generation)return;
+  await renderer.ready;
+  if(run!==generation)return;
+  const paint=async()=>{
+    if(run!==generation||video.readyState<2)return;
+    const mediaTime=video.currentTime;
+    if(mode==='ass')await renderer.manualRender({mediaTime,width:video.videoWidth,height:video.videoHeight,
+      expectedDisplayTime:performance.now()},true);
+    else renderer.renderAtTimestamp(mediaTime+renderer.timeOffset);
+    if(run===generation)stamp('draw');
+  };
+  for(const type of ['loadeddata','seeked','play','pause']){
+    video.addEventListener(type,paint);
+    remove.push(()=>video.removeEventListener(type,paint));
+  }
+  if(mode==='pgs'&&video.requestVideoFrameCallback){
+    const tick=(_,frame)=>{
+      if(run!==generation)return;
+      renderer.renderAtTimestamp(frame.mediaTime+renderer.timeOffset);
+      ticket=video.requestVideoFrameCallback(tick);
+    };
+    let ticket=video.requestVideoFrameCallback(tick);
+    remove.push(()=>video.cancelVideoFrameCallback(ticket));
+  }
+  await paint();
 }
 window.begin = async mode=>{
   await window.clearTrial();
@@ -102,18 +140,23 @@ window.begin = async mode=>{
   const frame=()=>{
     if(run===generation) stamp('frame');
   };
-  if(video.requestVideoFrameCallback) video.requestVideoFrameCallback(frame);
+  if(video.requestVideoFrameCallback){
+    const ticket=video.requestVideoFrameCallback(frame);
+    remove.push(()=>video.cancelVideoFrameCallback(ticket));
+  }
+  video.onplay=()=>stamp('playEvent');
+  video.onplaying=()=>stamp('playing');
   video.onloadeddata=()=>{
     if (run!==generation) return;
     stamp('loaded');
     events.concurrency=navigator.hardwareConcurrency;
-    subtitles(mode,run).then(()=>{
+  };
+  subtitles(mode,run).then(()=>{
       if (run===generation) stamp('ready');
     }).catch(error=>{
       if (run===generation) events.failure=['font','invalid','denied'].includes(error.message)
         ? error.message : 'renderer';
     });
-  };
   media.attachMedia(video);
   media.loadSource((mode==='hard'?'/hard':'/sub')+'/master.m3u8');
 };
@@ -125,11 +168,19 @@ window.inspectTrial = () => {
     wasm:performance.getEntriesByType('resource').filter(x=>x.name.endsWith('.wasm')).length,
     bytes:performance.getEntriesByType('resource').reduce((n,x)=>n+x.transferSize,0)};
 };
+window.playTrial=()=>{
+  stamp('playRequest');
+  video.play().catch(()=>events.failure='play');
+  return events.playRequest;
+};
 window.jump=async time=>{
+  events.seekStart=performance.now()-start;
+  delete events.seekEnd;
   if(video.currentTime===time)return;
   const done=new Promise(resolve=>video.addEventListener('seeked',resolve,{once:true}));
   video.currentTime=time;
   await done;
+  events.seekEnd=performance.now()-start;
 };
 window.checkDeny=async()=>{
   const rejected=[];

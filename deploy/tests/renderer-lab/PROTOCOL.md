@@ -1,11 +1,15 @@
-# Synthetic renderer trial · #248 and 10.11
+# Synthetic renderer trial · #248 and 10.11 · round 2
 
-This follow-up measures the four short cases together with the API base restored for VTT.
-Also capture both bands during initial playback after observing the paused first frame.
-Include screenshot overhead in all four short playback CPU windows. Keep separate long trials
-from the PGS and ASS runs. Do not spend a second 24 minutes repeating each of those here.
-Pin the single allowed font by exact size and digest. Keep the subtitle cap unchanged. Record WASM bytes,
-worker script requests (not thread counts) and total time to capture after seeking.
+Use separate hosted VMs for short, ASS, PGS, VTT and HARD. Repeat the initial trial with
+the fixture clock validated at all 13 PCS events and the smaller packaged JASSUB WASM build.
+Prefetch within the test grant. Repaint on ready, load, play and seek. Cancel frame loops,
+release the video and avoid a SUP blob copy. Browser routing disables normal HTTP cache.
+Track responses and worker requests separately from resource timing. Score consecutive
+screenshots until detection or 750 ms and report acquisition bounds plus scoring cost.
+Seek checks require both band masks to change after seeked. Review synthetic images for
+content. CPU uses a common 1.3 s window after image sampling. Report raw peak samples and
+post-cleanup RSS at 250 and 1250 ms alongside PSS/private rollup coverage. Keep the limits
+below. This trial alone cannot certify the application Player.
 
 Lab only, no shipping renderer. The two temporary origins bind to loopback in GitHub-hosted Ubuntu.
 Only a random HttpOnly test grant unlocks allowlisted resources. The bridge rechecks current
@@ -38,7 +42,7 @@ additional one-core CPU or 192 MiB added browser RSS over VTT in the short tests
 samples include browser children, count shared RSS repeatedly and cannot isolate WASM allocation.
 Long trials loop the 24 s timeline and alternate with HARD for 24 minutes wall time. Check remaining
 canvas/worker counts, stale signs, and drift exceeding 64 MiB between the first and last five
-settled post-teardown medians. Concurrent long trials share the machine. Avoid interpreting these
+settled post-teardown medians. Long trials use one VM per mode. Avoid interpreting these
 as individual CPU costs or an uninterrupted 24 minute encode. Malformed, revoked and expiry
 routes test the bridge fail-closed path. Full account-change, adversarial and final Player checks
 remain distinct. All thresholds are trial criteria, not amendments to application contracts.

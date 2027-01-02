@@ -9,7 +9,8 @@ const save = (name,data)=>fs.writeFileSync(path.join(root,name+'.json'),JSON.str
 const result = [];
 const fingerprint = {commit:process.env.GITHUB_SHA, cpu:os.cpus()[0].model, cores:os.cpus().length,
   ram:os.totalmem(), platform:os.release(), timestamp:new Date().toISOString()};
-function stats(){
+function stats(detail=false){
+  let pss=0,privateBytes=0,rollups=0;
   let bytes=0,ticks=0,threads=0,count=0;
   for(const pid of fs.readdirSync('/proc').filter(p=>/^\d+$/.test(p))){
     try{
@@ -21,9 +22,15 @@ function stats(){
       ticks+=+rec[11]+ +rec[12];
       threads+=+rec[17];
       count++;
+      if(detail){
+        const rollup=fs.readFileSync('/proc/'+pid+'/smaps_rollup','utf8');
+        pss+=Number(rollup.match(/^Pss:\s+(\d+)/m)[1])*1024;
+        for(const m of rollup.matchAll(/^Private_(?:Dirty|Clean):\s+(\d+)/gm))privateBytes+=Number(m[1])*1024;
+        rollups++;
+      }
     }catch{}
   }
-  return {ms:Date.now(),bytes,ticks,threads,count};
+  return {ms:Date.now(),bytes,ticks,threads,count,pss,privateBytes,rollups};
 }
 async function shot(page,key,keep=true){
   const before=await page.evaluate(()=>inspectTrial());
@@ -33,20 +40,39 @@ async function shot(page,key,keep=true){
   const score=await page.evaluate(async encoded=>{
     const b=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
     const pic=await createImageBitmap(new Blob([b],{type:'image/png'}));
-    const c=new OffscreenCanvas(pic.width,pic.height);
+    let c=window.scorer;
+    if(c?.width!==pic.width||c?.height!==pic.height)c=window.scorer=new OffscreenCanvas(pic.width,pic.height);
     const ctx=c.getContext('2d');
     ctx.drawImage(pic,0,0);
     const area=(y,h)=>{
       const rgba=ctx.getImageData(0,Math.floor(pic.height*y),pic.width,Math.floor(pic.height*h)).data;
-      let n=0;
-      for(let i=0;i<rgba.length;i+=4) if(rgba[i]>140&&rgba[i+1]>130)n++;
-      return n;
+      let n=0,mask=0;
+      for(let i=0;i<rgba.length;i+=4)if(rgba[i]>140&&rgba[i+1]>130){
+        n++;
+        mask=(Math.imul(mask,31)+i)|0;
+      }
+      return [n,mask];
     };
-    const score={top:area(0.02,0.24),bottom:area(0.74,0.24)};
+    const [top,a]=area(0.02,0.24),[bottom,bottomMask]=area(0.74,0.24);
+    const score={top,bottom,mask:[a,bottomMask]};
     pic.close();
     return score;
   },data.toString('base64'));
-  return {before:before.now,after:after.now,clock:[before.time,after.time],...score};
+  const end=await page.evaluate(()=>inspectTrial());
+  return {before:before.now,after:after.now,clock:[before.time,after.time],...score,
+    cost:end.now-before.now,frame:end.frame,ready:end.ready,draw:end.draw,seekEnd:before.seekEnd};
+}
+async function observe(page,key,start,keep,gap=false,prior=null){
+  const samples=[];
+  let matched=false;
+  do{
+    const sample=await shot(page,key+'-'+samples.length,keep);
+    samples.push(sample);
+    const expected=gap ? sample.top<=80&&sample.bottom<=80 : sample.top>80&&sample.bottom>80;
+    const changed=!prior||sample.mask.every((hash,i)=>hash!==prior.mask[i]);
+    if(expected&&changed&&(!prior||sample.seekEnd>=start)){matched=true;break;}
+  }while(samples.at(-1).after-start<750);
+  return {samples,matched,upper:matched?samples.at(-1).after-start:null};
 }
 const bounded=(work,ms)=>Promise.race([work,new Promise((_,reject)=>{
   const timer=setTimeout(()=>reject(new Error('timeout')),ms);
@@ -92,40 +118,43 @@ async function measure(engine,origin,rep){
         result.push(row);
         const startFault=faults.length;
         try{
-          row.pre=stats();
+          row.pre=stats(true);
+          row.peak=row.pre;
+          row.sampler=setInterval(()=>{
+            const sample=stats();
+            if(sample.bytes>row.peak.bytes)row.peak=sample;
+          },100);
           wasmBytes=0;
           workerScriptRequests=0;
           await bounded(page.evaluate(value=>begin(value),mode),8000);
-          await page.waitForFunction(()=>typeof events.ready==='number'||events.failure,null,{timeout:11000});
+          await page.waitForFunction(()=>typeof events.loaded==='number'||events.failure,null,{timeout:11000});
           row.initial=await page.evaluate(()=>inspectTrial());
-          row.wasmBytes=wasmBytes;
-          row.workerScriptRequests=workerScriptRequests;
           if(row.initial.failure)throw Error('media');
-          row.first=[];
-          do{
-            const item=await shot(page,ident+'-first'+row.first.length,rep===0&&row.first.length===0);
-            row.first.push(item);
-            if(item.top>80&&item.bottom>80)break;
-            await wait(45);
-          }while(row.first.at(-1).after-row.initial.now<2500);
-          row.active=stats();
+          const keep=rep===0&&temp==='cold';
+          row.paused=await observe(page,ident+'-first',row.initial.loaded,keep);
+          row.first=row.paused.samples;
+          row.active=stats(true);
           row.workers=page.workers().length;
-          await page.evaluate(()=>document.querySelector('video').play());
-          const startPlay=Date.now();
-          await wait(130);
-          row.playing=await shot(page,ident+'-playing',rep===0&&temp==='cold');
-          await wait(Math.max(0,1300-(Date.now()-startPlay)));
+          const start=await page.evaluate(()=>playTrial());
+          row.started=await observe(page,ident+'-play',start,keep);
+          row.playing=row.started.samples.at(-1);
+          await page.waitForFunction(()=>typeof events.playing==='number'&&typeof events.ready==='number');
+          row.workerScriptRequests=workerScriptRequests;
+          row.playBase=stats();
+          // Score pixels outside this CPU window for every renderer and control.
+          await wait(1300);
           await page.evaluate(()=>document.querySelector('video').pause());
           row.play=await page.evaluate(()=>inspectTrial());
-          row.cpu=stats();
-          if(row.play.time<0.25)throw Error('stalled');
+          row.cpu=stats(true);
+          if(row.play.time<0.25||row.play.failure)throw Error('stalled');
           row.seeks=[];
+          let prior=await shot(page,ident+'-pre',false);
           for(const time of [7.65,2.88,11.25,1.3,21.2]){
-            const seekStart=Date.now();
-            await bounded(page.evaluate(t=>jump(t),time),3500);
-            await wait(110);
-            const observed=await shot(page,ident+'-seek'+time,rep===0&&temp==='cold');
-            row.seeks.push({time,elapsedMs:Date.now()-seekStart,...observed});
+            const seekStart=await page.evaluate(t=>{jump(t);return events.seekStart;},time);
+            const trace=await observe(page,ident+'-seek'+time,seekStart,keep,time===2.88,prior);
+            await page.waitForFunction(()=>typeof events.seekEnd==='number',null,{timeout:3500});
+            prior=trace.samples.at(-1);
+            row.seeks.push({time,seekStart,elapsedMs:trace.upper,...trace,...prior});
           }
           if(rep===0&&temp==='cold'){
             await page.setViewportSize({width:384,height:216});
@@ -147,7 +176,7 @@ async function measure(engine,origin,rep){
           row.last=await page.evaluate(()=>inspectTrial());
           await bounded(page.evaluate(()=>clearTrial()),4000);
           await wait(160);
-          row.post=stats();
+          row.post=stats(true);
           row.teardown={workers:page.workers().length,canvas:await page.locator('canvas').count()};
         }catch(err){
           row.failure=['grant','timeout','media','stalled'].includes(err.message)?err.message:err.name;
@@ -155,6 +184,8 @@ async function measure(engine,origin,rep){
           await page.reload();
           await page.waitForFunction(()=>window.trialReady);
         }
+        clearInterval(row.sampler);
+        delete row.sampler;
         row.faults=faults.slice(startFault);
         row.wasmBytes=wasmBytes;
         row.external=external;
@@ -181,6 +212,10 @@ async function longRun(mode,origin){
     const start=Date.now();
     for(let i=0;i<100&&Date.now()-start<24*60*1000;i++){
       const selected=i%3===1?'hard':mode;
+      const before=stats(true);
+      let peak=before;
+      const timer=setInterval(()=>{const s=stats();if(s.bytes>peak.bytes)peak=s;},250);
+      timer.unref();
       await page.evaluate(m=>begin(m),selected);
       await page.waitForFunction(()=>typeof events.ready==='number',null,{timeout:10000});
       await page.evaluate(()=>document.querySelector('video').play());
@@ -188,10 +223,13 @@ async function longRun(mode,origin){
       const mid=await shot(page,mode+'-long-'+i,i%10===0);
       await wait(10500);
       const state=await page.evaluate(()=>inspectTrial());
-      const active=stats();
+      const active=stats(true);
+      clearInterval(timer);
       await bounded(page.evaluate(()=>clearTrial()),5000);
       await wait(250);
-      rows.push({i,selected,mid,active,state,after:stats(),workers:page.workers().length,
+      const early=stats(true);
+      await wait(1000);
+      rows.push({i,selected,mid,active,state,before,early,peak,after:stats(true),workers:page.workers().length,
         canvas:await page.locator('canvas').count(),elapsed:Date.now()-start});
       save('long-'+mode,rows);
       if(i%10===0)console.log('long',mode,i,Math.round((Date.now()-start)/1000));
@@ -200,6 +238,9 @@ async function longRun(mode,origin){
 }
 (async()=>{
   save('environment',fingerprint);
+  const mode=process.env.LAB_CASE;
+  if(['ass','pgs','vtt','hard'].includes(mode))return longRun(mode,origins[0]);
+  if(mode!=='short')throw Error('sample');
   for(const engine of [chromium,firefox])for(const origin of origins)for(let i=0;i<3;i++){
     try{await measure(engine,origin,i);}
     catch(err){console.log('Trial interrupted',engine.name(),origin.isolated,i,err.name);}

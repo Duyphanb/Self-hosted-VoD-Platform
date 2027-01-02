@@ -115,7 +115,7 @@ def run(stack, initial, overlay, hard, sup, signin):
             threading.Thread(target=srv.serve_forever,daemon=True).start()
             servers.append(srv)
         payload=[{"origin":"http://"+s.origin,"auth":s.grant.split("=")[1],"isolated":s.isolated} for s in servers]
-        safe={k:os.environ[k] for k in ("HOME","PATH","LANG","CI","GITHUB_SHA") if k in os.environ}
+        safe={k:os.environ[k] for k in ("HOME","PATH","LANG","CI","GITHUB_SHA","LAB_CASE") if k in os.environ}
         result=subprocess.run(["node",str(folder/"measure.cjs")],input=json.dumps(payload).encode(),
                               timeout=2850,env=safe)
         if result.returncode:
