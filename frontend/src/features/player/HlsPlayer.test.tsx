@@ -190,6 +190,20 @@ describe('HlsPlayer', () => {
         expect(FakeHls.instances).toHaveLength(1);
       });
 
+    it.each(['activation', 'history', 'denied'])('prevents a later countdown after focus detects %s', async why => {
+      const { video } = await renderPlayer({ start: false, playbackInfo: marked });
+      startPlaying(video, 540);
+      const stale = why === 'activation' ? { activationGeneration: '3' } : { progressGeneration: 4 };
+      fetchMock.mockResolvedValueOnce(why === 'denied' ? jsonResponse(apiError(403, 'FORBIDDEN'), 403)
+        : jsonResponse({ ...marked, ...stale }));
+      fireEvent(window, new Event('focus'));
+      await settle();
+      expect(screen.queryByText(c.ending)).toBeNull();
+      await end(video);
+      expect(screen.queryByText(c.now)).toBeNull();
+      expect(location()).toBe('/');
+    });
+
     it('withdraws a countdown and all actions after a confirmed empty set on return', async () => {
       const { video } = await renderPlayer({ start: false, playbackInfo: marked });
       startPlaying(video, 540);

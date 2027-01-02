@@ -23,13 +23,14 @@ type Mode = 'manual' | 'countdown' | 'question';
 interface Props {
   slot?: HTMLDivElement | null;
   info: PlaybackInfo;
-  updateVietsub: (info: PlaybackInfo) => void;
+  allowAutomatic: boolean;
+  updateNavigation: (info: PlaybackInfo | null) => void;
   identity: AuthenticationSnapshot;
   saver: ProgressSaver;
   pending: MutableRefObject<boolean>;
 }
 
-export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, slot }: Props) {
+export function EpisodeSwitch({ info, allowAutomatic, updateNavigation, identity, saver, pending, slot }: Props) {
   const { videoRef, custom, prefs, advancesRef, announce, inDocumentPip, autoNext } = useContext(FrameContext)!;
   const client = useApiClient();
   const navigate = useNavigate();
@@ -173,13 +174,13 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
       followAction.current = !!card.current?.contains(card.current.ownerDocument.activeElement);
       setEnded(true);
       setStartedAuto(prefs.current.autoNext);
-      if (!natural || !next || !prefs.current.autoNext || request.current || failed) return;
+      if (!natural || !allowAutomatic || !next || !prefs.current.autoNext || request.current || failed) return;
       tick(3);
       setMode(advancesRef.current >= 3 ? 'question' : 'countdown');
     }
     video.addEventListener('vod-ended', end);
     return () => video.removeEventListener('vod-ended', end);
-  }, [advancesRef, failed, next, prefs, videoRef]);
+  }, [advancesRef, allowAutomatic, failed, next, prefs, videoRef]);
 
   useEffect(() => {
     if (!ended || next || unavailable) return;
@@ -218,14 +219,14 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
       if (!active()) return;
       setFailed(false);
       if (fresh.titleId !== info.titleId) {
-        updateVietsub(fresh);
+        updateNavigation(fresh);
         setNext(null);
         setUnavailable(true);
         restoreFocus();
         return;
       }
       if (fresh.nextEpisode?.episodeId !== next.episodeId) {
-        updateVietsub(fresh);
+        updateNavigation(fresh);
         void refreshEpisodes(cache, info.titleId);
         setRechecked(true);
         if (!fresh.nextEpisode) restoreFocus();
@@ -234,7 +235,7 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
         return;
       }
       if (canSwitch && (!samePlayback(fresh, info) || fresh.markerRevision !== info.markerRevision)) {
-        updateVietsub(fresh);
+        updateNavigation(fresh);
         return;
       }
       restoreFocus();
@@ -245,8 +246,8 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
       return;
     } catch (error) {
       if (!active()) return;
-      if (error instanceof ApiRequestError && [404, 409].includes(error.status)) {
-        updateVietsub({ ...info, vietsub: null });
+      if (error instanceof ApiRequestError && [401, 403, 404, 409].includes(error.status)) {
+        updateNavigation(null);
         restoreFocus();
         setFailed(false);
         void refreshEpisodes(cache, info.titleId);

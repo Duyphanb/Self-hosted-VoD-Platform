@@ -69,7 +69,7 @@ export function HlsPlayer(props: HlsPlayerProps) {
 }
 
 function initialNavigation(info: PlaybackInfo) {
-  return { info, lastRevision: info.vietsub?.revision };
+  return { info, lastRevision: info.vietsub?.revision, allowAutomatic: true };
 }
 
 function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingStartRef, nextSlot }: HlsPlayerProps) {
@@ -83,7 +83,7 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
   const [supported] = useState(() => Hls.isSupported());
   const [status, setStatus] = useState<PlayerStatus>('loading');
   const [buffering, setBuffering] = useState(false);
-  const [{ info: navigation }, setNavigation] = useState(() => initialNavigation(playbackInfo));
+  const [{ info: navigation, allowAutomatic }, setNavigation] = useState(() => initialNavigation(playbackInfo));
   const navigationRef = useRef(navigation);
   useLayoutEffect(() => {
     navigationRef.current = navigation;
@@ -160,7 +160,7 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
       if (next === info.vietsub || (next && lastRevision && BigInt(next.revision) <= BigInt(lastRevision))) {
         return current;
       }
-      return { info: { ...info, vietsub: next }, lastRevision: next?.revision ?? lastRevision };
+      return { ...current, info: { ...info, vietsub: next }, lastRevision: next?.revision ?? lastRevision };
     });
   }, []);
 
@@ -175,15 +175,17 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
       const { info } = current;
       // Only the progress/HLS recovery path can adopt a changed generation.
       if (!fresh || (!matches && !recovered)) {
-        if (!info.markers) return current;
-        return { ...current, info: { ...info, markers: undefined } };
+        if (!current.allowAutomatic && !info.markers) return current;
+        return { ...current, allowAutomatic: false, info: { ...info, markers: undefined } };
       }
       if (fresh.videoAssetId !== info.videoAssetId || fresh.attempt !== info.attempt
         || fresh.timelineId !== info.timelineId || BigInt(fresh.markerRevision) < BigInt(info.markerRevision)) {
         return current;
       }
-      if (matches && fresh.markerRevision === info.markerRevision && !!fresh.markers === !!info.markers) return current;
-      return { ...current, info: { ...info, markers: fresh.markers, markerRevision: fresh.markerRevision,
+      if (matches && current.allowAutomatic && fresh.markerRevision === info.markerRevision
+        && !!fresh.markers === !!info.markers) return current;
+      return { ...current, allowAutomatic: true, info: {
+        ...info, markers: fresh.markers, markerRevision: fresh.markerRevision,
         progressGeneration: fresh.progressGeneration, activationGeneration: fresh.activationGeneration } };
     });
   }, [updateVietsub, videoRef]);
@@ -274,7 +276,11 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
       )}
       {!fatalMessage && playerIdentity && pendingStartRef &&
         <EpisodeSwitch key={'switch-' + source.attempt} info={navigation} identity={playerIdentity}
-          updateVietsub={fresh => updateNavigation(fresh, navigation)}
+          allowAutomatic={allowAutomatic}
+          updateNavigation={fresh => {
+            if (!fresh) updateVietsub({ ...navigation, vietsub: null }, navigation);
+            updateNavigation(fresh, navigation);
+          }}
           pending={pendingStartRef} saver={saver} slot={nextSlot} />}
       {fatalMessage && (
         <div role="alert" className="space-y-3 bg-slate-900 p-4 text-sm text-white">
