@@ -12,6 +12,7 @@ describe('decodePlaybackInfo', () => {
       episodeId: MOVIE_ID,
       titleId: MOVIE_ID,
       videoAssetId: ASSET_ID,
+      attempt: '1', markerRevision: '0',
       hlsManifestUrl: `/hls/video-assets/${ASSET_ID}/master.m3u8`,
       resumeSeconds: 754,
       activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
@@ -37,6 +38,14 @@ describe('decodePlaybackInfo', () => {
   });
 
   it.each([
+    ['missing attempt', { attempt: undefined }],
+    ['missing marker revision', { markerRevision: undefined }],
+    ['imprecise marker revision', { markerRevision: 1 }],
+    ['divergent revision', { markerRevision: '2', markers: { revision: '1', chapters: [] } }],
+    ['draft leakage', { markerRevision: '2', markers: { revision: '2', chapters: [], draft: {} } }],
+    ['invalid range', { markerRevision: '2', markers: {
+      revision: '2', chapters: [], ending: { startMs: 5, endMs: 5 }
+    } }],
     ['missing successor flag', { nextEpisodeUnavailable: undefined }],
     ['missing successor', { nextEpisode: undefined }],
     ['an unavailable successor with an ID', { nextEpisodeUnavailable: true,
@@ -63,6 +72,7 @@ function playback() {
     videoAssetId: ASSET_ID,
     status: 'READY',
     vietsubMode: 'HARD', vietsubRevision: '1', subtitles: [],
+    attempt: '1', markerRevision: '0',
     hlsManifestUrl: `/hls/video-assets/${ASSET_ID}/master.m3u8`,
     resumeSeconds: 754,
     activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',

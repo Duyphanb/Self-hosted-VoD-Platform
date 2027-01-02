@@ -195,6 +195,7 @@ function playback(request, response, episodeId) {
     videoAssetId,
     status: 'READY',
     vietsubMode: 'HARD', vietsubRevision: '1', subtitles: [],
+    attempt: '1', markerRevision: '0',
     hlsManifestUrl: `/hls/video-assets/${videoAssetId}/master.m3u8`,
     // The replacement asset has no saved position, so a reload that keeps 12 s took it from the player.
     resumeSeconds: videoAssetId === ASSET_B ? 0 : 12,

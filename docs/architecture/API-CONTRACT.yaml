@@ -31,8 +31,8 @@ info:
     activationGeneration in ProgressRequest and expanded Preview for retained candidates.
     ADR-019 moves current-only Preview to P17/P18. The x-delivery-slice operations and
     future fields are accepted designs, not deployed endpoints. Keep served schemas unchanged
-    until implementation (ADR-013 D11). Issue 9.8 merges ViewerMarkerFields into the
-    S5 PlaybackInfo snapshot. Retain the required lists of both base and extension.
+    until implementation (ADR-013 D11). Issue 9.8 adds confirmed markers to the
+    authenticated S5 PlaybackInfo snapshot. Never include draft or candidate data.
     From P17 apply D1 to all publication, restore, upload admission, retry and edit paths.
     Missing release evidence returns 409 VIETSUB_REQUIRED. S5 allows preparation during playback. Require DRAFT
     before changing the effective public set or promoting an initial candidate. From P26 apply ADR-021 editorial visibility and budgets.
@@ -4190,14 +4190,6 @@ components:
             $ref: "#/components/schemas/ApiError"
 
   schemas:
-    ViewerMarkerFields:
-      type: object
-      x-delivery-slice: "9.8"
-      properties:
-        markers:
-          description: From 9.8 only. Omit when no effective confirmed set exists.
-          allOf:
-            - $ref: '#/components/schemas/ConfirmedMarkers'
     AdminSubtitle:
       type: "object"
       additionalProperties: false
@@ -5938,8 +5930,19 @@ components:
     PlaybackInfo:
       type: object
       required: [episodeId, titleId, videoAssetId, status, hlsManifestUrl, progressGeneration, timelineId, activationGeneration,
-                 nextEpisode, nextEpisodeUnavailable, vietsubMode, vietsubRevision, subtitles]
+                 attempt, markerRevision, nextEpisode, nextEpisodeUnavailable, vietsubMode, vietsubRevision, subtitles]
       properties:
+        attempt: {type: string, pattern: '^[1-9][0-9]*$'}
+        markerRevision:
+          type: string
+          pattern: '^(0|[1-9][0-9]*)$'
+          description: Public revision for this asset and attempt. Zero before first confirmation.
+        markers:
+          description: >
+            Effective confirmed set only. Its revision equals markerRevision. Omit if unset,
+            including a withdrawn carry. An intentionally empty set has an empty chapters list.
+          allOf:
+            - $ref: '#/components/schemas/ConfirmedMarkers'
         vietsubMode:
           type: string
           enum: [HARD, SIDECAR]

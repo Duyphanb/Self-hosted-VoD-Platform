@@ -1,3 +1,4 @@
+import { validTimes, type MarkerTimes } from '../movies/markers/times';
 import { decodeVietsub, type Vietsub } from './subtitleApi';
 import type { ApiClient, AuthenticationSnapshot } from '../../lib/api/client';
 import { isCanonicalUuid } from '../../lib/uuid';
@@ -5,6 +6,9 @@ import { isCanonicalUuid } from '../../lib/uuid';
 /** `GET /episodes/{episodeId}/playback` (API contract `PlaybackInfo`). */
 export interface PlaybackInfo {
   vietsub?: Vietsub | null;
+  attempt: string;
+  markerRevision: string;
+  markers?: MarkerTimes & { revision: string };
   nextEpisode: { episodeId: string; displayLabel: string } | null;
   nextEpisodeUnavailable: boolean;
   episodeId: string;
@@ -96,6 +100,16 @@ function progressPath(episodeId: string): string {
   return `/episodes/${encodeURIComponent(episodeId)}/progress`;
 }
 
+export function samePlayback(a: PlaybackInfo, b: PlaybackInfo) {
+  return a.episodeId === b.episodeId && a.titleId === b.titleId && a.videoAssetId === b.videoAssetId
+    && a.attempt === b.attempt && a.timelineId === b.timelineId && a.activationGeneration === b.activationGeneration
+    && a.progressGeneration === b.progressGeneration;
+}
+
+function decimal(value: unknown): value is string {
+  return typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
+}
+
 export function decodePlaybackInfo(value: unknown): PlaybackInfo | null {
   if (!value || typeof value !== 'object') {
     return null;
@@ -107,8 +121,17 @@ export function decodePlaybackInfo(value: unknown): PlaybackInfo | null {
   const validDuration = durationSeconds === null || Number.isInteger(durationSeconds);
   const generation = candidate.progressGeneration;
   const activation = candidate.activationGeneration;
-  if (!isCanonicalUuid(candidate.timelineId) || typeof activation !== 'string'
-    || !/^[1-9][0-9]{0,18}$/.test(activation) || BigInt(activation) > 9223372036854775807n) return null;
+  const { attempt, markerRevision, markers } = candidate;
+  if (!isCanonicalUuid(candidate.timelineId) || !decimal(activation) || !decimal(attempt)
+    || (markerRevision !== '0' && !decimal(markerRevision))) return null;
+  let confirmed: PlaybackInfo['markers'];
+  if (markers !== undefined) {
+    if (!markers || typeof markers !== 'object' || !('revision' in markers)) return null;
+    const { revision, ...times } = markers;
+    // The verified EXTINF bound can exceed rounded durationSeconds. The server owns that check.
+    if (revision !== markerRevision || revision === '0' || !validTimes(times, Number.MAX_SAFE_INTEGER)) return null;
+    confirmed = { revision, ...times };
+  }
   const next = candidate.nextEpisode;
   if (typeof candidate.nextEpisodeUnavailable !== 'boolean'
     || (next !== null && (candidate.nextEpisodeUnavailable || !next || typeof next !== 'object'
@@ -126,6 +149,7 @@ export function decodePlaybackInfo(value: unknown): PlaybackInfo | null {
   }
   return {
     episodeId: candidate.episodeId,
+    attempt, markerRevision, markers: confirmed,
     vietsub: decodeVietsub(candidate, candidate.videoAssetId),
     nextEpisode: next as PlaybackInfo['nextEpisode'],
     nextEpisodeUnavailable: candidate.nextEpisodeUnavailable,

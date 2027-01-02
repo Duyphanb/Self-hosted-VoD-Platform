@@ -2150,6 +2150,7 @@ test('S4 loads parts and episodes independently, retries and keeps hidden gaps o
   let reads = 0;
   let available = false;
   await page.route('**/api/v1/episodes/' + episodeId + '/playback', route => route.fulfill({ json: {
+    attempt: '1', markerRevision: '0',
     episodeId, titleId, videoAssetId: episodeId, hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
     status: 'READY', activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d', progressGeneration: 0, nextEpisodeUnavailable: !available,
     nextEpisode: available ? { episodeId: franchiseId, displayLabel: '3' } : null
@@ -2212,6 +2213,7 @@ test('S4 loads parts and episodes independently, retries and keeps hidden gaps o
     if (failRead) return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
     return route.fulfill({ json: {
       episodeId: later.id, titleId, videoAssetId: episodeId,
+      attempt: '1', markerRevision: '0',
       hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
       activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
       progressGeneration: 0, nextEpisodeUnavailable: blocked, nextEpisode: null
@@ -2302,6 +2304,7 @@ async function seriesFixture(page: Page) {
       episodeCount: items.length, playableEpisodeCount: items.length }, synopsis: null
   } }));
   await page.route('**/api/v1/episodes/' + episodeId + '/playback', route => route.fulfill({ json: {
+    attempt: '1', markerRevision: '0',
     episodeId, titleId, videoAssetId: episodeId, hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
     vietsubMode: 'HARD', vietsubRevision: '1', subtitles: [],
     activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
@@ -2325,6 +2328,7 @@ test('P22 blocked start places the manual play button over the video at 320 px',
       episodeCount: items.length, playableEpisodeCount: items.length }, synopsis: null
   } }));
   await page.route('**/api/v1/episodes/' + second + '/playback', route => route.fulfill({ json: {
+    attempt: '1', markerRevision: '0',
     episodeId: second, titleId, videoAssetId: second, hlsManifestUrl: '/hls/video-assets/' + second + '/master.m3u8',
     activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
     progressGeneration: 0, nextEpisodeUnavailable: true, nextEpisode: null
@@ -2478,6 +2482,7 @@ test('M7 keeps the status, first cue and controls separate while loading at 200%
   await page.route('**/api/v1/episodes/*/playback', async route => {
     await pending;
     await route.fulfill({ json: {
+      attempt: '1', markerRevision: '0',
       episodeId, titleId, videoAssetId: episodeId, hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
       activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
       progressGeneration: 0, nextEpisodeUnavailable: true, nextEpisode: null,

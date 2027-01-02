@@ -345,6 +345,36 @@ class ActivationIntegrationTests implements PostgresTestDatabase {
     }
 
     @Test
+    void viewerSeesOnlyTheConfirmedSnapshotOfTheReleasedAttempt() throws Exception {
+        apply(id, confirm(id, "NEW"), "1");
+        db.update("update titles set status='PUBLISHED' where id=?", title);
+        String path = "/api/v1/episodes/" + episode + "/playback";
+        draft(id, 1, 0, "[{\"label\":\"Only confirmed\",\"timeMs\":1500}]");
+        mvc.perform(get(path).header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.attempt").value("1")).andExpect(jsonPath("$.markerRevision").value("0"))
+                .andExpect(jsonPath("$.markers").doesNotHaveJsonPath());
+        submitMarkers(markers(id) + "/confirm", binding(1, 1)).andExpect(status().isOk());
+        draft(id, 1, 2, "[]");
+        var response = mvc.perform(get(path).header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.markers.revision").value("1"))
+                .andExpect(jsonPath("$.markers.chapters[0].label").value("Only confirmed"))
+                .andExpect(jsonPath("$.markers.opening").doesNotHaveJsonPath()).andReturn().getResponse();
+        assertThat(response.getContentAsString()).doesNotContain("draft", "sourceAssetId", "chapterCandidates");
+        apply(other, confirm(other, "SAME"), "2");
+        mvc.perform(get(path).header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.videoAssetId").value(other.toString()))
+                .andExpect(jsonPath("$.markerRevision").value("1"))
+                .andExpect(jsonPath("$.markers.chapters[0].timeMs").value(1500));
+        submitMarkers(markers(id) + "/confirm", binding(2, 3)).andExpect(status().isOk());
+        apply(id, confirm(id, "NEW"), "3");
+        mvc.perform(get(path).header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.activationGeneration").value("3"))
+                .andExpect(jsonPath("$.markerRevision").value("2"))
+                .andExpect(jsonPath("$.markers.revision").value("2"))
+                .andExpect(jsonPath("$.markers.chapters").isEmpty());
+    }
+
+    @Test
     void positionFollowsCutButAStaleSaveCannotSurviveAba() throws Exception {
         String timeline = apply(id, confirm(id, "NEW"), "1");
         db.update("update titles set status='PUBLISHED' where id=?", title);
