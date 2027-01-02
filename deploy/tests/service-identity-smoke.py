@@ -92,7 +92,7 @@ expect worker-exact-columns worker "
     FROM information_schema.columns
    WHERE table_schema = 'public' AND table_name IN ('encoding_jobs','video_assets')
      AND has_column_privilege(current_user, table_name, column_name, 'UPDATE')" \
-  "encoding_jobs.error_message,encoding_jobs.finished_at,encoding_jobs.started_at,encoding_jobs.status,video_assets.bitrate,video_assets.codec,video_assets.duration_seconds,video_assets.failure_reason,video_assets.height,video_assets.hls_bucket,video_assets.hls_master_object_key,video_assets.source_streams,video_assets.status,video_assets.updated_at,video_assets.width"
+  "encoding_jobs.error_message,encoding_jobs.finished_at,encoding_jobs.started_at,encoding_jobs.status,video_assets.bitrate,video_assets.chapter_candidates,video_assets.codec,video_assets.duration_seconds,video_assets.failure_reason,video_assets.height,video_assets.hls_bucket,video_assets.hls_master_object_key,video_assets.source_streams,video_assets.status,video_assets.updated_at,video_assets.width"
 deny worker-cannot-change-job-asset worker -c "UPDATE encoding_jobs SET video_asset_id = video_asset_id"
 deny worker-cannot-change-attempt worker -c "UPDATE encoding_jobs SET attempt = attempt"
 deny worker-cannot-change-episode worker -c "UPDATE video_assets SET episode_id = episode_id"
@@ -226,7 +226,7 @@ class Smoke:
         rows = dict(line.split(":", 1) for line in self._psql(OWNERSHIP_QUERY, "ownership query").splitlines())
         image_tables = {"title_image_sets", "title_image_variants", "asset_frame_sets", "asset_frame_variants",
                         "image_version_history", "image_promotions", "title_image_sources"}
-        required = {"flyway_schema_history", "encoding_jobs", "studio_editor_drafts", "viewer_image_variants",
+        required = {"flyway_schema_history", "video_marker_sets", "encoding_jobs", "studio_editor_drafts", "viewer_image_variants",
                     "admin_image_variants", "image_jobs", "encoding_queue_control", "encoding_waiting"} | image_tables
         if not required.issubset(rows):
             raise SmokeError("Check failed: migrated-schema-present")
@@ -240,7 +240,7 @@ class Smoke:
             elif relation in ("viewer_image_variants", "admin_image_variants", "image_jobs",
                               "encoding_queue_control", "encoding_waiting", "effective_playback_progress"):
                 expected = backend + "=SELECT"
-            elif relation == "subtitle_rights_roots":
+            elif relation in ("subtitle_rights_roots", "video_marker_sets"):
                 expected = backend + "=INSERT+SELECT"
             elif relation == "studio_editor_drafts":
                 expected = backend + "=INSERT+SELECT+UPDATE"
@@ -272,6 +272,17 @@ class Smoke:
         """
         if self._psql(draft_columns, "draft columns").strip() != "t":
             raise SmokeError("Check failed: unexpected-draft-column-grants")
+
+        marker_columns = f"""
+            SELECT string_agg(c.attname, ',' ORDER BY c.attname)
+            FROM pg_attribute c CROSS JOIN LATERAL aclexplode(c.attacl) a
+            WHERE c.attrelid = 'public.video_marker_sets'::regclass AND NOT c.attisdropped
+              AND a.grantee <> (SELECT relowner FROM pg_class WHERE oid = c.attrelid)
+            HAVING bool_and(a.grantee = '{backend}'::regrole AND a.privilege_type = 'UPDATE' AND NOT a.is_grantable);
+        """
+        allowed = "carried,confirmed_revision,draft,own,revision,source_asset_id,source_attempt,source_revision"
+        if self._psql(marker_columns, "marker columns").strip() != allowed:
+            raise SmokeError("Check failed: marker-column-grants")
 
         trigger = f"""
             SELECT proowner = '{owner}'::regrole AND NOT prosecdef
