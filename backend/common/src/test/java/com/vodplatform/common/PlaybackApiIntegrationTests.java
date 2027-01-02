@@ -189,7 +189,7 @@ class PlaybackApiIntegrationTests implements PostgresTestDatabase {
                 {"episodeId":"%s","titleId":"%s","videoAssetId":"%s","status":"READY",
                  "hlsManifestUrl":"/hls/video-assets/%s/master.m3u8",
                  "durationSeconds":%s,"resumeSeconds":%d,"progressGeneration":0,
-                 "timelineId":"%s","activationGeneration":"%s",
+                 "timelineId":"%s","activationGeneration":"%s","attempt":"1","markerRevision":"0",
                  "nextEpisode":null,"nextEpisodeUnavailable":false,
                  "vietsubMode":"HARD","vietsubRevision":"1","subtitles":[]}
                 """.formatted(EpisodeFixtures.episode(jdbc, movie), movie, asset, asset, duration, resume,
