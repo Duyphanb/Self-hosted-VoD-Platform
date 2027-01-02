@@ -21,6 +21,7 @@ interface Props {
   editable: boolean;
   row?: Row;
   reviewing?: boolean;
+  markerEpisodes?: AdminEpisode[];
   managementOnly?: boolean;
   onDirty?: (dirty: boolean) => void;
   report: (preview?: Snapshot, message?: string, cut?: string) => void;
@@ -57,7 +58,8 @@ function failureMessage(error: unknown) {
 }
 
 export function Editor({
-  episode, editable, row, report, refresh, busy, setBusy, reviewing = true, onDirty, managementOnly = false
+  episode, editable, row, report, refresh, busy, setBusy, reviewing = true, onDirty, managementOnly = false,
+  markerEpisodes
 }: Props) {
   const client = useApiClient();
   useAuth();
@@ -285,11 +287,11 @@ export function Editor({
   return <div className="grid min-w-0 grid-cols-1 gap-3">
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
       <strong>{t.status[snapshot.status]}</strong>
-      <p className="text-text-muted">{reviewing ? copy.reviewOnly : copy.readOnly}</p>
+      {!markerEpisodes && <p className="text-text-muted">{reviewing ? copy.reviewOnly : copy.readOnly}</p>}
     </div>
     {(busy || notice) && <p role="status">{busy ? t.saving : notice}</p>}
     <fieldset disabled={busy} className="grid min-w-0 grid-cols-1 gap-4" key={snapshot.reviewRevision}
-      onChange={() => onDirty?.(true)}>
+      onChange={() => { if (reviewing) onDirty?.(true); }}>
       {reviewing && !editable && <p role="status">{t.requireDraft}</p>}
       {editable && !snapshot.hardCleanupRequired && <div hidden={!reviewing}>
         <ImportTrack snapshot={snapshot} row={row} save={(change, cut) => void save(change, false, cut)} />
@@ -297,6 +299,7 @@ export function Editor({
       {snapshot.hardCleanupRequired && <p role="alert">Bản này có chữ trong hình. Gỡ hết phụ đề rời, sau đó kiểm tra
         và xác nhận lại chữ trong hình.</p>}
       {timeline ? <Review episode={episode} editable={editable} snapshot={snapshot} timeline={timeline}
+        markerEpisodes={markerEpisodes} setBusy={setBusy}
         reviewing={reviewing} onDirty={onDirty} undo={draft.undo?.delta} save={save}
         identity={identity} onInvalid={invalid} /> : <>
         <p role="alert">{t.blocked}</p>

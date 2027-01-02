@@ -102,6 +102,231 @@ class ActivationIntegrationTests implements PostgresTestDatabase {
     }
 
     @Test
+    void markerEditsKeepTheConfirmedSnapshotAndProtectAgainstStaleConfirmation() throws Exception {
+        String path = "/api/v1/admin/video-assets/" + id + "/markers";
+        mvc.perform(get(path).header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revision").value("0"))
+                .andExpect(jsonPath("$.playableEndMs").value(6000))
+                .andExpect(jsonPath("$.draft").doesNotExist())
+                .andExpect(jsonPath("$.confirmed").doesNotExist());
+        String draft = """
+                {"attempt":"1","activationGeneration":"0","revision":"0","chapters":[]}
+                """;
+        mvc.perform(put(path).header("Authorization", admin).contentType("application/json").content(draft))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.draft.chapters").isEmpty())
+                .andExpect(jsonPath("$.confirmed").doesNotExist()).andExpect(jsonPath("$.revision").value("1"));
+        String confirmEmpty = """
+                {"attempt":"1","activationGeneration":"0","revision":"1"}
+                """;
+        submitMarkers(path + "/confirm", confirmEmpty).andExpect(status().isOk())
+                .andExpect(jsonPath("$.confirmed.chapters").isEmpty())
+                .andExpect(jsonPath("$.draft").doesNotExist()).andExpect(jsonPath("$.revision").value("2"));
+        String replacement = """
+                {"attempt":"1","activationGeneration":"0","revision":"2","chapters":[{"timeMs":0,"label":"Mở đầu"}]}
+                """;
+        mvc.perform(put(path).header("Authorization", admin).contentType("application/json").content(replacement))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.confirmed.chapters").isEmpty())
+                .andExpect(jsonPath("$.draft.chapters[0].label").value("Mở đầu"));
+        submitMarkers(path + "/confirm", confirmEmpty).andExpect(status().isConflict());
+        mvc.perform(get(path).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value("3"))
+                .andExpect(jsonPath("$.confirmed.chapters").isEmpty());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions submitMarkers(String path, String body)
+            throws Exception {
+        return mvc.perform(post(path).header("Authorization", admin).contentType("application/json").content(body));
+    }
+
+
+    private String markers(UUID asset) {
+        return "/api/v1/admin/video-assets/" + asset + "/markers";
+    }
+
+    private String binding(int generation, int revision) {
+        return """
+                {"attempt":"1","activationGeneration":"%d","revision":"%d"}
+                """.formatted(generation, revision).strip();
+    }
+
+    private void draft(UUID asset, int generation, int revision, String points) throws Exception {
+        String body = binding(generation, revision).replace("}", ",\"chapters\":" + points + "}");
+        mvc.perform(put(markers(asset)).contentType("application/json").header("Authorization", admin).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(Integer.toString(revision + 1)));
+    }
+
+    @Test
+    void carriesTheConfirmedSetOnlyAndBlocksChangedBindingsAndTargetDrafts() throws Exception {
+        apply(id, confirm(id, "NEW"), "1");
+        String stale = confirm(other, "SAME");
+        draft(id, 1, 0, "[{\"label\":\"Mở đầu\",\"timeMs\":5100}]");
+        submit(other, stale).andExpect(status().isConflict());
+        submitMarkers(markers(id) + "/confirm", binding(1, 1)).andExpect(status().isOk());
+        draft(id, 1, 2, "[]");
+        String fresh = confirm(other, "SAME");
+        assertThat(fresh).contains("\"expectedMarkerEffect\":\"COPY\"");
+        apply(other, fresh, "2");
+        mvc.perform(get(markers(other)).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.origin").value("CARRIED"))
+                .andExpect(jsonPath("$.confirmed.chapters[0].timeMs").value(5100))
+                .andExpect(jsonPath("$.draft").doesNotExist());
+        mvc.perform(get(route(id)).param("timeline", "NEW").header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reasons[0]").value("ACTIVATION_CONFLICT"));
+        submitMarkers(markers(id) + "/discard", binding(1, 3)).andExpect(status().isConflict());
+        submitMarkers(markers(id) + "/discard", binding(2, 3)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.revision").value("4")).andExpect(jsonPath("$.confirmed.revision").value("1"));
+        apply(id, confirm(id, "NEW"), "3");
+        String drop = confirm(other, "NEW");
+        assertThat(drop).contains("\"expectedMarkerEffect\":\"DROP\"");
+        apply(other, drop, "4");
+        mvc.perform(get(markers(other)).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.confirmed").doesNotExist())
+                .andExpect(jsonPath("$.confirmedRevision").value("2"));
+        mvc.perform(get(markers(id)).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.origin").value("OWN"));
+    }
+
+    @Test
+    void keepsExplicitEmptyOwnAndRejectsCarryBeyondVerifiedEndAtomically() throws Exception {
+        apply(id, confirm(id, "NEW"), "1");
+        draft(id, 1, 0, "[{\"timeMs\":5900,\"label\":\"Kết\"}]");
+        submitMarkers(markers(id) + "/confirm", binding(1, 1)).andExpect(status().isOk());
+        String tooLong = confirm(other, "SAME");
+        byte[] shortCut = "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:5.899,\nsegments/a.ts\n#EXT-X-ENDLIST\n".getBytes();
+        when(storage.get("vod-hls", "video-assets/" + other + "/attempt-1/master.m3u8"))
+                .thenAnswer(call -> new StoredObject(new ByteArrayInputStream(shortCut), shortCut.length));
+        submit(other, tooLong).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ACTIVATION_CARRY_INVALID"));
+        assertThat(db.queryForObject("SELECT active_video_asset_id FROM episodes WHERE id=?", UUID.class, episode))
+                .isEqualTo(id);
+        draft(other, 1, 0, "[]");
+        submitMarkers(markers(other) + "/confirm", binding(1, 1)).andExpect(status().isOk());
+        String own = confirm(other, "SAME");
+        assertThat(own).contains("\"expectedMarkerEffect\":\"KEEP\"");
+        apply(other, own, "2");
+        mvc.perform(get(markers(other)).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.confirmed.chapters").isEmpty())
+                .andExpect(jsonPath("$.origin").value("OWN"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SAME", "NEW"})
+    void removesStaleCarryUnderAnExplicitOwnSetWithoutChangingItsPublicVersion(String choice) throws Exception {
+        apply(id, confirm(id, "NEW"), "1");
+        draft(id, 1, 0, "[{\"timeMs\":100,\"label\":\"Nguồn\"}]");
+        submitMarkers(markers(id) + "/confirm", binding(1, 1)).andExpect(status().isOk());
+        draft(other, 1, 0, "[]");
+        submitMarkers(markers(other) + "/confirm", binding(1, 1)).andExpect(status().isOk());
+        db.update("""
+                UPDATE video_marker_sets SET revision=revision+1,source_asset_id=?,source_revision=1,
+                    source_attempt=1,carried=(SELECT own FROM video_marker_sets WHERE asset_id=?) WHERE asset_id=?
+                """, id, id, other);
+        String plan = confirm(other, choice);
+        assertThat(plan).contains("\"expectedMarkerEffect\":\"DROP\"");
+        apply(other, plan, "2");
+        assertThat(db.queryForObject("""
+                SELECT own='{"chapters":[]}'::jsonb AND carried IS NULL AND source_asset_id IS NULL
+                   AND revision=4 AND confirmed_revision=1 FROM video_marker_sets WHERE asset_id=?
+                """, Boolean.class, other)).isTrue();
+    }
+
+    @Test
+    void readsEachReadyInventoryFromItsOwnAssetAndNeverTreatsTextAsExtracted() throws Exception {
+        for (UUID asset : List.of(id, other)) {
+            String codec = asset.equals(id) ? "subrip" : "mov_text";
+            db.update("""
+                    UPDATE video_assets SET source_streams=jsonb_build_array(jsonb_build_object(
+                      'type','SUBTITLE','codec',?::text,'language','vie','index',3,
+                      'reason','TEXT_SUBTITLE','outcome','DROPPED')) WHERE id=?
+                    """, codec, asset);
+        }
+        apply(id, confirm(id, "NEW"), "1");
+        for (UUID asset : List.of(id, other)) {
+            mvc.perform(get(markers(asset)).header("Authorization", admin)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.sourceStreams[0].codec").value(asset.equals(id) ? "subrip" : "mov_text"))
+                    .andExpect(jsonPath("$.sourceStreams[0].outcome").value("DROPPED"))
+                    .andExpect(jsonPath("$.active").value(asset.equals(id)))
+                    .andExpect(jsonPath("$.draft").doesNotExist())
+                    .andExpect(jsonPath("$.confirmed").doesNotExist());
+        }
+    }
+
+    @Test
+    void previewsCopyWithoutWritingAndRejectsInvalidOffsetsAndReplay() throws Exception {
+        draft(id, 0, 0, "[{\"timeMs\":100,\"label\":\"Đầu\"}]");
+        submitMarkers(markers(id) + "/confirm", binding(0, 1)).andExpect(status().isOk());
+        String identity = """
+                {"videoAssetId":"%s","titleId":"%s","episodeId":"%s","orderVersion":"%s",
+                 "attempt":"1","activationGeneration":"0","revision":"%s"}
+                """;
+        String order = db.queryForObject("SELECT episode_order_version::text FROM titles WHERE id=?", String.class, title);
+        String body = """
+                {"source":%s,"target":%s,"offsetMs":-100}
+                """.formatted(identity.formatted(id, title, episode, order, 2),
+                        identity.formatted(other, title, episode, order, 0));
+        for (int offset : List.of(0, 5899)) {
+            submitMarkers(markers(other) + "/copy-plan", body.replace("-100", Integer.toString(offset)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.chapters[0].timeMs").value(offset + 100));
+        }
+        submitMarkers(markers(other) + "/copy-plan", body.replaceFirst(title.toString(), UUID.randomUUID().toString()))
+                .andExpect(status().isBadRequest());
+        submitMarkers(markers(other) + "/copy-plan", body.replace(title.toString(), UUID.randomUUID().toString()))
+                .andExpect(status().isConflict());
+        submitMarkers(markers(other) + "/copy-plan", body).andExpect(status().isOk())
+                .andExpect(jsonPath("$.chapters[0].timeMs").value(0));
+        for (String bad : List.of("-101", "5900", "9223372036854775807")) {
+            submitMarkers(markers(other) + "/copy", body.replace("-100", bad)).andExpect(status().isBadRequest());
+        }
+        submitMarkers(markers(other) + "/copy", body).andExpect(status().isOk())
+                .andExpect(jsonPath("$.draft.chapters[0].timeMs").value(0))
+                .andExpect(jsonPath("$.confirmed").doesNotExist());
+        submitMarkers(markers(other) + "/copy", body).andExpect(status().isConflict());
+        String currentDraft = body.replace("\"revision\":\"0\"", "\"revision\":\"1\"");
+        submitMarkers(markers(other) + "/copy-plan", currentDraft).andExpect(status().isConflict());
+        submitMarkers(markers(other) + "/confirm", binding(0, 1)).andExpect(status().isOk());
+        String own = body.replace("\"revision\":\"0\"", "\"revision\":\"2\"");
+        submitMarkers(markers(other) + "/copy-plan", own).andExpect(status().isConflict());
+        submitMarkers(markers(other) + "/copy", own).andExpect(status().isConflict());
+        mvc.perform(get(markers(other)).header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.origin").value("OWN")).andExpect(jsonPath("$.draft").doesNotExist());
+    }
+
+    @Test
+    void unreadablePlaylistAllowsReadingAndDiscardingButNeverPublishingOrSavingTimes() throws Exception {
+        draft(id, 0, 0, "[]");
+        when(storage.get(anyString(), anyString())).thenThrow(new java.io.IOException());
+        mvc.perform(get(markers(id)).header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.playableEndMs").doesNotExist()).andExpect(jsonPath("$.draft").exists());
+        submitMarkers(markers(id) + "/confirm", binding(0, 1)).andExpect(status().isConflict());
+        String body = binding(0, 1).replace("}", ",\"chapters\":[]}");
+        mvc.perform(put(markers(id)).header("Authorization", admin).contentType("application/json").content(body))
+                .andExpect(status().isConflict());
+        submitMarkers(markers(id) + "/discard", binding(0, 1)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.confirmed").doesNotExist()).andExpect(jsonPath("$.draft").doesNotExist());
+    }
+
+    @Test
+    void validatesWholeInputAndRequiresCurrentAdminBeforeLookup() throws Exception {
+        mvc.perform(get(markers(UUID.randomUUID()))).andExpect(status().isUnauthorized())
+                .andExpect(header().string("Cache-Control", "no-store"));
+        String good = binding(0, 0).replace("}", ",\"chapters\":[{\"timeMs\":0,\"label\":\"A\"}]}");
+        for (String bad : List.of(good.replace("\"timeMs\":0", "\"timeMs\":0,\"timeMs\":1"),
+                good.replace(":0,", ":0.0,"), good.replace(":0,", ":6000,"), good.replace(":0,", ":false,"),
+                good.replace("\"A\"", "\"<b>\""), good + "{}", good.replace("chapters", "other"))) {
+            mvc.perform(put(markers(id)).contentType("application/json").header("Authorization", admin).content(bad))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+        mvc.perform(put(markers(id)).contentType("application/json").header("Authorization", admin)
+                .content(new byte[262145])).andExpect(status().is(413));
+        assertThat(db.queryForObject("SELECT count(*) FROM video_marker_sets WHERE asset_id=?", Integer.class, id))
+                .isZero();
+        db.update("DELETE FROM user_roles WHERE user_id=?", adminId);
+        mvc.perform(get(markers(UUID.randomUUID())).header("Authorization", admin))
+                .andExpect(status().isForbidden()).andExpect(header().string("Cache-Control", "no-store"));
+    }
+
+    @Test
     void firstSelectionAndPublicRoundTripProtectCutsAndBindEvenAnAbaSwitch() throws Exception {
         String first = confirm(id, "NEW");
         String timeline = apply(id, first, "1");
@@ -117,6 +342,36 @@ class ActivationIntegrationTests implements PostgresTestDatabase {
                 .andExpect(jsonPath("$.code").value("ACTIVATION_CONFLICT"));
         assertThat(db.queryForObject("select asset_id from released_episode_assets where episode_id=?",
                 UUID.class, episode)).isEqualTo(id);
+    }
+
+    @Test
+    void viewerSeesOnlyTheConfirmedSnapshotOfTheReleasedAttempt() throws Exception {
+        apply(id, confirm(id, "NEW"), "1");
+        db.update("update titles set status='PUBLISHED' where id=?", title);
+        String path = "/api/v1/episodes/" + episode + "/playback";
+        draft(id, 1, 0, "[{\"label\":\"Only confirmed\",\"timeMs\":1500}]");
+        mvc.perform(get(path).header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.attempt").value("1")).andExpect(jsonPath("$.markerRevision").value("0"))
+                .andExpect(jsonPath("$.markers").doesNotHaveJsonPath());
+        submitMarkers(markers(id) + "/confirm", binding(1, 1)).andExpect(status().isOk());
+        draft(id, 1, 2, "[]");
+        var response = mvc.perform(get(path).header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.markers.revision").value("1"))
+                .andExpect(jsonPath("$.markers.chapters[0].label").value("Only confirmed"))
+                .andExpect(jsonPath("$.markers.opening").doesNotHaveJsonPath()).andReturn().getResponse();
+        assertThat(response.getContentAsString()).doesNotContain("draft", "sourceAssetId", "chapterCandidates");
+        apply(other, confirm(other, "SAME"), "2");
+        mvc.perform(get(path).header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.videoAssetId").value(other.toString()))
+                .andExpect(jsonPath("$.markerRevision").value("1"))
+                .andExpect(jsonPath("$.markers.chapters[0].timeMs").value(1500));
+        submitMarkers(markers(id) + "/confirm", binding(2, 3)).andExpect(status().isOk());
+        apply(id, confirm(id, "NEW"), "3");
+        mvc.perform(get(path).header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.activationGeneration").value("3"))
+                .andExpect(jsonPath("$.markerRevision").value("2"))
+                .andExpect(jsonPath("$.markers.revision").value("2"))
+                .andExpect(jsonPath("$.markers.chapters").isEmpty());
     }
 
     @Test
@@ -402,11 +657,54 @@ class ActivationIntegrationTests implements PostgresTestDatabase {
         assertThat(db.queryForObject("select timeline_id from video_assets where id=?", UUID.class, other)).isNull();
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2, 3})
+    void markerEditsAndSwitchSerializeAgainstBothBindings(int scenario) throws Exception {
+        apply(id, confirm(id, "NEW"), "1");
+        boolean source = scenario < 2;
+        boolean switchFirst = scenario % 2 == 0;
+        if (source) draft(id, 1, 0, "[]");
+        String plan = confirm(other, "SAME");
+        Callable<Integer> activate = () -> submit(other, plan).andReturn().getResponse().getStatus();
+        String body = binding(1, 0).replace("}", ",\"chapters\":[]}");
+        Callable<Integer> edit = () -> (source ? submitMarkers(markers(id) + "/confirm", binding(1, 1))
+                : mvc.perform(put(markers(other)).contentType("application/json")
+                        .header("Authorization", admin).content(body))).andReturn().getResponse().getStatus();
+        race(true, switchFirst ? activate : edit, switchFirst ? edit : activate, 409);
+        assertThat(db.queryForObject("SELECT active_video_asset_id FROM episodes WHERE id=?", UUID.class, episode))
+                .isEqualTo(switchFirst ? other : id);
+        var actual = mvc.perform(get(markers(source ? id : other)).header("Authorization", admin))
+                .andExpect(status().isOk());
+        actual.andExpect(jsonPath("$.revision").value(Integer.toString((source ? 1 : 0) + (switchFirst ? 0 : 1))));
+        if (source && switchFirst) actual.andExpect(jsonPath("$.draft.chapters").isEmpty());
+        if (!source && !switchFirst) actual.andExpect(jsonPath("$.confirmed").doesNotExist());
+    }
+
+    @Test
+    void doubleConfirmOnPublishedAssetKeepsPublicationAndReview() throws Exception {
+        apply(id, confirm(id, "NEW"), "1");
+        send("/publish", publication("TITLE", null)).andExpect(status().isOk());
+        String history = "SELECT to_jsonb(h)::text FROM vietsub_history h WHERE asset_id=? ORDER BY revision";
+        var before = db.queryForList(history, id);
+        draft(id, 1, 0, "[]");
+        Callable<Integer> approve = () -> submitMarkers(markers(id) + "/confirm", binding(1, 1))
+                .andReturn().getResponse().getStatus();
+        race(true, approve, approve, 409);
+        mvc.perform(get(markers(id)).header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.confirmedRevision").value("1"))
+                .andExpect(jsonPath("$.activationGeneration").value("1"));
+        assertThat(db.queryForObject("SELECT status FROM titles WHERE id=?", String.class, title)).isEqualTo("PUBLISHED");
+        assertThat(db.queryForList(history, id)).containsExactlyElementsOf(before);
+    }
+
     @Test
     void abortAtCommitRestoresPublicationMarkersAndSelection() throws Exception {
         apply(id, confirm(id, "NEW"), "1");
+        draft(id, 1, 0, "[]");
+        submitMarkers(markers(id) + "/confirm", binding(1, 1)).andExpect(status().isOk());
         var adminActor = actor();
-        var request = activation.plan(other, Activation.Timeline.NEW).confirmation();
+        var request = activation.plan(other, Activation.Timeline.SAME).confirmation();
+        assertThat(request.expectedMarkerEffect().toString()).isEqualTo("COPY");
         var publish = SubtitleService.JSON.convertValue(publication("TITLE", null), PublicationService.Confirmation.class);
         db.execute("""
                 create function fail_release_commit() returns trigger language plpgsql as $$
@@ -430,6 +728,8 @@ class ActivationIntegrationTests implements PostgresTestDatabase {
             db.execute("drop trigger if exists fail_publish on titles");
             db.execute("drop function fail_release_commit()");
         }
+        assertThat(db.queryForObject("SELECT count(*) FROM video_marker_sets WHERE asset_id=?", Integer.class, other))
+                .isZero();
         assertThat(db.queryForObject("""
                 select t.status='DRAFT' and t.edit_version=0 and t.first_playable_at is null
                        and e.first_playable_at is null and e.active_video_asset_id=? and e.activation_generation=1
@@ -446,6 +746,7 @@ class ActivationIntegrationTests implements PostgresTestDatabase {
         send("/publish", publication("TITLE", null)).andExpect(status().isOk());
         var back = confirm(other, "NEW");
         db.update("update video_assets set retired_at=clock_timestamp() where id=?", other);
+        mvc.perform(get(markers(other)).header("Authorization", admin)).andExpect(status().isNotFound());
         UUID candidate = UUID.randomUUID();
         DatabaseFixtures.insertAsset(db, candidate, episode, "READY", 6, "fixture", candidate.toString(), "vod-hls",
                 "video-assets/" + candidate + "/attempt-1/master.m3u8", null, null);

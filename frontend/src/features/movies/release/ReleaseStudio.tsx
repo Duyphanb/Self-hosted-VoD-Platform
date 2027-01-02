@@ -33,7 +33,7 @@ function name(index: number) {
   return 'Bản ' + (index < 26 ? String.fromCharCode(65 + index) : String(index + 1));
 }
 
-type Mode = 'preview' | 'review';
+type Mode = 'preview' | 'review' | 'markers';
 
 function Versions({ catalog, episode, refresh, close }: Props & { episode: AdminEpisode }) {
   const { title } = catalog;
@@ -79,7 +79,7 @@ function Versions({ catalog, episode, refresh, close }: Props & { episode: Admin
       <VietsubPanel key={assetId} title={title.title} titleCode={title.slug} releaseYear={title.releaseYear}
         episodes={[selected]} initial={selected} mode={view.mode} onModeChange={mode => open({ ...view, mode })}
         movieStatus={assetId === active ? (film ? title.status : episode.status) : 'DRAFT'}
-        versions={{ current: assetId, retired: view.asset.retired,
+        versions={{ current: assetId, episodes: catalog.episodes, retired: view.asset.retired,
           options: (view.asset.retired ? [view.asset] : ready).map(asset => ({
             id: asset.id, name: name(ordered.indexOf(asset)), summary: description(asset), active: asset.active
           })),
@@ -120,6 +120,7 @@ function Versions({ catalog, episode, refresh, close }: Props & { episode: Admin
       {playback && <div className="flex flex-wrap gap-2">
         <Button variant="secondary" onClick={() => open({ asset, mode: 'preview' })}>Xem thử {id}</Button>
         <Button variant="secondary" onClick={() => open({ asset, mode: 'review' })}>Vietsub · {id}</Button>
+        <Button variant="secondary" onClick={() => open({ asset, mode: 'markers' })}>Mốc và chương · {id}</Button>
         {!asset.active && <Button onClick={() => active ? select(asset.id) : activate(asset, 'NEW')}>
           {asset.candidate ? 'Chọn bản phát' : 'Khôi phục bản này'}
         </Button>}

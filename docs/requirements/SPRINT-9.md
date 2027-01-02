@@ -95,7 +95,8 @@ progress. Preserve deferred work as deferred. Require evidence per pull request,
   objects. None becomes a candidate. Without a winner the pointer stays null. Keep Preview
   isolated from viewer history. Check the exact target after carry inside activation. A change
   to reviewed data requires private activation under DRAFT, fresh QA and explicit republication.
-  Preserve **#371 → #377 → #378** and both ADR-019 D6 evidence sets.
+  Preserve **#371 → #377 → #378** and both ADR-019 D6 evidence sets. Verify the
+  [9D editor and worker](../testing/SPRINT-9D.md) before enabling the player in the same pull request.
 
 ## Playback and discovery
 

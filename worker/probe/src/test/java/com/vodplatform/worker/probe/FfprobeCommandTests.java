@@ -24,7 +24,7 @@ class FfprobeCommandTests {
                         + "pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,mov_text,srt,ssa,webvtt",
                 "-max_streams", "8",
                 "-f", "mov",
-                "-show_entries", "format=duration,bit_rate:stream=index,codec_type,codec_name,width,height,duration"
+                "-show_entries", "format=duration,bit_rate,start_time:stream=index,codec_type,codec_name,width,height,duration,start_time"
                         + ":stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=side_data_type,rotation",
                 "-of", "json",
                 "-i", "file:" + input);

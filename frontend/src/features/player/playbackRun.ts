@@ -110,6 +110,11 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
   // Until hls.js has moved the video to its start position, `video.currentTime` is still 0, so the last
   // known position (the resume position at first) stays authoritative for a reload.
   let mediaPositionKnown = false;
+  // Only actual advancement during playback can clear a seek in this run. Infinity covers
+  // the interval before seeked, including a browser that emits ended first.
+  let afterSeek: number | null = null;
+  let playedHere = false;
+  const showEnd = (natural: boolean) => video.dispatchEvent(new CustomEvent('vod-ended', { detail: { natural } }));
 
   const currentPosition = (): number => {
     if (!hlsDestroyed && mediaPositionKnown) {
@@ -163,6 +168,7 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
     waiting: () => options.setBuffering(true),
     playing: () => {
       mediaPositionKnown = true;
+      playedHere = true;
       memory.hasPlayed = true;
       if (assetCheck || awaitingGeneration || awaitingActivation) playedSinceConflict = true;
       if (awaitingGeneration || awaitingActivation) {
@@ -177,7 +183,11 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
       options.setBuffering(false);
       save();
     },
+    seeking: () => {
+      afterSeek = Infinity;
+    },
     seeked: () => {
+      afterSeek = video.currentTime;
       mediaPositionKnown = true;
       currentPosition();
       // Any seek away from the end leaves it, even within the same whole second.
@@ -185,16 +195,23 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
         memory.endedAt = null;
       }
       save();
+      // A paused seek can reach the last frame without a browser ended event.
+      if (!video.seeking && Number.isFinite(video.duration) && video.duration > 0
+        && video.currentTime >= video.duration) showEnd(false);
     },
     ended: () => {
       stopSaveTimer();
-      memory.endedAt = currentPosition();
-      save();
-      // Only the live run can open its end card, after queuing the finished save.
-      video.dispatchEvent(new Event('vod-ended'));
+      if (playedHere && memory.endedAt === null) {
+        memory.endedAt = currentPosition();
+        save();
+      }
+      showEnd(playedHere && afterSeek === null && !video.seeking && !reloadRequested
+        && !awaitingGeneration && !awaitingActivation);
     },
     timeupdate: () => {
       currentPosition();
+      if (afterSeek !== null && playedHere && !video.paused && !video.seeking && !video.ended
+        && video.currentTime > afterSeek) afterSeek = null;
     }
   };
 
@@ -237,6 +254,7 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
    */
   const checkCurrentAsset = (): Promise<void> => {
     if (assetCheck) return assetCheck;
+    video.dispatchEvent(new Event('vod-source-check'));
     const updateVietsub = options.beginVietsubCheck();
     playedSinceConflict = !video.paused && !video.ended;
     assetCheck = fetchCurrentAsset(options.reloadPlaybackInfo, source.videoAssetId).then(result => {

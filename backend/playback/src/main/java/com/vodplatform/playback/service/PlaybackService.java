@@ -22,6 +22,17 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PlaybackService {
 
+    private static final tools.jackson.databind.json.JsonMapper JSON = new tools.jackson.databind.json.JsonMapper();
+
+    private record Snapshot(PlaybackInfo.Range opening, PlaybackInfo.Range ending,
+                            java.util.List<PlaybackInfo.Chapter> chapters) {}
+
+    private static PlaybackInfo.Markers markers(String revision, String confirmed) {
+        if (confirmed == null) return null;
+        var timing = JSON.readValue(confirmed, Snapshot.class);
+        return new PlaybackInfo.Markers(revision, timing.opening(), timing.ending(), timing.chapters());
+    }
+
     private final EpisodeService episodes;
     private final VideoAssetRepository assets;
     private final ProgressReader progress;
@@ -49,14 +60,17 @@ public class PlaybackService {
                 .orElse(null);
         var release = assets.releaseRows(asset.getId());
         if (release.isEmpty()) throw new VideoNotReadyException();
-        String revision = (String) release.getFirst()[1];
+        var active = release.getFirst();
+        String revision = (String) active[1];
+        String markerRevision = (String) active[11];
         var tracks = release.stream().filter(row -> row[2] != null).map(row -> new PlaybackInfo.Subtitle(
                 (String) row[2], (String) row[3], (String) row[4], (boolean) row[5], (boolean) row[6],
                 (int) row[7], "/video-assets/" + asset.getId() + "/subtitles/" + revision + "/" + row[2])).toList();
         return new PlaybackInfo(episodeId, titleId, asset.getId(), VideoAssetStatus.READY.name(),
                 "/hls/video-assets/" + asset.getId() + "/master.m3u8", asset.getDurationSeconds(), resume,
-                generations.read(userId), (UUID) release.getFirst()[8], (String) release.getFirst()[9],
+                generations.read(userId), (UUID) active[8], (String) active[9],
+                (String) active[10], markerRevision, markers(markerRevision, (String) active[12]),
                 next, successor.isPresent() && next == null,
-                (String) release.getFirst()[0], revision, tracks);
+                (String) active[0], revision, tracks);
     }
 }

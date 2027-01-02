@@ -433,6 +433,70 @@ test('Chrome publishes a series and checks the immediate successor before starti
     await page.getByRole('button', { name: 'Xác nhận công khai' }).click();
     expect((await saved).status()).toBe(200);
   });
+  await checkpoint('M16 uses the presented frame on authenticated Admin HLS', async () => {
+    let opens = 0;
+    const count = (request: { url(): string }) => {
+      if (request.url().endsWith('/preview')) opens++;
+    };
+    page.on('request', count);
+    await page.goto('/admin/titles/' + title + '/episodes');
+    await page.locator('#versions-' + first).press('Enter');
+    await page.getByRole('button', { name: 'Mốc và chương · Bản A' }).press('Enter');
+    const markers = page.getByRole('region', { name: 'Mốc và chương' });
+    const input = markers.getByLabel('Bắt đầu mở đầu', { exact: true });
+    await expect(input).toBeVisible();
+    await readyPaused();
+    await input.fill('00:02.000');
+    await markers.getByRole('button', { name: 'Tua đến Bắt đầu mở đầu' }).click();
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) =>
+      !v.seeking && Math.abs(v.currentTime - 2) < 0.05)).toBe(true);
+    const shown = await video.evaluate(async (v: HTMLVideoElement) => {
+      v.muted = true;
+      const sample = new Promise<number>(resolve => {
+        const next: VideoFrameRequestCallback = (_, frame) => {
+          if (frame.mediaTime < 2.2) v.requestVideoFrameCallback(next);
+          else {
+            v.pause();
+            resolve(Math.round(frame.mediaTime * 1000));
+          }
+        };
+        v.requestVideoFrameCallback(next);
+      });
+      await v.play();
+      return sample;
+    });
+    await markers.getByRole('button', { name: 'Lấy mốc đang xem cho Bắt đầu mở đầu' }).click();
+    const value = await input.inputValue();
+    expect(value).toMatch(/^00:0[2-9]\.\d{3}$/);
+    const observed = Number(value.substring(3)) * 1000;
+    expect(Math.abs(observed - shown)).toBeLessThanOrEqual(1);
+    report({ markerPresentedMs: shown, capturedMs: observed, previewOpens: opens });
+    await markers.getByLabel('Kết thúc mở đầu', { exact: true }).fill('00:12.000');
+    await capture('M16-admin-markers');
+    await markers.getByRole('button', { name: 'Lưu nháp mốc' }).press('Enter');
+    await expect(markers.getByText(/Đã lưu nháp\./)).toBeVisible();
+    await markers.getByRole('button', { name: 'Tải lại mốc' }).click();
+    await expect(markers.getByText('Đã tải lại mốc.')).toBeVisible();
+    await expect(input).toHaveValue(value);
+    await markers.getByRole('button', { name: 'Bỏ nháp đã lưu' }).click();
+    await markers.getByRole('button', { name: 'Đồng ý' }).press('Enter');
+    await expect(markers.getByText(/Đã bỏ nháp\./)).toBeVisible();
+    expect(opens).toBe(1);
+    await input.fill('00:02.000');
+    await markers.getByLabel('Kết thúc mở đầu', { exact: true }).fill('00:12.000');
+    await markers.getByLabel('Bắt đầu kết phim', { exact: true }).fill('00:12.000');
+    await markers.getByLabel('Kết thúc kết phim', { exact: true }).fill('00:15.500');
+    await markers.getByRole('button', { name: 'Thêm chương' }).click();
+    await markers.getByLabel('Mốc chương 1', { exact: true }).fill('00:04.125');
+    await markers.getByLabel('Tên chương 1').fill('Chuyến tàu');
+    await markers.getByRole('button', { name: 'Lưu nháp mốc' }).click();
+    await markers.getByLabel(/Mình đã phát lại/).check();
+    await markers.getByRole('button', { name: 'Xác nhận nháp mốc' }).click();
+    await markers.getByRole('button', { name: 'Đồng ý' }).click();
+    await expect(markers.getByText('Đã xác nhận mốc.')).toBeVisible();
+    expect(opens).toBe(1);
+    page.off('request', count);
+  });
   await checkpoint('M6 orders, M4-B grid, synopsis and keyboard', async () => {
     await page.goto('/franchises/' + group);
     const release = page.getByRole('button', { name: strings.series.release, exact: true });
@@ -490,6 +554,42 @@ test('Chrome publishes a series and checks the immediate successor before starti
     await capture('M7-phone');
     await page.setViewportSize({ width: 1440, height: 900 });
   });
+  await checkpoint('M05 exact seeks on authenticated HLS and manual end', async () => {
+    const controls = page.locator('.vod-markers');
+    const chapter = controls.getByRole('button', { name: /^Chương/ });
+    await chapter.press('ArrowDown');
+    await controls.getByRole('menuitemradio', { name: /Chuyến tàu/ }).press('Enter');
+    const landed = async (target: number) => expect.poll(async () => video.evaluate((element, time) => {
+      const media = element as HTMLVideoElement;
+      return !media.seeking && media.paused && Math.abs(media.currentTime - time) < 0.002;
+    }, target), { timeout: 15_000 }).toBe(true);
+    await landed(4.125);
+    const opening = controls.getByRole('button', { name: 'Bỏ qua mở đầu' });
+    await expect(opening).toBeVisible();
+    await capture('M05-skip');
+    await opening.press('Enter');
+    await landed(12);
+    await capture('M05-ending');
+    await controls.getByRole('button', { name: 'Bỏ qua kết phim' }).press('Enter');
+    await landed(15.5);
+    expect(await video.evaluate(v => (v as HTMLVideoElement).duration)).toBeGreaterThan(15.5);
+    await video.evaluate(element => {
+      const media = element as HTMLVideoElement;
+      media.currentTime = media.duration;
+    });
+    const card = page.locator('.vod-end');
+    await expect(card.getByRole('button', { name: 'Xem lại' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Hủy' })).toHaveCount(0);
+    await capture('M05-manual');
+    await page.waitForTimeout(3200);
+    await expect(page).toHaveURL(new RegExp('/watch/' + first + '$'));
+    await video.evaluate(element => {
+      (element as HTMLVideoElement).currentTime = 1;
+    });
+    await landed(1);
+    await expect(card).toHaveCount(0);
+    report({ seriesStep: 'M05 paused at 4.125, 12, 15.5 and manual EOF without auto advance' });
+  });
   await checkpoint('One fullscreen switch starts once in the same frame', async () => {
     const frame = await video.elementHandle();
     await video.evaluate(element => {
@@ -511,6 +611,8 @@ test('Chrome publishes a series and checks the immediate successor before starti
     await expect.poll(async () => (await media(video)).seconds, { timeout: 22_000 }).toBeGreaterThan(1);
     expect(await frame!.evaluate(element => element === document.querySelector('video'))).toBe(true);
     await expect(video).toHaveAttribute('data-plays', '1');
+    await expect(player.locator('.vod-markers')).toHaveCount(0);
+    await capture('M05-no-markers');
     await expect(labelledPlayer).toHaveAccessibleName('Chuyến tàu mùa hạ · Tập 2');
     await expect(page.getByText(strings.series.blocked, { exact: true })).toBeVisible();
     expect(await page.locator('.vod-frame').evaluate(root => root === document.fullscreenElement)).toBe(true);

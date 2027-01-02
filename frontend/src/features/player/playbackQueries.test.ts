@@ -49,6 +49,7 @@ function fakeClient(requests: string[]): ApiClient {
         episodeId: MOVIE_ID,
         titleId: MOVIE_ID,
         videoAssetId: ASSET_ID,
+        attempt: '1', markerRevision: '0',
         hlsManifestUrl: `/hls/video-assets/${ASSET_ID}/master.m3u8`,
         resumeSeconds: 57,
         activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',

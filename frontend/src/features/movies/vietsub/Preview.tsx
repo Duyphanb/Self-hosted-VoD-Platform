@@ -8,7 +8,7 @@ import { compositeCues, mediaTimeMs } from '../../player/compositeCues';
 import { HlsAuthentication, failedRequest } from '../../player/hlsAuthentication';
 import { createHlsConfig } from '../../player/playbackRun';
 import { SubtitleDisplay } from '../../player/SubtitleDisplay';
-import { previewStop, readSnapshot, unchanged, type Snapshot, type Timeline } from './adminApi';
+import { previewStop, readManagement, unchanged, type Snapshot, type Timeline } from './adminApi';
 import { Waveform } from './Waveform';
 import { comparisonScope, comparisonStart, PreviewComparison } from './comparison';
 import { clock } from './timing';
@@ -88,8 +88,15 @@ export function Preview({
     hls.attachMedia(video);
     const verify = () => {
       if (document.visibilityState !== 'visible') return;
-      void readSnapshot(client, identity, episode, controller.signal).then(fresh => {
-        if (!unchanged(snapshot, fresh)) invalidate();
+      // Recheck the live READY cut and track rights without recording another Preview open.
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]);
+      const cut = client.request<Pick<Snapshot, 'videoAssetId' | 'activationGeneration' | 'attempt'>>(
+        '/admin/video-assets/' + snapshot.videoAssetId + '/markers',
+        { authenticated: true, identity, signal, cache: 'no-store' });
+      void Promise.all([readManagement(client, identity, episode, signal), cut]).then(([fresh, selected]) => {
+        if (!unchanged(snapshot, fresh) || selected.videoAssetId !== snapshot.videoAssetId
+          || selected.activationGeneration !== snapshot.activationGeneration || selected.attempt !== snapshot.attempt
+          || snapshot.tracks.some(t => !fresh.managed.some(m => m.id === t.id && !m.blockedReason))) invalidate();
       }).catch(invalidate);
     };
     document.addEventListener('visibilitychange', verify);

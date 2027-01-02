@@ -88,6 +88,13 @@ class WorkerPipelineProcessorTests {
     @TempDir
     Path temp;
 
+    private Ready readyWithoutSandbox(HlsObject location) {
+        String outcome = """
+                {"jobId":"%s","attempt":"1","status":"UNAVAILABLE","chapters":[],"clock":null}
+                """.formatted(attempt.jobId()).strip();
+        return new Ready(location, metadata, null, null, outcome);
+    }
+
     @BeforeEach
     void admitAttempt() throws Exception {
         when(transcode.frames(any(), any(), any(), any()))
@@ -108,7 +115,7 @@ class WorkerPipelineProcessorTests {
         var hls = mock(HlsOutput.class);
         String key = HlsUploadService.attemptPrefix(attempt.assetId(), 1) + "master.m3u8";
         var location = new HlsObject("vod-hls", key);
-        var expected = new Ready(location, metadata);
+        var expected = readyWithoutSandbox(location);
         when(status.claim(attempt)).thenReturn(new Claim(ClaimOutcome.ACQUIRED, raw));
         when(storage.rawSize(raw.objectKey())).thenReturn(3L);
         when(storage.downloadRaw(eq(raw.objectKey()), any())).thenAnswer(call -> {
@@ -187,7 +194,7 @@ class WorkerPipelineProcessorTests {
         var workspace = new JobWorkspace(temp.toRealPath().resolve("workspace"));
         var hls = mock(HlsOutput.class);
         String key = HlsUploadService.attemptPrefix(attempt.assetId(), 1) + "master.m3u8";
-        var expected = new Ready(new HlsObject("vod-hls", key), metadata);
+        var expected = readyWithoutSandbox(new HlsObject("vod-hls", key));
         var newer = new HlsObject("vod-hls", HlsUploadService.attemptPrefix(attempt.assetId(), 2) + "master.m3u8");
         downloadsThreeRawBytes();
         when(probe.probe(any(), eq("mp4"), any(), eq(selection))).thenReturn(metadata);
@@ -762,7 +769,7 @@ class WorkerPipelineProcessorTests {
         } else {
             when(transcode.frames(eq(hls), any(), any(), any())).thenReturn(new FrameStage.Result(null, reason));
         }
-        var ready = new Ready(location, metadata);
+        var ready = readyWithoutSandbox(location);
         when(status.finish(attempt, ready)).thenReturn(new Finish(FinishOutcome.COMPLETED, location));
         try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
             processor(workspace, disk).process(message);
@@ -863,7 +870,7 @@ class WorkerPipelineProcessorTests {
         var location = new HlsObject("vod-hls", key);
         when(upload.upload(eq(attempt.assetId()), eq(1), any(), eq(List.of()), any(), any()))
                 .thenReturn(new UploadedHls(location.bucket(), location.masterKey()));
-        var ready = new Ready(location, metadata);
+        var ready = readyWithoutSandbox(location);
         when(status.finish(attempt, ready)).thenReturn(new Finish(FinishOutcome.COMPLETED, location));
         try (var disk = new WorkerDiskBudget(5000, 1, ignored -> Long.MAX_VALUE)) {
             new WorkerPipelineProcessor(status, workspace, disk, storage, probe, encoder, upload, cleanup,

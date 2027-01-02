@@ -170,6 +170,7 @@ def main():
             test_env["MINIO_ENDPOINT"] = "http://127.0.0.1:" + local_port("minio", 9000)
             test_env["WORKER_TEST_POSTGRES_USER"] = env["POSTGRES_WORKER_USER"]
             test_env["WORKER_DEPENDENCY_SMOKE"] = "true"
+            test_env["WORKER_TEST_HISTORY"] = "V36" if args.before_p24a else "current"
 
             reports = [ROOT / "worker" / module / "target/surefire-reports" / f"TEST-{suite}.xml"
                        for module, suite in SUITES.items()]

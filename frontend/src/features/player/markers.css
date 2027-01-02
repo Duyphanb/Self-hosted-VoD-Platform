@@ -1,0 +1,64 @@
+.vod-markers {
+  display: flex;
+  position: relative;
+  flex-wrap: wrap;
+  gap: .5rem;
+  padding: .5rem max(.5rem, env(safe-area-inset-right)) .5rem max(.5rem, env(safe-area-inset-left));
+  align-items: center;
+  justify-content: flex-end;
+  background: #15141c;
+  color: #fcf7fb;
+  font-size: .875rem;
+  font-weight: 600;
+}
+.vod-markers button {
+  min-height: 44px;
+  max-width: 100%;
+  padding: .5rem .875rem;
+  border-radius: .625rem;
+  background: #292634;
+  border: 1px solid #54495c;
+  overflow-wrap: anywhere;
+}
+.vod-markers > [aria-haspopup] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(100%, 22rem);
+}
+.vod-markers .vod-skip {
+  border-color: #cb6596;
+  background: #3b2031;
+  color: #ffdcf1;
+}
+.vod-markers button:hover, .vod-markers [aria-checked=true] { background: #53334a; }
+.vod-markers .vod-panel {
+  width: 100%;
+  order: 3;
+  padding: .5rem;
+  background: #201e29;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.vod-markers .vod-panel button { text-align: start; }
+.vod-frame:has(.vod-markers) .vod-bar { position: relative; }
+.vod-frame:fullscreen:has(.vod-markers) video { height: auto; max-height: max(9rem, 100dvh - 13rem); }
+.vod-frame:fullscreen .vod-markers .vod-panel {
+  max-height: max(5rem, 100dvh - 14rem);
+  overflow: auto;
+  z-index: 2;
+}
+@container (min-width: 600px) {
+  .vod-markers .vod-panel {
+    position: absolute;
+    bottom: 100%;
+    right: .5rem;
+    width: min(26rem, 90%);
+    max-height: max(5rem, min(48cqw, var(--video-limit)));
+    overflow: auto;
+    z-index: 2;
+  }
+}
+@media (forced-colors: active) {
+  .vod-markers [aria-checked=true] { border: 2px solid Highlight; }
+}

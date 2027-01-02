@@ -267,6 +267,15 @@ Rules:
 
 [ADR-013](adr/ADR-013.md): since S2 (#274), "current" and visibility are per episode (the episode and its title must be `PUBLISHED`), as the rules above state. Planned for S5: the only playable asset of an episode is the one the admin activated; a READY candidate gets the same 404 as any other non-current asset on the viewer routes.
 
+### Marker editing (ADR-019 D6)
+
+Protect all marker routes with the same current database session and ROLE_ADMIN checks before lookup
+as Preview. Return no-store on every response. Recheck the actor after storage reads and lock waits.
+Serve retained READY media only, and resolve source and destination independently for copy. Reject
+retired assets as missing. Log actor, action, asset, revision and request ID without labels or bodies.
+A marker read is not a Preview open and never creates Viewer signals. Deny worker and PUBLIC access
+to video_marker_sets. Restrict the API to read, insert, and updating mutation columns.
+
 ### Admin Preview and S5 activation (ADR-013)
 
 > **[ADR-019](adr/ADR-019.md) amendment.** Apply the Preview matrix at P17/P18 to current READY only, including drafts. Recheck session and admin role per info, manifest, segment and sidecar request, audit opens and forbid caching and viewer writes. S5 includes candidates and retained media. Recheck the session and current admin role after lock waits. The management inventory never grants download rights. Authorize sidecars with the private allowlist, revocation state and HARD overlay check at request time. Protect #377 editing separately under D6.

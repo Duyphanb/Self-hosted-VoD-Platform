@@ -116,11 +116,11 @@ public final class StreamSelection {
         return List.copyOf(result);
     }
 
-    int videoIndex() {
+    public int videoIndex() {
         return video.index;
     }
 
-    Integer audioIndex() {
+    public Integer audioIndex() {
         return audio == null ? null : audio.index;
     }
 

@@ -46,8 +46,8 @@ const action = { kind: 'activate', episode: first, firstOnly: true, timeline: 'N
 const activation = {
   confirmation: { titleId: id(0), episodeId: id(1), expectedTitleVersion: '12', expectedEpisodeVersion: '8',
     expectedOrderVersion: '11', expectedActivationGeneration: '0', timeline: 'NEW', active: null,
-    target: { videoAssetId: id(200), attempt: '1', setRevision: '4', reviewRevision: '7' },
-    expectedEffect: 'KEEP', expectedVisibility: 'PRIVATE' },
+    target: { videoAssetId: id(200), attempt: '1', setRevision: '4', reviewRevision: '7', markerRevision: '0' },
+    expectedEffect: 'KEEP', expectedMarkerEffect: 'KEEP', expectedVisibility: 'PRIVATE' },
   reasons: [], resumeKept: false, reviewStatus: 'APPROVED', before: [], after: [], hardCleanupRequired: false
 };
 

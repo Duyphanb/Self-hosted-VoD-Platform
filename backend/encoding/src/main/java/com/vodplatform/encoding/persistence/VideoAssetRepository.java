@@ -58,9 +58,11 @@ public interface VideoAssetRepository extends JpaRepository<VideoAsset, UUID> {
 
     @Query(value = """
             select r.mode,cast(r.revision as text),cast(t.id as text),t.language,t.label,t.is_default,t.forced,
-                   t.byte_length,a.timeline_id,cast(e.activation_generation as text)
+                   t.byte_length,a.timeline_id,cast(e.activation_generation as text),r.attempt,
+                   cast(coalesce(m.confirmed_revision,0) as text),cast(coalesce(m.own,m.carried) as text)
             from vietsub_reviews r join video_assets a on a.id=r.asset_id
             join episodes e on e.id=a.episode_id and e.active_video_asset_id=a.id
+            left join video_marker_sets m on m.asset_id=a.id and cast(m.attempt as text)=r.attempt
             left join subtitle_tracks t on r.asset_id=t.asset_id and r.mode='SIDECAR'
             where r.asset_id=:assetId and r.status='APPROVED' order by t.forced desc,t.language
             """, nativeQuery = true)

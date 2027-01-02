@@ -405,6 +405,58 @@ class WorkerJdbcPostgresTest {
             assertEquals("QUEUED", fixture.snapshot().assetState());
             assertEquals("FAILED", fixture.snapshot().jobState());
             assertNull(fixture.snapshot().masterKey());
+            if ("current".equals(System.getenv("WORKER_TEST_HISTORY"))) {
+                verifyChapterRetry(fixture, service);
+            }
+        }
+    }
+
+    private void verifyChapterRetry(Fixture fixture, WorkerJobStatus old) throws SQLException {
+        UUID asset = fixture.attempt().assetId();
+        UUID job;
+        try (var db = fixture.worker().getConnection();
+                var query = db.prepareStatement("SELECT id FROM encoding_jobs WHERE video_asset_id=? AND attempt=2")) {
+            query.setObject(1, asset);
+            try (var rows = query.executeQuery()) {
+                assertTrue(rows.next());
+                job = rows.getObject(1, UUID.class);
+            }
+        }
+        try (var db = fixture.worker().getConnection();
+                var reserve = db.prepareStatement("""
+                        SELECT disk_reserve('WORKER',?,gen_random_uuid(),?,100,100000000000,false)
+                        """)) {
+            reserve.setObject(1, fixture.holder());
+            reserve.setObject(2, job);
+            reserve.execute();
+        }
+        try (var db = fixture.backend().getConnection(); var statement = db.createStatement()) {
+            statement.execute("SELECT * FROM encoding_dispatch(10000,1800)");
+        }
+        var attempt = new Attempt(job, asset, 2);
+        var current = new WorkerJobStatus(fixture.worker());
+        current.beginDelivery(attempt, fixture.holder());
+        assertEquals(ClaimOutcome.ACQUIRED, current.claim(attempt).outcome());
+        var key = new HlsObject("vod-hls", "video-assets/" + asset + "/attempt-2/master.m3u8");
+        String output = """
+                {"jobId":"%s","attempt":"2","status":"TIMEOUT","chapters":[]}
+                """.formatted(job);
+        var wrong = new Ready(key, fixture.ready().metadata(), null, null,
+                output.replace(job.toString(), fixture.attempt().jobId().toString()));
+        assertEquals("42501", assertThrows(SQLException.class, () -> current.finish(attempt, wrong)).getSQLState());
+        assertEquals("PROCESSING", fixture.snapshot().assetState());
+        var ready = new Ready(key, fixture.ready().metadata(), null, null, output);
+        assertEquals(FinishOutcome.COMPLETED, current.finish(attempt, ready).outcome());
+        assertEquals(FinishOutcome.LOST, old.finish(fixture.attempt(), fixture.ready()).outcome());
+        try (var db = fixture.worker().getConnection();
+                var read = db.prepareStatement("SELECT chapter_candidates=?::jsonb FROM video_assets WHERE id=?")) {
+            read.setString(1, output);
+            read.setObject(2, asset);
+            try (var row = read.executeQuery()) {
+                assertTrue(row.next() && row.getBoolean(1));
+            }
+            assertEquals("42501", assertThrows(SQLException.class, () ->
+                    update(db, "UPDATE video_assets SET chapter_candidates=NULL WHERE id=?", asset)).getSQLState());
         }
     }
 

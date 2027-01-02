@@ -13,7 +13,7 @@ import { getMovie } from '../movies/moviesApi';
 import { refreshEpisodes } from '../movies/seriesApi';
 import { grantStart } from './episodeStart';
 import { FrameContext } from './frameContext';
-import { fetchPlaybackInfo, type PlaybackInfo } from './playbackApi';
+import { fetchPlaybackInfo, samePlayback, type PlaybackInfo } from './playbackApi';
 import type { ProgressSaver } from './progressSaver';
 
 const t = strings.series;
@@ -23,13 +23,14 @@ type Mode = 'manual' | 'countdown' | 'question';
 interface Props {
   slot?: HTMLDivElement | null;
   info: PlaybackInfo;
-  updateVietsub: (info: PlaybackInfo) => void;
+  allowAutomatic: boolean;
+  updateNavigation: (info: PlaybackInfo | null) => void;
   identity: AuthenticationSnapshot;
   saver: ProgressSaver;
   pending: MutableRefObject<boolean>;
 }
 
-export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, slot }: Props) {
+export function EpisodeSwitch({ info, allowAutomatic, updateNavigation, identity, saver, pending, slot }: Props) {
   const { videoRef, custom, prefs, advancesRef, announce, inDocumentPip, autoNext } = useContext(FrameContext)!;
   const client = useApiClient();
   const navigate = useNavigate();
@@ -37,6 +38,7 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
   const [next, setNext] = useState(info.nextEpisode);
   const [unavailable, setUnavailable] = useState(info.nextEpisodeUnavailable);
   const [ended, setEnded] = useState(false);
+  const [manualEnd, setManualEnd] = useState(false);
   const [startedAuto, setStartedAuto] = useState(false);
   const [finished, setFinished] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -82,9 +84,17 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
   useLayoutEffect(() => {
     const video = videoRef.current!;
     const root = video.parentElement!;
+    const invalidate = () => {
+      retire();
+      dismiss();
+    };
+    video.addEventListener('vod-navigation-stale', invalidate);
+    video.addEventListener('vod-source-check', invalidate);
     video.addEventListener('vod-auto-off', dismiss);
     return () => {
       video.removeEventListener('vod-auto-off', dismiss);
+      video.removeEventListener('vod-navigation-stale', invalidate);
+      video.removeEventListener('vod-source-check', invalidate);
       retire();
       // A fatal error or asset replacement removes the entire card before its next layout effect.
       if (root.querySelector('.vod-end')?.contains(root.ownerDocument.activeElement)) {
@@ -156,19 +166,21 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
 
   useLayoutEffect(() => {
     const video = videoRef.current!;
-    function end() {
+    function end(event: Event) {
       if (atEnd.current) return;
+      const natural = (event as CustomEvent<{ natural: boolean }>).detail?.natural;
+      setManualEnd(!natural);
       atEnd.current = true;
       followAction.current = !!card.current?.contains(card.current.ownerDocument.activeElement);
       setEnded(true);
       setStartedAuto(prefs.current.autoNext);
-      if (!next || !prefs.current.autoNext || request.current || failed) return;
+      if (!natural || !allowAutomatic || !next || !prefs.current.autoNext || request.current || failed) return;
       tick(3);
       setMode(advancesRef.current >= 3 ? 'question' : 'countdown');
     }
     video.addEventListener('vod-ended', end);
     return () => video.removeEventListener('vod-ended', end);
-  }, [advancesRef, failed, next, prefs, videoRef]);
+  }, [advancesRef, allowAutomatic, failed, next, prefs, videoRef]);
 
   useEffect(() => {
     if (!ended || next || unavailable) return;
@@ -185,6 +197,7 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
 
   async function advance(canSwitch?: () => boolean) {
     if (!next || request.current) return;
+    videoRef.current?.dispatchEvent(new Event('vod-switch-check'));
     const controller = new AbortController();
     request.current = { controller, automatic: !!canSwitch };
     if (!canSwitch) dismiss();
@@ -206,14 +219,14 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
       if (!active()) return;
       setFailed(false);
       if (fresh.titleId !== info.titleId) {
-        updateVietsub(fresh);
+        updateNavigation(fresh);
         setNext(null);
         setUnavailable(true);
         restoreFocus();
         return;
       }
       if (fresh.nextEpisode?.episodeId !== next.episodeId) {
-        updateVietsub(fresh);
+        updateNavigation(fresh);
         void refreshEpisodes(cache, info.titleId);
         setRechecked(true);
         if (!fresh.nextEpisode) restoreFocus();
@@ -221,8 +234,8 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
         setUnavailable(fresh.nextEpisodeUnavailable);
         return;
       }
-      if (canSwitch && fresh.videoAssetId !== info.videoAssetId) {
-        updateVietsub(fresh);
+      if (canSwitch && (!samePlayback(fresh, info) || fresh.markerRevision !== info.markerRevision)) {
+        updateNavigation(fresh);
         return;
       }
       restoreFocus();
@@ -233,8 +246,8 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
       return;
     } catch (error) {
       if (!active()) return;
-      if (error instanceof ApiRequestError && [404, 409].includes(error.status)) {
-        updateVietsub({ ...info, vietsub: null });
+      if (error instanceof ApiRequestError && [401, 403, 404, 409].includes(error.status)) {
+        updateNavigation(null);
         restoreFocus();
         setFailed(false);
         void refreshEpisodes(cache, info.titleId);
@@ -312,6 +325,12 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
       {!failed && <span className="text-sm">{!autoNext ? c.disabled : startedAuto ? c.cancelled : c.enabledLater}</span>}
       {custom && <AutoNextToggle future />}
     </>}
+    {ended && manualEnd && <button type="button" className={secondaryButtonClass} onClick={() => {
+      const video = videoRef.current!;
+      video.parentElement?.focus({ preventScroll: true });
+      video.currentTime = 0;
+      void video.play().catch(() => setBlocked(true));
+    }}>{c.replay}</button>}
     {ended && !custom && <AutoNextToggle />}
   </div>;
   // In normal view the manual action follows the title in tab order. Fullscreen and end cards

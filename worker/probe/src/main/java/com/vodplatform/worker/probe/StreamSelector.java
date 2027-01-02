@@ -56,6 +56,21 @@ public final class StreamSelector {
         return StreamSelection.read(json, inputCap, audioCap, settings.maxStreams());
     }
 
+    /** One optional seekable demux pass. Keep mandatory inventory and its output budget independent. */
+    public ChapterProbe.Result chapters(Path input, String extension, BooleanSupplier cancelled) {
+        if (!input.isAbsolute() || !Files.isRegularFile(input, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalArgumentException("Expected local RAW");
+        }
+        var command = new ArrayList<>(inventoryCommand(input, extension));
+        command.set(command.indexOf("--cpu=" + settings.timeoutSeconds()), "--cpu=2");
+        int entries = command.indexOf("-show_entries");
+        command.set(entries + 1, "stream=index,start_pts,time_base:packet=stream_index,pts,flags"
+                + ":chapter=id,time_base,start,end:chapter_tags=title");
+        command.addAll(entries, List.of("-read_intervals", "%+#64"));
+        command.set(command.indexOf("json"), "json=string_validation=fail");
+        return ChapterProbe.run(runner, command, cancelled);
+    }
+
     public MediaMetadata probe(Path input, String extension, BooleanSupplier cancelled, StreamSelection selection) {
         return strict.probe(input, extension, cancelled, selection);
     }

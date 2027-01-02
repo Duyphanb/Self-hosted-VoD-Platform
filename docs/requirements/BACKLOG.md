@@ -2233,7 +2233,7 @@ READY means encoded; viewers get only the asset the admin activated. At activati
 
 ### Issue 9.7: Marker Editor and Admin Preview Tools
 
-> **[ADR-019](../architecture/adr/ADR-019.md) acceptance criteria.** Mandatory #371 → #377 → #378. Apply D6 validation, frame capture, candidate isolation, confirmation, audit and SAME/NEW conflict tests. Worker chapter capture requires explicit ADR-016 amendment.
+> **[ADR-019](../architecture/adr/ADR-019.md) acceptance criteria.** Mandatory #371 → #377 → #378. Apply D6 validation, frame capture, candidate isolation, confirmation, audit and SAME/NEW conflict tests. Worker chapter capture follows the [bounded metadata exchange](../architecture/adr/ADR-016.md#chapter-metadata-9d). Verify 9.7 before 9.8 in one pull request.
 
 **Description:**  
 The preview player on the Issue 8.8 controls, the Marker Editor (intro, ending and chapter markers with frame-accurate time capture), chapter capture by the worker, timing import, the track inventory and subtitle candidates.

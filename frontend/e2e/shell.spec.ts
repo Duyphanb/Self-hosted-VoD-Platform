@@ -6,7 +6,7 @@ import { editorial } from '../src/strings/editorial';
 import { workspace } from '../src/strings/adminWorkspace';
 import { controls } from '../src/strings/playerControls';
 import { vietnameseStrings as strings } from '../src/strings/vi';
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import axe from 'axe-core';
 
 test.use({ extraHTTPHeaders: { 'X-Fixture-App': '1' } });
@@ -2150,6 +2150,7 @@ test('S4 loads parts and episodes independently, retries and keeps hidden gaps o
   let reads = 0;
   let available = false;
   await page.route('**/api/v1/episodes/' + episodeId + '/playback', route => route.fulfill({ json: {
+    attempt: '1', markerRevision: '0',
     episodeId, titleId, videoAssetId: episodeId, hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
     status: 'READY', activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d', progressGeneration: 0, nextEpisodeUnavailable: !available,
     nextEpisode: available ? { episodeId: franchiseId, displayLabel: '3' } : null
@@ -2212,6 +2213,7 @@ test('S4 loads parts and episodes independently, retries and keeps hidden gaps o
     if (failRead) return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } });
     return route.fulfill({ json: {
       episodeId: later.id, titleId, videoAssetId: episodeId,
+      attempt: '1', markerRevision: '0',
       hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
       activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
       progressGeneration: 0, nextEpisodeUnavailable: blocked, nextEpisode: null
@@ -2287,6 +2289,24 @@ test('S4 loads parts and episodes independently, retries and keeps hidden gaps o
   await expect(page.locator('main a[href^="/watch/"]')).toHaveCount(0);
 });
 
+// The shell fixture deliberately holds the media segment. Supply the full event order
+// including advancement after a seek. Chrome smoke covers decoded HLS.
+async function simulateNaturalEnd(video: Locator) {
+  await video.evaluate(element => {
+    const media = element as HTMLVideoElement;
+    Object.defineProperties(media, {
+      currentTime: { configurable: true, writable: true, value: 4 },
+      paused: { configurable: true, value: false }
+    });
+    media.dispatchEvent(new Event('seeked'));
+    media.dispatchEvent(new Event('playing'));
+    media.currentTime = 5;
+    media.dispatchEvent(new Event('timeupdate'));
+    Object.defineProperty(media, 'paused', { configurable: true, value: true });
+    media.dispatchEvent(new Event('ended'));
+  });
+}
+
 async function seriesFixture(page: Page) {
   await signIn(page);
   const items = Array.from({ length: 40 }, (_, index) => ({
@@ -2302,6 +2322,7 @@ async function seriesFixture(page: Page) {
       episodeCount: items.length, playableEpisodeCount: items.length }, synopsis: null
   } }));
   await page.route('**/api/v1/episodes/' + episodeId + '/playback', route => route.fulfill({ json: {
+    attempt: '1', markerRevision: '0',
     episodeId, titleId, videoAssetId: episodeId, hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
     vietsubMode: 'HARD', vietsubRevision: '1', subtitles: [],
     activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
@@ -2325,6 +2346,7 @@ test('P22 blocked start places the manual play button over the video at 320 px',
       episodeCount: items.length, playableEpisodeCount: items.length }, synopsis: null
   } }));
   await page.route('**/api/v1/episodes/' + second + '/playback', route => route.fulfill({ json: {
+    attempt: '1', markerRevision: '0',
     episodeId: second, titleId, videoAssetId: second, hlsManifestUrl: '/hls/video-assets/' + second + '/master.m3u8',
     activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
     progressGeneration: 0, nextEpisodeUnavailable: true, nextEpisode: null
@@ -2362,7 +2384,7 @@ test('P22 end card holds, cancels once and respects the device preference', asyn
   const now = card.getByRole('button', { name: controls.now });
   const next = card.getByRole('button', { name: strings.series.next, exact: true });
   await expect(page.locator('.vod-next button')).toBeVisible();
-  await video.dispatchEvent('ended');
+  await simulateNaturalEnd(video);
   await expect(now).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await now.focus();
@@ -2379,13 +2401,13 @@ test('P22 end card holds, cancels once and respects the device preference', asyn
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await page.reload();
   await expect(page.locator('.vod-next button')).toBeVisible();
-  await video.dispatchEvent('ended');
+  await simulateNaturalEnd(video);
   await expect(next).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await toggle.press('Enter');
   await expect(now).toHaveCount(0);
   await video.dispatchEvent('seeking');
-  await video.dispatchEvent('ended');
+  await simulateNaturalEnd(video);
   await expect(now).toBeVisible();
   await now.press('Enter');
   await expect(page).toHaveURL(new RegExp('/watch/' + items[1].id + '$'), { timeout: 8000 });
@@ -2465,6 +2487,86 @@ test('M7 reserves the header, media and episode panel through separate loading p
   expect(await info.boundingBox()).toEqual(pending);
 });
 
+test('M05 uses confirmed ranges outside captions and rechecks every explicit seek', async ({ page }) => {
+  await seriesFixture(page);
+  const path = '/video-assets/' + episodeId + '/subtitles/1/' + titleId;
+  const body = 'WEBVTT\n\n00:00:00.000 --> 00:00:10.000\nHẹn gặp ở bến cảng.\n\n';
+  const track = { id: titleId, language: 'vi', label: 'Tiếng Việt', default: true, forced: false,
+    byteLength: Buffer.byteLength(body), path };
+  const chapters = [{ timeMs: 0, label: 'Bến tàu' }, { timeMs: 8125, label: 'Trở về' }];
+  let changed = false;
+  let reads = 0;
+  await page.route('**/api/v1/episodes/*/playback', route => {
+    reads++;
+    return route.fulfill({ json: {
+      attempt: '1', markerRevision: changed ? '2' : '1',
+      markers: changed ? { revision: '2', chapters: [] }
+        : { revision: '1', opening: { startMs: 1001, endMs: 5001 },
+          ending: { startMs: 6001, endMs: 7501 }, chapters },
+      episodeId, titleId, videoAssetId: episodeId, hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
+      activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
+      progressGeneration: 0, nextEpisodeUnavailable: false, nextEpisode: null,
+      vietsubMode: 'SIDECAR', vietsubRevision: '1', subtitles: [track]
+    } });
+  });
+  await page.route('**/api/v1' + path, route => route.fulfill({ contentType: 'text/vtt', body }));
+  await page.goto('/watch/' + episodeId);
+  const frame = page.locator('.vod-frame');
+  const video = frame.locator('video');
+  const skip = frame.getByRole('button', { name: controls.opening });
+  await expect(frame.locator('.vod-subtitles')).toBeVisible();
+  await video.evaluate(element => {
+    Object.defineProperty(element, 'currentTime', { configurable: true, writable: true, value: 0 });
+    element.dispatchEvent(new Event('canplay'));
+  });
+  const seek = (time: number) => video.evaluate((element, seconds) => {
+    (element as HTMLVideoElement).currentTime = seconds;
+    element.dispatchEvent(new Event('seeked'));
+  }, time);
+  const ending = frame.getByRole('button', { name: controls.ending });
+  for (const ms of [6000, 6001, 6002, 7500, 7501, 7502]) {
+    await seek(ms / 1000);
+    await expect(ending).toHaveCount(ms >= 6001 && ms < 7501 ? 1 : 0);
+  }
+  for (const ms of [1000, 1001, 1002, 5000, 5001, 5002, 2000]) {
+    await seek(ms / 1000);
+    await expect(skip).toHaveCount(ms >= 1001 && ms < 5001 ? 1 : 0);
+  }
+  await scan(page);
+  await page.addStyleTag({ content: 'html { font-size: 200% }' });
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => frame.evaluate(root => {
+      const rect = (selector: string) => root.querySelector(selector)!.getBoundingClientRect();
+      const strip = rect('.vod-markers');
+      return rect('video').bottom <= strip.top + 1 && rect('.vod-subtitles').bottom <= strip.top + 1
+        && (!root.querySelector('.vod-bar') || strip.bottom <= rect('.vod-bar').top + 1)
+        && root.scrollWidth <= root.clientWidth + 1;
+    })).toBe(true);
+  }
+  const trigger = frame.getByRole('button', { name: /Chương.*Bến tàu/ });
+  await trigger.press('ArrowUp');
+  const last = frame.getByRole('menuitemradio', { name: /Trở về/ });
+  await expect(last).toBeFocused();
+  await last.press('Escape');
+  await expect(trigger).toBeFocused();
+  const baseline = reads;
+  await skip.press('Enter');
+  const time = () => video.evaluate(element => (element as HTMLVideoElement).currentTime);
+  await expect.poll(time).toBe(5.001);
+  await video.dispatchEvent('seeked');
+  await expect(frame).toBeFocused();
+  await trigger.press('Enter');
+  await last.press('Enter');
+  await expect.poll(time).toBe(8.125);
+  await seek(2);
+  changed = true;
+  await skip.click();
+  await expect(frame.locator('.vod-markers')).toHaveCount(0);
+  expect(await time()).toBe(2);
+  expect(reads - baseline).toBe(3);
+});
+
 test('M7 keeps the status, first cue and controls separate while loading at 200% text', async ({ page }) => {
   await seriesFixture(page);
   const body = 'WEBVTT\n\n00:00:00.000 --> 00:00:10.000\nHẹn gặp ở bến cảng.\nĐường về còn xa lắm!\n\n';
@@ -2478,6 +2580,7 @@ test('M7 keeps the status, first cue and controls separate while loading at 200%
   await page.route('**/api/v1/episodes/*/playback', async route => {
     await pending;
     await route.fulfill({ json: {
+      attempt: '1', markerRevision: '0',
       episodeId, titleId, videoAssetId: episodeId, hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
       activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
       progressGeneration: 0, nextEpisodeUnavailable: true, nextEpisode: null,
@@ -2641,13 +2744,13 @@ test('M7 panel fits the player with long lists and stacks on narrow screens or i
     await expect(panel.locator(':focus')).toHaveCount(1);
     const first = list.getByRole('link').first();
     await first.focus();
-    await frame.locator('video').dispatchEvent('ended');
+    await simulateNaturalEnd(frame.locator('video'));
     await expect(frame.locator('.vod-end')).toBeVisible();
     await expect(first).toBeFocused();
     await frame.locator('video').dispatchEvent('seeking');
     await expect(frame.locator('.vod-end')).toHaveCount(0);
     await next.focus();
-    await frame.locator('video').dispatchEvent('ended');
+    await simulateNaturalEnd(frame.locator('video'));
     await expect(frame.getByRole('button', { name: controls.now })).toBeFocused();
     await frame.locator('video').dispatchEvent('seeking');
     await expect(page.locator('.vod-next button')).toBeFocused();
@@ -3061,7 +3164,7 @@ test('M11 disables the running countdown from another tab', async ({ page }) => 
   await page.bringToFront();
   await page.goto('/watch/' + episodeId);
   await expect(page.locator('.vod-next button')).toBeVisible();
-  await page.locator('.vod-frame video').dispatchEvent('ended');
+  await simulateNaturalEnd(page.locator('.vod-frame video'));
   await expect(page.getByRole('button', { name: controls.now })).toBeVisible();
   await settings.getByRole('switch').press('Enter');
   await expect(page.locator('.vod-end').getByRole('button', { name: strings.series.next, exact: true })).toBeVisible();
@@ -4248,6 +4351,74 @@ test('9C Studio checks a previously opened episode list again on resume and keep
     expect(writes).toEqual([]);
     expect(reads).toBe(2);
   });
+
+test('M16 keeps the selected cut and protects unsaved Vietnamese markers across layouts', async ({ page }) => {
+  await fixtures(page);
+  const path = '/admin/titles/' + titleId;
+  const videoAssetId = batchId(51);
+  const base = '**/api/v1/admin/video-assets/' + videoAssetId;
+  const hlsManifestUrl = '/hls/admin/video-assets/' + videoAssetId + '/master.m3u8';
+  const binding = { videoAssetId, titleId, episodeId, ordinal: 1, activationGeneration: '2', attempt: '1',
+    setRevision: '0', reviewRevision: '0', status: 'PENDING', tracks: [] };
+  const asset = { id: videoAssetId, titleId, episodeId, status: 'READY', durationSeconds: 24,
+    active: true, retired: false, candidate: false, createdAt: '2026-12-12T07:00:00Z' };
+  let opened = 0;
+  let writes = 0;
+  await page.route('**/api/v1' + path, route => route.fulfill({ json: {
+    ...detail, genres: adminGenres, contentType: 'TV_SEASON', episode: null, episodeCount: 1, franchiseRole: null
+  } }));
+  await page.route('**/api/v1' + path + '/episodes?*', route => route.fulfill({ json: {
+    items: [{ ...adminEpisode, currentReadyAssetId: videoAssetId, activationGeneration: '2', candidateCount: 0 }],
+    orderVersion: '8', page: onePage
+  } }));
+  await page.route('**/api/v1/admin/video-assets?*', route => route.fulfill({ json: { items: [asset], page: onePage } }));
+  await page.route(base + '/subtitles', route => route.fulfill({ json: {
+    ...binding, hardCleanupRequired: false, previewTrackIds: []
+  } }));
+  await page.route(base + '/vietsub-review', route => route.fulfill({ json: binding }));
+  await page.route(base + '/preview', route => {
+    opened++;
+    return route.fulfill({ json: { ...binding, hlsManifestUrl, durationSeconds: 24 } });
+  });
+  await page.route(base + '/markers', route => {
+    if (route.request().method() !== 'GET') {
+      writes++;
+      return route.fulfill({ status: 409, json: { code: 'MARKER_CONFLICT', message: 'Conflict' } });
+    }
+    return route.fulfill({ json: { ...binding, orderVersion: '8', active: true, playableEndMs: 24100,
+      revision: '0', confirmedRevision: '0', sourceStreams: [] } });
+  });
+  // Leave media pending for manual entry. Chrome stack coverage checks actual frame presentation separately.
+  await page.route('**' + hlsManifestUrl, () => {});
+  await page.goto(path + '/episodes');
+  await page.locator('#versions-' + episodeId).press('Enter');
+  await page.getByRole('button', { name: 'Mốc và chương · Bản A' }).press('Enter');
+  const editor = page.getByRole('region', { name: 'Mốc và chương' });
+  await editor.getByRole('button', { name: 'Thêm chương' }).press('Enter');
+  const name = editor.getByLabel('Tên chương 1');
+  await name.focus();
+  await name.dispatchEvent('compositionstart');
+  await page.keyboard.insertText('Đường về phía biển');
+  await name.dispatchEvent('compositionend', { data: 'Đường về phía biển' });
+  await editor.getByLabel('Mốc chương 1', { exact: true }).fill('00:24.099');
+  const save = editor.getByRole('button', { name: 'Lưu nháp mốc' });
+  await expect(save).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Mốc và chương', exact: true })).toBeDisabled();
+  await scan(page);
+  await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' });
+  for (const width of [320, 390, 768, 1024, 1440, 720]) {
+    await page.setViewportSize({ width, height: width === 720 ? 480 : 880 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  }
+  await page.addStyleTag({ content: 'html { font-size: 200% }' });
+  await save.press('Enter');
+  await expect(editor.getByText(/Nội dung đang sửa vẫn được giữ/)).toBeVisible();
+  await expect(name).toHaveValue('Đường về phía biển');
+  await editor.getByRole('button', { name: 'Tải lại mốc' }).click();
+  await editor.getByRole('button', { name: 'Quay lại', exact: true }).press('Enter');
+  await expect(name).toHaveValue('Đường về phía biển');
+  expect({ opened, writes }).toEqual({ opened: 1, writes: 1 });
+});
 
 test('S5 confirms the checked pages once, separates a lost response and keeps keyboard access', async ({ page }) => {
   await fixtures(page);
