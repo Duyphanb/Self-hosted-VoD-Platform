@@ -254,6 +254,7 @@ export function startPlaybackRun(options: PlaybackRunOptions): () => void {
    */
   const checkCurrentAsset = (): Promise<void> => {
     if (assetCheck) return assetCheck;
+    video.dispatchEvent(new Event('vod-source-check'));
     const updateVietsub = options.beginVietsubCheck();
     playedSinceConflict = !video.paused && !video.ended;
     assetCheck = fetchCurrentAsset(options.reloadPlaybackInfo, source.videoAssetId).then(result => {

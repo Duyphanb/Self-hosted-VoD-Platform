@@ -2487,6 +2487,86 @@ test('M7 reserves the header, media and episode panel through separate loading p
   expect(await info.boundingBox()).toEqual(pending);
 });
 
+test('M05 uses confirmed ranges outside captions and rechecks every explicit seek', async ({ page }) => {
+  await seriesFixture(page);
+  const path = '/video-assets/' + episodeId + '/subtitles/1/' + titleId;
+  const body = 'WEBVTT\n\n00:00:00.000 --> 00:00:10.000\nHẹn gặp ở bến cảng.\n\n';
+  const track = { id: titleId, language: 'vi', label: 'Tiếng Việt', default: true, forced: false,
+    byteLength: Buffer.byteLength(body), path };
+  const chapters = [{ timeMs: 0, label: 'Bến tàu' }, { timeMs: 8125, label: 'Trở về' }];
+  let changed = false;
+  let reads = 0;
+  await page.route('**/api/v1/episodes/*/playback', route => {
+    reads++;
+    return route.fulfill({ json: {
+      attempt: '1', markerRevision: changed ? '2' : '1',
+      markers: changed ? { revision: '2', chapters: [] }
+        : { revision: '1', opening: { startMs: 1001, endMs: 5001 },
+          ending: { startMs: 6001, endMs: 7501 }, chapters },
+      episodeId, titleId, videoAssetId: episodeId, hlsManifestUrl: '/hls/video-assets/' + episodeId + '/master.m3u8',
+      activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
+      progressGeneration: 0, nextEpisodeUnavailable: false, nextEpisode: null,
+      vietsubMode: 'SIDECAR', vietsubRevision: '1', subtitles: [track]
+    } });
+  });
+  await page.route('**/api/v1' + path, route => route.fulfill({ contentType: 'text/vtt', body }));
+  await page.goto('/watch/' + episodeId);
+  const frame = page.locator('.vod-frame');
+  const video = frame.locator('video');
+  const skip = frame.getByRole('button', { name: controls.opening });
+  await expect(frame.locator('.vod-subtitles')).toBeVisible();
+  await video.evaluate(element => {
+    Object.defineProperty(element, 'currentTime', { configurable: true, writable: true, value: 0 });
+    element.dispatchEvent(new Event('canplay'));
+  });
+  const seek = (time: number) => video.evaluate((element, seconds) => {
+    (element as HTMLVideoElement).currentTime = seconds;
+    element.dispatchEvent(new Event('seeked'));
+  }, time);
+  const ending = frame.getByRole('button', { name: controls.ending });
+  for (const ms of [6000, 6001, 6002, 7500, 7501, 7502]) {
+    await seek(ms / 1000);
+    await expect(ending).toHaveCount(ms >= 6001 && ms < 7501 ? 1 : 0);
+  }
+  for (const ms of [1000, 1001, 1002, 5000, 5001, 5002, 2000]) {
+    await seek(ms / 1000);
+    await expect(skip).toHaveCount(ms >= 1001 && ms < 5001 ? 1 : 0);
+  }
+  await scan(page);
+  await page.addStyleTag({ content: 'html { font-size: 200% }' });
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => frame.evaluate(root => {
+      const rect = (selector: string) => root.querySelector(selector)!.getBoundingClientRect();
+      const strip = rect('.vod-markers');
+      return rect('video').bottom <= strip.top + 1 && rect('.vod-subtitles').bottom <= strip.top + 1
+        && (!root.querySelector('.vod-bar') || strip.bottom <= rect('.vod-bar').top + 1)
+        && root.scrollWidth <= root.clientWidth + 1;
+    })).toBe(true);
+  }
+  const trigger = frame.getByRole('button', { name: /Chương.*Bến tàu/ });
+  await trigger.press('ArrowUp');
+  const last = frame.getByRole('menuitemradio', { name: /Trở về/ });
+  await expect(last).toBeFocused();
+  await last.press('Escape');
+  await expect(trigger).toBeFocused();
+  const baseline = reads;
+  await skip.press('Enter');
+  const time = () => video.evaluate(element => (element as HTMLVideoElement).currentTime);
+  await expect.poll(time).toBe(5.001);
+  await video.dispatchEvent('seeked');
+  await expect(frame).toBeFocused();
+  await trigger.press('Enter');
+  await last.press('Enter');
+  await expect.poll(time).toBe(8.125);
+  await seek(2);
+  changed = true;
+  await skip.click();
+  await expect(frame.locator('.vod-markers')).toHaveCount(0);
+  expect(await time()).toBe(2);
+  expect(reads - baseline).toBe(3);
+});
+
 test('M7 keeps the status, first cue and controls separate while loading at 200% text', async ({ page }) => {
   await seriesFixture(page);
   const body = 'WEBVTT\n\n00:00:00.000 --> 00:00:10.000\nHẹn gặp ở bến cảng.\nĐường về còn xa lắm!\n\n';

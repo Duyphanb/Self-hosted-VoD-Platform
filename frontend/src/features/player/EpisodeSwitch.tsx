@@ -83,9 +83,17 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
   useLayoutEffect(() => {
     const video = videoRef.current!;
     const root = video.parentElement!;
+    const invalidate = () => {
+      retire();
+      dismiss();
+    };
+    video.addEventListener('vod-navigation-stale', invalidate);
+    video.addEventListener('vod-source-check', invalidate);
     video.addEventListener('vod-auto-off', dismiss);
     return () => {
       video.removeEventListener('vod-auto-off', dismiss);
+      video.removeEventListener('vod-navigation-stale', invalidate);
+      video.removeEventListener('vod-source-check', invalidate);
       retire();
       // A fatal error or asset replacement removes the entire card before its next layout effect.
       if (root.querySelector('.vod-end')?.contains(root.ownerDocument.activeElement)) {
@@ -188,6 +196,7 @@ export function EpisodeSwitch({ info, updateVietsub, identity, saver, pending, s
 
   async function advance(canSwitch?: () => boolean) {
     if (!next || request.current) return;
+    videoRef.current?.dispatchEvent(new Event('vod-switch-check'));
     const controller = new AbortController();
     request.current = { controller, automatic: !!canSwitch };
     if (!canSwitch) dismiss();

@@ -29,7 +29,7 @@ export function PlayerMenu({ label, text, disabled, options, select, hint }: Pro
       return;
     }
     const selected = element.querySelector<HTMLButtonElement>(last.current ? 'button:last-of-type' : '[aria-checked=true]');
-    (selected ?? element).focus();
+    (selected ?? element.querySelector('button') ?? element).focus();
     const document = element.ownerDocument;
     const outside = (event: PointerEvent) => {
       if (event.target && !element.contains(event.target as Node)

@@ -1,4 +1,7 @@
 export const controls = {
+  opening: 'Bỏ qua mở đầu', ending: 'Bỏ qua kết phim', chapters: 'Chương',
+  markersChanged: 'Mốc đã thay đổi. Hãy chọn lại.',
+  markersUnavailable: 'Chưa kiểm tra được mốc. Hãy thử lại.',
   autoNext: 'Tự động phát tập tiếp theo',
   autoShort: 'Tự động phát', autoOn: 'Bật', autoOff: 'Tắt',
   future: 'Tự chuyển cho các lần xem sau',

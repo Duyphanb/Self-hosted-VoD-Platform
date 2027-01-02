@@ -1,4 +1,5 @@
 import { ViewerSubtitles } from './ViewerSubtitles';
+import { MarkerControls } from './MarkerControls';
 import { EpisodeSwitch } from './EpisodeSwitch';
 import type { MutableRefObject } from 'react';
 import { PlayerFrame } from './PlayerFrame';
@@ -14,7 +15,7 @@ import { movieKeys } from '../movies/moviesApi';
 import { refreshEpisodes } from '../movies/seriesApi';
 import { refreshContinueWatching } from '../progress/continueWatchingQueries';
 import { registerClosingPlayerSaves } from './closingPlayerSaves';
-import { saveProgress, saveProgressOnUnload, type PlaybackInfo, type ProgressSave } from './playbackApi';
+import { samePlayback, saveProgress, saveProgressOnUnload, type PlaybackInfo, type ProgressSave } from './playbackApi';
 import { startPlaybackRun, type PlayerMemory, type PlayerSource, type PlayerStatus } from './playbackRun';
 import { ProgressSaver } from './progressSaver';
 
@@ -163,6 +164,30 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
     });
   }, []);
 
+  const updateNavigation = useCallback((fresh: PlaybackInfo | null, expected: PlaybackInfo, recovered = false) => {
+    if (navigationRef.current !== expected) return;
+    const matches = fresh && samePlayback(fresh, expected);
+    if (!matches || fresh.markerRevision !== expected.markerRevision) {
+      videoRef.current?.dispatchEvent(new Event('vod-navigation-stale'));
+    }
+    if (fresh && (fresh.vietsub || expected.vietsub)) updateVietsub(fresh, expected);
+    setNavigation(current => {
+      const { info } = current;
+      // Only the progress/HLS recovery path can adopt a changed generation.
+      if (!fresh || (!matches && !recovered)) {
+        if (!info.markers) return current;
+        return { ...current, info: { ...info, markers: undefined } };
+      }
+      if (fresh.videoAssetId !== info.videoAssetId || fresh.attempt !== info.attempt
+        || fresh.timelineId !== info.timelineId || BigInt(fresh.markerRevision) < BigInt(info.markerRevision)) {
+        return current;
+      }
+      if (matches && fresh.markerRevision === info.markerRevision && !!fresh.markers === !!info.markers) return current;
+      return { ...current, info: { ...info, markers: fresh.markers, markerRevision: fresh.markerRevision,
+        progressGeneration: fresh.progressGeneration, activationGeneration: fresh.activationGeneration } };
+    });
+  }, [updateVietsub, videoRef]);
+
   const reload = useCallback((startSeconds: number, nextPlaybackInfo?: PlaybackInfo) => {
     if (pendingStartRef) pendingStartRef.current = false;
     if (nextPlaybackInfo) setNavigation(initialNavigation(nextPlaybackInfo));
@@ -199,12 +224,12 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
       reload,
       beginVietsubCheck: () => {
         const expected = navigationRef.current;
-        return fresh => updateVietsub(fresh, expected);
+        return fresh => updateNavigation(fresh, expected, true);
       },
       reloadPlaybackInfo: () => reloadPlaybackInfoRef.current()
     });
   }, [assetNotCurrentHandler, client, identityLost, playerIdentity, progressSupersededHandler,
-    reload, saver, source, supported, videoRef, prepareMedia, updateVietsub]);
+    reload, saver, source, supported, videoRef, prepareMedia, updateNavigation]);
 
   // Declared after the playback run, so on unmount it runs after the run queued its last save. A new visit
   // of this movie waits for these saves before it reads the resume position.
@@ -234,6 +259,9 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
       {!fatalMessage && playerIdentity &&
         <ViewerSubtitles key={source.attempt} client={client} updateVietsub={updateVietsub}
           identity={playerIdentity} info={navigation} media={videoRef} />}
+      {shownStatus === 'ready' && playerIdentity &&
+        <MarkerControls key={'markers-' + source.attempt} info={navigation} identity={playerIdentity}
+          update={updateNavigation} />}
       {!fatalMessage && navigation.vietsub === null &&
         <p role="alert" className="vod-caption-error">{strings.vietsub.invalid}</p>}
       {buffering && shownStatus === 'ready' && (
@@ -245,8 +273,8 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
         />
       )}
       {!fatalMessage && playerIdentity && pendingStartRef &&
-        <EpisodeSwitch key={source.attempt} info={navigation} identity={playerIdentity}
-          updateVietsub={fresh => updateVietsub(fresh, navigation)}
+        <EpisodeSwitch key={'switch-' + source.attempt} info={navigation} identity={playerIdentity}
+          updateVietsub={fresh => updateNavigation(fresh, navigation)}
           pending={pendingStartRef} saver={saver} slot={nextSlot} />}
       {fatalMessage && (
         <div role="alert" className="space-y-3 bg-slate-900 p-4 text-sm text-white">

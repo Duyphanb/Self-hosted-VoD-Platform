@@ -112,6 +112,128 @@ describe('HlsPlayer', () => {
       return { read, signal };
     }
 
+    const marked = playbackInfo({ nextEpisode: successor, markerRevision: '4', markers: {
+      revision: '4', opening: { startMs: 1001, endMs: 2001 }, ending: { startMs: 500000, endMs: 575000 },
+      chapters: [{ timeMs: 0, label: 'Khởi hành' }, { timeMs: 590125, label: 'Cuối đường' }]
+    } });
+
+    it.each([true, false])('rechecks the exact post-credit target without changing paused=%s or rate', async paused => {
+      const { video } = await renderPlayer({ start: false, playbackInfo: marked });
+      startPlaying(video, 540);
+      setPlayback(video, { time: 540, paused });
+      video.playbackRate = 1.5;
+      fetchMock.mockResolvedValueOnce(jsonResponse(marked));
+      const skip = button('Bỏ qua kết phim');
+      skip.focus();
+      fireEvent.click(skip);
+      await settle();
+      expect(video.currentTime).toBe(575);
+      expect(video.paused).toBe(paused);
+      expect(video.playbackRate).toBe(1.5);
+      expect(progressSaves()).toEqual([]);
+      fireEvent.seeked(video);
+      expect(screen.queryByText('Bỏ qua kết phim')).toBeNull();
+      expect(video.parentElement).toHaveFocus();
+      expect(FakeHls.instances).toHaveLength(1);
+      expect(location()).toBe('/');
+    });
+
+    it('uses [start,end), a flat chapter menu and an explicit millisecond seek', async () => {
+      const { video } = await renderPlayer({ playbackInfo: marked });
+      startPlaying(video, 0);
+      for (const [time, visible] of [[1, false], [1.001, true], [1.002, true], [2, true],
+        [2.001, false], [2.002, false]] as const) {
+        setPlayback(video, { time });
+        fireEvent.timeUpdate(video);
+        expect(!!screen.queryByText('Bỏ qua mở đầu')).toBe(visible);
+      }
+      const trigger = screen.getByRole('button', { name: /Chương.*Khởi hành/ });
+      fireEvent.keyDown(trigger, { key: 'ArrowUp' });
+      expect(screen.getByRole('menuitemradio', { name: /Cuối đường/ })).toHaveFocus();
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(trigger).toHaveFocus();
+      fireEvent.click(trigger);
+      fetchMock.mockResolvedValueOnce(jsonResponse(marked));
+      fireEvent.click(screen.getByRole('menuitemradio', { name: /Cuối đường/ }));
+      await settle();
+      expect(video.currentTime).toBe(590.125);
+      expect(trigger).toHaveFocus();
+    });
+
+    it.each(['revision', 'activation', 'history', 'attempt', 'seek', 'expired', 'denied', 'newer'])(
+      'drops a pending skip on %s', async reason => {
+        const { video } = await renderPlayer({ start: false, playbackInfo: marked });
+        startPlaying(video, 540);
+        const pending = deferredResponse();
+        fetchMock.mockReturnValueOnce(pending.promise);
+        fireEvent.click(button('Bỏ qua kết phim'));
+        const fresh = { ...marked };
+        if (reason === 'revision') {
+          fresh.markerRevision = '5';
+          fresh.markers = { chapters: [], revision: '5' };
+        }
+        if (reason === 'activation') fresh.activationGeneration = '3';
+        if (reason === 'history') fresh.progressGeneration = 1;
+        if (reason === 'attempt') fresh.attempt = '2';
+        if (reason === 'seek') fireEvent.seeking(video);
+        if (reason === 'expired') setPlayback(video, { time: 575.001 });
+        if (reason === 'newer') {
+          fetchMock.mockResolvedValueOnce(jsonResponse(marked));
+          fireEvent.click(screen.getByRole('button', { name: /Chương/ }));
+          fireEvent.click(screen.getByRole('menuitemradio', { name: /Khởi hành/ }));
+          await settle();
+        }
+        pending.resolve(reason === 'denied' ? jsonResponse(apiError(403, 'FORBIDDEN'), 403) : jsonResponse(fresh));
+        await settle();
+        expect(video.currentTime).toBe(reason === 'expired' ? 575.001 : reason === 'newer' ? 0 : 540);
+        if (!['seek', 'expired', 'newer'].includes(reason)) expect(screen.queryByText('Bỏ qua kết phim')).toBeNull();
+        expect(FakeHls.instances).toHaveLength(1);
+      });
+
+    it('withdraws a countdown and all actions after a confirmed empty set on return', async () => {
+      const { video } = await renderPlayer({ start: false, playbackInfo: marked });
+      startPlaying(video, 540);
+      await end(video);
+      expect(button(c.now)).toBeVisible();
+      fetchMock.mockResolvedValueOnce(jsonResponse({ ...marked, markerRevision: '5',
+        markers: { revision: '5', chapters: [] } }));
+      fireEvent(window, new Event('focus'));
+      await settle();
+      expect(screen.queryByText(c.now)).toBeNull();
+      expect(screen.queryByRole('button', { name: /Chương/ })).toBeNull();
+      expect(FakeHls.instances).toHaveLength(1);
+    });
+
+    it.each([true, false])('skips an ending to EOF without playing or finishing on click, paused=%s', async paused => {
+      const eof = { ...marked, markers: { revision: '4', chapters: [], ending: { startMs: 500000, endMs: 600000 } } };
+      const { video } = await renderPlayer({ start: false, playbackInfo: eof });
+      const play = vi.spyOn(video, 'play');
+      Object.defineProperty(video, 'duration', { configurable: true, value: 600 });
+      startPlaying(video, 505);
+      setPlayback(video, { time: 505, paused });
+      fetchMock.mockResolvedValueOnce(jsonResponse(eof));
+      fireEvent.click(button('Bỏ qua kết phim'));
+      await settle();
+      expect(video.currentTime).toBe(600);
+      expect(progressSaves()).toEqual([]);
+      fireEvent.seeking(video);
+      fireEvent.seeked(video);
+      expect(button(c.replay)).toBeVisible();
+      expect(button(strings.series.next)).toBeVisible();
+      await end(video);
+      expect(screen.queryByText(c.now)).toBeNull();
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it('drops the countdown on a new public revision during the successor check', async () => {
+      const { video } = await run();
+      const { read } = await pendingCheck(video);
+      read.resolve(jsonResponse(marked));
+      await settle();
+      expect(location()).toBe('/');
+      expect(button(strings.series.next)).toBeVisible();
+    });
+
     it.each([true, false])('shows manual actions after seeking to EOF from pause=%s', async paused => {
       const { video } = await run();
       Object.defineProperty(video, 'duration', { configurable: true, value: 600 });
@@ -225,6 +347,7 @@ describe('HlsPlayer', () => {
           Object.defineProperty(video, 'webkitDisplayingFullscreen', { configurable: true, value: hidden });
           fireEvent(video, new Event(hidden ? 'webkitbeginfullscreen' : 'webkitendfullscreen'));
         } else if (kind === 'hidden') {
+          if (!hidden) fetchMock.mockResolvedValueOnce(jsonResponse(info));
           Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' });
           fireEvent(document, new Event('visibilitychange'));
         } else if (kind === 'pip') {
@@ -243,8 +366,9 @@ describe('HlsPlayer', () => {
       hide(true);
       hide(false);
       await elapse(2999);
-      // Hiding the page can save progress independently of the D9 read.
-      expect(fetchMock.mock.calls.every(([, init]) => init?.method === 'PUT')).toBe(true);
+      // Each return revalidates navigation. No D9 switch may run before the full three seconds.
+      const reads = fetchMock.mock.calls.filter(([, init]) => init?.method !== 'PUT');
+      expect(reads).toHaveLength(kind === 'hidden' ? 2 : 0);
       const stale = deferredResponse();
       fetchMock.mockReturnValueOnce(stale.promise);
       await elapse(1);
