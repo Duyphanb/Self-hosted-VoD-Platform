@@ -414,8 +414,7 @@ paths:
     get:
       operationId: "getAssetMarkers"
       summary: "Read separate draft and confirmed markers"
-      description: "ROLE_ADMIN with fresh database authorization. ADR-019. 9.7 design, not live at the baseline. Cache-Control no-store on success and error."
-      x-delivery-slice: "9.7"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error."
       parameters:
         - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
       responses:
@@ -430,8 +429,7 @@ paths:
     put:
       operationId: "replaceMarkerDraft"
       summary: "Validate the full marker draft before replacing"
-      description: "ROLE_ADMIN with fresh database authorization. ADR-019. 9.7 design, not live at the baseline. Cache-Control no-store on success and error."
-      x-delivery-slice: "9.7"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error."
       parameters:
         - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
       requestBody:
@@ -443,6 +441,7 @@ paths:
           description: "Validate the full marker draft before replacing"
           content:
             application/json: {"schema": {"$ref": "#/components/schemas/MarkerState"}}
+        "413": {"$ref": "#/components/responses/PayloadTooLarge"}
         "400": {"$ref": "#/components/responses/ValidationError"}
         "401": {"$ref": "#/components/responses/Unauthorized"}
         "403": {"$ref": "#/components/responses/Forbidden"}
@@ -453,8 +452,7 @@ paths:
     post:
       operationId: "confirmMarkers"
       summary: "Confirm the exact reviewed revision"
-      description: "ROLE_ADMIN with fresh database authorization. ADR-019. 9.7 design, not live at the baseline. Cache-Control no-store on success and error."
-      x-delivery-slice: "9.7"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error."
       parameters:
         - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
       requestBody:
@@ -466,6 +464,76 @@ paths:
           description: "Confirm the exact reviewed revision"
           content:
             application/json: {"schema": {"$ref": "#/components/schemas/MarkerState"}}
+        "413": {"$ref": "#/components/responses/PayloadTooLarge"}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/video-assets/{videoAssetId}/markers/discard:
+    post:
+      operationId: "discardMarkerDraft"
+      summary: "Discard the exact draft only"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error."
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/ConfirmMarkers"}}
+      responses:
+        "200":
+          description: "Discard the exact draft only"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/MarkerState"}}
+        "413": {"$ref": "#/components/responses/PayloadTooLarge"}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/video-assets/{videoAssetId}/markers/copy-plan:
+    post:
+      operationId: "planMarkerCopy"
+      summary: "Preview a shifted copy into this asset"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error."
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/MarkerCopy"}}
+      responses:
+        "200":
+          description: "Preview a shifted copy into this asset"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/MarkerDraft"}}
+        "413": {"$ref": "#/components/responses/PayloadTooLarge"}
+        "400": {"$ref": "#/components/responses/ValidationError"}
+        "401": {"$ref": "#/components/responses/Unauthorized"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/video-assets/{videoAssetId}/markers/copy:
+    post:
+      operationId: "copyMarkerDraft"
+      summary: "Copy the exact confirmed source into a new draft"
+      description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error."
+      parameters:
+        - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/MarkerCopy"}}
+      responses:
+        "200":
+          description: "Copy the exact confirmed source into a new draft"
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/MarkerState"}}
+        "413": {"$ref": "#/components/responses/PayloadTooLarge"}
         "400": {"$ref": "#/components/responses/ValidationError"}
         "401": {"$ref": "#/components/responses/Unauthorized"}
         "403": {"$ref": "#/components/responses/Forbidden"}
@@ -4402,17 +4470,18 @@ components:
     ActivationBinding:
       type: object
       additionalProperties: false
-      required: [videoAssetId, attempt, setRevision, reviewRevision]
+      required: [videoAssetId, attempt, setRevision, reviewRevision, markerRevision]
       properties:
         videoAssetId: {type: string, format: uuid}
         attempt: {type: string, minLength: 1}
         setRevision: {$ref: "#/components/schemas/CatalogVersion"}
         reviewRevision: {$ref: "#/components/schemas/CatalogVersion"}
+        markerRevision: {$ref: "#/components/schemas/CatalogVersion"}
     ActivationRequest:
       type: object
       additionalProperties: false
       required: [titleId, episodeId, expectedTitleVersion, expectedEpisodeVersion, expectedOrderVersion,
-                 expectedActivationGeneration, timeline, active, target, expectedEffect, expectedVisibility]
+                 expectedActivationGeneration, timeline, active, target, expectedEffect, expectedMarkerEffect, expectedVisibility]
       properties:
         titleId: {type: string, format: uuid}
         episodeId: {type: string, format: uuid}
@@ -4428,6 +4497,7 @@ components:
             - {type: object, nullable: true, enum: [null]}
         target: {$ref: "#/components/schemas/ActivationBinding"}
         expectedEffect: {type: string, enum: [KEEP, COPY, DROP]}
+        expectedMarkerEffect: {type: string, enum: [KEEP, COPY, DROP]}
         expectedVisibility: {type: string, enum: [PRIVATE, PUBLIC]}
     ActivationTrack:
       type: object
@@ -4595,11 +4665,54 @@ components:
         chapters: {"type": "array", "items": {"$ref": "#/components/schemas/ChapterPoint"}, "maxItems": 200}
         opening: {"$ref": "#/components/schemas/MarkerRange"}
         ending: {"$ref": "#/components/schemas/MarkerRange"}
+    MarkerIdentity:
+      type: object
+      additionalProperties: false
+      required: [titleId, episodeId, orderVersion, videoAssetId, attempt, activationGeneration, revision]
+      properties:
+        titleId: {type: string, format: uuid}
+        episodeId: {type: string, format: uuid}
+        orderVersion: {$ref: "#/components/schemas/CatalogVersion"}
+        videoAssetId: {type: string, format: uuid}
+        attempt: {type: string, minLength: 1}
+        activationGeneration: {$ref: "#/components/schemas/CatalogVersion"}
+        revision: {$ref: "#/components/schemas/CatalogVersion"}
+    MarkerCopy:
+      type: object
+      additionalProperties: false
+      required: [source, target, offsetMs]
+      properties:
+        source: {$ref: "#/components/schemas/MarkerIdentity"}
+        target: {$ref: "#/components/schemas/MarkerIdentity"}
+        offsetMs: {type: integer, format: int64}
     MarkerState:
       type: "object"
       additionalProperties: false
-      required: ["videoAssetId", "attempt", "activationGeneration", "revision"]
+      required: [videoAssetId, attempt, activationGeneration, revision, titleId, episodeId, orderVersion,
+                 active, sourceStreams, confirmedRevision]
       properties:
+        titleId: {type: string, format: uuid}
+        episodeId: {type: string, format: uuid}
+        orderVersion: {$ref: "#/components/schemas/CatalogVersion"}
+        active: {type: boolean}
+        timelineId: {type: string, format: uuid}
+        origin: {type: string, enum: [OWN, CARRIED]}
+        confirmedRevision: {$ref: "#/components/schemas/CatalogVersion"}
+        chapterCandidates:
+          type: object
+          required: [status, chapters]
+          additionalProperties: false
+          properties:
+            status: {type: string, enum: [FOUND, NONE, UNAVAILABLE, LIMIT, TIMEOUT, INVALID, UNMAPPED]}
+            chapters:
+              type: array
+              maxItems: 200
+              items: {$ref: "#/components/schemas/ChapterPoint"}
+        playableEndMs: {type: integer, format: int64, minimum: 1}
+        sourceStreams:
+          type: array
+          maxItems: 32
+          items: {$ref: "#/components/schemas/SourceStream"}
         videoAssetId: {"type": "string", "format": "uuid"}
         attempt: {"type": "string", "minLength": 1}
         activationGeneration: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}

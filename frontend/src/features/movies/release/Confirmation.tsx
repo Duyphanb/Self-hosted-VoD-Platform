@@ -8,6 +8,12 @@ const labels: Record<Outcome, string> = {
   sending: 'Đang gửi', done: 'Thành công', failed: 'Thất bại', unknown: 'Chưa xác định'
 };
 
+const markerEffects = {
+  KEEP: 'Giữ nguyên mốc của bản đích.',
+  DROP: 'Gỡ mốc kế thừa, giữ mốc riêng nếu có.',
+  COPY: 'Dùng mốc đã xác nhận của bản đang chọn.'
+};
+
 const effects = {
   KEEP: 'Giữ bộ phụ đề của bản đích.',
   DROP: 'Gỡ phụ đề kế thừa. Cần duyệt lại trước khi công khai.',
@@ -38,6 +44,7 @@ function Impact({ row }: { row: Row }) {
         {' '}{plan.resumeKept ? 'Cùng bản cắt, giữ tiến độ.' : 'Bản cắt mới, bắt đầu lại từ đầu.'}</p>
       <p>{effects[c.expectedEffect]} {plan.targetMode === 'HARD' ? 'Chữ trong hình.' : ''}
         {plan.reviewStatus === 'APPROVED' ? ' Đã duyệt bản đích.' : ' Bản đích chưa được duyệt.'}</p>
+      <p>{markerEffects[c.expectedMarkerEffect]} Phiên bản mốc đích · {c.target.markerRevision}</p>
       {plan.hardCleanupRequired && <p className="text-amber-200">Gỡ phụ đề rời đang bị chặn để tránh chồng chữ.</p>}
       {(!!plan.before.length || !!plan.after.length) && <div className="grid gap-2 md:grid-cols-2">
         <Tracks label="Trước khi chọn" tracks={plan.before} /><Tracks label="Sau khi chọn" tracks={plan.after} />

@@ -27,21 +27,23 @@ final class Activation {
         }
     }
 
-    record Binding(UUID videoAssetId, String attempt, String setRevision, String reviewRevision) {
+    record Binding(UUID videoAssetId, String attempt, String setRevision, String reviewRevision,
+                   String markerRevision) {
         void validate() {
             if (videoAssetId == null || attempt == null || attempt.isBlank()) throw invalid("binding");
             version(setRevision);
             version(reviewRevision);
+            version(markerRevision);
         }
     }
 
     record Request(UUID titleId, UUID episodeId, String expectedTitleVersion, String expectedEpisodeVersion,
                    String expectedOrderVersion, String expectedActivationGeneration, Timeline timeline, Binding active,
-                   Binding target, Effect expectedEffect, Visibility expectedVisibility) {
+                   Binding target, Effect expectedEffect, Effect expectedMarkerEffect, Visibility expectedVisibility) {
 
         void validate(UUID asset) {
             if (titleId == null || episodeId == null || timeline == null || expectedEffect == null
-                    || expectedVisibility == null || target == null || !asset.equals(target.videoAssetId())) {
+                    || expectedMarkerEffect == null || expectedVisibility == null || target == null || !asset.equals(target.videoAssetId())) {
                 throw invalid("activation");
             }
             if (active != null) active.validate();
@@ -85,7 +87,7 @@ final class Activation {
     }
 
     record Version(Binding binding, UUID timeline, boolean usable, int seconds, String review, String mode,
-                   boolean approved, boolean cleanup, List<Cue> cues) {
+                   boolean approved, boolean cleanup, List<Cue> cues, MarkerSet markers) {
         boolean hard() {
             return cleanup || "HARD".equals(mode);
         }
@@ -96,6 +98,28 @@ final class Activation {
     }
 
     record Selection(Episode episode, Version active, Version target) {
+        MarkerSet nextMarkers(Timeline timeline) {
+            MarkerSet current = target.markers;
+            if (timeline == Timeline.SAME && current.own() == null && active != null
+                    && active.markers.confirmed() != null) {
+                return current.carry(active.markers.confirmed(), new MarkerSet.Source(active.binding.videoAssetId,
+                        Integer.parseInt(active.binding.attempt), active.markers.confirmedRevision()));
+            }
+            return current.carry(null, null);
+        }
+
+        void validateMarkers(Timeline timeline, long end) {
+            MarkerTimes times = nextMarkers(timeline).confirmed();
+            if (times == null) return;
+            try {
+                times.validate(end);
+            } catch (ApiException invalid) {
+                throw new ApiException(HttpStatus.CONFLICT, Block.ACTIVATION_CARRY_INVALID.name(),
+                        "Markers exceed target duration",
+                        List.of(new ApiFieldError("markers." + invalid.getMessage(), "Outside the selected cut")));
+            }
+        }
+
         Plan plan(Timeline timeline) {
             var reasons = new ArrayList<Block>();
             boolean same = timeline == Timeline.SAME;
@@ -105,6 +129,10 @@ final class Activation {
                 reasons.add(Block.VIDEO_ASSET_NOT_ACTIVATABLE);
             }
 
+            MarkerSet markers = nextMarkers(timeline);
+            Effect markerEffect = markers.equals(target.markers) ? Effect.KEEP
+                    : markers.carried() == null ? Effect.DROP : Effect.COPY;
+            if (target.markers.draft() != null) reasons.add(Block.ACTIVATION_CONFLICT);
             var own = target.cues.stream().filter(cue -> cue.origin.equals("OWN")).toList();
             boolean inherit = same && !first && own.isEmpty();
             var after = inherit ? active.cues.stream().map(Cue::carried).toList() : own;
@@ -123,7 +151,7 @@ final class Activation {
             }
             Request confirmation = new Request(episode.titleId, episode.id, episode.titleVersion, episode.version,
                     episode.orderVersion, Long.toString(episode.generation), timeline,
-                    first ? null : active.binding, target.binding, effect,
+                    first ? null : active.binding, target.binding, effect, markerEffect,
                     episode.visible ? Visibility.PUBLIC : Visibility.PRIVATE);
             return new Plan(confirmation, List.copyOf(reasons), same && !first, target.mode, target.review,
                     target.cues.stream().map(cue -> cue.track(target.hard())).toList(),

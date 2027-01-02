@@ -33,6 +33,7 @@ interface Binding {
   attempt: string;
   setRevision: string;
   reviewRevision: string;
+  markerRevision: string;
 }
 
 export interface Track {
@@ -59,6 +60,7 @@ interface Activation {
     active: Binding | null;
     target: Binding;
     expectedEffect: 'KEEP' | 'COPY' | 'DROP';
+    expectedMarkerEffect: 'KEEP' | 'COPY' | 'DROP';
     expectedVisibility: 'PRIVATE' | 'PUBLIC';
   };
   reasons: string[];
@@ -118,8 +120,8 @@ export interface Row {
 
 const errors: Record<string, string> = {
   VIDEO_ASSET_NOT_ACTIVATABLE: 'Cần bản sẵn sàng, chưa được chọn và đúng trạng thái nháp.',
-  ACTIVATION_CONFLICT: 'Bản phát hoặc phụ đề đã thay đổi. Kiểm tra lại quyền và bản duyệt.',
-  ACTIVATION_CARRY_INVALID: 'Có câu phụ đề vượt thời lượng bản đích.',
+  ACTIVATION_CONFLICT: 'Kiểm tra lại bản phát, quyền, phụ đề và bản nháp mốc ở đích.',
+  ACTIVATION_CARRY_INVALID: 'Có phụ đề hoặc mốc vượt thời lượng bản đích.',
   VIETSUB_REQUIRED: 'Cần duyệt Vietsub đúng bộ phụ đề và phiên bản sẽ phát.',
   PUBLICATION_CONFLICT: 'Kiểm tra lại trạng thái tựa, tập và phiên bản đã chọn.'
 };

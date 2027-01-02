@@ -5,6 +5,7 @@ import static com.vodplatform.common.vietsub.Activation.*;
 import com.vodplatform.catalog.service.CatalogWriteRetry;
 import com.vodplatform.encoding.exception.VideoAssetNotFoundException;
 import com.vodplatform.playback.service.HlsAccessService;
+import com.vodplatform.shared.error.ApiException;
 import com.vodplatform.shared.storage.ObjectStorage;
 import java.io.IOException;
 import java.util.List;
@@ -38,19 +39,27 @@ class ActivationService {
     }
 
     Plan plan(UUID id, Timeline timeline) {
-        return snapshot.execute(status -> selection(id).plan(timeline));
+        var candidate = Objects.requireNonNull(snapshot.execute(status -> selection(id)));
+        var plan = candidate.plan(timeline);
+        if (plan.reasons().isEmpty() && candidate.nextMarkers(timeline).confirmed() != null) {
+            try {
+                candidate.validateMarkers(timeline, verifiedEnd(candidate.target()));
+            } catch (ApiException invalid) {
+                var reason = Block.ACTIVATION_CARRY_INVALID.name().equals(invalid.getCode())
+                        ? Block.ACTIVATION_CARRY_INVALID : Block.ACTIVATION_CONFLICT;
+                return new Plan(plan.confirmation(), List.of(reason), plan.resumeKept(), plan.targetMode(),
+                        plan.reviewStatus(), plan.before(), plan.after(), plan.hardCleanupRequired());
+            }
+        }
+        return plan;
     }
 
     Result activate(UUID id, Request request, Authentication principal) {
         Selection before = Objects.requireNonNull(snapshot.execute(status -> selection(id)));
         before.confirm(request);
         // All object reads finish before taking the first write lock. The object prefix is immutable per attempt.
-        var path = hls.requirePreview(id);
-        try (var stream = storage.get(path.bucket(), path.masterKey())) {
-            Evidence.end(stream.readNBytes(1_048_577), before.target().seconds());
-        } catch (IOException unavailable) {
-            throw Block.ACTIVATION_CONFLICT.error();
-        }
+        long end = verifiedEnd(before.target());
+        before.validateMarkers(request.timeline(), end);
         return writes.activate(() -> {
             lock(before.episode(), id);
             UUID actor = CurrentAdmin.require(db, principal);
@@ -61,6 +70,8 @@ class ActivationService {
             if (request.expectedEffect() != Effect.KEEP) {
                 replaceCarried(fresh, request, actor);
             }
+            fresh.target().markers().replace(db, id, Integer.parseInt(request.target().attempt()),
+                    fresh.nextMarkers(request.timeline()));
             UUID timeline = request.timeline() == Timeline.NEW ? UUID.randomUUID() : fresh.active().timeline();
             if (timeline == null || db.update("""
                     UPDATE video_assets SET timeline_id=? WHERE id=? AND episode_id=?
@@ -74,6 +85,18 @@ class ActivationService {
                     """, String.class, id, request.episodeId(), fresh.episode().generation());
             return new Result(request.episodeId(), id, timeline, generation);
         });
+    }
+
+    private long verifiedEnd(Version target) {
+        var id = target.binding().videoAssetId();
+        var path = hls.requirePreview(id);
+        String expected = "video-assets/" + id + "/attempt-" + target.binding().attempt() + "/master.m3u8";
+        if (!path.masterKey().equals(expected)) throw Block.ACTIVATION_CONFLICT.error();
+        try (var stream = storage.get(path.bucket(), path.masterKey())) {
+            return Evidence.end(stream.readNBytes(1_048_577), target.seconds());
+        } catch (IOException | ApiException unavailable) {
+            throw Block.ACTIVATION_CONFLICT.error();
+        }
     }
 
     private void lock(Episode episode, UUID target) {
@@ -92,6 +115,7 @@ class ActivationService {
                     SELECT rights_root_id FROM subtitle_tracks WHERE asset_id IN (?,?)
                 ) ORDER BY id FOR UPDATE
                 """, episode.activeId(), target);
+        MarkerSet.lock(db, episode.activeId(), target);
     }
 
     private Selection selection(UUID id) {
@@ -138,10 +162,14 @@ class ActivationService {
                 LEFT JOIN vietsub_reviews r ON r.asset_id=a.id
                 LEFT JOIN subtitle_integrity i ON i.asset_id=a.id
                 WHERE a.id=?
-                """, (r, n) -> new Version(new Binding(id, r.getString(1), r.getString(2), r.getString(3)),
-                r.getObject(4, UUID.class), r.getBoolean(5), r.getInt(6), r.getString(7), r.getString(8),
-                r.getBoolean(9) && cues.stream().allMatch(cue -> cue.intact() && !cue.revoked()),
-                r.getBoolean(10), List.copyOf(cues)), id);
+                """, (r, n) -> {
+            var markers = MarkerSet.read(db, id, r.getInt(1));
+            var binding = new Binding(id, r.getString(1), r.getString(2), r.getString(3),
+                    Long.toString(markers.revision()));
+            return new Version(binding, r.getObject(4, UUID.class), r.getBoolean(5), r.getInt(6), r.getString(7),
+                    r.getString(8), r.getBoolean(9) && cues.stream().allMatch(cue -> cue.intact() && !cue.revoked()),
+                    r.getBoolean(10), List.copyOf(cues), markers);
+        }, id);
     }
 
     private void replaceCarried(Selection selection, Request request, UUID actor) {
