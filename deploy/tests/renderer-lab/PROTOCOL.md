@@ -1,5 +1,10 @@
 # Synthetic renderer trial · #248 and 10.11
 
+This follow-up isolates ASS after an incorrect cue byte limit rejected the local font in the
+initial pass. Preserve the PGS evidence from the first run. Repeat VTT and HARD controls alongside ASS.
+Pin the single allowed font by exact size and digest. Keep the subtitle cap unchanged. Record WASM bytes,
+worker script requests (not thread counts) and total time to capture after seeking.
+
 Lab only, no shipping renderer. The two temporary origins bind to loopback in GitHub-hosted Ubuntu.
 Only a random HttpOnly test grant unlocks allowlisted resources. The bridge rechecks current
 authorized playback before supplying the exact attempt's SUP or the authored ASS. The browser

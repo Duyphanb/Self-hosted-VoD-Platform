@@ -57,6 +57,8 @@ async function measure(engine,origin,rep){
   const key=engine.name()+'-'+Number(origin.isolated)+'-'+rep;
   let external=0;
   const faults=[];
+  let wasmBytes=0;
+  let workerScriptRequests=0;
   try{
     const ctx=await browser.newContext({viewport:{width:960,height:540},serviceWorkers:'block'});
     await ctx.route('**/*',route=>{
@@ -69,6 +71,11 @@ async function measure(engine,origin,rep){
     page.setDefaultTimeout(10000);
     page.on('pageerror',e=>faults.push(e.name));
     page.on('console',msg=>{if(msg.type()==='error')faults.push('console-error');});
+    page.on('response',response=>{
+      const url = new URL(response.url());
+      if (url.pathname.endsWith('.wasm')) wasmBytes += Number(response.headers()['content-length'] ?? 0);
+      if (url.pathname.endsWith('worker-modern.js')||url.pathname.endsWith('worker.js')) workerScriptRequests++;
+    });
     const resp=await page.goto(origin.origin+'/');
     await page.waitForFunction(()=>window.trialReady);
     const headers={coop:resp.headers()['cross-origin-opener-policy'],coep:resp.headers()['cross-origin-embedder-policy']};
@@ -77,7 +84,7 @@ async function measure(engine,origin,rep){
     if(wrong.some(x=>x!==401))throw Error('grant');
     await ctx.addCookies([{name:'trial',value:origin.auth,url:origin.origin,httpOnly:true,sameSite:'Strict'}]);
     const denied=await page.evaluate(()=>checkDeny());
-    const modes=['vtt','hard','ass','pgs'];
+    const modes=['vtt','hard','ass'];
     for(const mode of modes.slice(rep).concat(modes.slice(0,rep))){
       for(const temp of ['cold','warm']){
         const ident=key+'-'+mode+'-'+temp;
@@ -86,9 +93,13 @@ async function measure(engine,origin,rep){
         const startFault=faults.length;
         try{
           row.pre=stats();
+          wasmBytes=0;
+          workerScriptRequests=0;
           await bounded(page.evaluate(value=>begin(value),mode),8000);
           await page.waitForFunction(()=>typeof events.ready==='number'||events.failure,null,{timeout:11000});
           row.initial=await page.evaluate(()=>inspectTrial());
+          row.wasmBytes=wasmBytes;
+          row.workerScriptRequests=workerScriptRequests;
           if(row.initial.failure)throw Error('media');
           row.first=[];
           do{
@@ -107,10 +118,11 @@ async function measure(engine,origin,rep){
           if(row.play.time<0.25)throw Error('stalled');
           row.seeks=[];
           for(const time of [7.65,2.88,11.25,1.3,21.2]){
+            const seekStart=Date.now();
             await bounded(page.evaluate(t=>jump(t),time),3500);
             await wait(110);
             const observed=await shot(page,ident+'-seek'+time,rep===0&&temp==='cold');
-            row.seeks.push({time,...observed});
+            row.seeks.push({time,elapsedMs:Date.now()-seekStart,...observed});
           }
           if(rep===0&&temp==='cold'){
             await page.setViewportSize({width:384,height:216});
@@ -141,6 +153,7 @@ async function measure(engine,origin,rep){
           await page.waitForFunction(()=>window.trialReady);
         }
         row.faults=faults.slice(startFault);
+        row.wasmBytes=wasmBytes;
         row.external=external;
         save('trial',result);
         console.log(ident,row.failure??'measured',row.first?.at(-1)?.bottom??0,row.seeks?.length??0);
@@ -188,7 +201,8 @@ async function longRun(mode,origin){
     try{await measure(engine,origin,i);}
     catch(err){console.log('Trial interrupted',engine.name(),origin.isolated,i,err.name);}
   }
-  const viable=['ass','pgs'].filter(mode=>result.some(r=>r.mode===mode&&!r.failure&&r.browser==='chromium'));
-  if(viable.length)await Promise.all(viable.map(mode=>longRun(mode,origins[0])));
-  if(result.length!==96||result.some(r=>r.failure||r.external))process.exitCode=1;
+  const viable=origins.find(o=>result.some(r=>r.mode==='ass'&&!r.failure&&r.browser==='chromium'
+    &&r.initial.isolated===o.isolated));
+  if(viable)await longRun('ass',viable);
+  if(result.length!==72||result.some(r=>r.failure||r.external))process.exitCode=1;
 })().catch(e=>{console.log('Measurement failed',e.name);process.exitCode=1;});

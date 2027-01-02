@@ -69,7 +69,13 @@ async function subtitles(mode,run) {
   const data=await get(mode==='ass'?'/trial.ass':'/trial.sup');
   if (run!==generation) return;
   if (mode==='ass') {
-    const font=new Uint8Array(await get('/font.ttf'));
+    const response = await fetch('/font.ttf');
+    if (!response.ok || response.headers.get('Content-Length') !== '759720') throw new Error('font');
+    const font = new Uint8Array(await response.arrayBuffer());
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',font));
+    const hex = [...digest].map(byte => byte.toString(16).padStart(2,'0')).join('');
+    if (hex !== '57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e') throw new Error('font');
+    stamp('font');
     if (run!==generation) return;
     instance=new JASSUB({
       video, subContent:text(data), fonts:[font], defaultFont:'dejavu sans', queryFonts:false,
@@ -100,9 +106,13 @@ window.begin = async mode=>{
   video.onloadeddata=()=>{
     if (run!==generation) return;
     stamp('loaded');
+    events.concurrency=navigator.hardwareConcurrency;
     subtitles(mode,run).then(()=>{
       if (run===generation) stamp('ready');
-    }).catch(()=>{if(run===generation) events.failure='renderer';});
+    }).catch(error=>{
+      if (run===generation) events.failure=['font','invalid','denied'].includes(error.message)
+        ? error.message : 'renderer';
+    });
   };
   media.attachMedia(video);
   media.loadSource((mode==='hard'?'/hard':'/sub')+'/master.m3u8');
