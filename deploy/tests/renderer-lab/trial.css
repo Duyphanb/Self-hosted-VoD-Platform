@@ -1,0 +1,8 @@
+@font-face { font-family: Trial; src: url('/font.ttf') }
+html, body { background: #151722; margin: 0; }
+main { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; }
+video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#top, #bottom { position: absolute; left: 0; right: 0; text-align: center; color: white;
+    font: 3.1vw Trial, sans-serif; text-shadow: 0 1px 3px black; }
+#top { top: 8%; }
+#bottom { bottom: 9%; }
