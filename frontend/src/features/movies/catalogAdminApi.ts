@@ -34,6 +34,8 @@ export type AdminEpisode = EpisodeInput & {
   ordinal: number;
   videoStatus: string | null;
   currentReadyAssetId?: string | null;
+  activationGeneration?: string;
+  candidateCount?: number;
   uploadTargetRevision?: string;
   sourceStreams?: SourceStream[] | null;
 };

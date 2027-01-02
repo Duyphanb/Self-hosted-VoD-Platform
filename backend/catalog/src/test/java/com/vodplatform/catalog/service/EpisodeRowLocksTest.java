@@ -74,15 +74,8 @@ class EpisodeRowLocksTest {
 
     @ParameterizedTest
     @EnumSource(MovieStatus.class)
-    void locksOnlyDraftMoviesForMediaWrite(MovieStatus status) {
+    void locksMediaWithoutWithdrawingTheActiveVersion(MovieStatus status) {
         insertMovie(status);
-        if (status != MovieStatus.DRAFT) {
-            assertThatExceptionOfType(com.vodplatform.shared.error.ApiException.class)
-                    .isThrownBy(() -> transaction().execute(tx -> locks.lockForMediaWrite(episodeId)))
-                    .satisfies(error -> assertThat(error.getCode()).isEqualTo("VIDEO_DRAFT_REQUIRED"));
-            return;
-        }
-
         LockedEpisode locked = transaction().execute(tx -> locks.lockForMediaWrite(episodeId));
 
         assertThat(locked.episodeId()).isEqualTo(episodeId);

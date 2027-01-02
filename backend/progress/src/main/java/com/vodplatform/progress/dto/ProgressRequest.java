@@ -12,7 +12,20 @@ import tools.jackson.databind.annotation.JsonDeserialize;
 public record ProgressRequest(@NotNull UUID videoAssetId, @NotNull @Min(0) Integer currentSeconds,
                               @Min(0) Integer durationSeconds, @NotNull Boolean finished,
                               @JsonDeserialize(using = GenerationDeserializer.class)
-                              @NotNull @Min(0) Long progressGeneration) {
+                              @NotNull @Min(0) Long progressGeneration,
+                              @JsonDeserialize(using = ActivationDeserializer.class)
+                              @NotNull String activationGeneration) {
+    static final class ActivationDeserializer extends ValueDeserializer<String> {
+        @Override
+        public String deserialize(JsonParser parser, DeserializationContext context) {
+            var node = context.readTree(parser);
+            if (!node.isString()) return null;
+            var value = node.asString();
+            if (!value.matches("0|[1-9][0-9]{0,18}")) return null;
+            return value.length() < 19 || value.compareTo(Long.toString(Long.MAX_VALUE)) <= 0 ? value : null;
+        }
+    }
+
     static final class GenerationDeserializer extends ValueDeserializer<Long> {
         @Override
         public Long deserialize(JsonParser parser, DeserializationContext context) {

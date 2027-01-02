@@ -203,10 +203,12 @@ The privileged functions use static qualified SQL and a fixed search path. Claim
 
 ### First-availability PostgreSQL privileges (ADR-015 R4)
 
-PR #360 delivers the pre-S5 privileges in V18. The worker calls `public.finish_ready` for READY.
-Publication triggers run with invoker privileges. The role callback verifies the definer and resets execution
-grants. Schema-owner rotation transfers the three V18 functions along with the relations.
-The [rehearsal](../testing/FIRST-AVAILABILITY.md) distinguishes the active pre-S5 rules from S5 simulations.
+V18 introduced the pre-S5 privileges in #360. V36 removes `public.finish_ready` and the worker's
+marker path. Use the V36 worker and callback together. Direct READY requires a valid claim and
+reservation and a matching transition on both encoding rows. A partial pair fails at commit.
+No worker access to catalog, activation, QA or rights is required. V37 restores observation only
+for publication and activation. See [S5 verification](../testing/SPRINT-9C.md).
+The rules below distinguish the historical V18 rollout from the S5 handoff.
 
 - Before S5, add one worker-callable READY-finish function with a narrow, typed interface. The worker supplies
   asset ID, job ID, attempt and the existing validated READY media result. The function takes no catalog ID,
@@ -257,7 +259,7 @@ Rules:
 - HLS playlist and segment requests require the bearer access token.
 - The token is accepted only in the `Authorization` header, on `/hls/*` and `/api/v1/*` alike. An `access_token` query or form parameter is never accepted and no cookie carries an access token, so access tokens never reach URLs, logs or browser history ([ADR-011 D3](adr/ADR-011.md#player-transport-and-authentication-d1-d4)).
 - Nginx forwards `Authorization` to backend for `/hls/*`.
-- Backend validates JWT, episode visibility, and current READY asset before reading from MinIO. Current is the READY asset with greatest `(created_at, id)` for the episode, as the view `current_episode_assets` defines it ([ADR-010](adr/ADR-010.md), [ADR-013 D6](adr/ADR-013.md#d6-media-per-episode-s2)).
+- Backend validates JWT, episode visibility, and current READY asset before reading from MinIO. Current is the activated non-retired READY asset with valid approval. Check `released_episode_assets` ([ADR-010](adr/ADR-010.md), [ADR-013 D6](adr/ADR-013.md#d6-media-per-episode-s2)).
 - Backend streams only objects of that current asset. Missing, hidden, non-ready and superseded assets return 404 on both playlist and segment requests. A switch may interrupt an old stream; the player reopens playback. Derive the attempt prefix from the stored master key and validate segment names; never accept an arbitrary storage key from the client.
 - HLS responses, including errors, carry `Cache-Control: no-store`, and Nginx does not cache them: a shared browser must not serve media from its cache after logout, and the next request after a current-asset switch is refused. Media the player already buffered can still play. Every not-found case the application validates returns the same 404 `VIDEO_ASSET_NOT_FOUND`, including a malformed asset ID or segment name.
 - Native HLS playback (`video.src`), AirPlay and casting cannot send the header and are unsupported; supporting them needs a new ADR, not a URL token.
@@ -265,9 +267,9 @@ Rules:
 
 [ADR-013](adr/ADR-013.md): since S2 (#274), "current" and visibility are per episode (the episode and its title must be `PUBLISHED`), as the rules above state. Planned for S5: the only playable asset of an episode is the one the admin activated; a READY candidate gets the same 404 as any other non-current asset on the viewer routes.
 
-### Current READY Admin Preview and planned S5 extension (ADR-013)
+### Admin Preview and S5 activation (ADR-013)
 
-> **[ADR-019](adr/ADR-019.md) amendment.** Apply the Preview matrix at P17/P18 to current READY only, including drafts. Recheck session and admin role per info, manifest, segment and sidecar request, audit opens and forbid caching and viewer writes. Extend to retained candidates at S5. Protect #377 editing separately under D6.
+> **[ADR-019](adr/ADR-019.md) amendment.** Apply the Preview matrix at P17/P18 to current READY only, including drafts. Recheck session and admin role per info, manifest, segment and sidecar request, audit opens and forbid caching and viewer writes. S5 includes candidates and retained media. Recheck the session and current admin role after lock waits. The management inventory never grants download rights. Authorize sidecars with the private allowlist, revocation state and HARD overlay check at request time. Protect #377 editing separately under D6.
 
 Owner decision of 2026-11-25: Admin Preview is an exception for checking an encode and entering timed metadata before viewers see it. It starts with current READY at P17/P18 and extends to the matrix below at ADR-013 S5 ([D9](adr/ADR-013.md#d9-admin-preview-and-the-activation-enablement-set-s5)).
 
@@ -419,7 +421,7 @@ Never commit:
 
 Decision (#106, extending the #169 storage split): every application holds only its own least-privilege identity for each data store, so a SQL injection in the backend or a parser exploit in the worker does not become a full data-plane compromise. Bootstrap identities (the PostgreSQL superuser, the RabbitMQ administrator and the storage root) stay with their servers, one-shot initialization and explicit operator maintenance; Flyway, the backend and the worker never receive them.
 
-- PostgreSQL: Flyway migrates as a dedicated schema owner. The backend role has DML only on the application tables, with no DDL, `TRUNCATE`, temporary tables or migration-history access. The worker role has the existing encoding and disk-ledger rights (ADR-010 and ADR-016). The pre-S5 R4 function `public.finish_ready` is the only added privilege for first availability. No application role is a superuser, creates roles or databases, bypasses RLS or holds a role membership, and `PUBLIC` has no database or schema access.
+- PostgreSQL: Flyway migrates as a dedicated schema owner. The backend role has DML only on the application tables, with no DDL, `TRUNCATE`, temporary tables or migration-history access. The worker role has the existing encoding and disk-ledger rights (ADR-010 and ADR-016). V36 removes the pre-S5 R4 function and worker EXECUTE grant. No application role is a superuser, creates roles or databases, bypasses RLS or holds a role membership, and `PUBLIC` has no database or schema access.
 - RabbitMQ: the backend and worker users have no management tag and are limited to the ADR-010 encoding queue, its DLX and DLQ on vhost `/`. Only the backend can publish jobs; neither can read the DLQ, which stays an operator task.
 - Silo: the scoped backend/worker policies of [#169](#object-storage-security).
 - Network: only Nginx/frontend share `vod_edge`; only Nginx/backend share the IPv4 `vod_proxy` link. Backend also joins `vod_internal` with the data stores, init jobs and worker; those peers have no egress or published ports. Frontend cannot reach backend, and private internal peers cannot supply trusted forwarded values.

@@ -164,7 +164,7 @@ final class EditorialSql {
                        p.finished IS TRUE AS finished, p.last_played_at
                 FROM physical e
             """ + RELEASE_FOR_EPISODE + """
-                LEFT JOIN playback_progress p ON p.episode_id = e.id AND p.user_id = :viewer
+                LEFT JOIN effective_playback_progress p ON p.episode_id = e.id AND p.user_id = :viewer
                 WHERE e.status IN (:visible)
             ), anchors AS (
                 SELECT DISTINCT ON (title_id) * FROM visible WHERE last_played_at IS NOT NULL

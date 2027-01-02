@@ -27,19 +27,22 @@ class CatalogFixtureTests(unittest.TestCase):
 
     def test_new_and_interrupted_seasons_get_one_private_episode(self):
         (body, aliases, genre), *_ = fixture_titles(4)
-        shell = dict(body, id="season", episodeCount=0)
+        shell = dict(body, id="season", episodeCount=0, status="DRAFT", version="0")
         for existing in ([], [shell]):
             client = Mock()
             client.request.side_effect = [
                 {"items": existing, "page": {"totalPages": 1}},
                 *([] if existing else [[], {"id": "new-genre"}, shell]),
                 {"page": {"totalElements": 0}, "orderVersion": "9007199254740993"},
-                {"status": "DRAFT"}, aliases,
+                {"status": "DRAFT"},
+                {"titleId": "season", "titleStatus": "DRAFT", "titleVersion": "0", "orderVersion": "9007199254740994",
+                 "type": "TV_SEASON", "episodes": [], "reasons": [], "publicationSnapshot": "a"*64},
+                {"id": "season", "status": "PUBLISHED"}, aliases,
             ]
             self.assertEqual(seed_catalog(client, 1)["created_titles"], int(not existing))
             if not existing:
                 client.request.assert_any_call("POST", ADMIN_GENRES_PATH, {"name": genre}, expected=201)
-                client.request.assert_any_call("POST", ADMIN_TITLES_PATH, dict(body, genreIds=["new-genre"]),
+                client.request.assert_any_call("POST", ADMIN_TITLES_PATH, dict(body, status="DRAFT", genreIds=["new-genre"]),
                                                expected=201)
             client.request.assert_any_call("POST", f"{ADMIN_TITLES_PATH}/season/episodes",
                                            {"name": "Fixture", "status": "DRAFT",
@@ -51,13 +54,15 @@ class CatalogFixtureTests(unittest.TestCase):
         client.request.side_effect = [
             {"items": [], "page": {"totalPages": 1}},
             [{"id": "existing-genre", "name": genre}],
-            dict(body, id="fixture-id", episodeCount=1),
-            aliases,
+            dict(body, id="fixture-id", episodeCount=1, version="1", status="DRAFT"),
+            {"titleId": "fixture-id", "titleStatus": "DRAFT", "titleVersion": "1", "orderVersion": "2",
+             "type": "TV_SEASON", "episodes": [], "reasons": [], "publicationSnapshot": "e"*64},
+            {"id": "fixture-id", "status": "PUBLISHED"}, aliases,
         ]
         self.assertEqual(seed_catalog(client, 1)["created_titles"], 1)
-        client.request.assert_any_call("POST", ADMIN_TITLES_PATH, dict(body, genreIds=["existing-genre"]),
+        client.request.assert_any_call("POST", ADMIN_TITLES_PATH, dict(body, status="DRAFT", genreIds=["existing-genre"]),
                                        expected=201)
-        self.assertEqual([call.args[0] for call in client.request.call_args_list], ["GET", "GET", "POST", "GET"])
+        self.assertEqual([call.args[0] for call in client.request.call_args_list], ["GET", "GET", "POST", "GET", "POST", "GET"])
 
     def test_concurrent_append_stops_seed_before_a_duplicate_episode(self):
         (body, _, _), *_ = fixture_titles(4)

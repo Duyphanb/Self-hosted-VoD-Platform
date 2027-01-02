@@ -274,21 +274,17 @@ public final class WorkerJobStatus {
     public Finish finish(Attempt attempt, Completion completion) throws SQLException {
         Objects.requireNonNull(completion, "completion");
         String streams = completion.streams() == null ? null : JSON.writeValueAsString(completion.streams());
-        if (completion instanceof Ready ready) {
-            // Never lock the asset in Java first. The function locks title, episode, asset, then job.
-            return transaction(connection -> {
-                bindFinish(connection, attempt);
-                return finishReady(connection, attempt, ready, streams);
-            });
-        }
-        String error = ((Failed) completion).code().name();
         return transaction(connection -> {
-            Pair pair = lockPair(connection, attempt);
+            Pair pair = lockPair(connection, attempt, completion instanceof Ready);
             Finish observed = classifyFinish(pair, completion);
             if (observed.outcome() != FinishOutcome.RETRY) return new WorkResult<>(observed, false);
 
             bindFinish(connection, attempt);
-            // Transaction-local P09 payload for the FAILED transition. No worker grants on READY media.
+            if (completion instanceof Ready ready) {
+                return finishReady(connection, attempt, ready, streams);
+            }
+            String error = ((Failed) completion).code().name();
+            // The FAILED transition still receives the P09 report through the state guard.
             try (var report = prepare(connection, "SELECT pg_catalog.set_config('vod.failed_source_streams', ?, true)",
                     streams == null ? "" : streams)) {
                 report.execute();
@@ -308,26 +304,19 @@ public final class WorkerJobStatus {
     private static WorkResult<Finish> finishReady(Connection connection, Attempt attempt, Ready ready, String streams)
             throws SQLException {
         MediaMetadata media = ready.metadata();
-        try (var statement = prepare(connection, """
-                SELECT outcome, bucket, master_key
-                FROM public.finish_ready(?, ?, ?, ?, ?, ?, ?, ?, ?, ?::integer, ?::jsonb)
-                """, attempt.assetId(), attempt.jobId(), attempt.number(), ready.hls().bucket(),
-                ready.hls().masterKey(), media.durationSeconds(), media.width(), media.height(), media.codec(),
-                media.bitrate(), streams);
-                var rows = statement.executeQuery()) {
-            if (!rows.next()) throw new SQLException("Missing READY result");
-            var outcome = FinishOutcome.valueOf(rows.getString(1));
-            String bucket = rows.getString(2);
-            String master = rows.getString(3);
-            if (bucket != null && (bucket.isBlank() || master == null || master.isBlank())) {
-                return new WorkResult<>(new Finish(FinishOutcome.UNRESOLVED, null), false);
-            }
-            HlsObject referenced = bucket == null ? null : new HlsObject(bucket, master);
-            if (outcome == FinishOutcome.COMPLETED && ready.frame() != null) {
-                publishFrame(connection, attempt, ready.frame());
-            }
-            return new WorkResult<>(new Finish(outcome, referenced), outcome == FinishOutcome.COMPLETED);
-        }
+        requireOne(update(connection, """
+                UPDATE video_assets SET status = 'READY', hls_bucket = ?, hls_master_object_key = ?,
+                    duration_seconds = ?, width = ?, height = ?, codec = ?, bitrate = ?, source_streams = ?::jsonb,
+                    failure_reason = NULL, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND status = 'PROCESSING'
+                """, ready.hls().bucket(), ready.hls().masterKey(), media.durationSeconds(), media.width(),
+                media.height(), media.codec(), media.bitrate(), streams, attempt.assetId()));
+        requireOne(update(connection, """
+                UPDATE encoding_jobs SET status = 'READY', finished_at = CURRENT_TIMESTAMP, error_message = NULL
+                WHERE id = ? AND video_asset_id = ? AND attempt = ? AND status = 'PROCESSING'
+                """, attempt.jobId(), attempt.assetId(), attempt.number()));
+        if (ready.frame() != null) publishFrame(connection, attempt, ready.frame());
+        return new WorkResult<>(new Finish(FinishOutcome.COMPLETED, ready.hls()), true);
     }
 
     private static void publishFrame(Connection connection, Attempt attempt, Manifest frame) throws SQLException {
@@ -379,9 +368,14 @@ public final class WorkerJobStatus {
     }
 
     private static Pair lockPair(Connection connection, Attempt attempt) throws SQLException {
-        // Lock the parent first. This also blocks new job FK inserts while we verify the latest attempt.
+        return lockPair(connection, attempt, false);
+    }
+
+    private static Pair lockPair(Connection connection, Attempt attempt, boolean completingReady) throws SQLException {
+        // FOR UPDATE fences new job FK inserts. Encoding has no dependency on title or episode locks.
+        String operation = completingReady ? "/* READY completion */ " : "";
         Asset asset;
-        try (var statement = prepare(connection, """
+        try (var statement = prepare(connection, operation + """
                 SELECT status, raw_bucket, raw_object_key, hls_bucket, hls_master_object_key, failure_reason
                 FROM video_assets WHERE id = ? FOR UPDATE
                 """, attempt.assetId()); var rows = statement.executeQuery()) {

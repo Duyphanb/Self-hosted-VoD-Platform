@@ -14,6 +14,7 @@ describe('decodePlaybackInfo', () => {
       videoAssetId: ASSET_ID,
       hlsManifestUrl: `/hls/video-assets/${ASSET_ID}/master.m3u8`,
       resumeSeconds: 754,
+      activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
       progressGeneration: 0,
       nextEpisode: null, nextEpisodeUnavailable: false,
       durationSeconds: 3600
@@ -43,6 +44,8 @@ describe('decodePlaybackInfo', () => {
     ['a self reference', { nextEpisode: { episodeId: MOVIE_ID, displayLabel: '1' } }],
     ['a negative resume position', { resumeSeconds: -1 }],
     ['a fractional resume position', { resumeSeconds: 1.5 }],
+    ['a missing activation generation', { activationGeneration: undefined }],
+    ['a missing timeline', { timelineId: undefined }],
     ['a missing progress generation', { progressGeneration: undefined }],
     ['a negative progress generation', { progressGeneration: -1 }],
     ['a fractional progress generation', { progressGeneration: 0.5 }],
@@ -62,6 +65,7 @@ function playback() {
     vietsubMode: 'HARD', vietsubRevision: '1', subtitles: [],
     hlsManifestUrl: `/hls/video-assets/${ASSET_ID}/master.m3u8`,
     resumeSeconds: 754,
+    activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
     progressGeneration: 0,
     nextEpisode: null, nextEpisodeUnavailable: false,
     durationSeconds: 3600

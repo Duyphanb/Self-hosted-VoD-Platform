@@ -113,8 +113,10 @@ class BrowseIntegrationTests implements PostgresTestDatabase {
         ids(viewer, tab + "&yearFrom=2025", first);
         ids(viewer, tab + "&type=MOVIE");
         UUID film = title(2023, anime, comedy);
-        jdbc.update("UPDATE titles SET content_type = 'MOVIE' WHERE id = ?", film);
+        jdbc.update("UPDATE titles SET status = 'DRAFT' WHERE id = ?", film);
         episode(film, 1);
+        jdbc.update("UPDATE titles SET content_type = 'MOVIE' WHERE id = ?", film);
+        jdbc.update("UPDATE titles SET status = 'PUBLISHED' WHERE id = ?", film);
         ids(viewer, tab + "&type=MOVIE", film);
         var mixed = page(viewer, tab + "&type=MOVIE&type=TV_SEASON&sort=release-asc&size=2");
         assertIds(mixed.path("items"), film, second);
@@ -276,6 +278,8 @@ class BrowseIntegrationTests implements PostgresTestDatabase {
         assertThat(error.path("code").asString()).isEqualTo("VALIDATION_ERROR");
         assertThat(error.path("fieldErrors").valueStream().map(row -> row.path("field").asString()))
                 .containsExactlyInAnyOrder(fields);
+        // The generated timestamp can legitimately end in e.g. 08.714Z.
+        ((tools.jackson.databind.node.ObjectNode) error).remove("timestamp");
         assertThat(error.toString()).doesNotContain("8.71", "IN_PROGRESS", "PAUSED");
     }
 

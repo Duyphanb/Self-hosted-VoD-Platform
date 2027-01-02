@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Button } from '../../../components/Button';
 import { vietnameseStrings } from '../../../strings/vi';
 import { vietsubReview as copy } from '../../../strings/vietsubReview';
@@ -14,6 +13,9 @@ export interface Attestations {
 }
 
 interface Props {
+  rights: string;
+  sources: string[];
+  scope: string;
   hard: boolean;
   cut: string;
   delta: number;
@@ -22,16 +24,13 @@ interface Props {
   needsReason: boolean;
   attestations: Attestations;
   update: (next: Attestations) => void;
-  evidence: () => Pick<Approval, 'samples' | 'flagDispositions'>;
+  evidence: () => Pick<Approval, 'samples' | 'flagDispositions' | 'checks'>;
   save: (change: Change) => void;
 }
 
 export function ReviewDecision({
-  hard, cut, delta, ready, needsReason, excessive, attestations, update, evidence, save
+  rights, sources, scope, hard, cut, delta, ready, needsReason, excessive, attestations, update, evidence, save
 }: Props) {
-  const [rights, setRights] = useState('');
-  const [scope, setScope] = useState('');
-  const [sources, setSources] = useState<string[]>([]);
   const { sync, reason, ai, covered } = attestations;
   const aiRequired = sources.includes('AI') || sources.includes('ASR');
   const correcting = delta !== 0;
@@ -54,11 +53,11 @@ export function ReviewDecision({
       save({ kind: 'offset', delta });
       return;
     }
-    const { samples, flagDispositions } = evidence();
+    const { samples, flagDispositions, checks } = evidence();
     save({ kind: 'decision', value: {
       decision: 'APPROVE', mode: hard ? 'HARD' : 'SIDECAR', rightsReference: rights.trim(),
       cutIdentity: cut.trim(), qaScope: scope.trim().replace(/[\r\n\t]+/g, ' '),
-      sourceMethods: sources, aiAttested: aiRequired && ai, hardsubConfirmed: hard && covered, samples,
+      sourceMethods: sources, aiAttested: aiRequired && ai, hardsubConfirmed: hard && covered, samples, checks,
       flagDispositions: [...flagDispositions, ...(needsReason ? [t.exception(reason.trim())] : [])]
     } });
   };
@@ -79,24 +78,6 @@ export function ReviewDecision({
       <input value={reason} onChange={event => update({ ...attestations, reason: event.target.value })} />
     </label>}
     {correcting ? <p>{copy.applyHint}</p> : <>
-      <label>{copy.rights}
-        <input value={rights} onChange={event => setRights(event.target.value)} />
-      </label>
-      <p className="text-sm text-text-muted">{copy.rightsHint}</p>
-      <label>{copy.scope}
-        <textarea value={scope} onChange={event => setScope(event.target.value)} />
-      </label>
-      <p className="text-sm text-text-muted">{copy.scopeHint}</p>
-      <fieldset className="flex flex-wrap gap-x-4 gap-y-2">
-        <legend className="mb-1 font-semibold">{t.source}</legend>
-        {Object.entries(t.methods).map(([key, name]) => <label key={key}>
-          <input type="checkbox" checked={sources.includes(key)} onChange={event => {
-            setSources(event.target.checked ? [...sources, key] : sources.filter(source => source !== key));
-            update({ ...attestations, ai: false, covered: false });
-          }} />{name}
-        </label>)}
-      </fieldset>
-      <p className="text-sm text-text-muted">{copy.sourceHint}</p>
       {aiRequired && <>
         <p>{copy.aiHint}</p>
         <label><input type="checkbox" checked={ai}

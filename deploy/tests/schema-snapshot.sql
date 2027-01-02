@@ -143,6 +143,20 @@ BEGIN
 END
 $$;
 
+CREATE FUNCTION public.check_assigned_timeline() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT FROM public.current_episode_assets c JOIN public.video_assets a ON a.id = c.asset_id
+        WHERE c.episode_id = NEW.episode_id AND c.asset_id = NEW.id AND a.timeline_id = NEW.timeline_id
+    ) THEN
+        RAISE EXCEPTION 'Timeline changed without activation' USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+END $$;
+
 CREATE FUNCTION public.check_image_selection() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog'
@@ -182,38 +196,74 @@ BEGIN
     RETURN NULL;
 END $$;
 
+CREATE FUNCTION public.check_subtitle_root() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+    IF TG_TABLE_NAME = 'subtitle_rights_roots' THEN
+        IF OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NULL
+            OR (OLD.id, OLD.episode_id) IS DISTINCT FROM (NEW.id, NEW.episode_id) THEN
+            RAISE EXCEPTION 'Subtitle rights withdrawal is final' USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF TG_OP = 'UPDATE' AND (NEW.rights_root_id, NEW.asset_id, NEW.id) IS DISTINCT FROM
+            (OLD.rights_root_id, OLD.asset_id, OLD.id) THEN
+        RAISE EXCEPTION 'Replacement requires a new track' USING ERRCODE = '23514';
+    END IF;
+    PERFORM 1 FROM public.subtitle_rights_roots r
+    JOIN public.video_assets a ON a.episode_id = r.episode_id
+    WHERE a.id = NEW.asset_id AND r.id = NEW.rights_root_id AND r.revoked_at IS NULL
+    FOR SHARE OF r;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Missing, withdrawn or unrelated subtitle rights' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+
 CREATE FUNCTION public.check_vietsub_release() RETURNS trigger
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
 DECLARE
     parent uuid;
     child uuid;
+    activation boolean := false;
 BEGIN
     IF TG_TABLE_NAME = 'titles' THEN
         IF TG_OP = 'UPDATE' AND OLD.status = NEW.status AND OLD.content_type = NEW.content_type THEN
             RETURN NULL;
         END IF;
         parent := NEW.id;
+        -- In a private conversion the one published episode is structural. Check the
+        -- final shape after both writes, including any hidden or archived siblings.
+        IF TG_OP = 'UPDATE' AND OLD.content_type <> 'MOVIE' AND NEW.content_type = 'MOVIE'
+           AND (OLD.status <> 'DRAFT' OR NEW.status <> 'DRAFT' OR NOT EXISTS (
+                SELECT FROM public.titles t JOIN public.episodes e ON e.title_id = t.id
+                WHERE t.id = parent AND t.content_type = 'MOVIE' AND t.status = 'DRAFT'
+                  AND t.expected_episode_count IS NULL
+                GROUP BY t.id HAVING count(*) = 1 AND bool_and(e.ordinal = 1 AND e.status = 'PUBLISHED')
+           )) THEN
+            RAISE EXCEPTION 'Invalid private movie conversion' USING ERRCODE = '23514';
+        END IF;
     ELSE
-        IF TG_OP = 'UPDATE' AND OLD.status = NEW.status AND OLD.title_id = NEW.title_id THEN
+        activation := TG_OP = 'UPDATE' AND NEW.active_video_asset_id IS DISTINCT FROM OLD.active_video_asset_id;
+        IF NOT activation AND TG_OP = 'UPDATE' AND OLD.status = NEW.status AND OLD.title_id = NEW.title_id THEN
             RETURN NULL;
         END IF;
         parent := NEW.title_id;
         child := NEW.id;
     END IF;
-
-    PERFORM FROM public.episodes
-    WHERE title_id = parent AND (child IS NULL OR id = child)
-    ORDER BY id FOR NO KEY UPDATE;
+    PERFORM 1 FROM public.episodes
+        WHERE title_id = parent AND (child IS NULL OR id = child) ORDER BY id FOR NO KEY UPDATE;
     IF EXISTS (
         SELECT FROM public.titles t JOIN public.episodes e ON e.title_id = t.id
         LEFT JOIN public.released_episode_assets a ON a.episode_id = e.id
-        WHERE t.id = parent AND t.status = 'PUBLISHED' AND e.status = 'PUBLISHED'
-          AND (child IS NULL OR e.id = child) AND (
-            a.asset_id IS NULL OR EXISTS (SELECT FROM public.video_admissions WHERE episode_id = e.id)
-            OR EXISTS (SELECT FROM public.video_assets WHERE episode_id = e.id
-                       AND status IN ('UPLOADED', 'QUEUED', 'PROCESSING'))
-        )
+        WHERE t.id = parent AND (child IS NULL OR e.id = child) AND a.asset_id IS NULL
+          AND ((t.status = 'PUBLISHED' AND e.status = 'PUBLISHED')
+            OR (activation AND (e.activation_generation = 1
+                OR CASE WHEN t.content_type = 'MOVIE' THEN t.status ELSE e.status END <> 'DRAFT')))
     ) THEN
         RAISE EXCEPTION 'VIETSUB_REQUIRED' USING ERRCODE = 'P0247';
     END IF;
@@ -650,78 +700,44 @@ BEGIN
     RETURN CASE WHEN stopping THEN 'STOPPING' ELSE 'RUNNING' END;
 END $$;
 
-CREATE FUNCTION public.finish_ready(p_asset uuid, p_job uuid, p_attempt integer, p_bucket text, p_master text, p_seconds integer, p_width integer, p_height integer, p_codec text, p_bitrate integer, p_streams jsonb) RETURNS TABLE(outcome text, bucket text, master_key text)
-    LANGUAGE plpgsql SECURITY DEFINER
+CREATE FUNCTION public.encoding_ready_pair() RETURNS trigger
+    LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
 DECLARE
-    parent_id uuid;
-    episode uuid;
-    asset_status text;
-    job_status text;
-    -- Match Java String.isBlank (including controls, excluding non-breaking spaces) for legacy HLS.
+    aid uuid;
+    latest public.encoding_jobs;
     whitespace constant text := U&'\0009\000A\000B\000C\000D\001C\001D\001E\001F\0020\1680'
         || U&'\2000\2001\2002\2003\2004\2005\2006\2008\2009\200A\2028\2029\205F\3000';
 BEGIN
-    -- Only immutable identities before the title lock. Revalidate every link while taking the locks.
-    SELECT e.title_id, e.id INTO parent_id, episode
-    FROM public.video_assets a JOIN public.episodes e ON e.id = a.episode_id
-    WHERE a.id = p_asset;
-    PERFORM id FROM public.titles WHERE id = parent_id FOR NO KEY UPDATE;
-    PERFORM id FROM public.episodes WHERE id = episode AND title_id = parent_id FOR NO KEY UPDATE;
-    IF NOT FOUND THEN
-        RETURN QUERY SELECT 'UNRESOLVED', NULL::text, NULL::text;
-        RETURN;
-    END IF;
-    -- FOR UPDATE also fences the FK key-share check of a concurrent attempt insert.
-    SELECT a.status, a.hls_bucket, a.hls_master_object_key INTO asset_status, bucket, master_key
-    FROM public.video_assets a WHERE a.id = p_asset AND a.episode_id = episode FOR UPDATE;
-    SELECT j.status INTO job_status FROM public.encoding_jobs j
-    WHERE j.id = p_job AND j.video_asset_id = p_asset AND j.attempt = p_attempt FOR UPDATE;
-
-    IF nullif(btrim(bucket, whitespace), '') IS NULL OR nullif(btrim(master_key, whitespace), '') IS NULL THEN
-        bucket := NULL;
-        master_key := NULL;
-    END IF;
-    IF asset_status IS NULL OR job_status IS NULL
-            OR (asset_status = 'READY' AND job_status = 'READY' AND bucket IS NULL) THEN
-        outcome := 'UNRESOLVED';
-    ELSIF EXISTS (SELECT FROM public.encoding_jobs WHERE video_asset_id = p_asset AND attempt > p_attempt) THEN
-        outcome := 'LOST';
-    ELSIF asset_status = 'READY' AND job_status = 'READY' THEN
-        outcome := CASE WHEN bucket = p_bucket AND master_key = p_master THEN 'COMPLETED' ELSE 'LOST' END;
-    ELSIF asset_status = 'FAILED' AND job_status = 'FAILED' THEN
-        outcome := 'LOST';
-    ELSIF asset_status <> 'PROCESSING' OR job_status <> 'PROCESSING' THEN
-        outcome := 'UNRESOLVED';
+    IF TG_TABLE_NAME = 'video_assets' THEN
+        aid := NEW.id;
     ELSE
-        IF (p_attempt > 0 AND nullif(btrim(p_bucket, whitespace), '') IS NOT NULL
-            AND p_master = 'video-assets/' || p_asset || '/attempt-' || p_attempt || '/master.m3u8'
-            AND p_seconds > 0 AND p_width > 0 AND p_height > 0 AND nullif(btrim(p_codec, whitespace), '') IS NOT NULL
-            AND (p_bitrate IS NULL OR p_bitrate > 0)) IS NOT TRUE THEN
-            RAISE EXCEPTION 'Invalid READY result' USING ERRCODE = '22023';
-        END IF;
-        UPDATE public.video_assets
-        SET status = 'READY', hls_bucket = p_bucket, hls_master_object_key = p_master,
-            duration_seconds = p_seconds, width = p_width, height = p_height, codec = p_codec, bitrate = p_bitrate,
-            failure_reason = NULL, source_streams = p_streams, updated_at = CURRENT_TIMESTAMP
-        WHERE id = p_asset AND episode_id = episode AND status = 'PROCESSING';
-        IF NOT FOUND THEN
-            RAISE EXCEPTION 'READY asset update lost';
-        END IF;
-        UPDATE public.encoding_jobs
-        SET status = 'READY', error_message = NULL, finished_at = CURRENT_TIMESTAMP
-        WHERE id = p_job AND video_asset_id = p_asset AND attempt = p_attempt AND status = 'PROCESSING';
-        IF NOT FOUND THEN
-            RAISE EXCEPTION 'READY job update lost';
-        END IF;
-        outcome := 'COMPLETED';
-        bucket := p_bucket;
-        master_key := p_master;
+        aid := NEW.video_asset_id;
     END IF;
-    RETURN NEXT;
-END
-$$;
+    SELECT * INTO latest FROM public.encoding_jobs WHERE video_asset_id = aid ORDER BY attempt DESC LIMIT 1;
+    IF NOT FOUND OR (TG_TABLE_NAME = 'encoding_jobs' AND latest.id <> NEW.id)
+       OR latest.status <> 'READY' OR latest.attempt <= 0 OR latest.stop_requested_at IS NOT NULL
+       OR latest.claim_id IS NULL OR latest.worker_incarnation IS NULL OR latest.finished_at IS NULL
+       OR latest.error_message IS NOT NULL
+       OR latest.claim_id::text IS DISTINCT FROM current_setting('vod.encoding_claim', true)
+       OR latest.worker_incarnation::text IS DISTINCT FROM current_setting('vod.encoding_worker', true)
+       OR NOT EXISTS (
+           SELECT FROM public.disk_ledger_holders h JOIN public.disk_reservations r
+               ON r.domain = h.domain AND r.holder_role = h.role AND r.holder_incarnation = h.incarnation
+           WHERE h.role = 'WORKER' AND h.domain = 'media' AND h.incarnation = latest.worker_incarnation
+             AND r.kind = 'ENCODE_JOB' AND r.subject_id = latest.id
+       ) OR NOT EXISTS (
+           SELECT FROM public.video_assets a WHERE a.id = aid AND a.status = 'READY'
+             AND a.failure_reason IS NULL AND nullif(btrim(a.hls_bucket, whitespace), '') IS NOT NULL
+             AND a.hls_master_object_key = 'video-assets/' || aid || '/attempt-' || latest.attempt || '/master.m3u8'
+             AND a.duration_seconds > 0 AND a.width > 0 AND a.height > 0
+             AND nullif(btrim(a.codec, whitespace), '') IS NOT NULL AND (a.bitrate IS NULL OR a.bitrate > 0)
+       ) THEN
+        RAISE EXCEPTION 'Unpaired or stale READY completion' USING ERRCODE = 'P0394';
+    END IF;
+    RETURN NULL;
+END $$;
 
 CREATE FUNCTION public.frame_discardable(job uuid, token uuid) RETURNS boolean
     LANGUAGE sql
@@ -733,29 +749,116 @@ CREATE FUNCTION public.frame_discardable(job uuid, token uuid) RETURNS boolean
     )
 $$;
 
+CREATE FUNCTION public.guard_activation() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+    parent public.titles;
+    private_target boolean;
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.active_video_asset_id IS NOT NULL THEN
+            RAISE EXCEPTION 'First activation must be explicit' USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF OLD.active_video_asset_id IS NOT DISTINCT FROM NEW.active_video_asset_id THEN
+        IF OLD.activation_generation <> NEW.activation_generation THEN
+            RAISE EXCEPTION 'Generation without replacement' USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NEW.active_video_asset_id IS NULL OR NEW.activation_generation <> OLD.activation_generation + 1 THEN
+        RAISE EXCEPTION 'Invalid activation transition' USING ERRCODE = '23514';
+    END IF;
+    SELECT * INTO STRICT parent FROM public.titles WHERE id = NEW.title_id;
+    private_target := CASE WHEN parent.content_type = 'MOVIE' THEN parent.status ELSE NEW.status END = 'DRAFT';
+    IF OLD.active_video_asset_id IS NULL AND NOT private_target THEN
+        RAISE EXCEPTION 'First activation requires a draft' USING ERRCODE = '23514';
+    END IF;
+    PERFORM 1 FROM public.video_assets WHERE id = NEW.active_video_asset_id AND episode_id = NEW.id
+        AND status = 'READY' AND retired_at IS NULL AND timeline_id IS NOT NULL FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Invalid active asset' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE FUNCTION public.guard_asset_assignment() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+    active uuid;
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.timeline_id IS NOT NULL OR NEW.retired_at IS NOT NULL THEN
+            RAISE EXCEPTION 'Cannot insert an activated or retired asset' USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF (NEW.id, NEW.episode_id) IS DISTINCT FROM (OLD.id, OLD.episode_id) THEN
+        RAISE EXCEPTION 'Immutable asset identity' USING ERRCODE = '23514';
+    END IF;
+    IF (NEW.timeline_id, NEW.retired_at) IS NOT DISTINCT FROM (OLD.timeline_id, OLD.retired_at) THEN
+        RETURN NEW;
+    END IF;
+    SELECT e.active_video_asset_id INTO STRICT active FROM public.episodes e
+    WHERE e.id = OLD.episode_id FOR NO KEY UPDATE;
+    IF active = OLD.id OR OLD.status <> 'READY' OR OLD.retired_at IS NOT NULL OR NEW.timeline_id IS NULL
+       OR (NEW.retired_at IS NOT NULL AND NEW.timeline_id IS DISTINCT FROM OLD.timeline_id) THEN
+        RAISE EXCEPTION 'Protected active, candidate or retired asset' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+
 CREATE FUNCTION public.guard_encoding_transition() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
+DECLARE
+    api boolean := has_table_privilege(current_user, TG_RELID, 'INSERT');
 BEGIN
     IF current_user = pg_get_userbyid((SELECT relowner FROM pg_class WHERE oid = TG_RELID)) THEN
         RETURN NEW;
     END IF;
-    IF NEW.status = 'READY' AND OLD.status <> 'READY' THEN
-        RAISE EXCEPTION 'READY requires fenced finish' USING ERRCODE = '42501';
-    END IF;
-    IF has_table_privilege(current_user, TG_RELID, 'INSERT') THEN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.status = 'READY' THEN
+            RAISE EXCEPTION 'Direct READY insert is forbidden' USING ERRCODE = '42501';
+        END IF;
         RETURN NEW;
     END IF;
-    IF OLD.status <> 'PROCESSING' OR NEW.status <> 'FAILED' THEN
-        RAISE EXCEPTION 'Invalid worker transition' USING ERRCODE = '42501';
+    IF OLD.status = 'READY' AND NEW.status <> 'READY' THEN
+        RAISE EXCEPTION 'An encoded result cannot change state' USING ERRCODE = '42501';
     END IF;
     IF TG_TABLE_NAME = 'video_assets' THEN
+        IF (OLD.status <> 'PROCESSING' OR NEW.status <> 'READY' OR api)
+           AND (NEW.hls_bucket, NEW.hls_master_object_key, NEW.duration_seconds, NEW.width, NEW.height,
+                NEW.codec, NEW.bitrate, NEW.source_streams)
+               IS DISTINCT FROM
+               (OLD.hls_bucket, OLD.hls_master_object_key, OLD.duration_seconds, OLD.width, OLD.height,
+                OLD.codec, OLD.bitrate, OLD.source_streams) THEN
+            RAISE EXCEPTION 'Media result outside completion' USING ERRCODE = '42501';
+        END IF;
+    ELSIF (NEW.id, NEW.video_asset_id, NEW.attempt, NEW.claim_id, NEW.worker_incarnation)
+           IS DISTINCT FROM (OLD.id, OLD.video_asset_id, OLD.attempt, OLD.claim_id, OLD.worker_incarnation) THEN
+        RAISE EXCEPTION 'Immutable encoding job binding' USING ERRCODE = '42501';
+    END IF;
+    IF api THEN
+        IF NEW.status = 'READY' AND OLD.status <> 'READY' THEN
+            RAISE EXCEPTION 'Only the worker can finish READY' USING ERRCODE = '42501';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF OLD.status <> 'PROCESSING' OR NEW.status NOT IN ('READY', 'FAILED') THEN
+        RAISE EXCEPTION 'Invalid worker transition' USING ERRCODE = '42501';
+    END IF;
+    IF TG_TABLE_NAME = 'video_assets' AND NEW.status = 'FAILED' THEN
         NEW.source_streams := nullif(current_setting('vod.failed_source_streams', true), '')::jsonb;
     END IF;
     RETURN NEW;
-END
-$$;
+END $$;
 
 CREATE FUNCTION public.publish_frame(asset uuid, job uuid, n integer, token uuid, manifest jsonb) RETURNS void
     LANGUAGE plpgsql
@@ -849,13 +952,9 @@ BEGIN
         PERFORM id FROM public.episodes
         WHERE title_id = parent_id AND status = 'PUBLISHED' AND first_playable_at IS NULL
         ORDER BY id FOR NO KEY UPDATE;
-    ELSIF TG_TABLE_NAME = 'episodes' THEN
+    ELSE
         parent_id := NEW.title_id;
         single_id := NEW.id;
-    ELSE
-        SELECT e.title_id, e.id INTO STRICT parent_id, single_id
-        FROM public.video_assets a JOIN public.episodes e ON e.id = a.episode_id
-        WHERE a.id = NEW.video_asset_id;
     END IF;
 
     -- A separate READ COMMITTED statement sees the preceding title lock holder's commit.
@@ -1025,6 +1124,29 @@ CREATE TABLE public.continue_watching_hidden (
     hidden_at timestamp with time zone NOT NULL
 );
 
+CREATE TABLE public.episodes (
+    id uuid NOT NULL,
+    title_id uuid NOT NULL,
+    ordinal integer NOT NULL,
+    display_label character varying(50),
+    name character varying(255),
+    synopsis text,
+    status character varying(20) NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    first_playable_at timestamp with time zone,
+    first_playable_kind character varying(6),
+    first_playable_group_id uuid,
+    edit_version bigint DEFAULT 0 NOT NULL,
+    active_video_asset_id uuid,
+    activation_generation bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT ck_episodes_first_playable CHECK ((((first_playable_at IS NULL) = (first_playable_kind IS NULL)) AND ((first_playable_kind)::text = ANY ((ARRAY['LAUNCH'::character varying, 'UPDATE'::character varying, 'LEGACY'::character varying])::text[])) AND ((first_playable_group_id IS NOT NULL) = (NOT ((first_playable_kind)::text IS DISTINCT FROM 'UPDATE'::text))))),
+    CONSTRAINT episode_activation_generation CHECK ((((active_video_asset_id IS NULL) AND (activation_generation = 0)) OR ((active_video_asset_id IS NOT NULL) AND (activation_generation > 0)))),
+    CONSTRAINT episodes_edit_version_check CHECK ((edit_version >= 0)),
+    CONSTRAINT episodes_ordinal_check CHECK ((ordinal > 0)),
+    CONSTRAINT episodes_status_check CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'PUBLISHED'::character varying, 'ARCHIVED'::character varying])::text[])))
+);
+
 CREATE TABLE public.video_assets (
     id uuid NOT NULL,
     episode_id uuid NOT NULL,
@@ -1042,6 +1164,10 @@ CREATE TABLE public.video_assets (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     source_streams jsonb,
+    timeline_id uuid,
+    retired_at timestamp with time zone,
+    hard_cleanup_required boolean DEFAULT false NOT NULL,
+    CONSTRAINT asset_activation_status CHECK ((((status)::text = 'READY'::text) OR ((timeline_id IS NULL) AND (retired_at IS NULL) AND (NOT hard_cleanup_required)))),
     CONSTRAINT ck_video_assets_source_streams CHECK (((source_streams IS NULL) OR
 CASE
     WHEN (jsonb_typeof(source_streams) = 'array'::text) THEN (jsonb_array_length(source_streams) <= 32)
@@ -1051,12 +1177,12 @@ END)),
 );
 
 CREATE VIEW public.current_episode_assets AS
- SELECT DISTINCT ON (episode_id) episode_id,
-    id AS asset_id,
-    duration_seconds
-   FROM public.video_assets
-  WHERE ((status)::text = 'READY'::text)
-  ORDER BY episode_id, created_at DESC, id DESC;
+ SELECT e.id AS episode_id,
+    a.id AS asset_id,
+    a.duration_seconds
+   FROM (public.episodes e
+     JOIN public.video_assets a ON (((a.id = e.active_video_asset_id) AND (a.episode_id = e.id))))
+  WHERE (((a.status)::text = 'READY'::text) AND (a.timeline_id IS NOT NULL) AND (a.retired_at IS NULL));
 
 CREATE TABLE public.custom_list_items (
     list_id uuid NOT NULL,
@@ -1155,6 +1281,36 @@ CREATE TABLE public.editorial_pins (
     CONSTRAINT editorial_pins_position_check CHECK ((("position" >= 1) AND ("position" <= 3)))
 );
 
+CREATE TABLE public.playback_progress (
+    user_id uuid NOT NULL,
+    episode_id uuid NOT NULL,
+    current_seconds integer NOT NULL,
+    duration_seconds integer,
+    finished boolean DEFAULT false NOT NULL,
+    last_played_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    timeline_id uuid NOT NULL,
+    CONSTRAINT playback_progress_current_seconds_check CHECK ((current_seconds >= 0)),
+    CONSTRAINT playback_progress_duration_seconds_check CHECK ((duration_seconds >= 0))
+);
+
+CREATE VIEW public.effective_playback_progress AS
+ SELECT p.user_id,
+    p.episode_id,
+        CASE
+            WHEN (p.timeline_id = selected.timeline_id) THEN p.current_seconds
+            ELSE 0
+        END AS current_seconds,
+    p.duration_seconds,
+    p.finished,
+    p.last_played_at,
+    p.created_at,
+    p.updated_at
+   FROM ((public.playback_progress p
+     JOIN public.episodes e ON ((e.id = p.episode_id)))
+     LEFT JOIN public.video_assets selected ON ((selected.id = e.active_video_asset_id)));
+
 CREATE TABLE public.encoding_jobs (
     id uuid NOT NULL,
     video_asset_id uuid NOT NULL,
@@ -1227,26 +1383,6 @@ CREATE VIEW public.encoding_waiting AS
             ELSE NULL::bigint
         END AS rank
    FROM scores;
-
-CREATE TABLE public.episodes (
-    id uuid NOT NULL,
-    title_id uuid NOT NULL,
-    ordinal integer NOT NULL,
-    display_label character varying(50),
-    name character varying(255),
-    synopsis text,
-    status character varying(20) NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    first_playable_at timestamp with time zone,
-    first_playable_kind character varying(6),
-    first_playable_group_id uuid,
-    edit_version bigint DEFAULT 0 NOT NULL,
-    CONSTRAINT ck_episodes_first_playable CHECK ((((first_playable_at IS NULL) = (first_playable_kind IS NULL)) AND ((first_playable_kind)::text = ANY ((ARRAY['LAUNCH'::character varying, 'UPDATE'::character varying, 'LEGACY'::character varying])::text[])) AND ((first_playable_group_id IS NOT NULL) = (NOT ((first_playable_kind)::text IS DISTINCT FROM 'UPDATE'::text))))),
-    CONSTRAINT episodes_edit_version_check CHECK ((edit_version >= 0)),
-    CONSTRAINT episodes_ordinal_check CHECK ((ordinal > 0)),
-    CONSTRAINT episodes_status_check CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'PUBLISHED'::character varying, 'ARCHIVED'::character varying])::text[])))
-);
 
 CREATE TABLE public.franchises (
     id uuid NOT NULL,
@@ -1343,19 +1479,6 @@ CREATE TABLE public.people (
     CONSTRAINT people_edit_version_check CHECK ((edit_version >= 0))
 );
 
-CREATE TABLE public.playback_progress (
-    user_id uuid NOT NULL,
-    episode_id uuid NOT NULL,
-    current_seconds integer NOT NULL,
-    duration_seconds integer,
-    finished boolean DEFAULT false NOT NULL,
-    last_played_at timestamp with time zone NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    CONSTRAINT playback_progress_current_seconds_check CHECK ((current_seconds >= 0)),
-    CONSTRAINT playback_progress_duration_seconds_check CHECK ((duration_seconds >= 0))
-);
-
 CREATE TABLE public.progress_generations (
     user_id uuid NOT NULL,
     generation bigint NOT NULL,
@@ -1406,6 +1529,7 @@ CREATE TABLE public.subtitle_tracks (
     end_ms bigint NOT NULL,
     byte_length integer NOT NULL,
     digest bytea NOT NULL,
+    rights_root_id uuid NOT NULL,
     CONSTRAINT subtitle_tracks_byte_length_check CHECK (((byte_length >= 1) AND (byte_length <= 2097152))),
     CONSTRAINT subtitle_tracks_check CHECK ((NOT (forced AND is_default))),
     CONSTRAINT subtitle_tracks_check1 CHECK (((origin = 'CARRIED'::text) = (original_track IS NOT NULL))),
@@ -1427,6 +1551,15 @@ CREATE VIEW public.subtitle_integrity AS
    FROM (public.subtitle_tracks t
      LEFT JOIN public.subtitle_payloads p ON ((p.id = t.id)))
   GROUP BY t.asset_id;
+
+CREATE TABLE public.subtitle_rights_roots (
+    id uuid NOT NULL,
+    episode_id uuid NOT NULL,
+    revoked_at timestamp with time zone,
+    revoked_by uuid,
+    reason text,
+    CONSTRAINT subtitle_rights_roots_check CHECK ((((revoked_at IS NULL) AND (revoked_by IS NULL) AND (reason IS NULL)) OR ((revoked_at IS NOT NULL) AND (revoked_by IS NOT NULL) AND (reason IS NOT NULL) AND (reason ~ '[^[:space:]]'::text))))
+);
 
 CREATE TABLE public.subtitle_sets (
     asset_id uuid NOT NULL,
@@ -1474,12 +1607,18 @@ CREATE VIEW public.released_episode_assets AS
  SELECT c.episode_id,
     c.asset_id,
     c.duration_seconds
-   FROM ((((public.current_episode_assets c
+   FROM (((((public.current_episode_assets c
      JOIN public.video_assets a ON ((a.id = c.asset_id)))
      JOIN public.vietsub_reviews r ON (((r.asset_id = a.id) AND (r.episode_id = c.episode_id))))
      JOIN public.subtitle_sets s ON (((s.asset_id = a.id) AND (s.revision = r.set_revision))))
+     JOIN public.encoding_jobs j ON (((j.video_asset_id = a.id) AND ((j.attempt)::text = r.attempt) AND ((j.status)::text = 'READY'::text))))
      LEFT JOIN public.subtitle_integrity i ON ((i.asset_id = a.id)))
-  WHERE ((r.status = 'APPROVED'::text) AND ((a.hls_master_object_key)::text = (((('video-assets/'::text || a.id) || '/attempt-'::text) || r.attempt) || '/master.m3u8'::text)) AND (r.digests = COALESCE(i.digests, '{}'::jsonb)) AND (((r.mode = 'HARD'::text) AND (i.asset_id IS NULL)) OR ((r.mode = 'SIDECAR'::text) AND i.dialogue AND i.intact)));
+  WHERE ((r.status = 'APPROVED'::text) AND (NOT a.hard_cleanup_required) AND ((a.hls_master_object_key)::text = (((('video-assets/'::text || a.id) || '/attempt-'::text) || r.attempt) || '/master.m3u8'::text)) AND (NOT (EXISTS ( SELECT
+           FROM public.encoding_jobs later
+          WHERE ((later.video_asset_id = a.id) AND (later.attempt > j.attempt))))) AND (NOT (EXISTS ( SELECT
+           FROM (public.subtitle_tracks tr
+             JOIN public.subtitle_rights_roots root ON ((root.id = tr.rights_root_id)))
+          WHERE ((tr.asset_id = a.id) AND ((root.revoked_at IS NOT NULL) OR (root.episode_id <> c.episode_id)))))) AND (r.digests = COALESCE(i.digests, '{}'::jsonb)) AND (((r.mode = 'HARD'::text) AND (i.asset_id IS NULL)) OR ((r.mode = 'SIDECAR'::text) AND i.dialogue AND i.intact)));
 
 CREATE TABLE public.roles (
     id smallint NOT NULL,
@@ -1688,6 +1827,9 @@ CREATE TABLE public.watch_history (
 
 ALTER TABLE ONLY public.roles ALTER COLUMN id SET DEFAULT nextval('public.roles_id_seq'::regclass);
 
+ALTER TABLE ONLY public.video_assets
+    ADD CONSTRAINT asset_episode_identity UNIQUE (episode_id, id);
+
 ALTER TABLE ONLY public.asset_frame_sets
     ADD CONSTRAINT asset_frame_sets_pkey PRIMARY KEY (version);
 
@@ -1814,6 +1956,9 @@ ALTER TABLE ONLY public.studio_editor_drafts
 ALTER TABLE ONLY public.subtitle_payloads
     ADD CONSTRAINT subtitle_payloads_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.subtitle_rights_roots
+    ADD CONSTRAINT subtitle_rights_roots_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.subtitle_sets
     ADD CONSTRAINT subtitle_sets_pkey PRIMARY KEY (asset_id);
 
@@ -1931,6 +2076,8 @@ ALTER TABLE ONLY public.vietsub_history
 ALTER TABLE ONLY public.watch_history
     ADD CONSTRAINT watch_history_pkey PRIMARY KEY (id);
 
+CREATE INDEX candidate_by_episode ON public.video_assets USING btree (episode_id) WHERE (((status)::text = 'READY'::text) AND (timeline_id IS NULL) AND (retired_at IS NULL));
+
 CREATE UNIQUE INDEX image_job_in_flight ON public.image_jobs USING btree (title_id, kind) WHERE (state = ANY (ARRAY['STAGING'::text, 'QUEUED'::text, 'PROCESSING'::text]));
 
 CREATE INDEX image_pending ON public.image_jobs USING btree (created_at, id) WHERE ((state = ANY (ARRAY['STAGING'::text, 'QUEUED'::text, 'PROCESSING'::text])) OR cleanup_pending);
@@ -2001,6 +2148,8 @@ CREATE UNIQUE INDEX subtitle_default ON public.subtitle_tracks USING btree (asse
 
 CREATE UNIQUE INDEX subtitle_forced ON public.subtitle_tracks USING btree (asset_id) WHERE forced;
 
+CREATE INDEX subtitle_rights_links ON public.subtitle_tracks USING btree (rights_root_id, asset_id);
+
 CREATE UNIQUE INDEX ux_custom_lists_user_name ON public.custom_lists USING btree (user_id, lower((name)::text));
 
 CREATE UNIQUE INDEX ux_encoding_one_writer ON public.encoding_jobs USING btree ((true)) WHERE ((status)::text = 'PROCESSING'::text);
@@ -2013,7 +2162,13 @@ CREATE UNIQUE INDEX ux_video_assets_hls_master ON public.video_assets USING btre
 
 CREATE INDEX video_admissions_episode ON public.video_admissions USING btree (episode_id);
 
-CREATE TRIGGER asset_transition BEFORE UPDATE ON public.video_assets FOR EACH ROW EXECUTE FUNCTION public.guard_encoding_transition();
+CREATE CONSTRAINT TRIGGER active_vietsub AFTER UPDATE OF active_video_asset_id ON public.episodes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.active_video_asset_id IS DISTINCT FROM old.active_video_asset_id)) EXECUTE FUNCTION public.check_vietsub_release();
+
+CREATE TRIGGER asset_assignment BEFORE INSERT OR UPDATE OF id, episode_id, timeline_id, retired_at ON public.video_assets FOR EACH ROW EXECUTE FUNCTION public.guard_asset_assignment();
+
+CREATE TRIGGER asset_transition BEFORE INSERT OR UPDATE ON public.video_assets FOR EACH ROW EXECUTE FUNCTION public.guard_encoding_transition();
+
+CREATE CONSTRAINT TRIGGER assigned_timeline AFTER UPDATE OF timeline_id ON public.video_assets DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.timeline_id IS DISTINCT FROM old.timeline_id)) EXECUTE FUNCTION public.check_assigned_timeline();
 
 CREATE CONSTRAINT TRIGGER check_payload_loss AFTER DELETE ON public.subtitle_payloads DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.reconcile_subtitle_loss();
 
@@ -2031,6 +2186,14 @@ CREATE TRIGGER encoding_gate BEFORE UPDATE OF paused, disk_paused, backup_blocke
 
 CREATE TRIGGER encoding_job_age BEFORE INSERT OR UPDATE OF held, status ON public.encoding_jobs FOR EACH ROW EXECUTE FUNCTION public.encoding_age();
 
+CREATE CONSTRAINT TRIGGER encoding_ready_asset AFTER UPDATE OF status ON public.video_assets DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((((old.status)::text = 'PROCESSING'::text) AND ((new.status)::text = 'READY'::text))) EXECUTE FUNCTION public.encoding_ready_pair();
+
+CREATE CONSTRAINT TRIGGER encoding_ready_job AFTER UPDATE OF status ON public.encoding_jobs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((((old.status)::text = 'PROCESSING'::text) AND ((new.status)::text = 'READY'::text))) EXECUTE FUNCTION public.encoding_ready_pair();
+
+CREATE TRIGGER episode_activated AFTER UPDATE OF active_video_asset_id ON public.episodes FOR EACH ROW WHEN (((new.active_video_asset_id IS DISTINCT FROM old.active_video_asset_id) AND (new.first_playable_at IS NULL))) EXECUTE FUNCTION public.record_first_playable();
+
+CREATE TRIGGER episode_activation BEFORE INSERT OR UPDATE OF active_video_asset_id, activation_generation ON public.episodes FOR EACH ROW EXECUTE FUNCTION public.guard_activation();
+
 CREATE TRIGGER episode_published AFTER UPDATE OF status ON public.episodes FOR EACH ROW WHEN ((((new.status)::text = 'PUBLISHED'::text) AND ((old.status)::text <> (new.status)::text) AND (new.first_playable_at IS NULL))) EXECUTE FUNCTION public.record_first_playable();
 
 CREATE CONSTRAINT TRIGGER episode_vietsub AFTER INSERT OR UPDATE OF status, title_id ON public.episodes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((new.status)::text = 'PUBLISHED'::text)) EXECUTE FUNCTION public.check_vietsub_release();
@@ -2039,13 +2202,13 @@ CREATE CONSTRAINT TRIGGER frame_completeness AFTER INSERT OR DELETE OR UPDATE ON
 
 CREATE CONSTRAINT TRIGGER frame_selection AFTER INSERT OR UPDATE ON public.asset_frame_sets DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_image_selection();
 
-CREATE TRIGGER job_ready AFTER UPDATE OF status ON public.encoding_jobs FOR EACH ROW WHEN ((((new.status)::text = 'READY'::text) AND ((old.status)::text = 'PROCESSING'::text))) EXECUTE FUNCTION public.record_first_playable();
-
-CREATE TRIGGER job_transition BEFORE UPDATE ON public.encoding_jobs FOR EACH ROW EXECUTE FUNCTION public.guard_encoding_transition();
+CREATE TRIGGER job_transition BEFORE INSERT OR UPDATE ON public.encoding_jobs FOR EACH ROW EXECUTE FUNCTION public.guard_encoding_transition();
 
 CREATE TRIGGER remember_frame BEFORE INSERT ON public.asset_frame_sets FOR EACH ROW EXECUTE FUNCTION public.remember_image_version();
 
 CREATE TRIGGER remember_title_image BEFORE INSERT ON public.title_image_sets FOR EACH ROW EXECUTE FUNCTION public.remember_image_version();
+
+CREATE TRIGGER root_withdrawal BEFORE UPDATE ON public.subtitle_rights_roots FOR EACH ROW EXECUTE FUNCTION public.check_subtitle_root();
 
 CREATE CONSTRAINT TRIGGER title_completeness AFTER INSERT OR DELETE OR UPDATE ON public.title_image_variants DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_image_selection();
 
@@ -2054,6 +2217,11 @@ CREATE TRIGGER title_published AFTER UPDATE OF status ON public.titles FOR EACH 
 CREATE CONSTRAINT TRIGGER title_selection AFTER INSERT OR UPDATE ON public.title_image_sets DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_image_selection();
 
 CREATE CONSTRAINT TRIGGER title_vietsub AFTER INSERT OR UPDATE OF status, content_type ON public.titles DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((new.status)::text = 'PUBLISHED'::text)) EXECUTE FUNCTION public.check_vietsub_release();
+
+CREATE TRIGGER track_rights BEFORE INSERT OR UPDATE ON public.subtitle_tracks FOR EACH ROW EXECUTE FUNCTION public.check_subtitle_root();
+
+ALTER TABLE ONLY public.episodes
+    ADD CONSTRAINT active_asset_same_episode FOREIGN KEY (id, active_video_asset_id) REFERENCES public.video_assets(episode_id, id);
 
 ALTER TABLE ONLY public.asset_frame_sets
     ADD CONSTRAINT asset_frame_sets_video_asset_id_attempt_fkey FOREIGN KEY (video_asset_id, attempt) REFERENCES public.encoding_jobs(video_asset_id, attempt);
@@ -2156,6 +2324,15 @@ ALTER TABLE ONLY public.studio_editor_drafts
 
 ALTER TABLE ONLY public.subtitle_payloads
     ADD CONSTRAINT subtitle_payloads_id_byte_length_digest_fkey FOREIGN KEY (id, byte_length, digest) REFERENCES public.subtitle_tracks(id, byte_length, digest) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.subtitle_rights_roots
+    ADD CONSTRAINT subtitle_rights_roots_episode_id_fkey FOREIGN KEY (episode_id) REFERENCES public.episodes(id);
+
+ALTER TABLE ONLY public.subtitle_rights_roots
+    ADD CONSTRAINT subtitle_rights_roots_revoked_by_fkey FOREIGN KEY (revoked_by) REFERENCES public.users(id);
+
+ALTER TABLE ONLY public.subtitle_tracks
+    ADD CONSTRAINT subtitle_root FOREIGN KEY (rights_root_id) REFERENCES public.subtitle_rights_roots(id);
 
 ALTER TABLE ONLY public.subtitle_sets
     ADD CONSTRAINT subtitle_sets_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.video_assets(id);

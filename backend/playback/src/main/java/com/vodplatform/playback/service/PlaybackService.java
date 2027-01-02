@@ -55,7 +55,8 @@ public class PlaybackService {
                 (int) row[7], "/video-assets/" + asset.getId() + "/subtitles/" + revision + "/" + row[2])).toList();
         return new PlaybackInfo(episodeId, titleId, asset.getId(), VideoAssetStatus.READY.name(),
                 "/hls/video-assets/" + asset.getId() + "/master.m3u8", asset.getDurationSeconds(), resume,
-                generations.read(userId), next, successor.isPresent() && next == null,
+                generations.read(userId), (UUID) release.getFirst()[8], (String) release.getFirst()[9],
+                next, successor.isPresent() && next == null,
                 (String) release.getFirst()[0], revision, tracks);
     }
 }

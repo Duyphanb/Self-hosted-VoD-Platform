@@ -52,7 +52,7 @@ public class ProgressService {
         this.acceptedSaveSteps = acceptedSaveSteps;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public ProgressResponse get(UUID user, UUID episodeId) {
         episodes.requireVisible(episodeId);
         Integer duration = assets.findReleasedByEpisodeId(episodeId)
@@ -63,14 +63,18 @@ public class ProgressService {
 
     @Transactional
     public ProgressResponse save(UUID user, UUID episodeId, ProgressRequest request) {
+        var activation = generations.lockEpisode(episodeId);
         long generation = generations.lockForSave(user);
         UUID titleId = episodes.requireVisible(episodeId).getTitle().getId();
         var asset = assets.findReleasedByEpisodeId(episodeId).orElseThrow(VideoNotReadyException::new);
-        if (!asset.getId().equals(request.videoAssetId())) throw new VideoAssetNotCurrentException();
+        if (!asset.getId().equals(request.videoAssetId())
+                || !activation.generation().equals(request.activationGeneration())) {
+            throw new VideoAssetNotCurrentException();
+        }
         if (generation != request.progressGeneration()) throw new ProgressSupersededException();
         var value = ProgressWriteValues.derive(request.currentSeconds(), request.finished(), asset.getDurationSeconds());
         var now = now();
-        var accepted = writes.upsert(user, episodeId, value, now);
+        var accepted = writes.upsert(user, episodeId, activation.timelineId(), value, now);
         if (accepted.isPresent()) {
             history.record(user, episodeId, value.finished(), now);
             acceptedSaveSteps.forEach(step -> step.afterSave(user, titleId, now));
@@ -81,6 +85,7 @@ public class ProgressService {
 
     @Transactional
     public ProgressResponse markWatched(UUID user, UUID episodeId) {
+        var activation = generations.lockEpisode(episodeId);
         generations.lockForAction(user);
         episodes.requireVisible(episodeId);
         var current = reader.find(user, episodeId);
@@ -92,7 +97,7 @@ public class ProgressService {
         Integer duration = asset.orElseThrow(VideoNotReadyException::new).getDurationSeconds();
         var value = ProgressWriteValues.derive(current.map(StoredProgress::currentSeconds).orElse(0), true, duration);
         var now = now();
-        var accepted = writes.upsert(user, episodeId, value, now);
+        var accepted = writes.upsert(user, episodeId, activation.timelineId(), value, now);
         if (accepted.isPresent()) {
             history.record(user, episodeId, true, now);
             generations.advance(user);

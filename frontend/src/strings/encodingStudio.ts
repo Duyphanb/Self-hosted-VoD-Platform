@@ -9,7 +9,7 @@ export const studio = {
   episodeWithdraw: 'Chỉ rút công khai tập này trước khi thay video. Các tập khác vẫn giữ nguyên.',
   mustWithdraw: 'Đích tải phải là bản nháp. Hãy kiểm tra lại phim lẻ hoặc tập đã chọn.',
   changed: 'Đích tải đã thay đổi. Hãy tải lại dữ liệu và kiểm tra tập trước khi tiếp tục.',
-  ready: 'Bản mới sau khi mã hóa thành công có thể thay bản hiện hành. Kiểm tra lại video và Vietsub trước khi công khai.',
+  ready: 'Bản đang phát vẫn giữ nguyên khi tải và mã hóa. Mở Phiên bản của tập để xem thử, kiểm tra Vietsub và chọn bản phát.',
   limits: 'Giới hạn 2.048 MiB tính cả dữ liệu multipart. Tệp đúng 2.048 MiB sẽ vượt giới hạn yêu cầu.',
   match: (file: string, label: string) => `${file} → ${label}`,
   busy: 'Lô video đang chạy. Chờ lô kết thúc trước khi gửi tệp khác.',

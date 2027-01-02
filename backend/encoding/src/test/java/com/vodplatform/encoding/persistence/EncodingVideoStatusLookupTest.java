@@ -49,6 +49,29 @@ class EncodingVideoStatusLookupTest {
                 """, episode, title);
     }
 
+    private void activate(UUID episode, UUID asset) {
+        jdbc.update("update video_assets set timeline_id=? where id=?", UUID.randomUUID(), asset);
+        jdbc.update("update episodes set active_video_asset_id=?,activation_generation=1 where id=?", asset, episode);
+    }
+
+    @Test
+    void candidatesDoNotReplaceTheSelectedVersionAndCountsCoverTheWholeEpisode() {
+        assets.saveAllAndFlush(List.of(asset(uuid(1), uuid(10), VideoAssetStatus.READY, T0),
+                asset(uuid(2), uuid(10), VideoAssetStatus.READY, T0.plusSeconds(1))));
+        var before = lookup.adminEpisodeVideos(List.of(uuid(10))).get(uuid(10));
+        assertThat(before.currentReadyAssetId()).isNull();
+        assertThat(before.candidateCount()).isEqualTo(2);
+        assertThat(before.activationGeneration()).isZero();
+        assertThat(before.status()).isEqualTo("PROCESSING");
+
+        activate(uuid(10), uuid(1));
+        var selected = lookup.adminEpisodeVideos(List.of(uuid(10))).get(uuid(10));
+        assertThat(selected.currentReadyAssetId()).isEqualTo(uuid(1));
+        assertThat(selected.candidateCount()).isOne();
+        assertThat(selected.activationGeneration()).isOne();
+        assertThat(selected.status()).isEqualTo("READY");
+    }
+
     private static UUID titleId(UUID episode) {
         return new UUID(episode.getMostSignificantBits() ^ 1, episode.getLeastSignificantBits());
     }
@@ -66,6 +89,7 @@ class EncodingVideoStatusLookupTest {
     @EnumSource(VideoAssetStatus.class)
     void aSingleAssetReturnsItsCatalogStatus(VideoAssetStatus status) {
         assets.saveAndFlush(asset(uuid(1), uuid(10), status, T0));
+        if (status == VideoAssetStatus.READY) activate(uuid(10), uuid(1));
 
         assertThat(lookup.videoStatus(titleId(uuid(10))))
                 .isEqualTo(status == VideoAssetStatus.CANCELLED ? null : status.name());
@@ -78,6 +102,7 @@ class EncodingVideoStatusLookupTest {
         assets.saveAllAndFlush(List.of(asset(uuid(1), uuid(10), VideoAssetStatus.READY, T0),
                 asset(uuid(2), uuid(10), replacement, T0.plusSeconds(1))));
 
+        activate(uuid(10), uuid(1));
         assertThat(lookup.videoStatus(titleId(uuid(10)))).isEqualTo("READY");
         assertAgreesWithRepository(uuid(10));
     }
@@ -87,6 +112,7 @@ class EncodingVideoStatusLookupTest {
         assets.saveAllAndFlush(List.of(asset(uuid(1), uuid(10), VideoAssetStatus.FAILED, T0),
                 asset(uuid(2), uuid(10), VideoAssetStatus.READY, T0.plusSeconds(1))));
 
+        activate(uuid(10), uuid(2));
         assertThat(lookup.videoStatus(titleId(uuid(10)))).isEqualTo("READY");
         assertAgreesWithRepository(uuid(10));
     }
@@ -131,6 +157,9 @@ class EncodingVideoStatusLookupTest {
             history.add(asset(uuid(1000 + index), movieId, VideoAssetStatus.FAILED, T0.plusSeconds(1)));
         }
         assets.saveAllAndFlush(history);
+        for (int index = 1; index <= count; index++) {
+            activate(uuid(1000 + index), uuid(index));
+        }
         RecordingStatementInspector.clear();
 
         var statuses = lookup.videoStatuses(movieIds.stream().map(EncodingVideoStatusLookupTest::titleId).toList());

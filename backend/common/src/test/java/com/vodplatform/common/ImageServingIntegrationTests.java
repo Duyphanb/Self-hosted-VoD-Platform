@@ -338,6 +338,7 @@ class ImageServingIntegrationTests implements PostgresTestDatabase {
     void frameAndDurationUseTheSameAttemptEvenWithoutProgress() throws Exception {
         UUID episode = UUID.randomUUID();
         UUID asset = UUID.randomUUID();
+        UUID replacement = UUID.randomUUID();
         UUID frame = UUID.randomUUID();
         UUID backdrop = UUID.randomUUID();
         var framePath = "/episodes/" + episode + "/images/frame/" + frame + "/w320";
@@ -363,7 +364,7 @@ class ImageServingIntegrationTests implements PostgresTestDatabase {
                     """, asset, episode, asset.toString(), "video-assets/" + asset + "/attempt-1/master.m3u8");
             jdbc.update("""
                     INSERT INTO encoding_jobs(id,video_asset_id,status,attempt,queued_at)
-                    SELECT gen_random_uuid(),?,'READY',n,now() FROM (VALUES(1),(10)) a(n)
+                    SELECT gen_random_uuid(),?,'READY',n,now() FROM (VALUES(1)) a(n)
                     """, asset);
             DatabaseFixtures.approveHard(jdbc, asset,
                     UUID.fromString(decoder.decode(bearer.substring(7)).getSubject()), 1);
@@ -391,11 +392,8 @@ class ImageServingIntegrationTests implements PostgresTestDatabase {
             when(reads.fetch(any())).thenReturn(pending);
             var request = mvc.perform(get("/api/v1" + framePath).header("Authorization", bearer)).andReturn();
             org.mockito.Mockito.verify(reads, org.mockito.Mockito.timeout(2000)).fetch(any());
-            jdbc.update("UPDATE video_assets SET hls_master_object_key=?, duration_seconds=90 WHERE id=?",
-                    "video-assets/" + asset + "/attempt-10/master.m3u8", asset);
-            DatabaseFixtures.removeRelease(jdbc, asset);
-            DatabaseFixtures.approveHard(jdbc, asset,
-                    UUID.fromString(decoder.decode(bearer.substring(7)).getSubject()), 10);
+            DatabaseFixtures.insertApproved(jdbc, replacement, episode, 90, null,
+                    UUID.fromString(decoder.decode(bearer.substring(7)).getSubject()));
             pending.complete(new byte[]{97});
             mvc.perform(asyncDispatch(request)).andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.code").value("EPISODE_NOT_FOUND"));
@@ -408,8 +406,11 @@ class ImageServingIntegrationTests implements PostgresTestDatabase {
                 jdbc.update("DELETE FROM asset_frame_sets WHERE version=?", frame);
                 jdbc.update("DELETE FROM encoding_jobs WHERE video_asset_id=?", asset);
                 DatabaseFixtures.removeRelease(jdbc, asset);
-                jdbc.update("DELETE FROM video_assets WHERE id=?", asset);
-                jdbc.update("DELETE FROM episodes WHERE id=?", episode);
+                DatabaseFixtures.removeRelease(jdbc, replacement);
+                jdbc.update("""
+                        with removed as (delete from video_assets where episode_id=?)
+                        delete from episodes where id=?
+                        """, episode, episode);
             });
         }
     }

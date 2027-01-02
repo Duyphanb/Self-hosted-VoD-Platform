@@ -63,9 +63,12 @@ retry the newest FAILED asset. QUEUED can fail on capacity refusal. A cancellati
 RAW. A stop request or stale heartbeat keeps the PROCESSING slot until reconciliation. Startup recovery
 requires a non-overlapping predecessor that has stopped. No QUEUED timeout or timed lease takeover.
 
-Newest means greatest `(created_at, id)` per episode. Current is greatest `(created_at, id)` among the episode's READY assets; no pointer column is added to `episodes`. The view `current_episode_assets` is the one definition of current that every reader uses ([ADR-013 D6](adr/ADR-013.md#d6-media-per-episode-s2)). `videoStatus` is READY if current exists, otherwise newest status, or null without assets. Superseded means READY but not current, or FAILED but not newest. Retry accepts only newest FAILED.
+Newest uses the greatest `(created_at, id)` per episode for operational status and retry only.
+V36 binds current media to `episodes.active_video_asset_id`. The release view checks the exact
+approval. Only the newest FAILED asset is retryable. A candidate has no timeline. A retained asset
+has a timeline and is neither retired nor active. See [ADR-013 D7](adr/ADR-013.md).
 
-Assign asset `created_at` inside the asset/job insert transaction, after the raw PUT and acquisition of the per-episode row lock, never at asset ID generation or request start. This keeps overlapping uploads ordered by the serialized insert when deriving newest/current.
+Assign asset `created_at` inside the asset/job insert transaction, after the raw PUT and acquisition of the per-episode row lock, never at asset ID generation or request start. This keeps overlapping uploads ordered by the serialized insert when deriving newest.
 
 ## Logical ERD
 
@@ -317,7 +320,7 @@ Indexes:
 - unique `ux_video_assets_raw_object` on (`raw_bucket`, `raw_object_key`)
 - unique `ux_video_assets_hls_master` on (`hls_bucket`, `hls_master_object_key`) where `hls_master_object_key` is not null
 - unique partial `ux_video_assets_episode_in_flight` on `episode_id` where `status IN ('UPLOADED', 'QUEUED', 'PROCESSING')` (V8). Match this index name to 409 `VIDEO_UPLOAD_IN_PROGRESS`; compensate the losing request's raw object.
-- `current_episode_assets` provides the greatest READY (`created_at`, `id`) tuple per episode.
+- `current_episode_assets` provides the activated non-retired READY tuple per episode.
 
 ### `encoding_jobs`
 
@@ -432,12 +435,12 @@ Search follows [ADR-015](adr/ADR-015.md). Flyway V9 (SR-1) dropped `titles.searc
 
 - Upload compensates only its own raw PUT if the asset/job transaction does not commit, including the 409 loser. Publish failure after commit retains raw and leaves QUEUED for relay.
 - Worker deletes failed/lost-finish/startup-orphan attempt prefixes best effort after the applicable state transaction; temp cleanup runs per job and before listener startup.
-- Retain current raw/HLS, newest FAILED raw, all in-flight objects and media on archive. Superseded terminal media is manually purged with DB rows retained as history; keys in those rows may dangle.
+- Protect RAW, frames, archives, active versions, candidates and in-flight media. Retire only reviewed inactive retained versions before any authorized HLS removal. Keep DB rows.
 - Delete only exact owned raw keys or DB-derived validated attempt prefixes ending in `/`, never bucket roots/current/non-terminal assets. [ADR-010](adr/ADR-010.md#hls-objects-and-cleanup-d22-d23) is the frozen rule; the [deployment runbook](../deployment/README.md#media-purge-and-orphan-audit) defines candidate review, dry-run and orphan audit.
 
 ## Content model (ADR-013)
 
-S1 (V7), S2 (V8) and S3 (V11) are delivered. The diagram from [ADR-013](adr/ADR-013.md) (#244) includes the planned S5 activation relation (labelled below); all other relations shown exist in the delivered schema. Each schema slice adds a Flyway migration and regenerates the snapshot in the same pull request.
+S1 (V7), S2 (V8) and S3 (V11) are delivered. The diagram from [ADR-013](adr/ADR-013.md) (#244) includes the S5 activation relation in V36. Each schema slice adds a Flyway migration and regenerates the snapshot in the same pull request.
 
 ```mermaid
 erDiagram
@@ -446,7 +449,7 @@ erDiagram
     titles ||--o{ title_credits : credited
     titles ||--o{ episodes : contains
     episodes ||--o{ video_assets : has
-    episodes |o--o| video_assets : "activates (S5 planned)"
+    episodes |o--o| video_assets : "activates (V36)"
     video_assets ||--o{ encoding_jobs : processed_by
     episodes ||--o{ playback_progress : tracked_for
     episodes ||--o{ watch_history : watched_as
@@ -517,13 +520,20 @@ No identity or relationship changes. Primary key lookups already locate the coun
 `reconcile_subtitle_loss()` advances the affected title or episode version when it withdraws published content.
 First-availability timestamps and group IDs stay independent.
 
-**S5, activation (planned).**
+**S5, activation (V36 and V37).**
 
-- `episodes` gains `active_video_asset_id uuid` null and `activation_generation bigint NOT NULL DEFAULT 0`, with the foreign key (`id`, `active_video_asset_id`) -> `video_assets` (`episode_id`, `id`), which needs the new unique constraint `ux_video_assets_episode_id_id` on `video_assets` (`episode_id`, `id`).
+- `episodes` gains `active_video_asset_id uuid` null and `activation_generation bigint NOT NULL DEFAULT 0`, with the foreign key (`id`, `active_video_asset_id`) -> `video_assets` (`episode_id`, `id`), which needs the new unique constraint `asset_episode_identity` on `video_assets` (`episode_id`, `id`).
 - `video_assets` gains `timeline_id uuid` null (null until the asset is first activated; every activation sets it: `SAME` copies the active asset's timeline, `NEW` creates one) and `retired_at timestamptz` null (the asset's HLS objects may be gone; it can never be activated or previewed; the purge procedure sets it before deleting objects).
 - `playback_progress` gains `timeline_id uuid NOT NULL`, backfilled with the timeline of the episode's seeded active asset.
 - Seeding: each episode's current asset (the READY asset with greatest `created_at`, `id`) becomes active with a new timeline and generation 1; every other READY asset is retired, because an earlier manual purge left no record; a preflight stops when a progress row's episode has no READY asset.
 - S5 keeps worker lifecycle and media-result writes on encoding rows. Activation fields remain backend-owned.
+- `effective_playback_progress` projects zero seconds for a different timeline and preserves completion,
+  history and timestamps. The episode locks precede progress generation locks.
+- `video_assets.hard_cleanup_required` persists a blocked sidecar overlay independently of a page session.
+  `subtitle_tracks.rights_root_id` references `subtitle_rights_roots` by UUID. An episode-scoped root
+  survives track replacement and records optional revocation time, actor and reason together.
+- V36 uses a transaction-local staging relation in the owned schema, dropped before commit. No TEMP grant.
+  V37 preserves V18 markers and enables only activation and publication observations.
   See [SECURITY](SECURITY.md#first-availability-postgresql-privileges-adr-015-r4) for the R4 grant handoff.
 
 **Later, owned by other decisions.** `titles.description` becomes nullable with the metadata foundation of ADR-014 (planned); `title_relations` waits for a consumer; delivered search tables are described below; future metadata, marker and image tables belong to their own ADRs.

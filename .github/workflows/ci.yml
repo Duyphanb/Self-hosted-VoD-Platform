@@ -99,7 +99,9 @@ jobs:
         run: mvn -B -ntp verify
 
       - name: Require worker PostgreSQL and Silo integration evidence
-        run: python3 deploy/tests/worker-dependency-smoke.py --project "s5w6-192-${{ github.run_id }}-${{ github.run_attempt }}"
+        run: |
+          python3 deploy/tests/worker-dependency-smoke.py --project "s5w6-192-${{ github.run_id }}-${{ github.run_attempt }}"
+          python3 deploy/tests/worker-dependency-smoke.py --before-p24a --project "s5w6-371-${{ github.run_id }}-${{ github.run_attempt }}"
 
       # #123: generated fixtures and the ADR-010 D27 reference encode, on the worker image's own
       # ffmpeg/ffprobe (the ffmpeg-test stage shares the runtime stage's layers).
@@ -485,6 +487,8 @@ jobs:
 
       - name: Verify catalog version and private draft migrations, grants and restore
         run: python3 deploy/tests/catalog-revisions-migration-smoke.py
+      - name: Verify active version cutover, recovery and grants
+        run: python3 deploy/tests/activation-migration-smoke.py
 
       - name: Set up Java
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1

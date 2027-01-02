@@ -92,15 +92,15 @@ expect worker-exact-columns worker "
     FROM information_schema.columns
    WHERE table_schema = 'public' AND table_name IN ('encoding_jobs','video_assets')
      AND has_column_privilege(current_user, table_name, column_name, 'UPDATE')" \
-  "encoding_jobs.error_message,encoding_jobs.finished_at,encoding_jobs.started_at,encoding_jobs.status,video_assets.failure_reason,video_assets.status,video_assets.updated_at"
+  "encoding_jobs.error_message,encoding_jobs.finished_at,encoding_jobs.started_at,encoding_jobs.status,video_assets.bitrate,video_assets.codec,video_assets.duration_seconds,video_assets.failure_reason,video_assets.height,video_assets.hls_bucket,video_assets.hls_master_object_key,video_assets.source_streams,video_assets.status,video_assets.updated_at,video_assets.width"
 deny worker-cannot-change-job-asset worker -c "UPDATE encoding_jobs SET video_asset_id = video_asset_id"
 deny worker-cannot-change-attempt worker -c "UPDATE encoding_jobs SET attempt = attempt"
 deny worker-cannot-change-episode worker -c "UPDATE video_assets SET episode_id = episode_id"
-deny worker-cannot-change-streams worker -c "UPDATE video_assets SET source_streams = '[]'"
+deny worker-cannot-change-timeline worker -c "UPDATE video_assets SET timeline_id = NULL"
 deny worker-cannot-read-view worker -c "SELECT * FROM current_episode_assets"
 deny worker-cannot-read-episodes worker -c "SELECT * FROM episodes"
-deny backend-cannot-finish backend -c "SELECT * FROM finish_ready(NULL,NULL,1,'','',1,1,1,'',NULL,NULL)"
-expect worker-can-call-finish worker "SELECT outcome FROM finish_ready(NULL,NULL,1,'','',1,1,1,'',NULL,NULL)" UNRESOLVED
+expect backend-no-legacy-finish backend "SELECT NOT EXISTS (SELECT FROM pg_proc WHERE proname='finish_ready')" t
+expect worker-no-legacy-finish worker "SELECT NOT EXISTS (SELECT FROM pg_proc WHERE proname='finish_ready')" t
 deny worker-cannot-read-users worker -c "SELECT count(*) FROM users"
 deny worker-cannot-read-refresh-tokens worker -c "SELECT count(*) FROM refresh_tokens"
 deny worker-cannot-read-titles worker -c "SELECT count(*) FROM titles"
@@ -238,8 +238,10 @@ class Smoke:
             if relation == "flyway_schema_history" or relation in image_tables:
                 expected = ""
             elif relation in ("viewer_image_variants", "admin_image_variants", "image_jobs",
-                              "encoding_queue_control", "encoding_waiting"):
+                              "encoding_queue_control", "encoding_waiting", "effective_playback_progress"):
                 expected = backend + "=SELECT"
+            elif relation == "subtitle_rights_roots":
+                expected = backend + "=INSERT+SELECT"
             elif relation == "studio_editor_drafts":
                 expected = backend + "=INSERT+SELECT+UPDATE"
             elif relation == "roles_id_seq":
@@ -285,10 +287,11 @@ class Smoke:
         worker = self.env["POSTGRES_WORKER_USER"]
         owner = self.env["POSTGRES_OWNER_USER"]
         sql = f"""
-            SELECT proowner = '{owner}'::regrole AND prosecdef AND provolatile = 'v'
+            SELECT proowner = '{owner}'::regrole AND NOT prosecdef AND provolatile = 'v'
               AND proconfig = ARRAY['search_path=pg_catalog, pg_temp']
-              AND NOT EXISTS (SELECT FROM aclexplode(proacl) a WHERE a.grantee NOT IN (proowner, '{worker}'::regrole))
-              FROM pg_proc WHERE oid = 'public.finish_ready(uuid, uuid, integer, text, text, integer, integer, integer, text, integer, jsonb)'::regprocedure;
+              AND NOT EXISTS (SELECT FROM aclexplode(proacl) a WHERE a.grantee <> proowner)
+              AND to_regprocedure('public.finish_ready(uuid,uuid,integer,text,text,integer,integer,integer,text,integer,jsonb)') IS NULL
+              FROM pg_proc WHERE oid = 'public.encoding_ready_pair()'::regprocedure;
             BEGIN;
             INSERT INTO titles (id,title,slug,description,status,created_at,updated_at,content_type)
             VALUES (gen_random_uuid(),'Test','claim','Fixture','DRAFT',now(),now(),'MOVIE');
@@ -354,18 +357,29 @@ class Smoke:
             END $$;
             DO $$ BEGIN
                 BEGIN
-                    UPDATE video_assets SET status='READY';
-                    RAISE EXCEPTION 'unguarded asset';
+                    UPDATE video_assets SET source_streams='[]';
+                    RAISE EXCEPTION 'worker changed metadata outside completion';
                 EXCEPTION WHEN insufficient_privilege THEN NULL;
                 END;
                 BEGIN
-                    UPDATE encoding_jobs SET status='READY';
-                    RAISE EXCEPTION 'unguarded job';
-                EXCEPTION WHEN insufficient_privilege THEN NULL;
+                    UPDATE video_assets SET status='READY';
+                    SET CONSTRAINTS encoding_ready_asset IMMEDIATE;
+                    RAISE EXCEPTION 'isolated READY asset accepted';
+                EXCEPTION WHEN SQLSTATE 'P0394' THEN NULL;
+                END;
+                BEGIN
+                    UPDATE encoding_jobs SET status='READY',finished_at=clock_timestamp();
+                    SET CONSTRAINTS encoding_ready_job IMMEDIATE;
+                    RAISE EXCEPTION 'isolated READY job accepted';
+                EXCEPTION WHEN SQLSTATE 'P0394' THEN NULL;
                 END;
             END $$;
-            SELECT outcome FROM encoding_jobs j, LATERAL finish_ready(j.video_asset_id,j.id,1,'vod-hls',
-                'video-assets/' || j.video_asset_id || '/attempt-1/master.m3u8',60,640,360,'h264',NULL,NULL);
+            UPDATE video_assets SET status='READY',hls_bucket='vod-hls',
+                hls_master_object_key='video-assets/'||id||'/attempt-1/master.m3u8',duration_seconds=60,
+                width=640,height=360,codec='h264';
+            UPDATE encoding_jobs SET status='READY',finished_at=clock_timestamp();
+            SET CONSTRAINTS encoding_ready_asset, encoding_ready_job IMMEDIATE;
+            SELECT count(*)=1 FROM video_assets WHERE status='READY' AND timeline_id IS NULL AND retired_at IS NULL;
             RESET ROLE;
             SELECT count(*) FROM episodes WHERE first_playable_at IS NOT NULL;
             INSERT INTO users(id,email,password_hash,display_name,status,created_at,updated_at)
@@ -374,13 +388,16 @@ class Smoke:
             INSERT INTO vietsub_history(asset_id,revision,episode_id,attempt,set_revision,status,mode,digests,reviewer)
             SELECT a.id,1,a.episode_id,'1',0,'APPROVED','HARD','{{}}',u.id
             FROM video_assets a CROSS JOIN users u WHERE u.email='fixture@example.test';
+            UPDATE video_assets SET timeline_id=gen_random_uuid();
+            UPDATE episodes e SET active_video_asset_id=a.id, activation_generation=1
+                FROM video_assets a WHERE a.episode_id=e.id;
             UPDATE titles SET status='PUBLISHED' WHERE slug='claim';
             SET CONSTRAINTS ALL IMMEDIATE;
             SELECT first_playable_kind FROM episodes;
             ROLLBACK;
             """
-        if self._psql(sql, "worker lifecycle").splitlines() != ["t", "COMPLETED", "0", "LAUNCH"]:
-            raise SmokeError("Check failed: definer owner, ACL or lifecycle")
+        if self._psql(sql, "worker lifecycle").splitlines() != ["t", "t", "0", "LAUNCH"]:
+            raise SmokeError("Check failed: READY trigger owner, ACL or lifecycle")
         print("PASS fenced READY and worker lifecycle guard", flush=True)
 
     def database_checks(self):

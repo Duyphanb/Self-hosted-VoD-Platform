@@ -143,6 +143,13 @@ SELECT format('ALTER FUNCTION %s OWNER TO %I', p.oid::regprocedure, :'owner_user
         to_regprocedure('public.encoding_heartbeat(uuid,uuid,integer,uuid,uuid)'),
         to_regprocedure('public.encoding_finish_guard()'),
         to_regprocedure('public.encoding_failed_pair()'),
+        to_regprocedure('public.encoding_ready_pair()'),
+        to_regprocedure('public.guard_activation()'),
+        to_regprocedure('public.guard_asset_assignment()'),
+        to_regprocedure('public.check_assigned_timeline()'),
+        to_regprocedure('public.check_subtitle_root()'),
+        to_regprocedure('public.check_vietsub_release()'),
+        to_regprocedure('public.reconcile_subtitle_loss()'),
         to_regprocedure('public.encoding_cancel_stopped(uuid,uuid,integer,uuid,uuid)'),
         CASE WHEN to_regtype('public.encoding_queue_control') IS NOT NULL
             THEN to_regprocedure('public.encoding_elapsed(public.encoding_queue_control,timestamptz)') END,
@@ -157,6 +164,25 @@ SELECT format('ALTER FUNCTION %s OWNER TO %I', p.oid::regprocedure, :'owner_user
         to_regprocedure('public.frame_discardable(uuid,uuid)'))
    AND p.proowner <> (SELECT oid FROM pg_roles WHERE rolname = :'owner_user')
  ORDER BY p.oid \gexec
+-- At an S5 role rotation remove the previous worker's column grants and its queue functions
+-- before the owner callback grants the configured worker access again. No role membership.
+WITH old_workers AS (
+    SELECT DISTINCT a.grantee
+    FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a
+    WHERE p.oid = to_regprocedure('public.encoding_acquire(uuid,uuid,integer,uuid,uuid,boolean)')
+      AND a.privilege_type = 'EXECUTE' AND a.grantee NOT IN (0,p.proowner)
+      AND to_regclass('public.subtitle_rights_roots') IS NOT NULL
+)
+SELECT format('REVOKE ALL ON public.video_assets, public.encoding_jobs, public.encoding_queue_control, '
+              'public.disk_domains, public.disk_ledger_holders, public.disk_reservations FROM %I; '
+              'REVOKE ALL ON FUNCTION public.encoding_acquire(uuid,uuid,integer,uuid,uuid,boolean), '
+              'public.encoding_heartbeat(uuid,uuid,integer,uuid,uuid), '
+              'public.encoding_cancel_stopped(uuid,uuid,integer,uuid,uuid), '
+              'public.disk_reserve_sandbox(uuid,uuid,uuid,bigint,bigint), '
+              'public.disk_release_sandbox(uuid,uuid) FROM %I;', r.rolname, r.rolname)
+FROM old_workers JOIN pg_roles r ON r.oid = old_workers.grantee
+WHERE r.rolname NOT IN (:'owner_user', current_user, :'backend_user', :'worker_user', 'vod_frame_writer')
+  AND NOT r.rolsuper AND NOT has_table_privilege(r.oid, to_regclass('public.video_assets'), 'INSERT') \gexec
 -- After a role rotation keep the draft clock inaccessible to workers and undeletable by the API.
 -- The owner callback regrants SELECT, INSERT and UPDATE after migration, including on a fresh install.
 SELECT format('REVOKE ALL ON public.studio_editor_drafts FROM PUBLIC, %I', :'worker_user')

@@ -34,6 +34,7 @@ import { useAdminMovieDetail } from '../adminMovieQueries';
 import { getMovie, movieKeys, UNKNOWN_ENUM_VALUE, VIDEO_ASSET_STATUSES } from '../moviesApi';
 
 
+const ReleaseStudio = lazy(() => import('../release/ReleaseStudio'));
 const VietsubPanel = lazy(() => import('../vietsub/VietsubPanel'));
 
 function useCatalogMutation() {
@@ -171,11 +172,12 @@ function Episodes({ titleId }: { titleId: string }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
+  const [release, setRelease] = useState(false);
   const [batch, setBatch] = useState(false);
   const requested = params.get('episode');
   const mode = params.get('mode') === 'review' ? 'review' : 'preview';
   const focusAfterClose = useRef<string>();
-  const show = (episode: string, next: 'preview' | 'review') => {
+  const show = (episode: string, next: 'preview' | 'review' | 'versions') => {
     const state = requested ? location.state : { ...location.state, episodeList: titleId };
     setParams({ episode, mode: next }, { replace: !!requested, state });
   };
@@ -207,15 +209,16 @@ function Episodes({ titleId }: { titleId: string }) {
     (ids, expectedVersion) => mutation.mutateAsync(() =>
       writeCatalog(apiClient, 'PUT', path + '/order', { ids, expectedVersion })));
   const match = query.data?.items.find(item => item.id === requested && item.titleId === titleId);
-  const active = match?.currentReadyAssetId ? match : undefined;
+  const versions = params.get('mode') === 'versions' ? match : undefined;
+  const active = !versions && match?.currentReadyAssetId ? match : undefined;
   // Keep the mounted review on a transient refresh error, but never after losing access.
   const denial = [title.error, query.error].find(error =>
     error instanceof ApiRequestError && [401, 403, 404].includes(error.status));
   useLayoutEffect(() => {
-    if (!focusAfterClose.current || batch || requested) return;
+    if (!focusAfterClose.current || batch || release || requested) return;
     (document.getElementById(focusAfterClose.current) ?? heading.current)?.focus();
     focusAfterClose.current = undefined;
-  }, [batch, requested]);
+  }, [batch, requested, release]);
   if (title.isPending || query.isPending) return <LoadingState label={strings.admin.loading} />;
   if (denial || !title.data || !query.data) {
     return <ErrorState error={denial ?? title.error ?? query.error} title={strings.admin.loadError}
@@ -242,22 +245,25 @@ function Episodes({ titleId }: { titleId: string }) {
     if (current.data?.contentType === 'MOVIE') cancel();
     if (latest.data) reopen?.(latest.data.items);
   };
-  if (batch || active) {
+  if (batch || active || versions || release) {
     const close = () => {
-      focusAfterClose.current = batch ? 'vietsub-batch' : `vietsub-${mode}-${requested}`;
+      focusAfterClose.current = release ? 'release-studio' : versions ? 'versions-' + versions.id : batch ? 'vietsub-batch' : `vietsub-${mode}-${requested}`;
       // Pop only an entry we pushed from this list. A direct link may have no local history.
-      if (batch) setBatch(false);
+      if (release) setRelease(false);
+      else if (batch) setBatch(false);
       else if (location.state?.episodeList === titleId) navigate(-1);
       else setParams({}, { replace: true, state: origin });
     };
     return <Suspense fallback={<LoadingState label={strings.admin.loading} />}>
       {(title.isError || query.isError) && <ErrorState error={title.error ?? query.error}
         title={strings.admin.loadError} onRetry={() => void refresh().catch(() => undefined)} />}
-      <VietsubPanel key={active?.id ?? 'batch'} movieStatus={film ? title.data.status : undefined}
+      {versions || release ? <ReleaseStudio key={versions?.id ?? 'release'}
+        catalog={{ title: title.data, episodes: items, orderVersion: query.data.orderVersion }}
+        episode={versions} refresh={refresh} close={close} /> : <VietsubPanel key={active?.id ?? 'batch'} movieStatus={film ? title.data.status : undefined}
         title={parentTitle} titleCode={title.data.slug} releaseYear={title.data.releaseYear}
         episodes={items} refresh={refresh} mode={active ? mode : undefined}
         onModeChange={active ? next => show(active.id, next) : undefined}
-        initial={active} close={close} />
+        initial={active} close={close} />}
     </Suspense>;
   }
   const last = items[items.length - 1];
@@ -293,6 +299,10 @@ function Episodes({ titleId }: { titleId: string }) {
       && <p role="status" className="text-amber-200">
         {strings.series.warning(query.data.page.totalElements, title.data.expectedEpisodeCount)}
       </p>}
+    {!editing && <div>
+      <Button id="release-studio" disabled={order.locked || !consistent || mutation.isPending}
+        onClick={() => setRelease(true)}>Chọn bản và công khai</Button>
+    </div>}
     {!editing && items.some(item => item.currentReadyAssetId) && <div>
       <Button disabled={order.locked} id="vietsub-batch" variant="secondary" onClick={() => setBatch(true)}>
         {strings.vietsubAdmin.batch}
@@ -382,6 +392,10 @@ function Episodes({ titleId }: { titleId: string }) {
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="secondary" disabled={order.locked || !!editing || mutation.isPending}
                 onClick={() => setEditing(item.id)}>{strings.admin.edit}</Button>
+              <Button id={'versions-' + item.id} variant="secondary" disabled={order.locked || !!editing || mutation.isPending}
+                aria-label={'Phiên bản của tập · ' + label} onClick={() => show(item.id, 'versions')}>
+                Phiên bản của tập{item.candidateCount ? ' · ' + item.candidateCount + ' ứng viên' : ''}
+              </Button>
               {item.currentReadyAssetId && <>
                 <Button id={`vietsub-preview-${item.id}`} disabled={order.locked || !!editing || mutation.isPending}
                   aria-label={t.preview + ' · ' + label} onClick={() => show(item.id, 'preview')}>{t.preview}</Button>

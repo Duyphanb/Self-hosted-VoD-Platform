@@ -177,9 +177,12 @@ class ViewerEditorialIntegrationTests implements PostgresTestDatabase {
     void countsOnlyVisibleMembersBeforeCoversPaginationAndThresholdForBothRoles() throws Exception {
         UUID removed = shell();
         UUID hidden = shell();
-        UUID movie = shell();
-        UUID e = episode(movie, 1);
-        db.update("UPDATE titles SET content_type='MOVIE' WHERE id=?", movie);
+        UUID movie = UUID.randomUUID();
+        DatabaseFixtures.insertTitle(db, movie, "Movie", "movie-" + movie, "Synopsis", "DRAFT", "MOVIE",
+                2026, null, null);
+        UUID e = EpisodeFixtures.addFilmEpisode(db, movie);
+        DatabaseFixtures.insertApproved(db, UUID.randomUUID(), e, 60, null, adminId);
+        db.update("UPDATE titles SET status='PUBLISHED' WHERE id=?", movie);
         db.update("SET CONSTRAINTS title_vietsub, episode_vietsub IMMEDIATE");
         DatabaseFixtures.removeAssets(db, e);
         db.update("UPDATE titles SET status='ARCHIVED' WHERE id=?", removed);
@@ -281,6 +284,7 @@ class ViewerEditorialIntegrationTests implements PostgresTestDatabase {
         UUID episode = EpisodeFixtures.addFilmEpisode(db, movie);
         DatabaseFixtures.insertAsset(db, asset, episode, "READY", 60, "vod-raw", asset.toString(), "vod-hls",
                 "video-assets/" + asset + "/attempt-1/master.m3u8", null, null);
+        DatabaseFixtures.readyJob(db, asset, 1);
         UUID version = art(movie, false);
         UUID group = collection("Featured", shell(), shell(), shell(), movie);
         pin(group, 1);
@@ -502,6 +506,10 @@ class ViewerEditorialIntegrationTests implements PostgresTestDatabase {
                        'video-assets/' || asset || '/attempt-1/master.m3u8', now(), now()
                 FROM sample WHERE n BETWEEN ? AND ?
                 """, from, count);
+        db.update("""
+                INSERT INTO encoding_jobs(id, video_asset_id, status, attempt, queued_at, finished_at)
+                SELECT gen_random_uuid(), asset, 'READY', 1, now(), now() FROM sample WHERE n BETWEEN ? AND ?
+                """, from, count);
         db.update("INSERT INTO subtitle_sets SELECT asset, 0 FROM sample WHERE n BETWEEN ? AND ?", from, count);
         db.update("""
                 INSERT INTO vietsub_history(asset_id, revision, episode_id, attempt, set_revision, status, mode,
@@ -509,6 +517,14 @@ class ViewerEditorialIntegrationTests implements PostgresTestDatabase {
                 SELECT asset, 1, episode, '1', 0, 'APPROVED', 'HARD', '{}', ?, '{"decision":"APPROVE","mode":"HARD"}'
                 FROM sample WHERE n BETWEEN ? AND ?
                 """, adminId, from, count);
+        db.update("""
+                WITH chosen AS (
+                    UPDATE video_assets SET timeline_id=gen_random_uuid() FROM sample
+                    WHERE id=sample.asset AND n BETWEEN ? AND ? RETURNING video_assets.id, episode_id
+                )
+                UPDATE episodes e SET active_video_asset_id=c.id, activation_generation=1
+                FROM chosen c WHERE e.id=c.episode_id
+                """, from, count);
         db.update("""
                 UPDATE titles SET status='PUBLISHED' FROM sample WHERE id = sample.title AND n BETWEEN ? AND ?
                 """, from, count);

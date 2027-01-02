@@ -447,7 +447,11 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{adminToken}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
               ]
             },
             "url": "{{baseUrl}}/api/v1/admin/franchises/{{franchiseId}}"
@@ -588,17 +592,17 @@
                 }
               ]
             },
-            "method": "PUT",
+            "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
               }
             ],
-            "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}",
+            "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}/publish",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"expectedVersion\": \"{{fixtureVersion}}\",\n  \"title\": \"S7 visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genreIds\": [\n    \"{{catalogGenreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\",\n  \"expectedFranchiseOrders\": [\n    {\n      \"franchiseId\": \"{{franchiseId}}\",\n      \"expectedVersion\": \"{{partOrderVersion}}\"\n    }\n  ],\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 1,\n  \"franchiseRole\": \"SPIN_OFF\"\n}",
+              "raw": "{{fixturePublication}}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -612,8 +616,17 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Publishing preserves part order', () => {",
-                  "  pm.expect(pm.response.json().franchise.orderVersion).to.equal(pm.variables.get('partOrderVersion'));",
+                  "pm.test('Publishing preserves part order', function (done) {",
+                  "  const url = pm.variables.get('baseUrl') + '/api/v1/admin/titles/' + pm.variables.get('fixtureTitleId');",
+                  "  const token = pm.variables.get('adminToken') || pm.variables.get('adminAccessToken');",
+                  "  pm.sendRequest({url, header: {Authorization: 'Bearer ' + token}}, (error, result) => {",
+                  "    try {",
+                  "      pm.expect(error).to.not.exist;",
+                  "      pm.expect(result.code).to.equal(200);",
+                  "      pm.expect(result.json().franchise.orderVersion).to.equal(pm.variables.get('partOrderVersion'));",
+                  "      done();",
+                  "    } catch (failure) { done(failure); }",
+                  "  });",
                   "});",
                   "pm.test('Publish succeeds', () => pm.response.to.have.status(200));",
                   "pm.test('Publisher kept title ID', () => pm.expect(pm.response.json().id).to.equal(pm.variables.get('fixtureTitleId')));",
@@ -859,17 +872,17 @@
                 }
               ]
             },
-            "method": "PUT",
+            "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
               }
             ],
-            "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}",
+            "url": "{{baseUrl}}/api/v1/admin/titles/{{fixtureTitleId}}/publish",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"expectedVersion\": \"{{fixtureVersion}}\",\n  \"title\": \"S7 second visible movie {{sprint7Suffix}}\",\n  \"slug\": \"s7-second-visible-movie-{{sprint7Suffix}}\",\n  \"description\": \"Sprint 7 Newman fixture.\",\n  \"releaseYear\": 2026,\n  \"genreIds\": [\n    \"{{catalogGenreId}}\"\n  ],\n  \"people\": [],\n  \"status\": \"PUBLISHED\",\n  \"contentType\": \"MOVIE\",\n  \"expectedFranchiseOrders\": [\n    {\n      \"franchiseId\": \"{{franchiseId}}\",\n      \"expectedVersion\": \"{{partOrderVersion}}\"\n    }\n  ],\n  \"franchiseId\": \"{{franchiseId}}\",\n  \"franchiseOrder\": 4\n}",
+              "raw": "{{fixturePublication}}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -883,8 +896,17 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Publishing preserves part order', () => {",
-                  "  pm.expect(pm.response.json().franchise.orderVersion).to.equal(pm.variables.get('partOrderVersion'));",
+                  "pm.test('Publishing preserves part order', function (done) {",
+                  "  const url = pm.variables.get('baseUrl') + '/api/v1/admin/titles/' + pm.variables.get('fixtureTitleId');",
+                  "  const token = pm.variables.get('adminToken') || pm.variables.get('adminAccessToken');",
+                  "  pm.sendRequest({url, header: {Authorization: 'Bearer ' + token}}, (error, result) => {",
+                  "    try {",
+                  "      pm.expect(error).to.not.exist;",
+                  "      pm.expect(result.code).to.equal(200);",
+                  "      pm.expect(result.json().franchise.orderVersion).to.equal(pm.variables.get('partOrderVersion'));",
+                  "      done();",
+                  "    } catch (failure) { done(failure); }",
+                  "  });",
                   "});",
                   "pm.test('Publish succeeds', () => pm.response.to.have.status(200));",
                   "pm.test('Publisher kept title ID', () => pm.expect(pm.response.json().id).to.equal(pm.variables.get('fixtureTitleId')));",
@@ -1160,7 +1182,11 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{adminToken}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
               ]
             },
             "url": "{{baseUrl}}/api/v1/admin/titles/{{seriesId}}/episodes"
@@ -1253,7 +1279,11 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{adminToken}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
               ]
             },
             "url": "{{baseUrl}}/api/v1/admin/titles/{{seriesId}}/episodes"
@@ -1326,7 +1356,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"expectedOrderVersion\": \"{{episodeOrderVersion}}\",\n  \"name\": \"Second fixture episode\",\n  \"status\": \"PUBLISHED\"\n}",
+              "raw": "{\n  \"expectedOrderVersion\": \"{{episodeOrderVersion}}\",\n  \"name\": \"Second fixture episode\",\n  \"status\": \"ARCHIVED\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1407,7 +1437,11 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{adminToken}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
               ]
             },
             "url": "{{baseUrl}}/api/v1/admin/titles/{{seriesId}}/episodes"
@@ -1508,7 +1542,7 @@
                   "const items = pm.response.json().items;",
                   "pm.test('Admin episode list includes both statuses in the new order', () => {",
                   "  pm.expect(items.map(item => [item.id, item.ordinal, item.status])).to.deep.equal([",
-                  "    [pm.variables.get('secondEpisodeId'), 1, 'PUBLISHED'],",
+                  "    [pm.variables.get('secondEpisodeId'), 1, 'ARCHIVED'],",
                   "    [pm.variables.get('firstEpisodeId'), 2, 'DRAFT']",
                   "  ]);",
                   "});"
@@ -1634,7 +1668,10 @@
                 "{{firstEpisodeId}}"
               ],
               "query": [
-                { "key": "expectedVersion", "value": "{{episodeVersion}}" }
+                {
+                  "key": "expectedVersion",
+                  "value": "{{episodeVersion}}"
+                }
               ]
             }
           },
@@ -2037,7 +2074,10 @@
                 "{{seriesId}}"
               ],
               "query": [
-                { "key": "expectedVersion", "value": "{{seriesVersion}}" }
+                {
+                  "key": "expectedVersion",
+                  "value": "{{seriesVersion}}"
+                }
               ]
             }
           },
@@ -4427,7 +4467,10 @@
                 "{{franchiseId}}"
               ],
               "query": [
-                { "key": "expectedVersion", "value": "{{franchiseVersion}}" }
+                {
+                  "key": "expectedVersion",
+                  "value": "{{franchiseVersion}}"
+                }
               ]
             }
           },
@@ -4807,7 +4850,10 @@
                 "{{firstEpisodeId}}"
               ],
               "query": [
-                { "key": "expectedVersion", "value": "{{episodeVersion}}" }
+                {
+                  "key": "expectedVersion",
+                  "value": "{{episodeVersion}}"
+                }
               ]
             }
           },
@@ -4859,7 +4905,10 @@
                 "{{franchiseId}}"
               ],
               "query": [
-                { "key": "expectedVersion", "value": "{{franchiseVersion}}" }
+                {
+                  "key": "expectedVersion",
+                  "value": "{{franchiseVersion}}"
+                }
               ]
             }
           },

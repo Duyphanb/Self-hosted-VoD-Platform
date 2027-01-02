@@ -6,9 +6,9 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
-/** Read mapping of the existing V1 table. Flyway owns its schema. */
+/** Read-only projection of progress on the selected timeline. */
 @Entity
-@Table(name = "playback_progress")
+@Table(name = "effective_playback_progress")
 public class PlaybackProgress {
 
     @EmbeddedId

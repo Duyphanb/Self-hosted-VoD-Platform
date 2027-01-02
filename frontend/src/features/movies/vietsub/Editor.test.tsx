@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 vi.mock('./adminApi', async importOriginal => ({
   ...await importOriginal<typeof import('./adminApi')>(),
-  readSnapshot: vi.fn(async () => ({ tracks: [{ id: 'track', label: 'Tiếng Việt' }], status: 'PENDING' })),
+  readSnapshot: vi.fn(async () => ({ managed: [{ id: 'track', label: 'Tiếng Việt' }], tracks: [{ id: 'track', label: 'Tiếng Việt' }], status: 'PENDING' })),
   readTimeline: vi.fn(async () => ({ dialogue: [], signs: [] })),
   writeChange: vi.fn()
 }));
@@ -59,7 +59,7 @@ it.each([
   'rechecks an approval without reloading failed media when the decision is %s (attempt %s)', async (state, attempt) => {
     const episode = { id: 'ep', titleId: 'movie', ordinal: 1,
       currentReadyAssetId: '5f1e2d3c-4b5a-4968-8776-655443322110' } as AdminEpisode;
-    const approval = { titleId: 'movie', episodeId: 'ep', ordinal: 1, videoAssetId: episode.currentReadyAssetId,
+    const approval = { titleId: 'movie', episodeId: 'ep', activationGeneration: '0', ordinal: 1, videoAssetId: episode.currentReadyAssetId,
       attempt, setRevision: '0', reviewRevision: '3', status: 'APPROVED' };
     request.mockReset().mockResolvedValueOnce(approval);
     if (state === 'denied') request.mockRejectedValueOnce(new ApiRequestError(403, null));
@@ -96,9 +96,9 @@ it.each(['current', 'changed', 'denied', 'readback changed'] as const)(
   'withdraws from an open preview using only the decision endpoint when %s', async state => {
     const episode = { id: 'ep', titleId: 'movie', ordinal: 1,
       currentReadyAssetId: '5f1e2d3c-4b5a-4968-8776-655443322110' } as AdminEpisode;
-    const snapshot: Snapshot = { titleId: 'movie', episodeId: 'ep', ordinal: 1,
+    const snapshot: Snapshot = { titleId: 'movie', episodeId: 'ep', activationGeneration: '0', ordinal: 1,
       videoAssetId: episode.currentReadyAssetId!, attempt: '1', setRevision: '0', reviewRevision: '3',
-      status: 'APPROVED', tracks: [], durationSeconds: 30, hlsManifestUrl: '/preview/master.m3u8' };
+      status: 'APPROVED', tracks: [], managed: [], hardCleanupRequired: false, durationSeconds: 30, hlsManifestUrl: '/preview/master.m3u8' };
     const revoked = { ...snapshot, status: 'REVOKED', reviewRevision: '4' };
     vi.mocked(readSnapshot).mockResolvedValueOnce(snapshot);
     request.mockReset();
@@ -190,9 +190,10 @@ it.each([new ApiRequestError(404, null), new ApiRequestError(409, null), new Sta
 it('does not report a successful readback if the remaining track already belongs to a newer set', async () => {
   const report = vi.fn();
   const first = { attempt: '1', setRevision: '1', reviewRevision: '1', status: 'PENDING',
+    managed: [{ id: 'speech', label: 'Tiếng Việt' }, { id: 'signs', forced: true, label: 'Biển' }],
     tracks: [{ id: 'speech', label: 'Tiếng Việt' }, { id: 'signs', forced: true, label: 'Biển' }] } as Snapshot;
   vi.mocked(readSnapshot).mockResolvedValueOnce(first).mockResolvedValueOnce(first)
-    .mockResolvedValueOnce({ ...first, setRevision: '2', reviewRevision: '2', tracks: first.tracks.slice(1) });
+    .mockResolvedValueOnce({ ...first, setRevision: '2', reviewRevision: '2', managed: first.managed.slice(1), tracks: first.tracks.slice(1) });
   render(<Editor episode={{} as AdminEpisode} report={report} refresh={vi.fn(async () => undefined)}
     busy={false} setBusy={vi.fn()} editable />);
   const remove = await screen.findByText('Xác nhận xóa Tiếng Việt');

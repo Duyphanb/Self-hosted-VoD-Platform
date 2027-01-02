@@ -423,9 +423,14 @@ test('Chrome publishes a series and checks the immediate successor before starti
     await expect(page.getByRole('button', { name: strings.layout.accountMenu + ' Newman Catalog Admin', exact: true })).toBeVisible();
     await page.goto('/admin/titles/' + draft + '/edit');
     await expect(page.getByLabel(strings.series.expected)).toHaveValue('6');
-    await page.getByLabel(strings.catalog.status, { exact: true }).selectOption('PUBLISHED');
-    const saved = page.waitForResponse(r => r.url().endsWith('/admin/titles/' + draft) && r.request().method() === 'PUT');
-    await page.getByRole('button', { name: strings.common.saveChanges }).click();
+    await expect(page.getByLabel(strings.catalog.status, { exact: true }).locator('option[value=PUBLISHED]'))
+      .toHaveCount(0);
+    await page.goto('/admin/titles/' + draft + '/episodes');
+    await page.getByRole('button', { name: 'Chọn bản và công khai' }).click();
+    await page.getByRole('button', { name: 'Kiểm tra công khai tựa' }).click();
+    const saved = page.waitForResponse(r =>
+      r.url().endsWith('/admin/titles/' + draft + '/publish') && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Xác nhận công khai' }).click();
     expect((await saved).status()).toBe(200);
   });
   await checkpoint('M6 orders, M4-B grid, synopsis and keyboard', async () => {

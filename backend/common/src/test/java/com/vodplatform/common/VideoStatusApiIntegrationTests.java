@@ -74,12 +74,12 @@ class VideoStatusApiIntegrationTests implements PostgresTestDatabase {
                 Timestamp.from(T0), Timestamp.from(T0));
         String admin = bearer("ROLE_ADMIN");
         mockMvc.perform(get("/api/v1/admin/titles").header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].availability").value("PLAYABLE"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].availability").value("PROCESSING"));
         for (String auth : List.of(admin, bearer("ROLE_USER"))) {
             mockMvc.perform(get("/api/v1/titles").header(HttpHeaders.AUTHORIZATION, auth))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].availability").value("UNAVAILABLE"));
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].availability").value("PROCESSING"));
             mockMvc.perform(get("/api/v1/titles/" + movie).header(HttpHeaders.AUTHORIZATION, auth))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.episode.videoStatus").isEmpty());
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.episode.videoStatus").value("PROCESSING"));
         }
     }
 
@@ -118,7 +118,7 @@ class VideoStatusApiIntegrationTests implements PostgresTestDatabase {
         mockMvc.perform(get("/api/v1/titles/" + movie).header(HttpHeaders.AUTHORIZATION, bearer("ROLE_USER")))
                 .andExpect(status().isNotFound());
         mockMvc.perform(post("/api/v1/admin/titles").header(HttpHeaders.AUTHORIZATION, admin)
-                        .contentType(MediaType.APPLICATION_JSON).content(body(null)))
+                        .contentType(MediaType.APPLICATION_JSON).content(body(null).replace("PUBLISHED", "DRAFT")))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.episode.videoStatus").isEmpty());
     }
 

@@ -143,13 +143,16 @@ def seed_catalog(client, count):
             if genre_name not in genre_ids:
                 genre = client.request("POST", ADMIN_GENRES_PATH, {"name": genre_name}, expected=201)
                 genre_ids[genre_name] = genre["id"]
-            title = client.request("POST", ADMIN_TITLES_PATH, dict(body, genreIds=[genre_ids[genre_name]]),
+            title = client.request("POST", ADMIN_TITLES_PATH, dict(body, status="DRAFT", genreIds=[genre_ids[genre_name]]),
                                    expected=201)
             created_titles += 1
         # Keep existing pre-ADR-019 movies. New metadata-only titles cannot publish a movie.
-        for field in ("title", "description", "status"):
+        for field in ("title", "description"):
             if title[field] != body[field]:
                 raise FixtureError(f"Fixture slug conflict at {body['slug']}: {field} differs")
+        if title["status"] != body["status"] and not (
+                title["status"] == "DRAFT" and title["contentType"] == "TV_SEASON"):
+            raise FixtureError(f"Fixture slug conflict at {body['slug']}: status differs")
         if title["contentType"] not in ("MOVIE", "TV_SEASON"):
             raise FixtureError(f"Fixture slug conflict at {body['slug']}: contentType differs")
         if title["contentType"] == "TV_SEASON" and title["episodeCount"] == 0:
@@ -161,6 +164,19 @@ def seed_catalog(client, count):
                                           "expectedOrderVersion": page["orderVersion"]}, expected=201)
         elif title["episodeCount"] != 1:
             raise FixtureError(f"{body['slug']} must have the one episode of the fixture")
+        if title["status"] == "DRAFT":
+            # Only metadata-only synthetic series qualify. Never expose another editor's episode.
+            path = f"{ADMIN_TITLES_PATH}/{title['id']}"
+            plan = client.request("GET", path + "/publication?scope=TITLE")
+            if (plan["titleId"] != title["id"] or plan["titleStatus"] != "DRAFT"
+                    or plan["type"] != "TV_SEASON" or plan["episodes"] or plan["reasons"]
+                    or plan["titleVersion"] != title["version"]):
+                raise FixtureError("Series changed during fixture setup")
+            result = client.request("POST", path + "/publish", {
+                "scope": "TITLE", "expectedStatus": "DRAFT", "expectedTitleVersion": plan["titleVersion"],
+                "expectedOrderVersion": plan["orderVersion"], "publicationSnapshot": plan["publicationSnapshot"]})
+            if result["id"] != title["id"] or result["status"] != "PUBLISHED":
+                raise FixtureError("Fixture publication was not confirmed")
         path = f"{ADMIN_TITLES_PATH}/{title['id']}/aliases"
         current = client.request("GET", path)
         existing_names = {item["name"] for item in current}

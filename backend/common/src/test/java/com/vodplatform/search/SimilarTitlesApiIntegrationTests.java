@@ -230,7 +230,7 @@ class SimilarTitlesApiIntegrationTests implements PostgresTestDatabase {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"archive", "removeAsset"})
+    @ValueSource(strings = {"archive", "removeApproval"})
     void aPeerCommitBetweenSelectionAndHydrationAffectsOnlyTheNextRequest(String change) throws Exception {
         UUID subject = title(0, "A");
         UUID candidate = playable(1, "A");
@@ -241,7 +241,7 @@ class SimilarTitlesApiIntegrationTests implements PostgresTestDatabase {
                 assertThat(jdbc.queryForObject("SHOW transaction_read_only", String.class)).isEqualTo("on");
                 int affected = peer.submit(() -> change.equals("archive")
                         ? jdbc.update("UPDATE titles SET status = 'ARCHIVED' WHERE id = ?", candidate)
-                        : removeAsset(candidate)).get(10, TimeUnit.SECONDS);
+                        : removeApproval(candidate)).get(10, TimeUnit.SECONDS);
                 assertThat(affected).isOne();
                 return selected;
             }).doCallRealMethod().when(reader).find(subject, 12, MovieVisibility.PUBLISHED_ONLY);
@@ -285,11 +285,11 @@ class SimilarTitlesApiIntegrationTests implements PostgresTestDatabase {
         return id;
     }
 
-    private int removeAsset(UUID title) {
+    private int removeApproval(UUID title) {
         UUID episode = EpisodeFixtures.episode(jdbc,title);
         DatabaseFixtures.removeAssets(jdbc, episode);
         return jdbc.queryForObject("select count(*) from episodes where id=? and not exists "
-                + "(select from video_assets where episode_id=?)", Integer.class, episode, episode);
+                + "(select from released_episode_assets where episode_id=?)", Integer.class, episode, episode);
     }
 
     private void asset(UUID id, String status) {

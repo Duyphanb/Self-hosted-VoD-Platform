@@ -42,10 +42,15 @@ export function Review({
   const [step, setStep] = useState(0);
   const [duration, setDuration] = useState(0);
   const [time, setTime] = useState(0);
+  const [rights, setRights] = useState('');
+  const [scope, setScope] = useState('');
+  const [sources, setSources] = useState<string[]>([]);
   const [cut, setCut] = useState('');
   const [offset, setOffset] = useState('0');
   const [checks, record] = useState<Record<string, Check>>({});
   const [selection, select] = useState<Selection>();
+  const [omitted, setOmitted] = useState<Record<string, string>>({});
+  const [embedded, setEmbedded] = useState(false);
   const [sections, setSections] = useState<Record<string, boolean>>({});
   const [boundaries, setBoundaries] = useState<Record<string, number>>({});
   const [problem, warn] = useState('');
@@ -58,8 +63,9 @@ export function Review({
   const undoInRange = useMemo(() => undo !== undefined
     && withinBounds(shift(timeline, undo), Math.min(duration, snapshot.durationSeconds * 1000)),
     [timeline, undo, duration, snapshot.durationSeconds]);
-  const hard = !snapshot.tracks.length;
-  const missingDialogue = !hard && !timeline.dialogue.length;
+  const noTracks = !snapshot.managed.length;
+  const hard = noTracks && embedded;
+  const missingDialogue = !noTracks && !timeline.dialogue.length;
   const cues = shifted.dialogue.length ? shifted.dialogue : shifted.signs;
   const positions = useMemo(() => samplePositions(cues, duration), [cues, duration]);
   const warnings = useMemo(() => !reviewing || !editable ? [] : (['dialogue', 'signs'] as const).flatMap(layer =>
@@ -85,7 +91,22 @@ export function Review({
   }
   if (shifted.signs.length && !checks[t.signs]) missing.push(t.signs);
   const remaining = warnings.filter(flag => !checks[flag.label]).length;
-  const prepared = !!cut.trim() && boundaryNames.every(name => sections[name] !== undefined);
+  const prepared = !!cut.trim() && !!rights.trim() && !!sources.length && (!noTracks || embedded)
+    && boundaryNames.every(name => sections[name] || (sections[name] === false && !!omitted[name]?.trim()))
+    && snapshot.managed.every(track => !track.blockedReason);
+  const evidence = () => {
+    const result = reviewEvidence(checks, warnings);
+    const warningsOnly = new Set(warnings.map(flag => flag.label));
+    const names = Object.keys(checks).filter(name => !warningsOnly.has(name));
+    return { ...result, checks: [
+      ...(['START', 'MIDDLE', 'END'] as const).map((point, i) => ({ point, sampleIndex: names.indexOf(anchors[i]) })),
+      ...(['AFTER_OP', 'AFTER_ED'] as const).map((point, i) => {
+        const name = boundaryNames[i];
+        return sections[name] ? { point, sampleIndex: names.indexOf(name), boundaryMs: boundaries[name] }
+          : { point, notApplicableReason: omitted[name].trim() };
+      })
+    ] };
+  };
   const verified = prepared && inRange && !selection && !drift && !missing.length && !remaining
     && (delta !== 0 || !missingDialogue) && samples.every(check => check.endMs <= duration)
     && editable && reviewing;
@@ -102,6 +123,7 @@ export function Review({
     requestAnimationFrame(() => stepHeading.current?.focus());
   };
   const reset = () => {
+    onDirty?.(true);
     record({});
     select(undefined);
     update(empty);
@@ -163,7 +185,7 @@ export function Review({
     select(undefined);
   };
   const edit = reviewing && editable;
-  const keepDraft = edit || !!cut || Object.keys(sections).length > 0;
+  const keepDraft = edit || !!rights || !!sources.length || !!cut || Object.keys(sections).length > 0;
   return <div className={edit ? 'review-workspace' : 'preview-only'}>
     <div className="review-media">
       <Preview episode={episode} media={media} snapshot={snapshot} identity={identity} reviewing={reviewing}
@@ -184,8 +206,31 @@ export function Review({
         </h3>
         {missingDialogue && <p role="alert">{copy.missingDialogue}</p>}
         {step === 0 && <>
-          <h4 className="font-semibold">{hard ? copy.hard : copy.sidecar}</h4>
-          <p>{hard ? copy.hardHelp : copy.sidecarHelp}</p>
+          <h4 className="font-semibold">{noTracks ? 'Chọn nguồn chữ' : copy.sidecar}</h4>
+          {noTracks && <label>
+            <input type="checkbox" checked={embedded} onChange={event => {
+              setEmbedded(event.target.checked);
+              reset();
+            }} /> Bản này có thoại tiếng Việt đọc được ngay trên hình
+          </label>}
+          <p>{noTracks ? copy.hardHelp : copy.sidecarHelp}</p>
+          <label>{copy.rights}
+            <input value={rights} onChange={event => {
+              setRights(event.target.value);
+              reset();
+            }} />
+          </label>
+          <p className="text-sm text-text-muted">{copy.rightsHint}</p>
+          <fieldset className="flex flex-wrap gap-x-4 gap-y-2">
+            <legend className="mb-1 font-semibold">{t.source}</legend>
+            {Object.entries(t.methods).map(([key, name]) => <label key={key}>
+              <input type="checkbox" checked={sources.includes(key)} onChange={event => {
+                setSources(event.target.checked ? [...sources, key] : sources.filter(source => source !== key));
+                reset();
+              }} />{name}
+            </label>)}
+          </fieldset>
+          <p className="text-sm text-text-muted">{copy.sourceHint}</p>
           <label>{t.audioCut}
             <input value={cut} onChange={event => {
               setCut(event.target.value);
@@ -201,6 +246,7 @@ export function Review({
             {[true, false].map(applies => <label key={String(applies)}>
               <input type="radio" name={name} checked={sections[name] === applies} onChange={() => {
                 setSections({ ...sections, [name]: applies });
+                setOmitted({ ...omitted, [name]: '' });
                 const next = { ...boundaries };
                 delete next[name];
                 setBoundaries(next);
@@ -208,8 +254,17 @@ export function Review({
               }} />
               {applies ? copy.applicable : copy.omitted}
             </label>)}
+            {sections[name] === false && <label className="w-full">Lý do không áp dụng · {name}
+              <input required value={omitted[name] ?? ''} onChange={event => {
+                setOmitted({ ...omitted, [name]: event.target.value });
+                update(empty);
+                onDirty?.(true);
+              }} />
+            </label>}
           </fieldset>)}
           {!!samples.length && <p>{copy.invalidate}</p>}
+          {!rights.trim() && <p className="text-sm text-text-muted">{copy.needRights}</p>}
+          {!sources.length && <p className="text-sm text-text-muted">{copy.needSource}</p>}
           {!cut.trim() && <p className="text-sm text-text-muted">{copy.needCut}</p>}
           {boundaryNames.some(name => sections[name] === undefined)
             && <p className="text-sm text-text-muted">{copy.needSections}</p>}
@@ -290,7 +345,7 @@ export function Review({
               </details>}
             </fieldset>
           </div>
-          {!hard && !selection && <details>
+          {!noTracks && !selection && <details>
             <summary>{copy.offset}</summary>
             <div className="grid gap-3">
               <p>{copy.offsetHelp}</p>
@@ -326,12 +381,17 @@ export function Review({
           disabled={!integer || delta !== 0 || !undoInRange}
           onClick={() => save({ kind: 'offset', delta: undo }, true)}>{t.undo(undo)}</Button>}
         <div hidden={step !== 2}>
-          <ReviewDecision cut={cut} hard={hard} delta={delta} ready={step === 2 && verified}
+          <label>{copy.scope}
+            <textarea value={scope} onChange={event => setScope(event.target.value)} />
+          </label>
+          <p className="text-sm text-text-muted">{copy.scopeHint}</p>
+          <ReviewDecision rights={rights} sources={sources} scope={scope} cut={cut} hard={hard}
+            delta={delta} ready={step === 2 && verified}
             attestations={attestations} needsReason={excessive || spread > 0} excessive={excessive}
             update={next => {
               if (next.sync !== 'ok' && next.sync !== attestations.sync) record({});
               update(next);
-            }} evidence={() => reviewEvidence(checks, warnings)} save={save} />
+            }} evidence={evidence} save={save} />
         </div>
         {!selection && <div className="flex flex-wrap gap-2">
           {step > 0 && <Button variant="secondary" onClick={() => go(step - 1)}>{copy.back}</Button>}

@@ -2,6 +2,7 @@ package com.vodplatform.common.vietsub;
 
 import static com.vodplatform.common.vietsub.CueParser.invalid;
 
+import org.springframework.security.core.Authentication;
 import org.springframework.web.context.request.async.DeferredResult;
 import com.vodplatform.shared.web.RequestIds;
 import jakarta.servlet.http.HttpServletRequest;
@@ -56,7 +57,7 @@ class SubtitleController {
     @PutMapping(TRACKS + "/{track:[0-9a-fA-F-]{36}}")
     DeferredResult<Object> replace(@PathVariable UUID asset, @PathVariable UUID track,
                                    HttpServletRequest request) throws IOException {
-        UUID actor = actor(request);
+        Authentication actor = actor(request);
         return new SubtitleBody(request, slots, input ->
                 service.write(asset, track, "upload", input.metadata(), input, actor)).result();
     }
@@ -91,8 +92,8 @@ class SubtitleController {
         return CueParser.decode(SubtitleUpload.read(request, SubtitleUpload.LIMIT));
     }
 
-    private UUID actor(HttpServletRequest request) {
-        return UUID.fromString(request.getUserPrincipal().getName());
+    private Authentication actor(HttpServletRequest request) {
+        return (Authentication) request.getUserPrincipal();
     }
 
     @GetMapping(TRACKS + "/preview/{revision}/{track}")

@@ -20,6 +20,11 @@ function routeKey({ pathname, search }: { pathname: string; search: string }) {
 }
 
 interface Props {
+  versions?: {
+    current: string;
+    options: { id: string; name: string; summary: string; active: boolean }[];
+    switchTo: (id: string) => void;
+  };
   titleCode?: string;
   releaseYear?: number | null;
   mode?: Mode;
@@ -33,7 +38,7 @@ interface Props {
 }
 
 export default function VietsubPanel({
-  title, titleCode, releaseYear, movieStatus, episodes, initial, close, refresh, mode, onModeChange
+  title, titleCode, releaseYear, movieStatus, episodes, initial, close, refresh, mode, onModeChange, versions
 }: Props) {
   const router = useContext(UNSAFE_DataRouterContext);
   const allowNavigation = useRef(false);
@@ -55,7 +60,8 @@ export default function VietsubPanel({
   const episode = selected?.episode;
   const latest = episodes.find(item => item.id === episode?.id);
   const changed = episode && (latest?.ordinal !== episode.ordinal
-    || latest.currentReadyAssetId !== episode.currentReadyAssetId);
+    || latest.currentReadyAssetId !== episode.currentReadyAssetId
+    || latest.activationGeneration !== episode.activationGeneration);
   const index = selected?.index;
   const active = index === undefined ? undefined : rows[index];
   const gaps = missingDialogue(rows, episodes);
@@ -133,7 +139,7 @@ export default function VietsubPanel({
         </p>}
       </div>
       <Button variant="secondary" disabled={busy} onClick={() => unsaved ? setExit('panel') : close()}>
-        {t.back}
+        {versions ? 'Phiên bản của tập' : t.back}
       </Button>
     </div>
     {!initial && <h2 ref={batchHeading} tabIndex={-1} className="text-xl font-semibold">{copy.batch}</h2>}
@@ -223,7 +229,8 @@ export default function VietsubPanel({
         <h2 tabIndex={-1} ref={heading} className="min-w-0 text-xl font-semibold">
           {[t.episodeNumber(episode.ordinal),
             episode.displayLabel === String(episode.ordinal) ? null : episode.displayLabel,
-            episode.name || copy.noName, active?.file.name]
+            episode.name || (versions ? undefined : copy.noName), active?.file.name,
+            versions?.options.find(item => item.id === versions.current)?.name]
             .filter(Boolean).join(' · ')}
         </h2>
         <div className="mode-switch" role="group" aria-label={copy.mode}>
@@ -236,10 +243,26 @@ export default function VietsubPanel({
               }}>{copy[option]}</Button>)}
         </div>
       </div>
+      {versions && <p className="rounded-panel border border-accent/50 bg-accent/5 p-3">
+        Xem thử riêng · Không ghi lịch sử, không tự duyệt hoặc công khai
+      </p>}
+      <div className={versions && activeMode === 'preview'
+        ? 'grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(14rem,1fr)]' : 'min-w-0'}>
       <Editor key={`${episode.id}:${episode.ordinal}:${episode.currentReadyAssetId}:${index}`}
         episode={episode} row={active} busy={busy} setBusy={setBusy} refresh={refreshPreview}
         editable={(movieStatus ?? latest?.status) === 'DRAFT'}
         reviewing={activeMode === 'review'} onDirty={setDirty} report={report} />
+      {versions && activeMode === 'preview' && <aside className="grid min-w-0 gap-3 rounded-panel border border-line p-4">
+        <h3 className="text-lg font-semibold">So sánh phiên bản</h3>
+        {versions.options.map(option => <div key={option.id} className="grid gap-1">
+          <Button variant={option.id === versions.current ? 'primary' : 'secondary'}
+            disabled={busy || unsaved || option.id === versions.current} aria-pressed={option.id === versions.current}
+            onClick={() => versions.switchTo(option.id)}>Xem {option.name}{option.active && ' · Đã chọn'}</Button>
+          <p className="text-sm text-text-muted">{option.summary}</p>
+        </div>)}
+        {unsaved && <p>Hãy xử lý thay đổi chưa lưu trước khi chuyển bản.</p>}
+      </aside>}
+      </div>
     </div>}
   </section>;
 }

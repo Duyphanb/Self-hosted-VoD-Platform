@@ -964,51 +964,50 @@ Restore backend/relay and the one worker, then edge only after health/status/que
 
 ## Media Purge and Orphan Audit
 
-The frozen retention rule is [ADR-010](../architecture/adr/ADR-010.md#hls-objects-and-cleanup-d22-d23). This procedure is exercised in Issue 10.6 (Sprint 10/Phase 5) and must be exercised on isolated fixtures before use. It does not authorize production deletion. Keep DB rows as history, label superseded rows in admin views and treat their old keys as possibly absent. Do not alter a historical READY row solely to make it retryable.
+Use [ADR-013 D7](../architecture/adr/ADR-013.md) and the [cutover rehearsal](../testing/SPRINT-9C.md).
+No automatic purge, expiry or version cap. A READY candidate may be newer than the activated
+version. Neither age nor the previous superseded flag authorizes removal. Retired means permanently
+ineligible for activation and Preview. Retirement alone says nothing about object existence.
 
-For an authorized purge, stop uploads/retries, the backend relay and worker, and quiesce playback during the final review/delete window. This prevents a newer asset/retry from changing candidate classification between selection and deletion. Take a recoverable DB/object backup, confirm the actual private bucket names, and review this read-only PostgreSQL candidate query:
-
-```sql
-WITH ranked AS (
-    SELECT a.*, row_number() OVER (
-        PARTITION BY episode_id ORDER BY created_at DESC, id DESC
-    ) AS newest_rank
-    FROM video_assets a
-)
-SELECT a.id, e.title_id, a.episode_id, a.status, a.raw_bucket, a.raw_object_key,
-       a.hls_bucket, a.hls_master_object_key
-FROM ranked a
-JOIN episodes e ON e.id = a.episode_id
-JOIN titles t ON t.id = e.title_id
-LEFT JOIN current_episode_assets c ON c.episode_id = a.episode_id
-WHERE t.status <> 'ARCHIVED' AND e.status <> 'ARCHIVED'
-  AND ((a.status = 'READY' AND a.id IS DISTINCT FROM c.asset_id)
-       OR (a.status = 'FAILED' AND a.newest_rank > 1))
-ORDER BY a.episode_id, a.created_at, a.id;
-```
-
-Exclude every archived movie, current asset, newest FAILED raw and in-flight asset from deletion. Re-run the candidate query after quiescing and immediately before deletion. For each reviewed asset, enumerate attempts from DB rather than object-list guesses:
+1. Require explicit operator authorization, an independently restorable DB and object backup, and
+   a maintenance window. Fence all traffic including Preview and playback, drain jobs, uploads,
+   retry, queue delivery and relay, stop writers and reconcile reservations and unknown outcomes.
+   Use the isolated operator access from [incident response](#incident-response-and-retired-users).
+   Never publish a storage port or give inventory rights to an application.
+2. Review **one** title, episode and asset at a time. This read-only shortlist uses bound UUIDs.
+   No row means stop. Never touch RAW, frames, archives, the active asset, candidates, unfinished,
+   retryable, failed or cancelled attempts. An absent active pointer also excludes the row.
 
 ```sql
-SELECT id AS encoding_job_id, video_asset_id, attempt, status,
-       'video-assets/' || video_asset_id || '/attempt-' || attempt || '/' AS attempt_prefix
-FROM encoding_jobs
-WHERE video_asset_id = :'asset_id'::uuid
-ORDER BY attempt;
+SELECT a.id, a.hls_bucket, a.hls_master_object_key, j.id AS job_id, j.attempt
+FROM titles t JOIN episodes e ON e.title_id = t.id
+JOIN video_assets a ON a.episode_id = e.id
+JOIN encoding_jobs j ON j.video_asset_id = a.id AND j.status = 'READY'
+WHERE t.id = :title_id AND e.id = :episode_id AND a.id = :asset_id
+  AND t.status <> 'ARCHIVED' AND e.status <> 'ARCHIVED'
+  AND a.status = 'READY' AND a.id <> e.active_video_asset_id
+  AND a.retired_at IS NULL AND a.timeline_id IS NOT NULL
+  AND a.hls_master_object_key = 'video-assets/' || a.id || '/attempt-' || j.attempt || '/master.m3u8'
+  AND NOT EXISTS (SELECT FROM encoding_jobs x WHERE x.video_asset_id = a.id
+                  AND (x.status IN ('QUEUED','PROCESSING') OR x.attempt > j.attempt));
 ```
 
-Only terminal attempts qualify. Cross-check a stored master key, when present, against the generated same-asset/attempt prefix; reject malformed keys, empty raw keys/attempt prefixes and all bucket roots. A prefix must end with `/` so `attempt-1/` cannot select `attempt-10/`. Purge and orphan audit require **root as an explicit operator identity**, inside a one-off internal `minio-init` container: use the shell/secret-through-stdin alias setup in [the revocation procedure](#incident-response-and-retired-users), omitting the user-removal commands. The scoped app identities cannot list and are unsuitable for inventory or `mc rm --recursive` dry-runs. The root alias `vod-store` lasts only in that ephemeral container; never publish a storage port. Set `RAW_BUCKET`, `RAW_KEY` and `ATTEMPT_PREFIX` only from those reviewed DB rows. Use the row's `hls_bucket` for `HLS_BUCKET` when present; for an asset without it (including superseded FAILED, where no READY write occurred), use the verified private bucket from the deployment's `MINIO_BUCKET_HLS` for its DB-enumerated attempt prefixes. Confirm that configured bucket against the actual private Silo bucket before dry-run; refuse an empty/unverified bucket and never guess a bucket root. This permits purging remnants of failed best-effort attempt cleanup. Verify the exact targets before running:
-
-```bash
-# Preview each exact raw object and exact attempt prefix; inspect the output.
-mc rm --dry-run "vod-store/$RAW_BUCKET/$RAW_KEY"
-mc rm --dry-run --recursive --force "vod-store/$HLS_BUCKET/$ATTEMPT_PREFIX"
-# Only after approval of those exact targets and the preview:
-mc rm "vod-store/$RAW_BUCKET/$RAW_KEY"
-mc rm --recursive --force "vod-store/$HLS_BUCKET/$ATTEMPT_PREFIX"
-```
-
-These examples are not a bulk script. Refuse unset/empty variables, non-private buckets, any `..`/unexpected key structure, current/non-terminal assets or archive media. Log one safe result per deletion with asset/job IDs; keep the approved manifest and failure list outside Git. Repeating an already successful deletion is safe, but never broaden a failed target to a bucket root. Verify protected objects still exist, terminal DB history is unchanged and playback resolves the current prefix before resuming writers. Restore a matching backup to recover a mistaken deletion.
+3. Check all references, including retained history, rights, drafts, markers, object aliases, jobs
+   and the approved retention policy. Reject any dependency on live bytes, shared prefix, unexpected
+   reference or uncertain classification. Verify the actual private HLS bucket. Inventory exact objects
+   under the generated `video-assets/{uuid}/attempt-{positive integer}/` including the trailing slash.
+   Reject empty, malformed, parent or unexpected keys. Record the manifest with lengths and digests,
+   actor, approval, reason, time, IDs and recovery point outside Git. Review that dry run before writing.
+4. In a short DB transaction lock the title, episode and affected assets in UUID order. Repeat the
+   checks under lock. Set only the selected row's `retired_at`, require exactly one update and commit.
+   Re-read and audit the committed retirement **before** deleting any objects. Uncertain commit or
+   drift stops removal. Keep the DB rows, QA, rights and history intact.
+5. With the fence still up, recheck references and delete only the exact authorized HLS objects.
+   Record each result. After interruption reconcile the original manifest against storage and the
+   committed retirement before resuming. Never expand the scope or clear retirement to retry.
+   Verify protected hashes, active playback and eligible Preview before reopening. Recover from
+   the matching backup on any mistaken removal. Historical rows retired at cutover may have missing
+   media already. They do not enter this workflow.
 
 Orphan audit covers crash-before-DB raw objects and abandoned multipart uploads, not a scheduled janitor. Compare a private object/incomplete-upload inventory against **all** DB raw/HLS references while writers are quiesced. Missing DB references alone are insufficient: require proof of an interrupted upload, no active request/job, and explicit approval of the exact orphan key. Use `mc rm --dry-run` first; for a proven abandoned multipart upload use `mc rm --incomplete --dry-run` then `mc rm --incomplete` on that exact object target, never recursively at bucket root. Keep raw for newest FAILED/current/in-flight assets and preserve everything on archive. The single known-limitation statement lives in ADR-010; no retention scheduler or ILM is introduced here.
 

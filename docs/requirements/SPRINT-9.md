@@ -88,7 +88,9 @@ progress. Preserve deferred work as deferred. Require evidence per pull request,
   Keep the existing Home and collection conditions. Future metadata writes must use the same checks.
   [C-P16](../architecture/adr/ADR-013.md#d19-private-editor-drafts) autosaves private drafts by account
   and target. Restore or discard explicitly. Keep draft conflicts and cleanup separate from Save.
-- **9C from S5.** Per [ADR-013 D7](../architecture/adr/ADR-013.md) only each episode's current
+- **9C from S5.** Ship PR07–09 together in #371 after #396. The [release checks](../testing/SPRINT-9C.md)
+  cover independent activation and publication, private conversion, real QA samples, rights withdrawal,
+  progress generations and the two separately confirmed batch passes. Per [ADR-013 D7](../architecture/adr/ADR-013.md) only each episode's current
   winner migrates to active. Retire all other historical READY rows, including any with missing
   objects. None becomes a candidate. Without a winner the pointer stays null. Keep Preview
   isolated from viewer history. Check the exact target after carry inside activation. A change

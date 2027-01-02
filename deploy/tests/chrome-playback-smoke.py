@@ -251,6 +251,7 @@ def seed(project, base_url, env, worker_image, group, series, episodes):
         # Encoding can outlive this scenario's deliberately short token lifetime.
         token = login_admin()
         worker["review_clip"](stack, token, episode, asset)
+        worker["activate_clip"](stack, token, episode, asset)
         return asset
 
     def publish_movie(payload, media):
@@ -258,10 +259,7 @@ def seed(project, base_url, env, worker_image, group, series, episodes):
         title = uuid.UUID(created["id"])
         episode = uuid.UUID(created["episode"]["id"])
         asset = prepare(episode, media, retry=payload["slug"] == "chrome-playback-smoke")
-        publish = dict(payload, status="PUBLISHED", expectedVersion=created["version"])
-        if "franchise" in created:
-            publish["expectedFranchiseOrders"] = [group_condition(created["franchise"]["orderVersion"])]
-        write(f"titles/{title}", publish, "PUT")
+        worker["publish_fixture"](stack, token, title)
         return title, episode, asset
 
     def group_condition(version):
@@ -292,8 +290,8 @@ def seed(project, base_url, env, worker_image, group, series, episodes):
     attempted = {"name": "Khởi hành", "status": "PUBLISHED", "expectedVersion": version}
     code, error = stack.request(f"/api/v1/admin/episodes/{episodes[0]}", token, json.dumps(attempted).encode(),
                                 "application/json", method="PUT")
-    if code != 409 or error.get("code") != "VIETSUB_REQUIRED":
-        raise SmokeFailure(f"expected VIETSUB_REQUIRED for unreviewed episode (HTTP {code})")
+    if code != 409 or error.get("code") != "PUBLICATION_CONFLICT":
+        raise SmokeFailure(f"expected PUBLICATION_CONFLICT for metadata publication (HTTP {code})")
 
     # Keep the browser's publication test on a new season with a reviewed episode.
     draft = write("titles", dict(movie, title="Mùa mới", slug="mua-moi", contentType="TV_SEASON",
@@ -304,8 +302,10 @@ def seed(project, base_url, env, worker_image, group, series, episodes):
     for item, name in zip([opening, *episodes[:2]], ["Mở đầu", "Khởi hành", "Qua đèo"], strict=True):
         version = read_admin(f"episodes/{item}")["version"]
         prepare(item, short)
-        write(f"episodes/{item}", {"name": name, "status": "PUBLISHED", "expectedVersion": version,
+        write(f"episodes/{item}", {"name": name, "status": "DRAFT", "expectedVersion": version,
                                    "synopsis": "Một chuyến đi xuyên Việt."}, "PUT")
+        if item != opening:
+            worker["publish_fixture"](stack, token, series, item)
     return movie_id, episode_id, asset, draft
 
 

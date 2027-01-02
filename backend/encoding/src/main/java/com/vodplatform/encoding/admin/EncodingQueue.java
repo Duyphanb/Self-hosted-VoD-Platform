@@ -35,7 +35,7 @@ public class EncodingQueue {
             SELECT a.id,a.episode_id,a.status,a.duration_seconds,a.width,a.height,a.codec,a.failure_reason,
                    a.created_at,a.updated_at,t.id AS title_id,t.title,t.part_label,e.ordinal,
                    coalesce(e.display_label,e.ordinal::text) AS episode_label,
-                   (CASE WHEN t.content_type='MOVIE' THEN t.status ELSE e.status END)<>'DRAFT' AS draft_required,
+                   a.timeline_id IS NOT NULL AS has_timeline, a.retired_at IS NOT NULL AS retired,
                    c.asset_id=a.id AS is_current,
                    a.id=(SELECT id FROM video_assets WHERE episode_id=e.id
                          ORDER BY created_at DESC,id DESC LIMIT 1) AS newest,
@@ -112,10 +112,9 @@ public class EncodingQueue {
             if (gate.backupBlocked()) reasons.add("BACKUP_BLOCKED");
             if (gate.unknown()) reasons.add("WRITER_UNKNOWN");
         }
-        if (asset.retryEligible() && row.getBoolean("draft_required")) reasons.add("DRAFT_REQUIRED");
         return new Item(asset, row.getString("part_label"), row.getInt("ordinal"), job,
                 asset.latestAttempt(), row.getObject("revision", Long.class), row.getBoolean("newest"),
-                row.getBoolean("is_current"), row.getBoolean("draft_required"), priority(row, "base_priority"),
+                asset.active(), false, priority(row, "base_priority"),
                 priority(row, "effective_priority"), row.getBoolean("held"),
                 row.getObject("eligible_seconds", Long.class),
                 row.getObject("rank", Long.class), stop, VideoAssetAdmin.time(row, "heartbeat_at"), phase, reasons);

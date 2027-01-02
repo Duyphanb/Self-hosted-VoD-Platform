@@ -15,6 +15,16 @@ export interface Binding {
   attempt: string;
   setRevision: string;
   reviewRevision: string;
+  activationGeneration: string;
+}
+
+interface ManagedTrack {
+  id: string;
+  label: string;
+  forced: boolean;
+  byteLength: number;
+  rightsRootId: string;
+  blockedReason: 'HARD_OVERLAY' | 'RIGHTS_REVOKED' | null;
 }
 
 interface Track extends SubtitleTrack {
@@ -28,6 +38,8 @@ export interface DecisionSnapshot extends Binding {
 
 export interface Snapshot extends DecisionSnapshot {
   tracks: Track[];
+  managed: ManagedTrack[];
+  hardCleanupRequired: boolean;
   durationSeconds: number;
   hlsManifestUrl: string;
 }
@@ -37,9 +49,10 @@ export interface Timeline {
   signs: SubtitleCue[];
 }
 
-export function binding(snapshot: Binding): Binding {
+export function binding(snapshot: Binding) {
   const { titleId, episodeId, ordinal, attempt, setRevision, reviewRevision } = snapshot;
-  return { titleId, episodeId, ordinal, attempt, setRevision, reviewRevision };
+  return { titleId, episodeId, ordinal, attempt, setRevision, reviewRevision,
+    expectedActivationGeneration: snapshot.activationGeneration };
 }
 
 export function unchanged(a: DecisionSnapshot, b: DecisionSnapshot) {
@@ -47,6 +60,10 @@ export function unchanged(a: DecisionSnapshot, b: DecisionSnapshot) {
 }
 
 export class StaleMapping extends Error {}
+
+function validGeneration(value: unknown): value is string {
+  return typeof value === 'string' && /^(0|[1-9]\d{0,18})$/.test(value) && BigInt(value) <= 9223372036854775807n;
+}
 
 /** ADR-019 D1. A withdrawal needs the current decision, even if Preview cannot resolve a playable end. */
 export async function readDecision(
@@ -58,7 +75,8 @@ export async function readDecision(
     authenticated: true, identity, signal, cache: 'no-store'
   });
   // A failed master can leave an opaque binding such as READY:1. Echo it exactly for REVOKE.
-  if (review.videoAssetId !== asset || review.episodeId !== episode.id || review.titleId !== episode.titleId
+  if (!validGeneration(review.activationGeneration) || review.videoAssetId !== asset
+    || review.episodeId !== episode.id || review.titleId !== episode.titleId
     || review.ordinal !== episode.ordinal || !['APPROVED', 'REVOKED', 'PENDING'].includes(review.status)
     || typeof review.attempt !== 'string' || !review.attempt.trim() || !/^(0|[1-9]\d*)$/.test(review.setRevision)
     || !/^(0|[1-9]\d*)$/.test(review.reviewRevision)) throw new StaleMapping();
@@ -107,19 +125,35 @@ export async function readSnapshot(
     authenticated: true, identity, signal: bounded, cache: 'no-store'
   });
   const [list, review, preview] = await previewReads([get('subtitles'), get('vietsub-review'), get('preview')]);
-  const current = { ...preview, ordinal: list.ordinal, status: review.status };
-  if (current.titleId !== episode.titleId || current.episodeId !== episode.id || current.ordinal !== episode.ordinal
+  const inventory = list as unknown as {
+    tracks: ManagedTrack[];
+    previewTrackIds: string[];
+    hardCleanupRequired: boolean;
+  };
+  const current = { ...preview, ordinal: list.ordinal, status: review.status,
+    managed: inventory.tracks, hardCleanupRequired: inventory.hardCleanupRequired };
+  if (!validGeneration(current.activationGeneration) || !Array.isArray(inventory.previewTrackIds)
+    || typeof current.hardCleanupRequired !== 'boolean' || !Array.isArray(current.managed) || current.managed.length > 2
+    || current.managed.some(track => !isCanonicalUuid(track.id) || !isCanonicalUuid(track.rightsRootId)
+      || ![null, 'HARD_OVERLAY', 'RIGHTS_REVOKED'].includes(track.blockedReason)
+      || (track.blockedReason === null) !== inventory.previewTrackIds.includes(track.id))
+    || (current.hardCleanupRequired && inventory.previewTrackIds.length > 0)) throw new StaleMapping();
+  if ((episode.activationGeneration !== undefined && episode.activationGeneration !== current.activationGeneration)
+    || current.titleId !== episode.titleId || current.episodeId !== episode.id || current.ordinal !== episode.ordinal
     || current.videoAssetId !== asset || !unchanged(current, list) || !unchanged(current, review)
     || !/^[1-9]\d*$/.test(current.attempt) || !/^(0|[1-9]\d*)$/.test(current.setRevision)
     || !/^(0|[1-9]\d*)$/.test(current.reviewRevision) || !(current.durationSeconds > 0)
     || current.hlsManifestUrl !== `/hls/admin/video-assets/${asset}/master.m3u8`
-    || current.tracks.length !== list.tracks.length || current.tracks.length > 2
+    || current.tracks.length !== inventory.previewTrackIds.length || current.tracks.length > 2
     || new Set(current.tracks.map(track => track.forced)).size !== current.tracks.length) throw new StaleMapping();
   for (const track of current.tracks) {
     const path = `/admin/video-assets/${asset}/subtitles/preview/${current.setRevision}/${track.id}`;
     if (!isCanonicalUuid(track.id) || track.path !== path || typeof track.forced !== 'boolean'
       || !Number.isSafeInteger(track.byteLength) || track.byteLength <= 0
-      || !list.tracks.some(item => item.id === track.id && item.forced === track.forced)) throw new StaleMapping();
+      || !inventory.previewTrackIds.includes(track.id)
+      || !current.managed.some(item => item.id === track.id && item.forced === track.forced)) {
+      throw new StaleMapping();
+    }
   }
   return current;
 }
@@ -142,7 +176,12 @@ export interface Sample {
   disposition: string;
 }
 
+export type ReviewCheck = { point: 'START' | 'MIDDLE' | 'END'; sampleIndex: number }
+  | { point: 'AFTER_OP' | 'AFTER_ED'; sampleIndex: number; boundaryMs: number }
+  | { point: 'AFTER_OP' | 'AFTER_ED'; notApplicableReason: string };
+
 export interface Approval {
+  checks: ReviewCheck[];
   decision: 'APPROVE';
   mode: 'HARD' | 'SIDECAR';
   rightsReference: string;
@@ -155,7 +194,12 @@ export interface Approval {
   hardsubConfirmed: boolean;
 }
 
-type Decision = Approval | { decision: 'REVOKE'; reason: string };
+type Decision = Approval | { decision: 'REVOKE'; reason: string; scope: 'ASSET' | 'SHARED_RIGHTS'; rightsRootIds?: string[] };
+
+export function withdrawal(reason: string, roots: string[] = []): Decision {
+  return roots.length ? { decision: 'REVOKE', reason, scope: 'SHARED_RIGHTS', rightsRootIds: roots }
+    : { decision: 'REVOKE', reason, scope: 'ASSET' };
+}
 
 export type Change =
   | { kind: 'upload'; file: File; forced: boolean; rightsNote: string }
@@ -170,12 +214,12 @@ export function fitsReviewBody(snapshot: Binding, value: Decision) {
 
 export async function revokeDecision(
   client: ApiClient, identity: AuthenticationSnapshot, episode: AdminEpisode, expected: DecisionSnapshot,
-  reason: string, signal: AbortSignal
+  reason: string, signal: AbortSignal, roots: string[] = []
 ) {
   const current = await readDecision(client, identity, episode, signal);
-  if (!unchanged(expected, current) || current.status !== 'APPROVED') throw new StaleMapping();
+  if (!unchanged(expected, current) || (current.status !== 'APPROVED' && roots.length === 0)) throw new StaleMapping();
   const result = await client.request<DecisionSnapshot>(`/admin/video-assets/${current.videoAssetId}/vietsub-review`, {
-    authenticated: true, identity, signal, method: 'PUT', json: { ...binding(current), decision: 'REVOKE', reason }
+    authenticated: true, identity, signal, method: 'PUT', json: { ...binding(current), ...withdrawal(reason, roots) }
   });
   const revoked = { ...current, reviewRevision: String(BigInt(current.reviewRevision) + 1n) };
   if (result.status !== 'REVOKED' || !unchanged(revoked, result)) throw new StaleMapping();
@@ -192,7 +236,7 @@ export async function writeChange(
   switch (change.kind) {
     case 'upload': {
       const { file, forced, rightsNote } = change;
-      const existing = snapshot.tracks.find(track => track.forced === forced);
+      const existing = snapshot.managed.find(track => track.forced === forced);
       const sourceFormat = /\.srt$/i.test(file.name) ? 'SRT' : 'VTT';
       const body = new FormData();
       body.set('metadata', JSON.stringify({

@@ -285,11 +285,11 @@ describe('Franchise and episode administration', () => {
       .toHaveAttribute('href', path + '/' + second.id + '/video');
   });
 
-  it('publishes an individual episode and links to upload for that episode', async () => {
+  it('edits an individual draft without offering direct publication and links to upload for that episode', async () => {
     const item = { id: episodeId, titleId, version: '2', ordinal: 1, name: 'Tập A', status: 'DRAFT', videoStatus: null };
     request.mockResolvedValueOnce({ items: [item], page: single, orderVersion: '8' })
-      .mockResolvedValueOnce({ ...item, version: '3', status: 'PUBLISHED' })
-      .mockResolvedValueOnce({ items: [{ ...item, version: '3', status: 'PUBLISHED' }],
+      .mockResolvedValueOnce({ ...item, version: '3', status: 'DRAFT' })
+      .mockResolvedValueOnce({ items: [{ ...item, version: '3', status: 'DRAFT' }],
         page: single, orderVersion: '8' });
     renderPage(`/admin/titles/${titleId}/episodes`);
     const row = await screen.findByRole('listitem');
@@ -297,13 +297,14 @@ describe('Franchise and episode administration', () => {
       'href', `/admin/titles/${titleId}/episodes/${episodeId}/video`
     );
     fireEvent.click(within(row).getByRole('button', { name: 'Sửa' }));
-    fireEvent.change(screen.getByLabelText('Trạng thái'), { target: { value: 'PUBLISHED' } });
+    expect(within(screen.getByLabelText('Trạng thái')).queryByRole('option', { name: 'Đã xuất bản' })).toBeNull();
+    fireEvent.change(screen.getByDisplayValue('Tập A'), { target: { value: 'Tập B' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(request).toHaveBeenCalledWith(`/admin/episodes/${episodeId}`, {
       method: 'PUT', authenticated: true,
-      json: { expectedVersion: '2', displayLabel: null, name: 'Tập A', synopsis: null, status: 'PUBLISHED' }
+      json: { expectedVersion: '2', displayLabel: null, name: 'Tập B', synopsis: null, status: 'DRAFT' }
     }));
-    expect(await screen.findByText('Đã xuất bản')).toBeInTheDocument();
+    expect(screen.queryByText('Đã xuất bản')).toBeNull();
   });
 
   it.each(['franchise', 'episode'])('moves focus to the heading after archiving a %s', async target => {

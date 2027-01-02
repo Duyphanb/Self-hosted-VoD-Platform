@@ -29,6 +29,8 @@ import com.vodplatform.upload.VideoUploadService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -130,42 +132,36 @@ class UploadTransactionTests implements PostgresTestDatabase {
         assertThat(multipartProperties.isResolveLazily()).isTrue();
     }
 
-    @Test
-    void draftPairCommitsBeforeSendAndConfirmedOnlyMarksPublication()
-            throws Exception {
-        UUID archived = movie("ARCHIVED");
-        assertThatThrownBy(() -> upload.upload(archived, file(), Optional.empty(), reservation))
-                .isInstanceOf(com.vodplatform.shared.error.ApiException.class)
-                .hasMessage("Withdraw before changing video");
-        {
-            UUID id = movie("DRAFT");
-            doAnswer(
-                            call -> {
-                                EncodingJobMessage message = call.getArgument(0);
-                                assertThat(
-                                                TransactionSynchronizationManager
-                                                        .isActualTransactionActive())
-                                        .isFalse();
-                                assertThat(
-                                                jdbc.queryForObject(
-                                                        "select status from encoding_jobs where"
-                                                                + " id=?",
-                                                        String.class,
-                                                        message.encodingJobId()))
-                                        .isEqualTo("QUEUED");
-                                return new PublishOutcome.Confirmed();
-                            })
-                    .when(publisher)
-                    .publish(any(), any());
-            var result = upload.upload(id, file(), Optional.empty(), reservation);
-            assertThat(result.status()).isEqualTo("QUEUED");
-            assertThat(
-                            jdbc.queryForObject(
-                                    "select published_at from encoding_jobs where video_asset_id=?",
-                                    Timestamp.class,
-                                    result.videoAssetId()))
-                    .isNotNull();
-        }
+    @ParameterizedTest
+    @ValueSource(strings = {"DRAFT", "ARCHIVED"})
+    void pairCommitsBeforeSendAndConfirmedOnlyMarksQueuePublication(String state) throws Exception {
+        UUID id = movie(state);
+        doAnswer(
+                        call -> {
+                            EncodingJobMessage message = call.getArgument(0);
+                            assertThat(
+                                            TransactionSynchronizationManager
+                                                    .isActualTransactionActive())
+                                    .isFalse();
+                            assertThat(
+                                            jdbc.queryForObject(
+                                                    "select status from encoding_jobs where"
+                                                            + " id=?",
+                                                    String.class,
+                                                    message.encodingJobId()))
+                                    .isEqualTo("QUEUED");
+                            return new PublishOutcome.Confirmed();
+                        })
+                .when(publisher)
+                .publish(any(), any());
+        var result = upload.upload(id, file(), Optional.empty(), reservation);
+        assertThat(result.status()).isEqualTo("QUEUED");
+        assertThat(
+                        jdbc.queryForObject(
+                                "select published_at from encoding_jobs where video_asset_id=?",
+                                Timestamp.class,
+                                result.videoAssetId()))
+                .isNotNull();
         verify(storage, never()).delete(anyString(), anyString());
     }
 

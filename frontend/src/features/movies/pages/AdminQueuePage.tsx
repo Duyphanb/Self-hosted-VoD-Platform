@@ -82,6 +82,8 @@ function QueueRow({ row, selected, toggle, ask, disabled }: {
         </label>
         <Button variant="secondary" onClick={() => ask({ kind: 'retry', items: [row] })}>{t.selected(1)}</Button>
       </>}
+      <Link className="text-sm text-accent underline" state={origin}
+        to={'/admin/titles/' + row.titleId + '/episodes?episode=' + row.episodeId + '&mode=versions'}>Phiên bản của tập</Link>
       <Link className="text-sm text-accent underline" state={origin} to={queueLink(row.titleId, row.episodeId)}>
         {t.reconcile}
       </Link>

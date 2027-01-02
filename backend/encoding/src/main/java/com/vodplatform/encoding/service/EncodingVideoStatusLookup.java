@@ -45,7 +45,8 @@ public class EncodingVideoStatusLookup implements VideoStatusLookup {
             List<SourceStream> streams = row[2] == null ? null
                     : List.of(JSON.readValue(row[2].toString(), SourceStream[].class));
             videos.put(UUID.fromString(row[0].toString()), new AdminVideo((String) row[1], streams,
-                    row[3] == null ? null : UUID.fromString(row[3].toString())));
+                    row[3] == null ? null : UUID.fromString(row[3].toString()),
+                    ((Number) row[4]).longValue(), Math.toIntExact(((Number) row[5]).longValue())));
         }
         return Map.copyOf(videos);
     }

@@ -5,6 +5,7 @@ import com.vodplatform.catalog.dto.PageMeta;
 import com.vodplatform.catalog.exception.CatalogValidationException;
 import com.vodplatform.catalog.exception.EpisodeNotFoundException;
 import com.vodplatform.catalog.exception.MovieNotFoundException;
+import com.vodplatform.catalog.exception.PublicationConflictException;
 import com.vodplatform.catalog.persistence.ContentType;
 import com.vodplatform.catalog.persistence.Episode;
 import com.vodplatform.catalog.persistence.EpisodeRepository;
@@ -93,6 +94,7 @@ public class EpisodeAdminService {
             throw filmConflict();
         }
         requireOrder(title, expected);
+        if (input.status() == MovieStatus.PUBLISHED) throw new PublicationConflictException();
         int highest = episodes.maxOrdinal(titleId).orElse(0);
         if (highest == Integer.MAX_VALUE) {
             throw orderConflict();
@@ -155,6 +157,9 @@ public class EpisodeAdminService {
     private EpisodeData updateInTransaction(UUID episodeId, Upsert input) {
         var episode = lockEpisode(episodeId);
         CatalogVersions.require(episode.getEditVersion(), input.expectedVersion());
+        if (input.status() == MovieStatus.PUBLISHED && episode.getStatus() != MovieStatus.PUBLISHED) {
+            throw new PublicationConflictException();
+        }
         if (episode.getTitle().getContentType() == ContentType.MOVIE && input.status() != MovieStatus.PUBLISHED) {
             throw filmConflict();
         }
@@ -249,13 +254,16 @@ public class EpisodeAdminService {
     public record EpisodeData(UUID id, UUID titleId, int ordinal, String displayLabel, String name, String synopsis,
                               String videoStatus, MovieStatus status,
                               List<VideoStatusLookup.SourceStream> sourceStreams, UUID currentReadyAssetId,
+                              String activationGeneration, int candidateCount,
                               String uploadTargetRevision, String version) {
         static EpisodeData of(Episode episode, VideoStatusLookup.AdminVideo video) {
             return new EpisodeData(episode.getId(), episode.getTitle().getId(), episode.getOrdinal(),
                     episode.getStoredDisplayLabel(), episode.getName(), episode.getSynopsis(),
                     video == null ? null : video.status(), episode.getStatus(),
                     video == null ? null : video.sourceStreams(),
-                    video == null ? null : video.currentReadyAssetId(), revision(episode, video),
+                    video == null ? null : video.currentReadyAssetId(),
+                    video == null ? "0" : Long.toString(video.activationGeneration()),
+                    video == null ? 0 : video.candidateCount(), revision(episode, video),
                     Long.toString(episode.getEditVersion()));
         }
 
@@ -265,10 +273,11 @@ public class EpisodeAdminService {
                 var digest = MessageDigest.getInstance("SHA-256");
                 // Length prefixes distinguish null, empty and arbitrary Unicode labels without normalization.
                 for (Object field : new Object[] {
-                        title.getId(), title.getTitle(), title.getSlug(), title.getPartLabel(),
+                        "S5", title.getId(), title.getStatus(), title.getTitle(), title.getSlug(), title.getPartLabel(),
                         title.getContentType(), episode.getId(), episode.getOrdinal(), episode.getStoredDisplayLabel(),
                         episode.getName(), episode.getStatus(), video == null ? null : video.status(),
-                        video == null ? null : video.currentReadyAssetId() }) {
+                        video == null ? null : video.currentReadyAssetId(),
+                        video == null ? 0L : video.activationGeneration() }) {
                     if (field == null) {
                         digest.update((byte) 0);
                     } else {

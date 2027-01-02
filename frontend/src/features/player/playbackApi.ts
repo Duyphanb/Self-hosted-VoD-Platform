@@ -9,12 +9,14 @@ export interface PlaybackInfo {
   nextEpisodeUnavailable: boolean;
   episodeId: string;
   titleId: string;
+  timelineId: string;
   videoAssetId: string;
   /** Same-origin path of the HLS playlist, for example `/hls/video-assets/{id}/master.m3u8`. */
   hlsManifestUrl: string;
   /** Where playback resumes, in whole seconds; 0 starts from the beginning (ADR-011 D11). */
   resumeSeconds: number;
   progressGeneration: number;
+  activationGeneration: string;
   durationSeconds: number | null;
 }
 
@@ -24,6 +26,7 @@ export interface ProgressSave {
   currentSeconds: number;
   finished: boolean;
   progressGeneration: number;
+  activationGeneration: string;
 }
 
 export class InvalidPlaybackResponseError extends Error {
@@ -103,6 +106,9 @@ export function decodePlaybackInfo(value: unknown): PlaybackInfo | null {
   const validResume = Number.isInteger(resumeSeconds) && (resumeSeconds as number) >= 0;
   const validDuration = durationSeconds === null || Number.isInteger(durationSeconds);
   const generation = candidate.progressGeneration;
+  const activation = candidate.activationGeneration;
+  if (!isCanonicalUuid(candidate.timelineId) || typeof activation !== 'string'
+    || !/^[1-9][0-9]{0,18}$/.test(activation) || BigInt(activation) > 9223372036854775807n) return null;
   const next = candidate.nextEpisode;
   if (typeof candidate.nextEpisodeUnavailable !== 'boolean'
     || (next !== null && (candidate.nextEpisodeUnavailable || !next || typeof next !== 'object'
@@ -128,6 +134,8 @@ export function decodePlaybackInfo(value: unknown): PlaybackInfo | null {
     hlsManifestUrl: candidate.hlsManifestUrl as string,
     resumeSeconds: resumeSeconds as number,
     progressGeneration: generation,
+    activationGeneration: activation,
+    timelineId: candidate.timelineId,
     durationSeconds: durationSeconds as number | null
   };
 }

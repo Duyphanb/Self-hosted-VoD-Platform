@@ -34,8 +34,8 @@ info:
     until implementation (ADR-013 D11). Issue 9.8 merges ViewerMarkerFields into the
     S5 PlaybackInfo snapshot. Retain the required lists of both base and extension.
     From P17 apply D1 to all publication, restore, upload admission, retry and edit paths.
-    Missing release evidence returns 409 VIETSUB_REQUIRED. Enforce DRAFT before replacement
-    and serialize with pending work. From P26 apply ADR-021 editorial visibility and budgets.
+    Missing release evidence returns 409 VIETSUB_REQUIRED. S5 allows preparation during playback. Require DRAFT
+    before changing the effective public set or promoting an initial candidate. From P26 apply ADR-021 editorial visibility and budgets.
     ADR-013 D11 lists every
     planned path, schema and error code; info.version stays 1.0.0-frozen.
     ADR-009 and ADR-013 D4 (#288) require stable genre IDs and independent catalog and
@@ -200,6 +200,10 @@ paths:
         - {"name": "ordinal", "in": "query", "required": true, "schema": {"type": "integer", "minimum": 1}}
         - {"name": "attempt", "in": "query", "required": true, "schema": {"type": "string", "minLength": 1}}
         - {"name": "setRevision", "in": "query", "required": true, "schema": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}}
+        - name: expectedActivationGeneration
+          in: query
+          required: true
+          schema: {$ref: "#/components/schemas/CatalogVersion"}
         - {"name": "reviewRevision", "in": "query", "required": true, "schema": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}}
       responses:
         "204": {"description": "Delete against the recorded attempt and mapping"}
@@ -268,16 +272,70 @@ paths:
         "404": {"$ref": "#/components/responses/NotFound"}
         "409": {"$ref": "#/components/responses/Conflict"}
         "503": {"$ref": "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/video-assets/{videoAssetId}/activation:
+    parameters:
+      - {name: videoAssetId, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      tags: [Admin]
+      operationId: planActivation
+      summary: Review the proposed switch, including the effective subtitle set and resume policy
+      parameters:
+        - {name: timeline, in: query, required: true, schema: {type: string, enum: [NEW, SAME]}}
+      responses:
+        "200":
+          description: Read-only snapshot. Do not submit a blocked plan. A new snapshot is required after any change.
+          content:
+            application/json: {schema: {$ref: "#/components/schemas/ActivationPlan"}}
+        "400": {$ref: "#/components/responses/ValidationError"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/AuthStateUnavailable"}
+    post:
+      tags: [Admin]
+      operationId: activateEpisodeAsset
+      summary: Confirm one selection using the exact reviewed bindings
+      description: >
+        Fresh ROLE_ADMIN required. First activation requires a reviewed candidate, NEW and a draft target.
+        A changed subtitle set requires private activation followed by a new review. No implicit publication.
+        Do not retry an uncertain outcome. Read the activation generation and selected asset again.
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: "#/components/schemas/ActivationRequest"}}
+      responses:
+        "200":
+          description: Committed activation
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [episodeId, activeVideoAssetId, timelineId, activationGeneration]
+                properties:
+                  episodeId: {type: string, format: uuid}
+                  activeVideoAssetId: {type: string, format: uuid}
+                  timelineId: {type: string, format: uuid}
+                  activationGeneration: {$ref: "#/components/schemas/CatalogVersion"}
+        "400": {$ref: "#/components/responses/ValidationError"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: VIDEO_ASSET_NOT_ACTIVATABLE, ACTIVATION_CONFLICT, ACTIVATION_CARRY_INVALID or VIETSUB_REQUIRED
+          content:
+            application/json: {schema: {$ref: "#/components/schemas/ApiError"}}
+        "503": {$ref: "#/components/responses/AuthStateUnavailable"}
   /api/v1/admin/video-assets/{videoAssetId}/preview:
     get:
       operationId: "adminPreview"
-      summary: "Audit and open current READY only until S5, including DRAFT"
+      summary: "Audit and open an active, candidate or retained READY version, including DRAFT"
       description: "ROLE_ADMIN with fresh database authorization. ADR-019. Cache-Control no-store on success and error."
       parameters:
         - {"name": "videoAssetId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
       responses:
         "200":
-          description: "Audit and open current READY only until S5, including DRAFT"
+          description: "Audit and open an active, candidate or retained READY version, including DRAFT"
           content:
             application/json: {"schema": {"$ref": "#/components/schemas/PreviewInfo"}}
         "401": {"$ref": "#/components/responses/Unauthorized"}
@@ -1532,7 +1590,7 @@ paths:
         From P17, revalidate ADR-019 D1 before any visibility transition. Return 409 VIETSUB_REQUIRED for missing or stale release evidence.
         Requires ROLE_ADMIN. Replace metadata, genreIds and credits. UpsertTitleRequest defines omission
         rules for franchiseRole on unchanged membership and expectedEpisodeCount. Any MovieStatus is
-        accepted; an archived movie is restored by setting DRAFT or PUBLISHED.
+        accepted. Restore an archived movie to DRAFT before a separate confirmed publication.
         contentType is required (ADR-013 D13, S3).
         Compare expectedVersion and the order version of every source and destination franchise
         under lock, including unchanged membership. A stale title takes precedence over a missing
@@ -1595,6 +1653,80 @@ paths:
         "503":
           $ref: "#/components/responses/AuthStateUnavailable"
 
+  /api/v1/admin/titles/{titleId}/publication:
+    get:
+      tags: [Admin]
+      operationId: planPublication
+      summary: Read all episodes affected by one status change
+      description: Requires current ROLE_ADMIN. Supply episodeId only for EPISODE. A series TITLE includes every visible child in the snapshot.
+      parameters:
+        - $ref: "#/components/parameters/TitleId"
+        - {name: scope, in: query, required: true, schema: {type: string, enum: [TITLE, EPISODE]}}
+        - {name: episodeId, in: query, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: Read all episodes affected by one status change
+          content:
+            application/json: {schema: {$ref: "#/components/schemas/PublicationPlan"}}
+        "400": {$ref: "#/components/responses/ValidationError"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: PUBLICATION_CONFLICT or VIETSUB_REQUIRED
+          content:
+            application/json: {schema: {$ref: "#/components/schemas/ApiError"}}
+        "503": {$ref: "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/titles/{titleId}/publish:
+    post:
+      tags: [Admin]
+      operationId: publishCatalogTarget
+      summary: Publish only the confirmed draft title or episode
+      description: Requires current ROLE_ADMIN. Re-read after a lost response. Do not replay or infer success.
+      parameters:
+        - $ref: "#/components/parameters/TitleId"
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: "#/components/schemas/PublicationConfirmation"}}
+      responses:
+        "200":
+          description: Publish only the confirmed draft title or episode
+          content:
+            application/json: {schema: {$ref: "#/components/schemas/PublicationResult"}}
+        "400": {$ref: "#/components/responses/ValidationError"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: PUBLICATION_CONFLICT or VIETSUB_REQUIRED
+          content:
+            application/json: {schema: {$ref: "#/components/schemas/ApiError"}}
+        "503": {$ref: "#/components/responses/AuthStateUnavailable"}
+  /api/v1/admin/titles/{titleId}/convert-to-movie:
+    post:
+      tags: [Admin]
+      operationId: convertDraftToMovie
+      summary: Convert a draft series with only episode one to a private movie
+      description: Requires current ROLE_ADMIN. Re-read after a lost response. Do not replay or infer success.
+      parameters:
+        - $ref: "#/components/parameters/TitleId"
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: "#/components/schemas/MovieConversion"}}
+      responses:
+        "204":
+          description: Converted without publishing the title
+        "400": {$ref: "#/components/responses/ValidationError"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: PUBLICATION_CONFLICT or VIETSUB_REQUIRED
+          content:
+            application/json: {schema: {$ref: "#/components/schemas/ApiError"}}
+        "503": {$ref: "#/components/responses/AuthStateUnavailable"}
   /api/v1/admin/titles/{titleId}/aliases:
     parameters:
       - $ref: "#/components/parameters/TitleId"
@@ -2277,7 +2409,7 @@ paths:
             Under title and episode locks check it before multipart parsing and again at enqueue.
             A changed target returns 409 VIDEO_TARGET_CHANGED without accepting a new asset.
       description: >
-        From P17 until S5, check the ADR-019 D1 movie or episode DRAFT gate before replacement admission and at job creation. Reject a missing withdrawal with 409 VIDEO_DRAFT_REQUIRED.
+        Preparing a replacement never changes the selected asset or requires prior withdrawal.
         Requires ROLE_ADMIN. Long-running multipart request, streamed through Nginx
         and spooled to backend temp disk. Validates declared MIME and signature
         family, stores raw video in private MinIO-compatible storage, then commits
@@ -2310,8 +2442,7 @@ paths:
         rejected with 400 MALFORMED_REQUEST before authentication.
         Never automatically resubmit. A deliberate re-upload returns 409 while
         in-flight, or creates a newer asset with extra storage cost if the first
-        finished. A direct newest-asset view follows in #168; no new endpoint here.
-        Planned (ADR-013 S5): a READY asset is a candidate until an admin activates it.
+        finished. A new READY asset remains a private candidate until explicit activation.
       requestBody:
         required: true
         content:
@@ -2340,7 +2471,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: VIDEO_UPLOAD_IN_PROGRESS - the episode already has an in-flight video asset. VIDEO_TARGET_CHANGED - review the changed batch target again. From P17 before S5, VIDEO_DRAFT_REQUIRED if the replacement target is not in DRAFT.
+          description: VIDEO_UPLOAD_IN_PROGRESS - the episode already has an in-flight video asset. VIDEO_TARGET_CHANGED - review the changed batch target again.
           content:
             application/json:
               schema:
@@ -2388,17 +2519,14 @@ paths:
       description: >
         Apply episode visibility first (404 EPISODE_NOT_FOUND for a missing episode
         or one that is not visible, for every playback caller). Current is the
-        episode's READY asset with greatest (created_at, id).
-        At baseline a pending or failed replacement preserves previous playback.
-        From P17 require DRAFT before replacement and return 404 while withdrawn.
-        Never fall back to the old READY asset. Revalidate D1 before republication.
+        episode's explicitly activated READY asset with current release evidence.
+        A new job or READY candidate does not switch playback. Never fall back
+        to another encode. Revalidate D1 before republication.
         With no current asset after visibility checks return 409 VIDEO_NOT_READY.
         A successful playback response always describes playable media with non-null
-        vietsubMode and vietsubRevision from P17. S5 changes the winner to the active asset.
+        vietsubMode, vietsubRevision, timelineId and activationGeneration.
         resumeSeconds follows ADR-011 D11. An episodeId that is not a UUID returns
         400 VALIDATION_ERROR.
-        Planned (ADR-013): from S5 the current asset is the one an admin activated, and the
-        response adds timelineId and activationGeneration.
         ADR-022 D3: the response carries the caller's progressGeneration,
         which every progress save of this playback sends back.
       responses:
@@ -2432,8 +2560,7 @@ paths:
       description: >
         Viewer HLS path. Nginx proxies to backend; bearer token required.
         Serve only the current READY asset of a visible episode (episode and title
-        PUBLISHED), where current is the greatest (created_at, id) among the
-        episode's READY assets. Missing, hidden,
+        PUBLISHED), where current is the activated asset with valid release evidence. Missing, hidden,
         non-ready or non-current assets return 404. The backend derives the
         attempt-scoped private prefix from hls_master_object_key; public paths
         remain unchanged. No direct MinIO or presigned playback.
@@ -2444,7 +2571,6 @@ paths:
         returns 404 VIDEO_ASSET_NOT_FOUND; the application's own validation never
         answers 400 here. Error responses also carry Cache-Control no-store.
         Visibility and the current asset are checked per episode (ADR-013 D6).
-        Planned (ADR-013): from S5 only the asset an admin activated is served here.
         Admins preview other READY assets on the separate admin-only route
         /hls/admin/video-assets/{videoAssetId}/..., never through this one.
       responses:
@@ -2556,8 +2682,8 @@ paths:
         (ADR-011 D10). The newest write by server time wins; the response is the
         stored state, which can be a newer concurrent write. An accepted write
         also records watch history.
-        Planned (ADR-013): from S5 the request also carries activationGeneration;
-        a value that is not the episode's current generation answers 409
+        Require activationGeneration from PlaybackInfo. Lock the episode FOR SHARE first.
+        A value that is not the episode's current generation answers 409
         VIDEO_ASSET_NOT_CURRENT, and a position saved on another cut reads as 0.
         ADR-022 D3 and D4: the save takes the caller's progress generation
         row shared before the checks, and after the asset checks answers 409
@@ -3683,7 +3809,7 @@ paths:
         Ordered by createdAt descending, then id descending. The titleId, episodeId
         and status filters combine. An invalid filter or page parameter returns 400
         VALIDATION_ERROR.
-        Planned (ADR-013): from S5 each item adds active, retired and candidate.
+        The active pointer is authoritative. Candidates are READY versions never selected or retired.
         S5 extends P17 GET .../{videoAssetId}/preview and adds
         POST .../{videoAssetId}/activation (ADR-013 D7, D9).
       parameters:
@@ -3731,7 +3857,7 @@ paths:
       tags: [Admin]
       summary: Retry a failed encoding job
       description: >
-        From P17 until S5, check the ADR-019 D1 movie or episode DRAFT gate before replacement admission and at job creation. Reject a missing withdrawal with 409 VIDEO_DRAFT_REQUIRED.
+        Preparing a replacement never changes the selected asset or requires prior withdrawal.
         Requires ROLE_ADMIN. Only the newest asset (greatest created_at, id) of
         its episode with status FAILED is eligible (ADR-013 D6); a newer asset of
         another episode of the same title does not affect it. Conditionally claim FAILED to
@@ -3756,7 +3882,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: VIDEO_ASSET_NOT_RETRYABLE - asset is not newest FAILED, or another retry won. From P17 before S5, VIDEO_DRAFT_REQUIRED if the replacement target is not in DRAFT.
+          description: VIDEO_ASSET_NOT_RETRYABLE - asset is not newest FAILED, or another retry won.
           content:
             application/json:
               schema:
@@ -4007,8 +4133,10 @@ components:
     AdminSubtitle:
       type: "object"
       additionalProperties: false
-      required: ["id", "language", "label", "default", "forced", "sourceFormat", "rightsNote", "origin", "byteLength"]
+      required: ["id", "language", "label", "default", "forced", "sourceFormat", "rightsNote", "origin", "byteLength", "rightsRootId", "blockedReason"]
       properties:
+        rightsRootId: {type: string, format: uuid}
+        blockedReason: {type: string, nullable: true, enum: [RIGHTS_REVOKED, HARD_OVERLAY, null]}
         id: {"type": "string", "format": "uuid"}
         language: {"type": "string", "enum": ["vi"]}
         label: {"type": "string", "minLength": 1, "maxLength": 64}
@@ -4021,8 +4149,9 @@ components:
     SubtitleMetadata:
       type: "object"
       additionalProperties: false
-      required: ["titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision", "language", "label", "default", "forced", "sourceFormat", "rightsNote"]
+      required: ["titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision", "language", "label", "default", "forced", "sourceFormat", "rightsNote", "expectedActivationGeneration"]
       properties:
+        expectedActivationGeneration: {$ref: "#/components/schemas/CatalogVersion"}
         titleId: {"type": "string", "format": "uuid"}
         episodeId: {"type": "string", "format": "uuid"}
         ordinal: {"type": "integer", "minimum": 1}
@@ -4045,8 +4174,14 @@ components:
     SubtitleSet:
       type: "object"
       additionalProperties: false
-      required: ["titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision", "videoAssetId", "tracks"]
+      required: ["titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision", "videoAssetId", "tracks", "previewTrackIds", "hardCleanupRequired", "activationGeneration"]
       properties:
+        activationGeneration: {$ref: "#/components/schemas/CatalogVersion"}
+        previewTrackIds:
+          type: array
+          maxItems: 2
+          items: {type: string, format: uuid}
+        hardCleanupRequired: {type: boolean}
         titleId: {"type": "string", "format": "uuid"}
         episodeId: {"type": "string", "format": "uuid"}
         ordinal: {"type": "integer", "minimum": 1}
@@ -4058,8 +4193,9 @@ components:
     SubtitleOffset:
       type: "object"
       additionalProperties: false
-      required: ["titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision", "offsetMs"]
+      required: ["titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision", "offsetMs", "expectedActivationGeneration"]
       properties:
+        expectedActivationGeneration: {$ref: "#/components/schemas/CatalogVersion"}
         titleId: {"type": "string", "format": "uuid"}
         episodeId: {"type": "string", "format": "uuid"}
         ordinal: {"type": "integer", "minimum": 1}
@@ -4076,8 +4212,41 @@ components:
         startMs: {"type": "integer", "minimum": 0, "format": "int64"}
         endMs: {"type": "integer", "minimum": 1, "format": "int64"}
         disposition: {"type": "string", "minLength": 1, "pattern": "\\S"}
-    VietsubDecision:
-      description: "Evidence strings must contain non-whitespace text. Invalid evidence returns 400 without a write. Approval requires a verified playable end for this attempt or returns 409."
+    VietsubCheck:
+      type: object
+      additionalProperties: false
+      description: >-
+        Exactly one entry per point. Sample indices are zero-based. The first three must be
+        distinct and start in the corresponding third of the verified HLS duration. After
+        OP or ED, the sample starts at or after the stated boundary. Only an absent OP or
+        ED may use a nonblank reason instead.
+      required: [point]
+      properties:
+        point: {type: string, enum: [START, MIDDLE, END, AFTER_OP, AFTER_ED]}
+        sampleIndex: {type: integer, minimum: 0}
+        boundaryMs: {type: integer, minimum: 0}
+        notApplicableReason: {type: string, minLength: 1, pattern: '\S'}
+      oneOf:
+        - required: [sampleIndex]
+          properties:
+            point: {enum: [START, MIDDLE, END]}
+          not:
+            anyOf:
+              - required: [boundaryMs]
+              - required: [notApplicableReason]
+        - required: [sampleIndex, boundaryMs]
+          properties:
+            point: {enum: [AFTER_OP, AFTER_ED]}
+          not: {required: [notApplicableReason]}
+        - required: [notApplicableReason]
+          properties:
+            point: {enum: [AFTER_OP, AFTER_ED]}
+          not:
+            anyOf:
+              - required: [sampleIndex]
+              - required: [boundaryMs]
+    RecordedVietsubDecision:
+      description: Historical evidence as recorded. Legacy decisions predate the activation binding and QA checks.
       type: "object"
       additionalProperties: false
       required: ["titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision", "decision"]
@@ -4103,11 +4272,76 @@ components:
         flagDispositions: {"type": "array", "items": {"type": "string", "minLength": 1, "pattern": "\\S"}}
         aiAttested: {"type": "boolean"}
         hardsubConfirmed: {"type": "boolean"}
+        scope: {type: string, enum: [ASSET, SHARED_RIGHTS]}
+        rightsRootIds:
+          type: array
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+          items: {type: string, format: uuid}
+        checks:
+          type: array
+          minItems: 5
+          maxItems: 5
+          items: {$ref: "#/components/schemas/VietsubCheck"}
+        expectedActivationGeneration: {$ref: "#/components/schemas/CatalogVersion"}
+    VietsubDecision:
+      description: "Evidence strings must contain non-whitespace text. Invalid evidence returns 400 without a write. Approval requires a verified playable end for this attempt or returns 409."
+      type: "object"
+      additionalProperties: false
+      required: ["titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision", "decision", "expectedActivationGeneration"]
+      properties:
+        expectedActivationGeneration: {$ref: "#/components/schemas/CatalogVersion"}
+        titleId: {"type": "string", "format": "uuid"}
+        episodeId: {"type": "string", "format": "uuid"}
+        ordinal: {"type": "integer", "minimum": 1}
+        attempt: {"type": "string", "minLength": 1}
+        setRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        reviewRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
+        mode: {"type": "string", "enum": ["HARD", "SIDECAR"]}
+        decision: {"type": "string", "enum": ["APPROVE", "REVOKE"]}
+        rightsReference: {"type": "string", "minLength": 1, "pattern": "\\S"}
+        sourceMethods:
+          type: array
+          uniqueItems: true
+          minItems: 1
+          items: {type: string, enum: [EXISTING, HUMAN, AI, ASR, UNKNOWN]}
+        reason: {type: string, minLength: 1, pattern: '\S', description: Required for revocation}
+        cutIdentity: {"type": "string", "minLength": 1, "pattern": "\\S"}
+        qaScope: {"type": "string", "minLength": 1, "pattern": "\\S"}
+        samples: {"type": "array", "minItems": 1, "items": {"$ref": "#/components/schemas/ReviewSample"}}
+        flagDispositions: {"type": "array", "items": {"type": "string", "minLength": 1, "pattern": "\\S"}}
+        aiAttested: {"type": "boolean"}
+        hardsubConfirmed: {"type": "boolean"}
+        scope: {type: string, enum: [ASSET, SHARED_RIGHTS]}
+        rightsRootIds:
+          type: array
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+          items: {type: string, format: uuid}
+        checks:
+          type: array
+          minItems: 5
+          maxItems: 5
+          items: {$ref: "#/components/schemas/VietsubCheck"}
       oneOf:
-        - required: [reason]
+        - required: [reason, scope]
+          not: {required: [checks]}
+          oneOf:
+            - properties:
+                scope: {enum: [ASSET]}
+              not: {required: [rightsRootIds]}
+            - required: [rightsRootIds]
+              properties:
+                scope: {enum: [SHARED_RIGHTS]}
           properties:
             decision: {enum: [REVOKE]}
-        - required: [mode, rightsReference, sourceMethods, cutIdentity, qaScope, samples, flagDispositions]
+        - required: [mode, rightsReference, sourceMethods, cutIdentity, qaScope, samples, checks, flagDispositions]
+          not:
+            anyOf:
+              - required: [scope]
+              - required: [rightsRootIds]
           properties:
             decision: {enum: [APPROVE]}
           allOf:
@@ -4129,8 +4363,9 @@ components:
     VietsubReview:
       type: "object"
       additionalProperties: false
-      required: ["titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision", "videoAssetId", "status"]
+      required: ["titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision", "videoAssetId", "status", "activationGeneration"]
       properties:
+        activationGeneration: {$ref: "#/components/schemas/CatalogVersion"}
         titleId: {"type": "string", "format": "uuid"}
         episodeId: {"type": "string", "format": "uuid"}
         ordinal: {"type": "integer", "minimum": 1}
@@ -4139,7 +4374,7 @@ components:
         reviewRevision: {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "description": "Nonnegative bigint as decimal text"}
         videoAssetId: {"type": "string", "format": "uuid"}
         status: {"type": "string", "enum": ["PENDING", "APPROVED", "REVOKED"]}
-        evidence: {"$ref": "#/components/schemas/VietsubDecision"}
+        evidence: {"$ref": "#/components/schemas/RecordedVietsubDecision"}
     SubtitleDescriptor:
       type: "object"
       additionalProperties: false
@@ -4164,11 +4399,159 @@ components:
         forced: {"type": "boolean"}
         byteLength: {"type": "integer", "minimum": 1, "maximum": 2097152}
         path: {"type": "string", "minLength": 1}
+    ActivationBinding:
+      type: object
+      additionalProperties: false
+      required: [videoAssetId, attempt, setRevision, reviewRevision]
+      properties:
+        videoAssetId: {type: string, format: uuid}
+        attempt: {type: string, minLength: 1}
+        setRevision: {$ref: "#/components/schemas/CatalogVersion"}
+        reviewRevision: {$ref: "#/components/schemas/CatalogVersion"}
+    ActivationRequest:
+      type: object
+      additionalProperties: false
+      required: [titleId, episodeId, expectedTitleVersion, expectedEpisodeVersion, expectedOrderVersion,
+                 expectedActivationGeneration, timeline, active, target, expectedEffect, expectedVisibility]
+      properties:
+        titleId: {type: string, format: uuid}
+        episodeId: {type: string, format: uuid}
+        expectedTitleVersion: {$ref: "#/components/schemas/CatalogVersion"}
+        expectedEpisodeVersion: {$ref: "#/components/schemas/CatalogVersion"}
+        expectedOrderVersion: {$ref: "#/components/schemas/CatalogVersion"}
+        expectedActivationGeneration: {$ref: "#/components/schemas/CatalogVersion"}
+        timeline: {type: string, enum: [NEW, SAME]}
+        active:
+          description: Null only before first activation.
+          oneOf:
+            - {$ref: "#/components/schemas/ActivationBinding"}
+            - {type: object, nullable: true, enum: [null]}
+        target: {$ref: "#/components/schemas/ActivationBinding"}
+        expectedEffect: {type: string, enum: [KEEP, COPY, DROP]}
+        expectedVisibility: {type: string, enum: [PRIVATE, PUBLIC]}
+    ActivationTrack:
+      type: object
+      additionalProperties: false
+      required: [label, language, forced, primary, origin, rightsRootId, available]
+      properties:
+        label: {type: string}
+        language: {type: string}
+        forced: {type: boolean}
+        primary: {type: boolean}
+        origin: {type: string, enum: [OWN, CARRIED]}
+        rightsRootId: {type: string, format: uuid}
+        available: {type: boolean}
+    PublicationBinding:
+      type: object
+      additionalProperties: false
+      required: [episodeId, ordinal, episodeStatus, episodeVersion, activeVideoAssetId, activationGeneration, attempt, setRevision, reviewRevision]
+      properties:
+        episodeId: {type: string, format: uuid}
+        ordinal: {type: integer, minimum: 1}
+        episodeStatus: {$ref: "#/components/schemas/MovieStatus"}
+        episodeVersion: {$ref: "#/components/schemas/CatalogVersion"}
+        activeVideoAssetId: {type: string, format: uuid}
+        activationGeneration: {$ref: "#/components/schemas/CatalogVersion"}
+        attempt: {type: string, pattern: '^[1-9][0-9]*$'}
+        setRevision: {$ref: "#/components/schemas/CatalogVersion"}
+        reviewRevision: {$ref: "#/components/schemas/CatalogVersion"}
+    PublicationEntry:
+      type: object
+      additionalProperties: false
+      required: [episodeId, ordinal, episodeStatus, episodeVersion, activeVideoAssetId, activationGeneration, attempt, setRevision, reviewRevision, reviewStatus, mode, eligible, reasons]
+      properties:
+        episodeId: {type: string, format: uuid}
+        ordinal: {type: integer, minimum: 1}
+        episodeStatus: {$ref: "#/components/schemas/MovieStatus"}
+        episodeVersion: {$ref: "#/components/schemas/CatalogVersion"}
+        activeVideoAssetId: {type: string, format: uuid, nullable: true}
+        activationGeneration: {$ref: "#/components/schemas/CatalogVersion"}
+        attempt: {type: string, nullable: true}
+        setRevision: {type: string, nullable: true}
+        reviewRevision: {type: string, nullable: true}
+        reviewStatus: {type: string, nullable: true, enum: [PENDING, APPROVED, REVOKED, null]}
+        mode: {type: string, nullable: true, enum: [HARD, SIDECAR, null]}
+        eligible: {type: boolean}
+        reasons: {$ref: "#/components/schemas/PublicationReasons"}
+    PublicationReasons:
+      type: array
+      items: {type: string, enum: [PUBLICATION_CONFLICT, VIETSUB_REQUIRED]}
+    PublicationPlan:
+      type: object
+      additionalProperties: false
+      required: [titleId, type, titleStatus, titleVersion, orderVersion, scope, episodes, reasons, publicationSnapshot]
+      properties:
+        titleId: {type: string, format: uuid}
+        type: {type: string, enum: [MOVIE, TV_SEASON, OVA, ONA, SPECIAL]}
+        titleStatus: {$ref: "#/components/schemas/MovieStatus"}
+        titleVersion: {$ref: "#/components/schemas/CatalogVersion"}
+        orderVersion: {$ref: "#/components/schemas/CatalogVersion"}
+        scope: {type: string, enum: [TITLE, EPISODE]}
+        episodes: {type: array, items: {$ref: "#/components/schemas/PublicationEntry"}}
+        reasons: {$ref: "#/components/schemas/PublicationReasons"}
+        publicationSnapshot: {type: string, pattern: '^[0-9a-f]{64}$'}
+    PublicationConfirmation:
+      type: object
+      additionalProperties: false
+      required: [scope, expectedTitleVersion, expectedOrderVersion, expectedStatus, publicationSnapshot]
+      description: Include episode for EPISODE and MOVIE only. Never send metadata or change target on retry.
+      properties:
+        scope: {type: string, enum: [TITLE, EPISODE]}
+        expectedTitleVersion: {$ref: "#/components/schemas/CatalogVersion"}
+        expectedOrderVersion: {$ref: "#/components/schemas/CatalogVersion"}
+        expectedStatus: {type: string, enum: [DRAFT]}
+        publicationSnapshot: {type: string, pattern: '^[0-9a-f]{64}$'}
+        episode: {$ref: "#/components/schemas/PublicationBinding"}
+    PublicationResult:
+      type: object
+      additionalProperties: false
+      required: [scope, id, status, version]
+      properties:
+        scope: {type: string, enum: [TITLE, EPISODE]}
+        id: {type: string, format: uuid}
+        status: {type: string, enum: [PUBLISHED]}
+        version: {$ref: "#/components/schemas/CatalogVersion"}
+    MovieConversion:
+      type: object
+      additionalProperties: false
+      required: [confirmed, expectedTitleVersion, expectedOrderVersion, episodeId, expectedEpisodeVersion, expectedEpisodeStatus]
+      properties:
+        confirmed: {type: boolean, enum: [true]}
+        expectedTitleVersion: {$ref: "#/components/schemas/CatalogVersion"}
+        expectedOrderVersion: {$ref: "#/components/schemas/CatalogVersion"}
+        episodeId: {type: string, format: uuid}
+        expectedEpisodeVersion: {$ref: "#/components/schemas/CatalogVersion"}
+        expectedEpisodeStatus: {type: string, enum: [PUBLISHED, DRAFT]}
+    ActivationPlan:
+      type: object
+      additionalProperties: false
+      required: [confirmation, reasons, resumeKept, targetMode, reviewStatus, before, after, hardCleanupRequired]
+      properties:
+        confirmation: {$ref: "#/components/schemas/ActivationRequest"}
+        reasons:
+          type: array
+          items: {type: string, enum: [VIDEO_ASSET_NOT_ACTIVATABLE, ACTIVATION_CONFLICT, ACTIVATION_CARRY_INVALID, VIETSUB_REQUIRED]}
+        resumeKept: {type: boolean}
+        targetMode: {type: string, nullable: true, enum: [HARD, SIDECAR, null]}
+        reviewStatus: {type: string, enum: [PENDING, APPROVED, REVOKED]}
+        before:
+          type: array
+          items: {$ref: "#/components/schemas/ActivationTrack"}
+        after:
+          type: array
+          items: {$ref: "#/components/schemas/ActivationTrack"}
+        hardCleanupRequired: {type: boolean}
     PreviewInfo:
       type: "object"
       additionalProperties: false
-      required: ["videoAssetId", "episodeId", "titleId", "attempt", "durationSeconds", "setRevision", "reviewRevision", "hlsManifestUrl", "tracks"]
+      required: ["videoAssetId", "episodeId", "titleId", "attempt", "durationSeconds", "setRevision", "reviewRevision", "hlsManifestUrl", "tracks", "active", "candidate", "timelineId", "activeVideoAssetId", "activeTimelineId", "activationGeneration"]
       properties:
+        active: {type: boolean}
+        candidate: {type: boolean}
+        timelineId: {type: string, format: uuid, nullable: true}
+        activeVideoAssetId: {type: string, format: uuid, nullable: true}
+        activeTimelineId: {type: string, format: uuid, nullable: true}
+        activationGeneration: {$ref: "#/components/schemas/CatalogVersion"}
         videoAssetId: {"type": "string", "format": "uuid"}
         episodeId: {"type": "string", "format": "uuid"}
         titleId: {"type": "string", "format": "uuid"}
@@ -4891,7 +5274,7 @@ components:
         status: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED] }
     AdminEpisode:
       type: object
-      required: [version, id, titleId, ordinal, displayLabel, name, synopsis, videoStatus, status, currentReadyAssetId, uploadTargetRevision]
+      required: [version, id, titleId, ordinal, displayLabel, name, synopsis, videoStatus, status, currentReadyAssetId, activationGeneration, candidateCount, uploadTargetRevision]
       properties:
         version: { $ref: "#/components/schemas/CatalogVersion" }
         uploadTargetRevision:
@@ -4902,7 +5285,13 @@ components:
           type: string
           format: uuid
           nullable: true
-          description: From P17, current READY winner even after a later failed attempt. Null without a winner. From S5 use the active asset.
+          description: The selected asset, or null until first activation.
+        activationGeneration:
+          $ref: "#/components/schemas/CatalogVersion"
+        candidateCount:
+          type: integer
+          minimum: 0
+          description: All candidates of this episode, independent of paging and filters.
         id: { type: string, format: uuid }
         titleId: { type: string, format: uuid }
         ordinal: { type: integer, minimum: 1 }
@@ -5435,7 +5824,7 @@ components:
 
     PlaybackInfo:
       type: object
-      required: [episodeId, titleId, videoAssetId, status, hlsManifestUrl, progressGeneration,
+      required: [episodeId, titleId, videoAssetId, status, hlsManifestUrl, progressGeneration, timelineId, activationGeneration,
                  nextEpisode, nextEpisodeUnavailable, vietsubMode, vietsubRevision, subtitles]
       properties:
         vietsubMode:
@@ -5489,6 +5878,11 @@ components:
           type: integer
           nullable: true
           description: Duration of the current asset.
+        timelineId:
+          type: string
+          format: uuid
+        activationGeneration:
+          $ref: '#/components/schemas/CatalogVersion'
         progressGeneration:
           type: integer
           format: int64
@@ -5500,7 +5894,7 @@ components:
 
     ProgressRequest:
       type: object
-      required: [videoAssetId, currentSeconds, finished, progressGeneration]
+      required: [videoAssetId, currentSeconds, finished, progressGeneration, activationGeneration]
       properties:
         videoAssetId:
           type: string
@@ -5521,6 +5915,8 @@ components:
             True when playback reached the end; the server then stores the
             position as the asset's duration. The server also sets finished at
             90% of the current asset's duration (ADR-011 D10).
+        activationGeneration:
+          $ref: '#/components/schemas/CatalogVersion'
         progressGeneration:
           type: integer
           format: int64
@@ -6384,7 +6780,7 @@ components:
             revision: {type: integer, format: int64, nullable: true}
             newest: {type: boolean}
             current: {type: boolean}
-            draftRequired: {type: boolean}
+            draftRequired: {type: boolean, enum: [false]}
             priority: {type: string, enum: [LOW, NORMAL, HIGH, null], nullable: true}
             effectivePriority: {type: string, enum: [LOW, NORMAL, HIGH, null], nullable: true}
             held: {type: boolean}
@@ -6399,7 +6795,7 @@ components:
               type: array
               items:
                 type: string
-                enum: [HELD, QUEUE_PAUSED, DISK_PAUSED, BACKUP_BLOCKED, WRITER_UNKNOWN, DRAFT_REQUIRED]
+                enum: [HELD, QUEUE_PAUSED, DISK_PAUSED, BACKUP_BLOCKED, WRITER_UNKNOWN]
 
     EncodingQueuePage:
       type: object
@@ -6422,7 +6818,7 @@ components:
 
     VideoAssetAdmin:
       type: object
-      required: [id, titleId, titleName, episodeId, episodeLabel, status, retryEligible, superseded, createdAt, updatedAt]
+      required: [id, titleId, titleName, episodeId, episodeLabel, status, retryEligible, superseded, active, candidate, retired, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -6502,9 +6898,17 @@ components:
         superseded:
           type: boolean
           description: >
-            True for a READY asset that is not its episode's current asset and for a
-            FAILED asset that is not its episode's newest. Superseded rows are history and may reference purged
-            objects.
+            True for retained or retired READY assets and for FAILED assets older than the latest upload.
+            A candidate remains selectable even when a newer asset exists.
+        active:
+          type: boolean
+          description: Selected for this episode. Viewer playback also requires publication and release approval.
+        candidate:
+          type: boolean
+          description: READY, never selected, still available for review.
+        retired:
+          type: boolean
+          description: Permanently ineligible. Objects may already have been removed.
         createdAt:
           type: string
           format: date-time

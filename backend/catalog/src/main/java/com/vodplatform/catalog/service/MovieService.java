@@ -8,6 +8,7 @@ import com.vodplatform.catalog.dto.MovieSummary;
 import com.vodplatform.catalog.dto.UpsertMovieRequest;
 import com.vodplatform.catalog.exception.CatalogValidationException;
 import com.vodplatform.catalog.exception.MovieNotFoundException;
+import com.vodplatform.catalog.exception.PublicationConflictException;
 import com.vodplatform.catalog.exception.MovieSlugConflictException;
 import com.vodplatform.catalog.persistence.CatalogConstraints;
 import com.vodplatform.catalog.persistence.ContentType;
@@ -21,7 +22,6 @@ import com.vodplatform.catalog.persistence.MovieRepository;
 import com.vodplatform.catalog.persistence.MovieSort;
 import com.vodplatform.catalog.persistence.MovieStatus;
 import com.vodplatform.catalog.service.MovieAssignmentResolver.ResolvedCredit;
-import com.vodplatform.shared.error.ApiException;
 import java.time.Clock;
 import java.util.HashMap;
 import java.util.List;
@@ -36,7 +36,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -96,6 +95,7 @@ public class MovieService {
      * One create attempt, inside the transaction {@link CatalogWriteRetry} started.
      */
     private MovieDetail createMovie(ValidatedMovie input, Map<UUID, Long> orders, TitleSearchIndex index) {
+        if (input.status() == MovieStatus.PUBLISHED) throw new PublicationConflictException();
         Map<UUID, Franchise> locked = lockMembership(null, input.franchiseId());
         checkOrders(locked, orders);
         if (movieRepository.existsBySlug(input.slug())) {
@@ -130,8 +130,8 @@ public class MovieService {
 
     /**
      * Fully replaces a movie in any status: omitted roles survive unchanged membership. Genres and
-     * credits replace the existing assignments. Setting {@code DRAFT} or {@code PUBLISHED}
-     * restores an archived movie.
+     * credits replace the existing assignments. Restore archived titles to DRAFT before
+     * explicitly confirming publication.
      *
      * @throws CatalogValidationException  400 {@code VALIDATION_ERROR}
      * @throws MovieNotFoundException      404 {@code TITLE_NOT_FOUND}
@@ -157,10 +157,12 @@ public class MovieService {
             throw CatalogVersions.conflict();
         }
         checkOrders(locked, orders);
-        if (movie.getContentType() != input.contentType() && input.contentType() == ContentType.MOVIE
-                && !movie.hasFilmEpisode()) {
-            throw new ApiException(HttpStatus.CONFLICT, "TITLE_CONTENT_TYPE_CONFLICT",
-                    "A movie must have exactly one published episode at ordinal 1.");
+        if (input.status() == MovieStatus.PUBLISHED && movie.getStatus() != MovieStatus.PUBLISHED) {
+            throw new PublicationConflictException();
+        }
+        if (movie.getContentType() != input.contentType() && (movie.getStatus() != MovieStatus.DRAFT
+                || input.status() != MovieStatus.DRAFT || input.contentType() == ContentType.MOVIE)) {
+            throw new PublicationConflictException();
         }
         if (movieRepository.existsBySlugAndIdNot(input.slug(), movieId)) {
             throw new MovieSlugConflictException();

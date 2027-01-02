@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""S5 cutover on disposable PostgreSQL only. Synthetic keys never address an object store."""
+from pathlib import Path
+import runpy
+import time
+
+catalog = runpy.run_path(str(Path(__file__).with_name("catalog-revisions-migration-smoke.py")))
+docker = catalog["docker"]
+
+
+def assert_runtime(fixture, database):
+    assert fixture.sql(database, """
+        SELECT NOT has_database_privilege('fixture_owner', current_database(), 'TEMP')
+            AND to_regclass('public.s5_winner_check') IS NULL
+            AND NOT EXISTS (SELECT FROM pg_proc WHERE proname='finish_ready')
+            AND NOT EXISTS (SELECT FROM pg_trigger WHERE tgname='job_ready')
+            AND has_column_privilege('fixture_worker','video_assets','hls_master_object_key','UPDATE')
+            AND NOT has_column_privilege('fixture_worker','video_assets','episode_id','UPDATE')
+            AND NOT has_column_privilege('fixture_worker','video_assets','timeline_id','UPDATE')
+            AND NOT has_column_privilege('fixture_worker','video_assets','retired_at','UPDATE')
+            AND NOT has_column_privilege('fixture_worker','encoding_jobs','claim_id','UPDATE')
+            AND NOT has_table_privilege('fixture_worker','video_assets','UPDATE,INSERT,DELETE')
+            AND NOT has_table_privilege('fixture_worker','encoding_jobs','UPDATE,INSERT,DELETE')
+            AND NOT has_any_column_privilege('fixture_worker','subtitle_rights_roots','SELECT,UPDATE')
+            AND NOT has_table_privilege('fixture_backend','subtitle_rights_roots','DELETE')
+            AND NOT has_column_privilege('fixture_backend','subtitle_rights_roots','episode_id','UPDATE')
+            AND NOT has_table_privilege('fixture_backend','studio_editor_drafts','DELETE')
+            AND NOT has_table_privilege('fixture_worker','flyway_schema_history','SELECT')
+    """) == "t"
+
+
+def exercise_guards(fixture, database):
+    def sql(statement, error=None):
+        return fixture.sql(database, "SET ROLE fixture_backend;\n" + statement, error)
+
+    sql("UPDATE episodes SET activation_generation=activation_generation+1", "23514")
+    sql("UPDATE episodes SET active_video_asset_id=NULL,activation_generation=0", "23514")
+    sql("UPDATE video_assets SET retired_at=now() WHERE timeline_id IS NOT NULL", "23514")
+    sql("UPDATE video_assets SET retired_at=NULL WHERE retired_at IS NOT NULL", "23514")
+    sql("UPDATE video_assets SET timeline_id=gen_random_uuid() WHERE timeline_id IS NOT NULL", "23514")
+    sql("UPDATE video_assets SET hls_bucket='other' WHERE timeline_id IS NOT NULL", "42501")
+    sql("UPDATE subtitle_tracks SET rights_root_id=gen_random_uuid()", "23514")
+    sql("UPDATE subtitle_rights_roots SET episode_id=episode_id", "42501")
+    sql("INSERT INTO video_assets(id, episode_id, raw_bucket, raw_object_key, status, created_at, updated_at) "
+        "SELECT gen_random_uuid(), id, 'raw', id::text, 'READY', now(), now() FROM episodes", "42501")
+    fixture.sql(database, "SET ROLE fixture_worker; UPDATE video_assets SET hard_cleanup_required=true", "42501")
+    fixture.sql(database, "SET ROLE fixture_worker; UPDATE episodes SET activation_generation=5", "42501")
+    print("PASS immutable retirement, active selection, timeline, rights and worker/API write boundaries", flush=True)
+
+
+def upgrade(fixture):
+    database = "fixture"
+
+    def sql(statement):
+        return fixture.sql(database, statement)
+
+    fixture.migrate(database, 33)
+    sql(catalog["SEED"])
+    fixture.migrate(database, 35)
+    fixture.history(database, 35)
+    sql("""
+        INSERT INTO playback_progress(user_id,episode_id,current_seconds,duration_seconds,finished,
+                                      last_played_at,created_at,updated_at)
+        SELECT u.id,e.id,12,60,true,now(),now(),now() FROM users u CROSS JOIN episodes e;
+        INSERT INTO studio_editor_drafts(user_id,slot,version,saved_at,payload)
+        SELECT id,'editorial/new',4,now(),'{"name":"Test"}' FROM users;
+        INSERT INTO studio_editor_drafts(user_id,slot,version)
+        SELECT id,'title/new',2 FROM users;
+        -- An old purged object can never become a candidate. A newer cancellation cannot win either.
+        INSERT INTO video_assets(id,episode_id,raw_bucket,raw_object_key,status,created_at,updated_at)
+        SELECT gen_random_uuid(),e.id,'raw',e.id::text || state,state,
+               CASE state WHEN 'READY' THEN now()-interval '1 day' ELSE now() END, now()
+        FROM episodes e CROSS JOIN (VALUES ('READY'),('CANCELLED')) s(state);
+    """)
+    observation = """
+        SELECT t.id, t.first_playable_at, t.first_playable_source, t.edit_version, e.id, e.first_playable_at,
+            e.first_playable_kind, e.first_playable_group_id, e.edit_version, c.asset_id, r.asset_id,
+            to_jsonb(p)-'timeline_id'
+        FROM titles t JOIN episodes e ON e.title_id=t.id JOIN current_episode_assets c ON c.episode_id=e.id
+        JOIN released_episode_assets r ON r.episode_id=e.id JOIN playback_progress p ON p.episode_id=e.id
+        ORDER BY e.id;
+        SELECT to_jsonb(d) FROM studio_editor_drafts d ORDER BY slot;
+    """
+    before = sql(observation)
+    assert len(before.splitlines()) == 4
+    sql("SET ROLE fixture_owner; CREATE VIEW subtitle_rights_roots AS SELECT 1 AS collision")
+    fixture.migrate(database, 36, "already exists")
+    fixture.history(database, 35)
+    assert sql("""SELECT to_regclass('public.s5_winner_check') IS NULL AND NOT EXISTS (
+                  SELECT FROM pg_attribute WHERE attrelid='public.episodes'::regclass
+                  AND attname='activation_generation')""") == "t"
+    assert sql(observation) == before
+    sql("SET ROLE fixture_owner; DROP VIEW subtitle_rights_roots")
+    # The normal history must stay fenced between V36 and V37. The callback
+    # fails after committed DDL. Resuming Flyway must not reseed the winner.
+    fixture.migrate(database, 36, "Missing S5 activation or READY guard")
+    fixture.history(database, 36)
+    snapshot = sql("SELECT id, timeline_id, retired_at FROM video_assets ORDER BY id")
+    sql("SET ROLE fixture_owner; ALTER TABLE titles DISABLE TRIGGER title_published")
+    fixture.migrate(database, 37, "Incomplete P24a publication schema")
+    fixture.history(database, 36)
+    assert sql("SELECT NOT EXISTS (SELECT FROM pg_trigger WHERE tgname='episode_activated')") == "t"
+    sql("SET ROLE fixture_owner; ALTER TABLE titles ENABLE TRIGGER title_published; "
+        "ALTER TABLE encoding_jobs DISABLE TRIGGER encoding_ready_job")
+    fixture.migrate(database, 37, "Missing S5 activation or READY guard")
+    fixture.history(database, 37)
+    assert sql("SELECT NOT has_table_privilege('fixture_worker','video_assets','UPDATE')") == "t"
+    sql("SET ROLE fixture_owner; ALTER TABLE encoding_jobs ENABLE TRIGGER encoding_ready_job")
+    fixture.migrate(database, 37)
+    fixture.history(database, 37)
+    assert sql("SELECT id, timeline_id, retired_at FROM video_assets ORDER BY id") == snapshot
+    print("PASS V36/V37 interruption, damaged P24a, incomplete guard and callback recovery", flush=True)
+    assert sql(observation) == before
+    assert sql("""
+        SELECT (SELECT count(*)=2 FROM video_assets WHERE retired_at IS NOT NULL AND timeline_id IS NULL)
+            AND (SELECT count(*)=2 FROM episodes WHERE activation_generation=1 AND active_video_asset_id IS NOT NULL)
+            AND (SELECT count(*)=2 FROM video_assets WHERE status='CANCELLED' AND retired_at IS NULL)
+            AND (SELECT count(*)=2 FROM subtitle_tracks WHERE id=rights_root_id)
+            AND NOT EXISTS (SELECT FROM playback_progress p JOIN episodes e ON e.id=p.episode_id
+                            JOIN video_assets a ON a.id=e.active_video_asset_id
+                            WHERE p.timeline_id IS DISTINCT FROM a.timeline_id)
+            AND NOT EXISTS (SELECT FROM video_assets WHERE status='READY' AND retired_at IS NULL AND timeline_id IS NULL)
+    """) == "t"
+    print("PASS V36 transaction rollback, V33 to S5 winners, visibility, markers, progress and drafts", flush=True)
+    assert_runtime(fixture, database)
+    exercise_guards(fixture, database)
+    fixture.init(database)
+    fixture.migrate(database, 37)
+    assert_runtime(fixture, database)
+
+
+def rotate(fixture, database):
+    def denied(role):
+        return fixture.sql(database, f"""
+            SELECT NOT has_any_column_privilege('{role}','video_assets','SELECT,UPDATE')
+               AND NOT has_any_column_privilege('{role}','encoding_jobs','SELECT,UPDATE')
+               AND NOT has_function_privilege('{role}',
+                     'encoding_acquire(uuid,uuid,integer,uuid,uuid,boolean)','EXECUTE')
+               AND NOT has_table_privilege('{role}','disk_reservations','INSERT,UPDATE,DELETE')
+        """) == "t"
+
+    docker("exec", "-e", f"POSTGRES_DB={database}", "-e", "POSTGRES_WORKER_USER=fixture_rotated",
+           fixture.container, "sh", "/init/postgres-init.sh")
+    fixture.migrate(database, 37, worker="fixture_rotated")
+    assert denied("fixture_worker")
+    assert fixture.sql(database, """
+        SELECT has_column_privilege('fixture_rotated','video_assets','hls_bucket','UPDATE')
+           AND NOT has_column_privilege('fixture_rotated','encoding_jobs','claim_id','UPDATE')
+           AND NOT has_table_privilege('fixture_rotated','video_assets','UPDATE')
+    """) == "t"
+    fixture.init(database)
+    fixture.migrate(database, 37)
+    assert denied("fixture_rotated")
+    assert_runtime(fixture, database)
+    print("PASS worker role rotation, old column and function rights removed", flush=True)
+
+
+def main():
+    fixture = catalog["Fixture"]()
+    try:
+        for _ in range(60):
+            if not docker("exec", fixture.container, "pg_isready", "-h", "127.0.0.1", "-U", "fixture",
+                          check=False).returncode:
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("PostgreSQL did not start")
+        fixture.init("fixture")
+        upgrade(fixture)
+        fixture.sql("fixture", "CREATE DATABASE fresh")
+        fixture.init("fresh")
+        fixture.migrate("fresh", 37)
+        fixture.history("fresh", 37)
+        assert_runtime(fixture, "fresh")
+        rotate(fixture, "fresh")
+        print("PASS fresh S5 and repeated grants", flush=True)
+    finally:
+        docker("rm", "-f", "-v", fixture.container)
+
+
+if __name__ == "__main__":
+    main()

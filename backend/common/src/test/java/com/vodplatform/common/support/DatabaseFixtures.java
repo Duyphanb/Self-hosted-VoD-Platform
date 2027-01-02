@@ -65,7 +65,10 @@ public final class DatabaseFixtures {
     public static void removeAssets(JdbcTemplate jdbc, UUID episode) {
         jdbc.queryForList("select id from video_assets where episode_id=?", UUID.class, episode)
                 .forEach(asset -> removeRelease(jdbc, asset));
-        jdbc.update("delete from video_assets where episode_id=?", episode);
+        if (jdbc.queryForObject("select count(*) from episodes where id=? and active_video_asset_id is not null",
+                Integer.class, episode) == 0) {
+            jdbc.update("delete from video_assets where episode_id=?", episode);
+        }
     }
 
     public static void insertApproved(JdbcTemplate jdbc, UUID id, UUID episode, Integer duration,
@@ -76,6 +79,44 @@ public final class DatabaseFixtures {
     }
 
     public static void approveHard(JdbcTemplate jdbc, UUID id, UUID reviewer, int attempt) {
+        approveCandidate(jdbc, id, reviewer, attempt);
+        selectApproved(jdbc, id);
+    }
+
+    public static void selectApproved(JdbcTemplate jdbc, UUID asset) {
+        // Some read tests start with a legacy published shell. First selection always happens privately.
+        var restore = jdbc.queryForList("""
+                select t.id as title, e.id as episode, t.content_type='MOVIE' as movie,
+                       case when t.content_type='MOVIE' then t.status else e.status end as previous
+                from titles t join episodes e on e.title_id=t.id join video_assets a on a.episode_id=e.id
+                where a.id=? and e.active_video_asset_id is null
+                  and (case when t.content_type='MOVIE' then t.status else e.status end)<>'DRAFT'
+                """, asset);
+        for (var row : restore) {
+            if ((boolean) row.get("movie")) jdbc.update("update titles set status='DRAFT' where id=?", row.get("title"));
+            else jdbc.update("update episodes set status='DRAFT' where id=?", row.get("episode"));
+        }
+        jdbc.update("""
+                with selected as (
+                    update video_assets set timeline_id=coalesce(
+                        (select a.timeline_id from episodes e join video_assets a on a.id=e.active_video_asset_id
+                         where e.id=video_assets.episode_id), gen_random_uuid())
+                    where id=? returning episode_id,id
+                )
+                update episodes e set active_video_asset_id=s.id, activation_generation=activation_generation+1
+                from selected s where e.id=s.episode_id
+                """, asset);
+        for (var row : restore) {
+            if ((boolean) row.get("movie")) {
+                jdbc.update("update titles set status=? where id=?", row.get("previous"), row.get("title"));
+            } else {
+                jdbc.update("update episodes set status=? where id=?", row.get("previous"), row.get("episode"));
+            }
+        }
+    }
+
+    public static void approveCandidate(JdbcTemplate jdbc, UUID id, UUID reviewer, int attempt) {
+        readyJob(jdbc, id, attempt);
         jdbc.update("insert into subtitle_sets values (?,0)", id);
         jdbc.update("""
                 insert into vietsub_history(asset_id,revision,episode_id,attempt,set_revision,status,mode,
@@ -85,12 +126,20 @@ public final class DatabaseFixtures {
                 """, String.valueOf(attempt), reviewer, id);
     }
 
+    public static void readyJob(JdbcTemplate jdbc, UUID asset, int attempt) {
+        jdbc.update("""
+                insert into encoding_jobs(id, video_asset_id, status, attempt, queued_at, finished_at)
+                values (?,?,'READY',?,now(),now()) on conflict (video_asset_id,attempt) do nothing
+                """, UUID.randomUUID(), asset, attempt);
+    }
+
     public static void insertProgress(JdbcTemplate jdbc, UUID userId, UUID episodeId, int position,
             Integer duration, boolean finished, Timestamp played, Timestamp created) {
         jdbc.update("""
                 insert into playback_progress (user_id, episode_id, current_seconds, duration_seconds, finished,
-                                               last_played_at, created_at, updated_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?)
-                """, userId, episodeId, position, duration, finished, played, created, created);
+                                               last_played_at, created_at, updated_at, timeline_id)
+                values (?, ?, ?, ?, ?, ?, ?, ?, coalesce((select a.timeline_id from episodes e
+                    join video_assets a on a.id=e.active_video_asset_id where e.id=?), gen_random_uuid()))
+                """, userId, episodeId, position, duration, finished, played, created, created, episodeId);
     }
 }

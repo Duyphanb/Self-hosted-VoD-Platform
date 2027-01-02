@@ -71,13 +71,9 @@ public class EncodingRetry {
         int inserted = jdbc.update("""
                 INSERT INTO encoding_jobs (id, video_asset_id, attempt, status, queued_at, published_at)
                 SELECT ?, a.id, ?, 'QUEUED', a.updated_at, NULL FROM video_assets a
-                JOIN episodes e ON e.id = a.episode_id JOIN titles t ON t.id = e.title_id
                 WHERE a.id = ? AND a.status = 'QUEUED'
-                  AND (CASE WHEN t.content_type = 'MOVIE' THEN t.status ELSE e.status END) = 'DRAFT'
                 """, job, attempt, assetId);
-        if (inserted != 1) {
-            throw new ApiException(HttpStatus.CONFLICT, "VIDEO_DRAFT_REQUIRED", "Withdraw before changing video");
-        }
+        if (inserted != 1) throw conflict();
         return new EncodingJobMessage(job, assetId, attempt);
     }
 

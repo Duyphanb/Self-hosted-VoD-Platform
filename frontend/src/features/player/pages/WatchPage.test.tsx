@@ -735,6 +735,7 @@ function playbackInfo(overrides: Partial<PlaybackInfo> = {}): PlaybackInfo {
     videoAssetId,
     hlsManifestUrl: `/hls/video-assets/${videoAssetId}/master.m3u8`,
     resumeSeconds: 754,
+    activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
     progressGeneration: 0,
     nextEpisode: null, nextEpisodeUnavailable: false,
     durationSeconds: 3600,

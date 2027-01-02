@@ -88,12 +88,9 @@ class CustomListsIntegrationTests implements PostgresTestDatabase {
     @AfterEach
     void cleanup() {
         DatabaseFixtures.removeUser(jdbc, viewer);
-        jdbc.queryForList("select e.id from episodes e join titles t on t.id=e.title_id where t.slug like ?",
-                UUID.class, slugPrefix + "%").forEach(episode -> DatabaseFixtures.removeAssets(jdbc, episode));
+        jdbc.queryForList("select id from titles where slug like ?", UUID.class, slugPrefix + "%")
+                .forEach(title -> EpisodeFixtures.removeTitle(jdbc, title));
         DatabaseFixtures.removeUser(jdbc, other);
-        jdbc.update("delete from episodes where title_id in (select id from titles where slug like ?)",
-                slugPrefix + "%");
-        jdbc.update("delete from titles where slug like ?", slugPrefix + "%");
     }
 
     private ResultActions call(MockHttpServletRequestBuilder request, String auth) throws Exception {

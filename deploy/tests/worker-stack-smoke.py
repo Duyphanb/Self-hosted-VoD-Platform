@@ -189,8 +189,8 @@ def review_clip(stack, token, episode, asset):
         check(status == 200 and data.pop("videoAssetId") == str(asset)
               and data["attempt"] == preview["attempt"] and data["episodeId"] == str(episode),
               "Fixture changed during review")
-        data.pop("tracks")
-        return data
+        result = {key: data[key] for key in ("titleId", "episodeId", "ordinal", "attempt", "setRevision", "reviewRevision")}
+        return dict(result, expectedActivationGeneration=data["activationGeneration"])
 
     metadata = dict(binding(), language="vi", label="Việt", default=True, forced=False,
                     sourceFormat="VTT", rightsNote="Generated test pattern and tone")
@@ -206,10 +206,49 @@ def review_clip(stack, token, episode, asset):
     decision = dict(current, decision="APPROVE", mode="SIDECAR", rightsReference="Generated test pattern",
                     cutIdentity=str(asset), qaScope="Synthetic tone only", sourceMethods=["HUMAN"],
                     flagDispositions=[], hardsubConfirmed=False,
-                    samples=[dict(startMs=0, endMs=1000, disposition="Fixture cue verified")])
+                    samples=[dict(startMs=ms, endMs=ms+1, disposition="Synthetic tone verified")
+                             for ms in (0, preview["durationSeconds"] * 500, preview["durationSeconds"] * 800)],
+                    checks=[dict(point=point, sampleIndex=i) for i, point in enumerate(("START", "MIDDLE", "END"))]
+                           + [dict(point=point, notApplicableReason="No credits in generated clip")
+                              for point in ("AFTER_OP", "AFTER_ED")])
     status, result = stack.request(base + "/vietsub-review", token, json.dumps(decision).encode(),
                                    "application/json", method="PUT")
     check(status == 200 and result["status"] == "APPROVED", f"Fixture review rejected ({status})")
+
+
+def activate_clip(stack, token, episode, asset, timeline="NEW"):
+    path = f"/api/v1/admin/video-assets/{uuid.UUID(str(asset))}/activation"
+    status, plan = stack.request(path + "?timeline=" + timeline, token)
+    check(status == 200 and not plan["reasons"], f"Fixture activation blocked ({status})")
+    confirmation = plan["confirmation"]
+    check(confirmation["target"]["videoAssetId"] == str(asset) and confirmation["episodeId"] == str(episode)
+          and confirmation["timeline"] == timeline, "Activation confirmation target mismatch")
+    status, result = stack.request(path, token, json.dumps(confirmation).encode(), "application/json")
+    check(status == 200 and result["activeVideoAssetId"] == str(asset)
+          and result["activationGeneration"] == str(int(confirmation["expectedActivationGeneration"]) + 1),
+          f"Fixture activation failed ({status})")
+    return result
+
+
+def publish_fixture(stack, token, title, episode=None):
+    base = f"/api/v1/admin/titles/{uuid.UUID(str(title))}"
+    scope = "EPISODE" if episode else "TITLE"
+    path = base + "/publication?scope=" + scope + (f"&episodeId={episode}" if episode else "")
+    status, plan = stack.request(path, token)
+    check(status == 200 and plan["titleId"] == str(title) and not plan["reasons"],
+          f"Fixture publication blocked ({status})")
+    body = dict(scope=scope, expectedStatus="DRAFT", expectedTitleVersion=plan["titleVersion"],
+                expectedOrderVersion=plan["orderVersion"], publicationSnapshot=plan["publicationSnapshot"])
+    if episode or plan["type"] == "MOVIE":
+        item, = plan["episodes"]
+        check(item["eligible"] and (not episode or item["episodeId"] == str(episode)), "Publication target mismatch")
+        body["episode"] = {key: item[key] for key in (
+            "episodeId", "ordinal", "episodeStatus", "episodeVersion", "activeVideoAssetId",
+            "activationGeneration", "attempt", "setRevision", "reviewRevision")}
+    status, result = stack.request(base + "/publish", token, json.dumps(body).encode(), "application/json")
+    check(status == 200 and result["id"] == str(episode or title) and result["status"] == "PUBLISHED",
+          f"Fixture publication failed ({status})")
+    return result
 
 
 def encode_fixture(stack, token, episode):
@@ -227,12 +266,13 @@ def encode_fixture(stack, token, episode):
         check(state != "FAILED", "Fixture encode failed")
         if state == "READY":
             review_clip(stack, token, episode, asset)
+            activate_clip(stack, token, episode, asset)
             return asset
         time.sleep(1)
     raise SmokeError("Fixture encode timeout")
 
 
-def verify_hls(stack, movie, episode, asset, token, movie_payload, version):
+def verify_hls(stack, movie, episode, asset, token, version):
     """Probe the real edge and scoped backend storage; never include URLs or bodies in failures."""
     master = f"/hls/video-assets/{asset}/master.m3u8"
     status, headers, body = stack.raw_request(master, token)
@@ -240,11 +280,11 @@ def verify_hls(stack, movie, episode, asset, token, movie_payload, version):
           "DRAFT HLS must be hidden with 404")
     check(headers.get("Cache-Control") == "no-store", "DRAFT HLS cache policy")
     review_clip(stack, token, episode, asset)
-    publish = dict(movie_payload, status="PUBLISHED", expectedVersion=version)
-    status, published = stack.request(f"/api/v1/admin/titles/{movie}", token, json.dumps(publish).encode(),
-                                      "application/json", method="PUT")
-    check(status == 200 and published["status"] == "PUBLISHED" and published["version"] != version,
-          f"Publish with the reviewed title version failed ({status})")
+    check(stack.raw_request(master, token)[0] == 404, "QA made the candidate visible")
+    activate_clip(stack, token, episode, asset)
+    check(stack.raw_request(master, token)[0] == 404, "Activation made the draft visible")
+    published = publish_fixture(stack, token, movie)
+    check(published["version"] == str(int(version) + 1), "Wrong published version")
     status, playback = stack.request(f"/api/v1/episodes/{episode}/playback", token)
     check(status == 200 and playback.get("videoAssetId") == asset and playback.get("hlsManifestUrl") == master,
           "Playback must select the worker's READY asset")
@@ -387,13 +427,16 @@ def end_to_end(stack, image, pids_limit, timeout):
     # Job polling can outlast the access token. Authenticate the independent read phase freshly.
     token = admin_token()
     status, detail = stack.request(f"/api/v1/admin/titles/{movie}", token)
-    check(status == 200 and detail and detail["episode"]["videoStatus"] == "READY", "The episode does not report READY")
+    check(status == 200 and detail["episode"]["videoStatus"] != "READY", "Candidate marked active prematurely")
+    status, current = stack.request(f"/api/v1/admin/episodes/{episode}", token)
+    check(status == 200 and not current.get("currentReadyAssetId") and current["candidateCount"] == 1
+          and current["activationGeneration"] == "0", "Unexpected initial episode inventory")
     leftovers = stack.exec(stack.worker, 'find "$WORKER_TEMP_DIR" -mindepth 1 -maxdepth 1 -name "job-*"',
                            "job directories").strip()
     check(leftovers == "", "A job directory remains in WORKER_TEMP_DIR")
-    print("PASS movie reports videoStatus READY and the worker removed its job directory", flush=True)
+    print("PASS private candidate, no activation, worker removed its job directory", flush=True)
 
-    verify_hls(stack, movie, episode, asset, token, movie_payload, created["version"])
+    verify_hls(stack, movie, episode, asset, token, created["version"])
 
     peak = pids_peak(stack)
     if peak is None:

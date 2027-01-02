@@ -1274,6 +1274,54 @@ describe('HlsPlayer', () => {
       expect(waited).toBe(true);
     });
 
+    it('adopts a later generation in place after A to B to A on the same timeline', async () => {
+      const reloadPlaybackInfo = vi.fn(async () => playbackInfo({ activationGeneration: '3' }));
+      const { video } = await renderPlayer({ reloadPlaybackInfo });
+      startPlaying(video, 8);
+      fetchMock.mockImplementationOnce(async () => jsonResponse(apiError(409, 'VIDEO_ASSET_NOT_CURRENT'), 409));
+      setPlayback(video, { time: 63, paused: true });
+      fireEvent(video, new Event('pause'));
+      await settle();
+      expect(FakeHls.instances).toHaveLength(1);
+      expect(progressSaves()).toEqual([save(63), { ...save(63), activationGeneration: '3' }]);
+    });
+
+    it('shares one refetch with HLS and uses the server position on a different timeline', async () => {
+      let complete!: (info: PlaybackInfo) => void;
+      const reloadPlaybackInfo = vi.fn(() => new Promise<PlaybackInfo>(resolve => {
+        complete = resolve;
+      }));
+      const { video } = await renderPlayer({ reloadPlaybackInfo });
+      startPlaying(video, 8);
+      fetchMock.mockImplementationOnce(async () => jsonResponse(apiError(409, 'VIDEO_ASSET_NOT_CURRENT'), 409));
+      setPlayback(video, { time: 63, paused: true });
+      fireEvent(video, new Event('pause'));
+      await settle();
+      emitError(fatalNetworkError(SEGMENT_URL, 404));
+      complete(playbackInfo({ timelineId: THIRD_ASSET_ID, activationGeneration: '3', resumeSeconds: 4 }));
+      await waitFor(() => expect(FakeHls.instances).toHaveLength(2));
+      expect(reloadPlaybackInfo).toHaveBeenCalledOnce();
+      expect(FakeHls.latest().config.startPosition).toBe(4);
+      expect(progressSaves()).toEqual([save(63)]);
+    });
+
+    it('does not send an exit save when an activation obscures a progress reset while paused', async () => {
+      const reloadPlaybackInfo = vi.fn(async () => playbackInfo({ activationGeneration: '3', progressGeneration: 9 }));
+      const { video } = await renderPlayer({ reloadPlaybackInfo });
+      startPlaying(video, 8);
+      fetchMock.mockImplementationOnce(async () => jsonResponse(apiError(409, 'VIDEO_ASSET_NOT_CURRENT'), 409));
+      setPlayback(video, { time: 63, paused: true });
+      fireEvent(video, new Event('pause'));
+      await settle();
+      fireEvent(window, new Event('pagehide'));
+      expect(progressSaves()).toEqual([save(63)]);
+      startPlaying(video, 64);
+      setPlayback(video, { time: 65, paused: true });
+      fireEvent(video, new Event('pause'));
+      await settle();
+      expect(progressSaves().at(-1)).toEqual({ ...save(65), activationGeneration: '3', progressGeneration: 9 });
+    });
+
     it('reloads with the new asset after 409 VIDEO_ASSET_NOT_CURRENT and saves for that asset', async () => {
       const reloadPlaybackInfo = vi.fn(async () => playbackInfo({ videoAssetId: NEW_ASSET_ID }));
       const { video } = await renderPlayer({ reloadPlaybackInfo });
@@ -1922,7 +1970,7 @@ function progressUrl(): string {
 }
 
 function save(currentSeconds: number, finished = false) {
-  return { videoAssetId: ASSET_ID, currentSeconds, finished, progressGeneration: 0 };
+  return { videoAssetId: ASSET_ID, currentSeconds, finished, activationGeneration: '1', progressGeneration: 0 };
 }
 
 function playbackInfo(overrides: Partial<PlaybackInfo> = {}): PlaybackInfo {
@@ -1933,6 +1981,7 @@ function playbackInfo(overrides: Partial<PlaybackInfo> = {}): PlaybackInfo {
     videoAssetId,
     hlsManifestUrl: `/hls/video-assets/${videoAssetId}/master.m3u8`,
     resumeSeconds: 0,
+    activationGeneration: '1', timelineId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
     progressGeneration: 0,
     nextEpisode: null, nextEpisodeUnavailable: false,
     durationSeconds: 600,

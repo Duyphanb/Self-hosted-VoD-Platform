@@ -572,16 +572,16 @@ class WorkerOrchestrationIntegrationTests {
     }
 
     private static void abortReady(java.sql.Connection blocker, Job job) throws Exception {
-        // Test-only inversion. READY has locked title, episode and asset, and is waiting for our job.
+        // Test-only inversion. READY has locked the asset, and is waiting for our job.
         var point = blocker.setSavepoint();
         try (var query = blocker.createStatement()) {
             await("READY blocked at job", () -> {
                 try (var rows = query.executeQuery("""
-                        -- A heartbeat can also be waiting for the job. Only READY already holds the title.
+                        -- A heartbeat can also be waiting for the job. Only READY already holds the asset.
                         SELECT EXISTS (SELECT FROM pg_locks waiter
                             WHERE NOT waiter.granted AND pg_backend_pid() = ANY(pg_blocking_pids(waiter.pid))
                               AND EXISTS (SELECT FROM pg_locks held WHERE held.pid=waiter.pid AND held.granted
-                                  AND held.relation='public.titles'::regclass AND held.mode='RowShareLock'))
+                                  AND held.relation='public.video_assets'::regclass AND held.mode='RowShareLock'))
                         """)) {
                     rows.next();
                     return rows.getBoolean(1);
@@ -589,8 +589,7 @@ class WorkerOrchestrationIntegrationTests {
             });
         }
         try (var lock = blocker.prepareStatement("""
-                SELECT t.id FROM titles t JOIN episodes e ON t.id = e.title_id
-                JOIN video_assets a ON e.id = a.episode_id WHERE a.id = ? FOR NO KEY UPDATE OF t
+                SELECT id FROM video_assets WHERE id = ? FOR UPDATE
                 """)) {
             lock.setObject(1, job.asset());
             try (var rows = lock.executeQuery()) {
@@ -784,6 +783,11 @@ class WorkerOrchestrationIntegrationTests {
                     SELECT id,1,episode_id,?,0,'APPROVED','HARD','{}',?,'{"decision":"APPROVE","mode":"HARD"}'
                     FROM video_assets WHERE id=? AND status='READY'
                     """, String.valueOf(job.attempt()), reviewer, job.asset());
+            update(db, "UPDATE video_assets SET timeline_id=gen_random_uuid() WHERE id=?", job.asset());
+            update(db, """
+                    UPDATE episodes SET active_video_asset_id=?, activation_generation=1
+                    WHERE id=(SELECT episode_id FROM video_assets WHERE id=?)
+                    """, job.asset(), job.asset());
             update(db, """
                     UPDATE episodes SET status='PUBLISHED'
                     WHERE id=(SELECT episode_id FROM video_assets WHERE id=?)

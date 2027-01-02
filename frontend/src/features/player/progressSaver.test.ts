@@ -246,7 +246,7 @@ function createHarness(): Harness {
 }
 
 function position(currentSeconds: number, finished = false): ProgressSave {
-  return { videoAssetId: ASSET_ID, currentSeconds, finished, progressGeneration: 0 };
+  return { videoAssetId: ASSET_ID, currentSeconds, finished, activationGeneration: '1', progressGeneration: 0 };
 }
 
 function apiError(status: number, code: string): object {

@@ -22,8 +22,11 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ContextConfiguration;
 
-/** H2 mapping checks; the PostgreSQL suite validates the real Flyway V1-V5 schema. */
-@DataJpaTest
+/**
+ * This slice inspects the two ORM-generated tables only. The other H2 repository slices include
+ * catalog entities and add JDBC-only activation columns and views via schema.sql.
+ */
+@DataJpaTest(properties = "spring.sql.init.mode=never")
 @ContextConfiguration(classes = EncodingConfiguration.class)
 class EncodingSchemaMappingTest {
 

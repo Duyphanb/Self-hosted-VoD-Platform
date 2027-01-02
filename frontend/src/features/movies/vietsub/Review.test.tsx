@@ -15,19 +15,26 @@ vi.mock('./Preview', () => ({
   </>
 }));
 
-function begin(opening = false, ending = false) {
+function begin(opening = false, ending = false, method = 'Có sẵn') {
+  fireEvent.change(screen.getByLabelText('Căn cứ cho phép sử dụng phụ đề'), { target: { value: 'Giấy phép' } });
+  fireEvent.click(screen.getByLabelText(method));
   fireEvent.change(screen.getByLabelText('Bản dựng và âm thanh'), { target: { value: 'Bản 1' } });
+  const hard = screen.queryByLabelText('Bản này có thoại tiếng Việt đọc được ngay trên hình');
+  if (hard) fireEvent.click(hard);
   const applies = screen.getAllByLabelText('Có cảnh cần kiểm tra');
   const omitted = screen.getAllByLabelText('Không áp dụng');
   fireEvent.click(opening ? applies[0] : omitted[0]);
   fireEvent.click(ending ? applies[1] : omitted[1]);
+  for (const field of screen.queryAllByLabelText(/Lý do không áp dụng/)) {
+    fireEvent.change(field, { target: { value: 'Không có đoạn này trong bản phim' } });
+  }
   fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo · Kiểm tra mốc' }));
 }
 
 it('holds the inverse until both layers fit the new playlist and the editor is writable', () => {
   const props = {
     episode: {} as AdminEpisode,
-    snapshot: { durationSeconds: 2, tracks: [{ forced: true }, { forced: false }] } as Snapshot,
+    snapshot: { durationSeconds: 2, managed: [{}], tracks: [{ forced: true }, { forced: false }] } as Snapshot,
     identity: {} as AuthenticationSnapshot,
     timeline: {
       dialogue: [{ startMs: 100, endMs: 800, lines: [['Chào']] }],
@@ -50,7 +57,7 @@ it('holds the inverse until both layers fit the new playlist and the editor is w
 
 it.each(['confirm', 'cancel'])('restores the sample shortcut after %s', action => {
   render(<Review episode={{} as AdminEpisode} identity={{} as AuthenticationSnapshot}
-    snapshot={{ durationSeconds: 2, tracks: [], videoAssetId: 'preview', hlsManifestUrl: '', status: 'PENDING',
+    snapshot={{ durationSeconds: 2, managed: [], hardCleanupRequired: false, activationGeneration: '0', tracks: [], videoAssetId: 'preview', hlsManifestUrl: '', status: 'PENDING',
       titleId: 'title', episodeId: 'episode', ordinal: 1, attempt: '1', setRevision: '0', reviewRevision: '0' }}
     timeline={{ dialogue: [], signs: [] }} editable save={vi.fn()} onInvalid={vi.fn()} />);
   const video = screen.getByTestId('preview');
@@ -78,7 +85,7 @@ it.each(['confirm', 'cancel'])('restores the sample shortcut after %s', action =
 function openReview([firstEnd, lastStart] = [9000, 10000], opening = false, signsOnly = false) {
   const save = vi.fn();
   render(<Review episode={{} as AdminEpisode} identity={{} as AuthenticationSnapshot}
-    snapshot={{ durationSeconds: 30, tracks: signsOnly ? [{ forced: true }] :
+    snapshot={{ durationSeconds: 30, managed: [{}], tracks: signsOnly ? [{ forced: true }] :
       [{ forced: false }, { forced: true }] } as Snapshot}
     timeline={{
       dialogue: signsOnly ? [] : [
@@ -142,9 +149,7 @@ it('keeps the actual frame inside the approved cue and leaves free anchors indep
   }
   fireEvent.click(screen.getByText('Tiếp theo · Xác nhận'));
   fill('Đồng bộ lời thoại, hình và âm thanh', 'ok');
-  fill('Căn cứ cho phép sử dụng phụ đề', 'QA');
   fill(/^Phạm vi kiểm tra/, 'QA');
-  fireEvent.click(screen.getByLabelText('Có sẵn'));
   fireEvent.click(screen.getByLabelText(/^Đã đối chiếu đủ thoại/));
   fireEvent.click(screen.getByText('Xác nhận duyệt Vietsub'));
   expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ value: expect.objectContaining({
@@ -181,7 +186,7 @@ function openHard(reviewing = true) {
   const save = vi.fn();
   const props = {
     episode: {} as AdminEpisode, identity: {} as AuthenticationSnapshot, save, editable: true,
-    onInvalid: vi.fn(), snapshot: { durationSeconds: 2, tracks: [] } as unknown as Snapshot,
+    onInvalid: vi.fn(), snapshot: { durationSeconds: 2, managed: [], hardCleanupRequired: false, activationGeneration: '0', tracks: [] } as unknown as Snapshot,
     timeline: { dialogue: [], signs: [] }
   };
   const { rerender } = render(<Review {...props} reviewing={reviewing} />);
@@ -231,16 +236,13 @@ it('keeps one video and an unfinished review when switching back from a read-onl
 
 it.each(['AI', 'Nhận giọng nói'])('requires explicit %s checks and all HARD evidence on a short clip', method => {
   const { save, switchMode } = openHard();
-  begin();
+  begin(false, false, method);
   sampleThirds();
   fireEvent.click(screen.getByText('Tiếp theo · Xác nhận'));
   const approve = screen.getByRole('button', { name: 'Xác nhận duyệt Vietsub' });
   expect(approve).toBeDisabled();
-  expect(screen.queryByLabelText(/^Đã kiểm tra phần dùng AI/)).toBeNull();
   fireEvent.change(screen.getByLabelText('Đồng bộ lời thoại, hình và âm thanh'), { target: { value: 'ok' } });
-  fireEvent.change(screen.getByLabelText('Căn cứ cho phép sử dụng phụ đề'), { target: { value: 'Giấy phép' } });
   fireEvent.change(screen.getByLabelText('Phạm vi kiểm tra'), { target: { value: 'Đoạn ngắn, không nhạc' } });
-  fireEvent.click(screen.getByLabelText(method));
   const attestation = screen.getByLabelText(/^Đã kiểm tra phần dùng AI/);
   expect(attestation).not.toBeChecked();
   fireEvent.click(screen.getByLabelText(/^Đã kiểm tra chữ tiếng Việt/));
@@ -251,8 +253,12 @@ it.each(['AI', 'Nhận giọng nói'])('requires explicit %s checks and all HARD
   switchMode(false);
   switchMode(true);
   fireEvent.click(screen.getByText('Tiếp theo · Xác nhận'));
-  expect(screen.getByLabelText('Căn cứ cho phép sử dụng phụ đề')).toHaveValue('Giấy phép');
   expect(approve).toBeEnabled();
+  fireEvent.click(screen.getByText('Bước trước'));
+  fireEvent.click(screen.getByText('Bước trước'));
+  expect(screen.getByLabelText('Căn cứ cho phép sử dụng phụ đề')).toHaveValue('Giấy phép');
+  fireEvent.click(screen.getByText('Tiếp theo · Kiểm tra mốc'));
+  fireEvent.click(screen.getByText('Tiếp theo · Xác nhận'));
   expect(save).not.toHaveBeenCalled();
   fireEvent.click(approve);
   expect(save).toHaveBeenCalledExactlyOnceWith({ kind: 'decision', value: expect.objectContaining({

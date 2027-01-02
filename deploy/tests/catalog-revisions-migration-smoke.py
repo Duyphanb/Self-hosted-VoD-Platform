@@ -79,14 +79,14 @@ class Fixture:
         self.init(destination)
         print("PASS isolated restore", destination, "bytes", len(dump.encode()), flush=True)
 
-    def migrate(self, database, target, failure=None):
+    def migrate(self, database, target, failure=None, *, worker="fixture_worker"):
         start = time.monotonic()
         result = docker("run", "--rm", "--network", "container:" + self.container,
                         "-v", f"{SCHEMA['MIGRATIONS']}:/flyway/sql:ro", "-v", f"{DEPLOY / 'flyway'}:/flyway/callbacks:ro",
                         "-e", f"FLYWAY_URL=jdbc:postgresql://localhost:5432/{database}",
                         "-e", "FLYWAY_USER=fixture_owner", "-e", "FLYWAY_PASSWORD=owner-fixture-only",
                         FLYWAY_IMAGE, "-locations=filesystem:/flyway/sql,filesystem:/flyway/callbacks",
-                        "-placeholders.backend_role=fixture_backend", "-placeholders.worker_role=fixture_worker",
+                        "-placeholders.backend_role=fixture_backend", f"-placeholders.worker_role={worker}",
                         "-validateMigrationNaming=true", f"-target={target}", "migrate", check=False)
         output = result.stdout + result.stderr
         if failure:

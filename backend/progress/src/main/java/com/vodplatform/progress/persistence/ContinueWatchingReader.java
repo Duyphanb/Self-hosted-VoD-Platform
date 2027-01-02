@@ -14,7 +14,7 @@ public class ContinueWatchingReader {
     private static final String SELECT = """
             WITH anchors AS (
                 SELECT DISTINCT ON (e.title_id) e.title_id, e.id, e.ordinal, p.finished, p.last_played_at
-                FROM playback_progress p
+                FROM effective_playback_progress p
                 JOIN episodes e ON e.id = p.episode_id
                 JOIN titles t ON t.id = e.title_id
                 WHERE p.user_id = :userId AND e.status IN (:statuses) AND t.status IN (:statuses)
@@ -27,12 +27,12 @@ public class ContinueWatchingReader {
             FROM anchors anchor
             LEFT JOIN LATERAL (
                 SELECT next.id, next.status FROM episodes next
-                WHERE next.title_id = anchor.title_id AND next.ordinal > anchor.ordinal
+                WHERE next.title_id = anchor.title_id AND next.ordinal = anchor.ordinal + 1
                 ORDER BY next.ordinal LIMIT 1
             ) successor ON anchor.finished
             JOIN episodes episode ON episode.id = CASE WHEN anchor.finished THEN successor.id ELSE anchor.id END
             JOIN released_episode_assets asset ON asset.episode_id = episode.id
-            LEFT JOIN playback_progress p ON p.episode_id = episode.id AND p.user_id = :userId
+            LEFT JOIN effective_playback_progress p ON p.episode_id = episode.id AND p.user_id = :userId
             LEFT JOIN continue_watching_hidden hidden ON hidden.user_id = :userId AND hidden.title_id = anchor.title_id
             WHERE (hidden.hidden_at IS NULL OR anchor.last_played_at > hidden.hidden_at)
               AND ((anchor.finished AND successor.status IN (:statuses) AND NOT coalesce(p.finished, false))

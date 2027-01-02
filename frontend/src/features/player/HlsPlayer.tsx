@@ -90,21 +90,24 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
   const [source, setSource] = useState<PlayerSource>(() => ({
     videoAssetId: playbackInfo.videoAssetId,
     manifestUrl: playbackInfo.hlsManifestUrl,
+    timelineId: playbackInfo.timelineId,
     startSeconds: playbackInfo.resumeSeconds,
     progressGeneration: playbackInfo.progressGeneration,
+    activationGeneration: playbackInfo.activationGeneration,
     attempt: 0
   }));
   const memory = useRef<PlayerMemory>({
     hasPlayed: false,
     lastPosition: playbackInfo.resumeSeconds,
     progressGeneration: playbackInfo.progressGeneration,
+    activationGeneration: playbackInfo.activationGeneration,
     endedAt: null
   });
   const reloadPlaybackInfoRef = useRef(reloadPlaybackInfo);
   // One saver for the player's whole life keeps every save in order across reloads and asset changes.
   // The running load sets what a 409 VIDEO_ASSET_NOT_CURRENT does.
   const [{ saver, assetNotCurrentHandler, progressSupersededHandler }] = useState(() => {
-    const handler: { current: (videoAssetId: string) => void } = { current: () => undefined };
+    const handler: { current: (snapshot: ProgressSave) => void } = { current: () => undefined };
     const superseded: { current: (snapshot: ProgressSave) => void } = { current: () => undefined };
     const progressSaver = new ProgressSaver({
       save: (snapshot) => {
@@ -126,7 +129,7 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
           saveProgressOnUnload(client, episodeId, snapshot, playerIdentity);
         }
       },
-      onAssetNotCurrent: (videoAssetId) => handler.current(videoAssetId),
+      onAssetNotCurrent: (snapshot) => handler.current(snapshot),
       onProgressSuperseded: (snapshot) => superseded.current(snapshot)
     });
     return { saver: progressSaver, assetNotCurrentHandler: handler, progressSupersededHandler: superseded };
@@ -168,6 +171,8 @@ function PlaybackSession({ episodeId, playbackInfo, reloadPlaybackInfo, pendingS
     setSource((previous) => ({
       videoAssetId: nextPlaybackInfo?.videoAssetId ?? previous.videoAssetId,
       manifestUrl: nextPlaybackInfo?.hlsManifestUrl ?? previous.manifestUrl,
+      activationGeneration: nextPlaybackInfo?.activationGeneration ?? memory.current.activationGeneration,
+      timelineId: nextPlaybackInfo?.timelineId ?? previous.timelineId,
       startSeconds,
       progressGeneration: nextPlaybackInfo?.progressGeneration ?? memory.current.progressGeneration,
       attempt: previous.attempt + 1

@@ -41,7 +41,10 @@ pm.test('Generated clip has a reviewed Vietnamese cue', function (done) {
 
     function binding(info, next) {
         request(route + '/subtitles', 200, response => {
-            const {videoAssetId, tracks, ...fields} = response.json();
+            const {videoAssetId, tracks, previewTrackIds, hardCleanupRequired, activationGeneration, ...fields} = response.json();
+            fields.expectedActivationGeneration = activationGeneration;
+            pm.expect(hardCleanupRequired).to.equal(false);
+            pm.expect(previewTrackIds).to.eql(tracks.map(item => item.id));
             pm.expect(videoAssetId).to.equal(asset);
             pm.expect(fields.episodeId).to.equal(episode);
             pm.expect(fields.attempt).to.equal(info.attempt);
@@ -63,16 +66,53 @@ pm.test('Generated clip has a reviewed Vietnamese cue', function (done) {
                     const review = {...current, mode: 'SIDECAR', decision: 'APPROVE', cutIdentity: asset,
                         rightsReference: 'Generated test pattern', qaScope: 'Synthetic tone only',
                         flagDispositions: [], sourceMethods: ['HUMAN'], hardsubConfirmed: false,
-                        samples: [{startMs: 0, endMs: 1000, disposition: 'Fixture cue verified'}]};
+                        samples: [0, 2000, 3200].map(startMs => ({
+                            startMs, endMs: startMs + 1, disposition: 'Generated tone verified'
+                        })),
+                        checks: ['START', 'MIDDLE', 'END'].map((point, sampleIndex) => ({point, sampleIndex}))
+                            .concat(['AFTER_OP', 'AFTER_ED'].map(point => ({
+                                point, notApplicableReason: 'No credits in generated clip'
+                            })))};
                     request(route + '/vietsub-review', 200, result => {
                         pm.expect(result.json().status).to.equal('APPROVED');
-                        done();
+                        activate(info);
                     }, 'PUT', 'application/json', JSON.stringify(review));
                 });
             });
         }, 'POST', 'multipart/form-data; boundary=vodfixture', body);
     }
 
+    function activate(info) {
+        request(route + '/activation?timeline=NEW', 200, response => {
+            const {confirmation, reasons} = response.json();
+            pm.expect(reasons).to.eql([]);
+            pm.expect(confirmation.active || null).to.equal(null);
+            pm.expect(confirmation.target.videoAssetId).to.equal(asset);
+            pm.expect(confirmation.episodeId).to.equal(episode);
+            pm.expect(confirmation.expectedVisibility).to.equal('PRIVATE');
+            request(route + '/activation', 200, result => {
+                pm.expect(result.json().activeVideoAssetId).to.equal(asset);
+                pm.expect(result.json().activationGeneration).to.equal('1');
+                request('/api/v1/admin/titles/' + info.titleId + '/publication?scope=TITLE', 200, response => {
+                    const plan = response.json();
+                    pm.expect(plan.reasons).to.eql([]);
+                    pm.expect(plan.episodes.length).to.equal(1);
+                    const {eligible, reasons, mode, reviewStatus, ...binding} = plan.episodes[0];
+                    pm.expect(eligible).to.equal(true);
+                    pm.expect(binding.activeVideoAssetId).to.equal(asset);
+                    pm.expect(binding.episodeId).to.equal(episode);
+                    pm.variables.set('fixturePublication', JSON.stringify({
+                        scope: 'TITLE', expectedTitleVersion: plan.titleVersion,
+                        expectedOrderVersion: plan.orderVersion, expectedStatus: 'DRAFT',
+                        publicationSnapshot: plan.publicationSnapshot, episode: binding
+                    }));
+                    done();
+                });
+            }, 'POST', 'application/json', JSON.stringify(confirmation));
+        });
+    }
+
+    pm.variables.unset('fixturePublication');
     pm.expect(pm.response.code).to.equal(202);
     pm.expect(asset).to.be.a('string');
     preview();

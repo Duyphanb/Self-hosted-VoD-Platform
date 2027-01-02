@@ -3,6 +3,7 @@ package com.vodplatform.common.vietsub;
 import static com.vodplatform.common.vietsub.CueParser.invalid;
 import static com.vodplatform.common.vietsub.SubtitleService.conflict;
 
+import com.vodplatform.shared.web.CanonicalUuid;
 import com.vodplatform.shared.error.ApiException;
 import com.vodplatform.shared.error.ApiFieldError;
 import com.vodplatform.shared.validation.UnicodeText;
@@ -16,7 +17,7 @@ import org.springframework.http.HttpStatus;
 
 final class Evidence {
     private static final Set<String> FIELDS = Set.of("decision", "mode", "reason", "rightsReference",
-            "cutIdentity", "qaScope", "samples", "sourceMethods", "flagDispositions", "aiAttested", "hardsubConfirmed");
+            "cutIdentity", "qaScope", "checks", "scope", "rightsRootIds", "samples", "sourceMethods", "flagDispositions", "aiAttested", "hardsubConfirmed");
 
     // These bodies are decoded as maps, so Jackson's typed String validation does not run.
     static void validateStringFields(Map<String, Object> fields) {
@@ -85,6 +86,12 @@ final class Evidence {
         }
         boolean revoke = "REVOKE".equals(fields.get("decision"));
         if (!revoke && !"APPROVE".equals(fields.get("decision"))) throw invalid("decision");
+        if (revoke) {
+            sharedRoots(fields);
+            if (fields.containsKey("checks")) throw invalid("checks");
+        } else if (fields.containsKey("scope") || fields.containsKey("rightsRootIds")) {
+            throw invalid("scope");
+        }
         if (revoke || fields.containsKey("reason")) text(fields.get("reason"));
         for (String key : List.of("rightsReference", "cutIdentity", "qaScope")) {
             if (!revoke || fields.containsKey(key)) text(fields.get(key));
@@ -117,6 +124,57 @@ final class Evidence {
             long finish = number(range.get("endMs"));
             if (start < 0 || start >= finish || finish > end) throw invalid("samples");
         }
+        if (!revoke) validateChecks(fields.get("checks"), samples, end);
+    }
+
+    private static void validateChecks(Object value, List<?> samples, long end) {
+        if (!(value instanceof List<?> checks) || checks.size() != 5) throw invalid("checks");
+        var points = List.of("START", "MIDDLE", "END", "AFTER_OP", "AFTER_ED");
+        var seen = new HashSet<String>();
+        var thirds = new HashSet<Integer>();
+        for (Object item : checks) {
+            if (!(item instanceof Map<?, ?> check) || !(check.get("point") instanceof String point)
+                    || !seen.add(point) || !points.contains(point)) throw invalid("checks");
+            int third = points.indexOf(point);
+            if (third > 2 && check.keySet().equals(Set.of("point", "notApplicableReason"))) {
+                checkString("notApplicableReason", check.get("notApplicableReason"));
+                text(check.get("notApplicableReason"));
+                continue;
+            }
+            if (!(check.get("sampleIndex") instanceof Integer index) || index < 0 || index >= samples.size()) {
+                throw invalid("sampleIndex");
+            }
+            long start = number(((Map<?, ?>) samples.get(index)).get("startMs"));
+            if (third > 2) {
+                // OP/ED markers are QA evidence, never changes to catalog timing.
+                long boundary = number(check.get("boundaryMs"));
+                if (check.size() != 3 || boundary < 0 || start < boundary) throw invalid("boundaryMs");
+            } else {
+                if (check.size() != 2 || !thirds.add(index)) throw invalid("checks");
+                if (end != Long.MAX_VALUE && (start < (third * end + 2) / 3
+                        || start >= ((third + 1) * end + 2) / 3)) throw invalid("sampleIndex");
+            }
+        }
+    }
+
+    static List<java.util.UUID> sharedRoots(Map<String,Object> input) {
+        if ("ASSET".equals(input.get("scope")) && !input.containsKey("rightsRootIds")) return List.of();
+        if (!"SHARED_RIGHTS".equals(input.get("scope"))
+                || !(input.get("rightsRootIds") instanceof List<?> ids) || ids.isEmpty() || ids.size() > 2) {
+            throw invalid("scope");
+        }
+        var roots = new java.util.ArrayList<java.util.UUID>();
+        for (Object id : ids) {
+            if (!(id instanceof String value)) throw invalid("rightsRootIds");
+            try {
+                var root = CanonicalUuid.parse(value);
+                if (roots.contains(root)) throw invalid("rightsRootIds");
+                roots.add(root);
+            } catch (IllegalArgumentException malformed) {
+                throw invalid("rightsRootIds");
+            }
+        }
+        return List.copyOf(roots);
     }
 
     static long end(byte[] bytes, int seconds) {
@@ -151,6 +209,8 @@ final class Evidence {
         }
         if (pending != null || segments.isEmpty() || sum.compareTo(BigDecimal.valueOf(seconds + 1L)) > 0
                 || sum.compareTo(BigDecimal.valueOf(seconds - 2L)) < 0) throw conflict();
-        return sum.movePointRight(3).longValue();
+        long end = sum.movePointRight(3).longValue();
+        if (end <= 0) throw conflict();
+        return end;
     }
 }

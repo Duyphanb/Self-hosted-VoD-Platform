@@ -108,7 +108,9 @@ class HomeAvailabilityApiIntegrationTests implements PostgresTestDatabase {
         UUID a = title(1);
         UUID b = title(1);
         UUID film = title(2);
+        jdbc.update("UPDATE titles SET status = 'DRAFT' WHERE id = ?", film);
         jdbc.update("UPDATE titles SET content_type = 'MOVIE' WHERE id = ?", film);
+        jdbc.update("UPDATE titles SET status = 'PUBLISHED' WHERE id = ?", film);
         update(film, 2, "Excluded", 5, FIRST);
         jdbc.update("UPDATE titles SET status = 'DRAFT' WHERE id = ?", title(5));
         jdbc.update("UPDATE episodes SET status = 'ARCHIVED' WHERE title_id = ?", title(6));

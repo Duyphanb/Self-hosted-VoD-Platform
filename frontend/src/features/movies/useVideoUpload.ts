@@ -94,9 +94,8 @@ export function useVideoUpload(movieId: string, requestedEpisodeId?: string, pin
         const episode = requestedEpisodeId
           ? await getAdminEpisode(apiClient, requestedEpisodeId, controller.signal) : null;
         const checkedEpisode = episode ?? movie?.episode;
-        if ((movie && (movie.id !== movieId || movie.contentType !== 'MOVIE' || movie.status !== 'DRAFT'))
-          || (!film && episode && episode.status !== 'DRAFT')) {
-          finish({ kind: 'notSent', message: studio.mustWithdraw, requestId: null });
+        if (movie && (movie.id !== movieId || movie.contentType !== 'MOVIE')) {
+          finish({ kind: 'notSent', message: studio.changed, requestId: null });
           return;
         }
         if ((pinnedId && pinnedId !== checkedEpisode?.id) || (movie && episode && movie.episode?.id !== episode.id)) {

@@ -37,6 +37,20 @@ class VideoAssetRepositoryTest {
     @Autowired EntityManager entityManager;
     @Autowired JdbcTemplate jdbc;
 
+    private void selectAsset(UUID asset) {
+        UUID title = uuid(900);
+        jdbc.update("""
+                insert into titles (id,title,slug,description,status,created_at,updated_at,content_type)
+                values (?, 'Fixture', 'fixture', 'Fixture', 'DRAFT', now(), now(), 'MOVIE')
+                """, title);
+        jdbc.update("""
+                insert into episodes (id,title_id,ordinal,status,created_at,updated_at,
+                                      active_video_asset_id,activation_generation)
+                values (?, ?, 1, 'PUBLISHED', now(), now(), ?, 1)
+                """, uuid(10), title, asset);
+        jdbc.update("update video_assets set timeline_id=? where id=?", UUID.randomUUID(), asset);
+    }
+
     @Test
     void newestAndCurrentAreEmptyWithoutAssets() {
         assertThat(assets.findNewestByEpisodeId(uuid(10))).isEmpty();
@@ -49,13 +63,14 @@ class VideoAssetRepositoryTest {
                 asset(uuid(1), uuid(10), VideoAssetStatus.FAILED, T0.plusSeconds(1)),
                 asset(uuid(100), uuid(20), VideoAssetStatus.QUEUED, T0.plusSeconds(2))));
 
+        selectAsset(uuid(99));
         assertThat(assets.findNewestByEpisodeId(uuid(10))).get().extracting(VideoAsset::getId).isEqualTo(uuid(1));
         assertThat(assets.findCurrentReadyByEpisodeId(uuid(10))).get()
                 .extracting(VideoAsset::getId).isEqualTo(uuid(99));
     }
 
     @Test
-    void tiesUseUnsignedDatabaseUuidOrderingForNewestAndCurrent() {
+    void tiesUseUnsignedDatabaseUuidOrderingOnlyForNewest() {
         UUID lower = UUID.fromString("7fffffff-ffff-ffff-ffff-ffffffffffff");
         UUID higher = UUID.fromString("80000000-0000-0000-0000-000000000000");
         assertThat(higher.compareTo(lower)).isNegative();
@@ -63,8 +78,10 @@ class VideoAssetRepositoryTest {
                 asset(higher, uuid(10), VideoAssetStatus.READY, T0),
                 asset(uuid(1), uuid(10), VideoAssetStatus.READY, T0.minusSeconds(1))));
 
+        assertThat(assets.findCurrentReadyByEpisodeId(uuid(10))).isEmpty();
+        selectAsset(lower);
         assertThat(assets.findNewestByEpisodeId(uuid(10))).get().extracting(VideoAsset::getId).isEqualTo(higher);
-        assertThat(assets.findCurrentReadyByEpisodeId(uuid(10))).get().extracting(VideoAsset::getId).isEqualTo(higher);
+        assertThat(assets.findCurrentReadyByEpisodeId(uuid(10))).get().extracting(VideoAsset::getId).isEqualTo(lower);
     }
 
     @ParameterizedTest
@@ -74,6 +91,7 @@ class VideoAssetRepositoryTest {
                 asset(uuid(2), uuid(10), VideoAssetStatus.READY, T0.plusSeconds(1)),
                 asset(uuid(3), uuid(10), replacement, T0.plusSeconds(2))));
 
+        selectAsset(uuid(2));
         assertThat(assets.findCurrentReadyByEpisodeId(uuid(10))).get().extracting(VideoAsset::getId).isEqualTo(uuid(2));
         assertThat(assets.findNewestByEpisodeId(uuid(10))).get().extracting(VideoAsset::getId).isEqualTo(uuid(3));
     }
@@ -94,6 +112,7 @@ class VideoAssetRepositoryTest {
         assets.saveAllAndFlush(List.of(asset(uuid(1), uuid(10), VideoAssetStatus.READY, T0),
                 asset(uuid(2), uuid(10), VideoAssetStatus.FAILED, T0.plusSeconds(1))));
 
+        selectAsset(uuid(1));
         assertThat(assets.findNewestByEpisodeId(uuid(10))).get()
                 .satisfies(asset -> {
                     assertThat(asset.getId()).isEqualTo(uuid(2));

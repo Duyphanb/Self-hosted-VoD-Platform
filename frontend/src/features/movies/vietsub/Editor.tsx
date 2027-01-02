@@ -8,7 +8,7 @@ import { useApiClient, useAuth } from '../../auth/AuthContext';
 import { inspectFile, InvalidSubtitleError, type SubtitleCue } from '../../player/subtitleCues';
 import type { AdminEpisode } from '../catalogAdminApi';
 import { canCheckDecision, conflict, fitsReviewBody, readSnapshot, readTimeline, StaleMapping, unchanged, writeChange,
-  readDecision, revokeDecision, type Change, type DecisionSnapshot, type Snapshot, type Timeline } from './adminApi';
+  readDecision, revokeDecision, withdrawal, type Change, type DecisionSnapshot, type Snapshot, type Timeline } from './adminApi';
 import type { Row } from './matching';
 import { Review } from './Review';
 import { sameTimeline, shift } from './timing';
@@ -114,9 +114,9 @@ export function Editor({
 
   if (!valid) return null;
   // Both entry points stop Preview before checking the independent decision endpoint.
-  const check = async (expected?: DecisionSnapshot, reason?: string) => {
+  const check = async (expected?: DecisionSnapshot, reason?: string, roots?: string[]) => {
     if (!reviewing || busy || decisionRun.current) return;
-    if (expected && reason && !fitsReviewBody(expected, { decision: 'REVOKE', reason })) {
+    if (expected && reason && !fitsReviewBody(expected, withdrawal(reason, roots))) {
       notify(t.evidenceLimit);
       return;
     }
@@ -136,7 +136,7 @@ export function Editor({
         notify(decision.status === 'APPROVED' ? t.status.APPROVED : t.noApproval);
         return;
       }
-      await revokeDecision(client, identity, episode, expected, reason, signal);
+      await revokeDecision(client, identity, episode, expected, reason, signal, roots);
       signal.throwIfAborted();
       setStopped(false);
       notify(t.withdrawn);
@@ -200,7 +200,8 @@ export function Editor({
       if (signal.aborted) return;
       const { snapshot: fresh } = next;
       const expectedSet = BigInt(snapshot.setRevision) + (change.kind === 'decision' ? 0n : 1n);
-      if (fresh.attempt !== snapshot.attempt || BigInt(fresh.setRevision) !== expectedSet
+      if (fresh.activationGeneration !== snapshot.activationGeneration || fresh.attempt !== snapshot.attempt
+        || BigInt(fresh.setRevision) !== expectedSet
         || BigInt(fresh.reviewRevision) !== BigInt(snapshot.reviewRevision) + 1n) {
         throw new StaleMapping();
       }
@@ -268,6 +269,8 @@ export function Editor({
       {editable && row && <div hidden={!reviewing}>
         <ImportTrack snapshot={snapshot} row={row} save={(change, cut) => void save(change, false, cut)} />
       </div>}
+      {snapshot.hardCleanupRequired && <p role="alert">Bản này có chữ trong hình. Gỡ hết phụ đề rời, sau đó kiểm tra
+        và xác nhận lại chữ trong hình.</p>}
       {timeline ? <Review episode={episode} editable={editable} snapshot={snapshot} timeline={timeline}
         reviewing={reviewing} onDirty={onDirty} undo={draft.undo?.delta} save={save}
         identity={identity} onInvalid={invalid} /> : <>
@@ -279,21 +282,24 @@ export function Editor({
           reopen(round + 1);
         }}>{t.reload}</Button>
       </>}
-      {(!!snapshot.tracks.length || snapshot.status === 'APPROVED') && <details hidden={!reviewing}>
+      {(!!snapshot.managed.length || snapshot.status === 'APPROVED') && <details hidden={!reviewing}>
         <summary>{snapshot.status === 'APPROVED' ? copy.managed : copy.uploaded}</summary>
         <div className="grid gap-3 py-2">
-          {!!snapshot.tracks.length && <p className="text-sm text-text-muted">
+          {!!snapshot.managed.length && <p className="text-sm text-text-muted">
             {editable ? copy.editWarning : copy.manageHint}
           </p>}
-          {snapshot.tracks.map(track => <details key={track.id}>
+          {snapshot.managed.map(track => <details key={track.id}>
             <summary>{t.trackSize(track.label, track.byteLength)}</summary>
+            {track.blockedReason && <p>{track.blockedReason === 'HARD_OVERLAY'
+              ? 'Đã chặn phụ đề rời để tránh chồng lên chữ trong hình.'
+              : 'Quyền sử dụng đã bị thu hồi. Gỡ tệp này hoặc thay bằng nguồn độc lập.'}</p>}
             <Button disabled={!editable} variant="secondary" onClick={() => void save({ kind: 'delete', id: track.id })}>
               {t.confirmDelete(track.label)}
             </Button>
           </details>)}
-          {snapshot.status === 'APPROVED' && <>
+          {(snapshot.status === 'APPROVED' || snapshot.managed.some(track => track.blockedReason !== 'RIGHTS_REVOKED')) && <>
             <p>{copy.withdrawalHint}</p>
-            <Withdrawal approval={snapshot} busy={busy} confirm={check} />
+            <Withdrawal approval={snapshot} tracks={snapshot.managed} busy={busy} confirm={check} />
           </>}
         </div>
       </details>}
@@ -307,14 +313,26 @@ export function Editor({
   </div>;
 }
 
-function Withdrawal({ approval, busy, confirm }: {
-  approval: DecisionSnapshot; busy: boolean; confirm: (expected: DecisionSnapshot, reason: string) => void;
+function Withdrawal({ approval, busy, confirm, tracks = [] }: {
+  tracks?: Snapshot['managed'];
+  approval: DecisionSnapshot;
+  busy: boolean;
+  confirm: (expected: DecisionSnapshot, reason: string, roots?: string[]) => void;
 }) {
   return <form className="grid gap-3" onSubmit={event => {
     event.preventDefault();
-    const reason = String(new FormData(event.currentTarget).get('reason')).trim();
-    if (reason) confirm(approval, reason);
+    const form = new FormData(event.currentTarget);
+    const reason = String(form.get('reason')).trim();
+    const roots = [...new Set(form.getAll('root').map(String))];
+    if (reason && (roots.length || approval.status === 'APPROVED')) confirm(approval, reason, roots);
   }}>
+    {tracks.some(track => track.blockedReason !== 'RIGHTS_REVOKED') && <fieldset>
+      <legend>{approval.status === 'APPROVED' ? 'Để trống để chỉ thu hồi duyệt bản này.' : 'Chọn nguồn cần thu hồi.'}</legend>
+      <p>Thu hồi quyền nguồn sẽ dừng mọi bản sao dùng nguồn đó và đưa bản đang công khai về nháp nếu bị ảnh hưởng.</p>
+      {tracks.filter(track => track.blockedReason !== 'RIGHTS_REVOKED').map(track => <label key={track.id}>
+        <input type="checkbox" name="root" value={track.rightsRootId} /> Thu hồi quyền nguồn {track.label}
+      </label>)}
+    </fieldset>}
     <label>{t.revokeReason}<input required name="reason" pattern=".*\S.*" disabled={busy} /></label>
     <Button type="submit" variant="secondary" disabled={busy}>{t.revoke}</Button>
   </form>;
@@ -323,7 +341,7 @@ function Withdrawal({ approval, busy, confirm }: {
 function ImportTrack({ snapshot, row, save }: {
   snapshot: Snapshot; row: Row; save: (change: Change, cut: string) => void;
 }) {
-  const existing = snapshot.tracks.find(track => track.forced === row.forced);
+  const existing = snapshot.managed.find(track => track.forced === row.forced);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
