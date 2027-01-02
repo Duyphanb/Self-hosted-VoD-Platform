@@ -38,7 +38,9 @@ def run(stack, initial, overlay, hard, sup, signin):
             if line and not line.startswith("#"):
                 paths["/"+key+"/"+line] = (info, master.removesuffix("master.m3u8")+line)
         for track in info["subtitles"]:
-            paths["/signs" if track["forced"] else "/voice"] = (info,track["path"])
+            expected = "/video-assets/"+info["videoAssetId"]+"/subtitles/"+str(info["vietsubRevision"])+"/"
+            assert track["path"].startswith(expected) and track["path"].removeprefix(expected)==track["id"]
+            paths["/signs" if track["forced"] else "/voice"] = (info,"/api/v1"+track["path"])
     assert "/signs" in paths and "/voice" in paths
     paths["/trial.sup"] = (overlay, None)
     paths["/trial.ass"] = (overlay, None)

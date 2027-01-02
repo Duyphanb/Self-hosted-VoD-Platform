@@ -84,7 +84,7 @@ async function measure(engine,origin,rep){
     if(wrong.some(x=>x!==401))throw Error('grant');
     await ctx.addCookies([{name:'trial',value:origin.auth,url:origin.origin,httpOnly:true,sameSite:'Strict'}]);
     const denied=await page.evaluate(()=>checkDeny());
-    const modes=['vtt','hard','ass'];
+    const modes=['vtt','hard','ass','pgs'];
     for(const mode of modes.slice(rep).concat(modes.slice(0,rep))){
       for(const temp of ['cold','warm']){
         const ident=key+'-'+mode+'-'+temp;
@@ -111,7 +111,10 @@ async function measure(engine,origin,rep){
           row.active=stats();
           row.workers=page.workers().length;
           await page.evaluate(()=>document.querySelector('video').play());
-          await wait(1300);
+          const startPlay=Date.now();
+          await wait(130);
+          row.playing=await shot(page,ident+'-playing',rep===0&&temp==='cold');
+          await wait(Math.max(0,1300-(Date.now()-startPlay)));
           await page.evaluate(()=>document.querySelector('video').pause());
           row.play=await page.evaluate(()=>inspectTrial());
           row.cpu=stats();
@@ -201,8 +204,5 @@ async function longRun(mode,origin){
     try{await measure(engine,origin,i);}
     catch(err){console.log('Trial interrupted',engine.name(),origin.isolated,i,err.name);}
   }
-  const viable=origins.find(o=>result.some(r=>r.mode==='ass'&&!r.failure&&r.browser==='chromium'
-    &&r.initial.isolated===o.isolated));
-  if(viable)await longRun('ass',viable);
-  if(result.length!==72||result.some(r=>r.failure||r.external))process.exitCode=1;
+  if(result.length!==96||result.some(r=>r.failure||r.external))process.exitCode=1;
 })().catch(e=>{console.log('Measurement failed',e.name);process.exitCode=1;});

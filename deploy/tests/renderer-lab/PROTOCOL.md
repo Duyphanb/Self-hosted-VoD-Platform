@@ -1,7 +1,9 @@
 # Synthetic renderer trial · #248 and 10.11
 
-This follow-up isolates ASS after an incorrect cue byte limit rejected the local font in the
-initial pass. Preserve the PGS evidence from the first run. Repeat VTT and HARD controls alongside ASS.
+This follow-up measures the four short cases together with the API base restored for VTT.
+Also capture both bands during initial playback after observing the paused first frame.
+Include screenshot overhead in all four short playback CPU windows. Keep separate long trials
+from the PGS and ASS runs. Do not spend a second 24 minutes repeating each of those here.
 Pin the single allowed font by exact size and digest. Keep the subtitle cap unchanged. Record WASM bytes,
 worker script requests (not thread counts) and total time to capture after seeking.
 
