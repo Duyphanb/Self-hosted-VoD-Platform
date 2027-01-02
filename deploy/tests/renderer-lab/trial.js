@@ -56,10 +56,14 @@ async function subtitles(mode,run) {
       video.append(track);
       track.track.mode='hidden';
       const paint = () => {
-        if (run===generation) (i?topLabel:bottom).textContent=track.track.activeCues?.[0]?.text??'';
+        if(run!==generation)return;
+        const cue=Array.from(track.track.cues??[]).find(x=>x.startTime<=video.currentTime&&video.currentTime<x.endTime);
+        (i?topLabel:bottom).textContent=cue?.text??'';
       };
       track.track.oncuechange = paint;
+      video.addEventListener('loadeddata',paint);
       remove.push(()=>{
+        video.removeEventListener('loadeddata',paint);
         track.track.oncuechange = null;
         track.remove();
         URL.revokeObjectURL(src);
@@ -99,6 +103,11 @@ async function subtitles(mode,run) {
     events.originTicks=ticks[0];
     instance=new PgsRenderer({video,workerUrl:'/pgs-worker.js',timeOffset:ticks[0]/90000});
     await instance.loadFromBuffer(data);
+    if(run!==generation)return;
+    // libpgs 0.9 initializes its previous index to zero, suppressing the first PCS.
+    // Invalidate that cache with the public empty timestamp before painting the actual clock.
+    instance.renderAtTimestamp(-1);
+    instance.renderAtTimestamp(video.currentTime+instance.timeOffset);
   }
   const renderer=instance;
   if(run!==generation)return;

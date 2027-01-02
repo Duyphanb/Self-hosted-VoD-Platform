@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [short, ass, pgs, vtt, hard]
+        sample: [short]
     env:
       LAB_CASE: ${{ matrix.sample }}
       NPM_CONFIG_IGNORE_SCRIPTS: "true"

@@ -1,5 +1,10 @@
 # Synthetic renderer trial · #248 and 10.11 · round 2
 
+Short follow-up to 7bf7ee4c. Keep its separate long runs. Reset the libpgs previous-index
+cache via an empty timestamp before painting the first active PCS, then use the same mapped time.
+Repaint WebVTT at loadeddata. Use the first observed destination mask and record both bounds.
+A straddled timestamp cannot prove compliance. Include timeout state and filtered fault categories.
+
 Use separate hosted VMs for short, ASS, PGS, VTT and HARD. Repeat the initial trial with
 the fixture clock validated at all 13 PCS events and the smaller packaged JASSUB WASM build.
 Prefetch within the test grant. Repaint on ready, load, play and seek. Cancel frame loops,

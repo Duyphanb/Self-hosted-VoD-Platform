@@ -34,7 +34,7 @@ function stats(detail=false){
 }
 async function shot(page,key,keep=true){
   const before=await page.evaluate(()=>inspectTrial());
-  const data=await page.screenshot({timeout:5000});
+  const data=await page.screenshot({timeout:5000,scale:'css'});
   const after=await page.evaluate(()=>inspectTrial());
   if(keep) fs.writeFileSync(path.join(root,key+'.png'),data);
   const score=await page.evaluate(async encoded=>{
@@ -60,7 +60,7 @@ async function shot(page,key,keep=true){
   },data.toString('base64'));
   const end=await page.evaluate(()=>inspectTrial());
   return {before:before.now,after:after.now,clock:[before.time,after.time],...score,
-    cost:end.now-before.now,frame:end.frame,ready:end.ready,draw:end.draw,seekEnd:before.seekEnd};
+    cost:end.now-before.now,frame:end.frame,ready:end.ready,draw:end.draw,seekEnd:after.seekEnd};
 }
 async function observe(page,key,start,keep,gap=false,prior=null){
   const samples=[];
@@ -72,7 +72,12 @@ async function observe(page,key,start,keep,gap=false,prior=null){
     const changed=!prior||sample.mask.every((hash,i)=>hash!==prior.mask[i]);
     if(expected&&changed&&(!prior||sample.seekEnd>=start)){matched=true;break;}
   }while(samples.at(-1).after-start<750);
-  return {samples,matched,upper:matched?samples.at(-1).after-start:null};
+  const last=samples.at(-1);
+  // Classify the first matching mask back to the first observed destination pixels.
+  // Retain both endpoints of the actual acquisition, including any straddled deadline.
+  const seen=matched?samples.findIndex(x=>x.mask.every((v,i)=>v===last.mask[i])):-1;
+  return {samples,matched,upper:seen<0?null:samples[seen].after-start,
+    lower:seen>0?samples[seen-1].before-start:0};
 }
 const bounded=(work,ms)=>Promise.race([work,new Promise((_,reject)=>{
   const timer=setTimeout(()=>reject(new Error('timeout')),ms);
@@ -96,7 +101,12 @@ async function measure(engine,origin,rep){
     const page=await ctx.newPage();
     page.setDefaultTimeout(10000);
     page.on('pageerror',e=>faults.push(e.name));
-    page.on('console',msg=>{if(msg.type()==='error')faults.push('console-error');});
+    page.on('console',msg=>{
+      if(msg.type()==='error'){
+        const category=['wasm','worker','font','memory','network','canvas','webgl'].find(k=>msg.text().toLowerCase().includes(k));
+        faults.push(category??'console-error');
+      }
+    });
     page.on('response',response=>{
       const url = new URL(response.url());
       if (url.pathname.endsWith('.wasm')) wasmBytes += Number(response.headers()['content-length'] ?? 0);
@@ -180,6 +190,7 @@ async function measure(engine,origin,rep){
           row.teardown={workers:page.workers().length,canvas:await page.locator('canvas').count()};
         }catch(err){
           row.failure=['grant','timeout','media','stalled'].includes(err.message)?err.message:err.name;
+          row.failureState=await bounded(page.evaluate(()=>inspectTrial()),500).catch(()=>null);
           row.failureStage=String(err.stack??'').match(/measure\.cjs:(\d+)/)?.[1];
           await page.reload();
           await page.waitForFunction(()=>window.trialReady);
