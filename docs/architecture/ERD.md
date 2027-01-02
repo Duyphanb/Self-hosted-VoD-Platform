@@ -552,7 +552,7 @@ First-availability timestamps and group IDs stay independent.
   V37 preserves V18 markers and enables only activation and publication observations.
   See [SECURITY](SECURITY.md#first-availability-postgresql-privileges-adr-015-r4) for the R4 grant handoff.
 
-**Later, owned by other decisions.** `titles.description` becomes nullable with the metadata foundation of ADR-014 (planned); `title_relations` waits for a consumer; delivered search tables are described below; future metadata, marker and image tables belong to their own ADRs.
+**Later, owned by other decisions.** `titles.description` becomes nullable with the metadata foundation of ADR-014 (planned); `title_relations` waits for a consumer; delivered search tables are described below; future metadata and image tables belong to their own ADRs.
 
 ## Search and aliases (ADR-015)
 
